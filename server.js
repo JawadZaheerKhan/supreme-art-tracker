@@ -302,7 +302,8 @@ function pendingCoatings(job, allowedSet) {
   // Staleness: ignore done entries from before the Coatings stage was last
   // re-entered. Lets an admin reverse the stage and have operators redo
   // coatings without the queue treating them as already done.
-  const stageRec = job.stages && job.stages[2];
+  // Only while the job is AT Coatings (owner, 2026-11-30, E-1592): once it moved on, stages[2] holds when it LEFT.
+  const stageRec = (parseInt(job.stage_index, 10) || 0) === 2 ? (job.stages && job.stages[2]) : null;
   let stageMs = 0;
   // Prefer the unambiguous UTC instant (`at`); fall back to parsing the
   // wall-clock byline for legacy rows written before `at` existed. The

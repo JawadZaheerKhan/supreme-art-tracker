@@ -5009,7 +5009,10 @@ function jobCoatingsState(j, allowedSet) {
   // a coating was marked done, that entry is from a prior pass and should
   // not count toward "done" for the station queue — otherwise reversing
   // the stage and trying to redo coatings shows "nothing waiting".
-  const stageRec = j.stages && j.stages[2];
+  // Only while the job is AT Coatings (owner, 2026-11-30, E-1592): once it moved on, stages[2] carries the time it
+  // LEFT Coatings, so every coating done there looked older than it and was listed as missing (the ENTRY warning
+  // said "UV, Emboss" with UV done).
+  const stageRec = (j.stage_index || 0) === 2 ? (j.stages && j.stages[2]) : null;
   let stageMs = 0;
   // Prefer the unambiguous UTC instant (`at`) the server now stamps —
   // parsing the wall-clock byline is timezone-dependent and diverges
@@ -34545,6 +34548,12 @@ const JC_STAGE_TIME_KEYS = new Set(['printed_sheets_qty', 'coating_sheets_qty', 
 const JC_ROW_PAIR = { printed_sheets_qty: 'printed_waste_sheets', coating_sheets_qty: 'uv_waste_sheets', embellish_sheets_qty: 'embellish_waste_sheets',
   die_cutting_sheets: 'die_cutting_waste', sorted_cartons_qty: 'sorted_cartons_waste', pasted_cartons_qty: 'pasting_waste_qty' };
 const JC_PAIR_TOPS = new Set(Object.keys(JC_ROW_PAIR));   // the sheets rows (before the waste rows are added below)
+// A waste row's box the same as its sheets row's: equal, or left empty; a date also when one adds a time to it.
+function jcPairSame(top, bottom, isDate) {
+  const a = String(top == null ? '' : top).trim(), b = String(bottom == null ? '' : bottom).trim();
+  if (!b || a === b) return true;
+  return !!isDate && a.slice(0, 10) === b.slice(0, 10) && /^\d{2}\/\d{2}\/\d{4}/.test(a);
+}
 Object.entries({ ...JC_ROW_PAIR }).forEach(([a, b]) => { JC_ROW_PAIR[b] = a; });
 const LC_SECTION_STAGE = { CTP: 'CTP Plate Making', Printing: 'Printing', Coating: 'Coatings', 'Die Cutting': 'Die Cutting', Breaking: 'Sorting', Sorting: 'Sorting', 'Folder Gluer': 'Pasting', 'FG Dispatch': 'Ready to Deliver' };
 function jcLogTimeMs(t) {
@@ -34729,7 +34738,11 @@ document.addEventListener('focusout', e => { const t = e.target; if (t && t.matc
   const t = e.target, id = t && t.dataset && t.dataset.mirror;
   if (!id) return;
   const m = document.getElementById(id);
-  if (m) m.value = t.value;
+  if (!m) return;
+  // A waste row with nothing of its own (no quantity, empty box) stays empty - no waste row nobody recorded.
+  const q = document.getElementById(id.replace(/-(details|name|signature)$/, '-quantity'));
+  if (!m.value && q && !String(q.value || '').trim()) return;
+  m.value = t.value;
 }));
 // Machine / Operator boxes on the job card (owner, 2026-11-30): the browser's own suggestions only listed what matched
 // the text already in the box - "BOBST102" offered only BOBST102, a Signature with names offered nobody. A click
@@ -35226,7 +35239,8 @@ function particularsTable(p, job, opts) {
     pairTop.add(r.key); pairBottom.add(w.key);
     const a = shownVals(r), b = shownVals(w);
     // Both empty: kept apart, so typing a name on the sheets row doesn't make a waste row nobody recorded.
-    if ((a.detailsVal || a.nameVal || a.sigVal) && a.detailsVal === b.detailsVal && a.nameVal === b.nameVal && a.sigVal === b.sigVal) { pairMerged.add(r.key); pairMerged.add(w.key); }
+    // Older jobs too (owner, 2026-11-30): a waste box left empty, or the same date with a time, counts as the same.
+    if ((a.detailsVal || a.nameVal || a.sigVal) && jcPairSame(a.detailsVal, b.detailsVal, true) && jcPairSame(a.nameVal, b.nameVal) && jcPairSame(a.sigVal, b.sigVal)) { pairMerged.add(r.key); pairMerged.add(w.key); }
   });
   const rows = rowList
     .map(r => {
@@ -42378,7 +42392,7 @@ function buildPrintCard(j) {
     const w = printRowList[i + 1];
     if (!w || !JC_PAIR_TOPS.has(r.key) || JC_ROW_PAIR[r.key] !== w.key) return;
     printPairTop.add(r.key); printPairBot.add(w.key);
-    const same = ['details', 'name', 'signature'].every(s => pv(r.key, s) === pv(w.key, s));
+    const same = ['details', 'name', 'signature'].every(s => jcPairSame(pv(r.key, s), pv(w.key, s), s === 'details'));   // older jobs: an empty waste box counts (owner, 2026-11-30)
     if (same && ['details', 'name', 'signature'].some(s => pv(r.key, s))) { printMerged.add(r.key); printMerged.add(w.key); }
   });
   const partRows = printRowList.map(dataRow).join('') + commentsRow;
