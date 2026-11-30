@@ -9357,8 +9357,9 @@ app.post('/api/station/line-clearance', requireStationUser, async (req, res) => 
     const machine = lcText(b.machine, 80);
     if (!machine) return res.status(400).json({ error: 'Enter the machine name' });
     const prev = lcText(b.prev_job, 40), next = lcText(b.new_job, 40);
-    // New Job can wait (owner, 2026-11-14): filled in later from the report, which starts it then.
-    if (!prev) return res.status(400).json({ error: 'Enter the previous job' });
+    // New Job can wait (owner, 2026-11-14): filled in later from the report, which starts it then. Previous Job can
+    // be left empty too (owner, 2026-11-30) - but one of the two is needed.
+    if (!prev && !next) return res.status(400).json({ error: 'Enter the previous job or the new job' });
     // Only the chosen sections' points; cleared = every one of them ticked.
     const nums = LC_FORMS[form].filter(x => sections.includes(x[0])).flatMap(x => x[1]);
     const given = (b.points && typeof b.points === 'object') ? b.points : {};
@@ -9776,7 +9777,7 @@ async function lcUpdate(sql, req, id, b, by) {
   const date = /^\d{4}-\d{2}-\d{2}$/.test(String(b.entry_date || '')) ? b.entry_date : null;
   if (!date) return { status: 400, error: 'Enter the date' };
   const prev = lcText(b.prev_job, 40), next = lcText(b.new_job, 40);
-  if (!prev) return { status: 400, error: 'Enter the previous job' };
+  if (!prev && !next) return { status: 400, error: 'Enter the previous job or the new job' };   // either may be empty (owner, 2026-11-30)
   // New Job left empty and filled in now (owner, 2026-11-14): the new job starts now - its Starting Time is this
   // moment (owner, 2026-11-28: the Time is the previous job's Completion Time, it stays), unless the Starting Time was
   // changed in the same save. A number already there is just corrected.

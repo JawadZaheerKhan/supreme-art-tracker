@@ -29103,7 +29103,7 @@ async function lcCellSave(id, key, el) {
   if (!e) return;
   const v = el.value.trim();
   if (v === el.dataset.was) return;
-  if (key === 'prev_job' && !v) { notify('Enter the previous job'); el.value = el.dataset.was; return; }
+  if ((key === 'prev_job' && !v && !String(e.new_job || '').trim()) || (key === 'new_job' && !v && !String(e.prev_job || '').trim())) { notify('Enter the previous job or the new job'); el.value = el.dataset.was; return; }
   if (key === 'waste' && v !== '' && !(+v >= 0)) { notify('Waste must be a number'); el.value = el.dataset.was; return; }
   el.disabled = true;
   await lcSaveRow(e, { [key]: v });
@@ -29126,7 +29126,7 @@ async function saveLcEdit(id) {
   document.querySelectorAll('.lce-pt').forEach(cb => { points[cb.value] = cb.checked; });
   const body = { entry_date: v('entry_date'), entry_time: v('entry_time'), start_time: v('start_time'), prev_job: v('prev_job').trim(), prev_company: v('prev_company').trim(),
     waste: v('waste'), new_job: v('new_job').trim(), new_company: v('new_company').trim(), points, qc_cleared: !!document.getElementById('lce-qc')?.checked, remarks: v('remarks').trim() };
-  if (!body.prev_job) { notify('Enter the previous job'); return; }
+  if (!body.prev_job && !body.new_job) { notify('Enter the previous job or the new job'); return; }
   showSaving(true);
   try {
     if (lcAtStation()) await api('POST', `/api/station/line-clearance/${id}/edit`, { ...body, ...lcStationWho() });
@@ -44563,7 +44563,8 @@ async function stationQaSave(btn) {
   if (!q) return;
   if (!q.entry_date) { notify('Enter the date'); return; }
   if (!String(q.machine).trim()) { notify('Enter the machine name'); return; }
-  if (!String(q.prev_job).trim()) { notify('Enter the previous job'); return; }   // New Job can be filled in later (owner, 2026-11-14)
+  // New Job can be filled in later (owner, 2026-11-14); Previous Job can be left empty (owner, 2026-11-30) - one of them is needed.
+  if (!String(q.prev_job).trim() && !String(q.new_job).trim()) { notify('Enter the previous job or the new job'); return; }
   if (!q.form || !q.sections.length) { notify('Pick the section'); return; }
   if (String(q.waste).trim() !== '' && !(+q.waste >= 0)) { notify('Waste must be a number'); return; }
   const nums = lcPointNums(q.form, q.sections);
