@@ -42204,13 +42204,22 @@ function buildPrintCard(j) {
     const qtyOut = (wasteNewValue !== undefined && wasteNewValue > 0)
       ? v(wasteNewValue.toLocaleString())
       : (r.key === 'delivered_cartons_qty' ? v(readyCartonsPrint()) : v(p[r.key]?.quantity));
-    return `
-    <tr class="pp-data-row">
+    // A sheets row and its waste row with the same entry: Details / Name / Signature once across both (owner,
+    // 2026-11-30 - as on the screen's job card); a light line between the two.
+    const cls = 'pp-data-row' + (printPairTop.has(r.key) ? ' pp-pair-top' : '') + (printPairBot.has(r.key) ? ' pp-pair-bot' : '');
+    if (printMerged.has(r.key) && printPairBot.has(r.key)) return `
+    <tr class="${cls}">
       <td class="pp-row-label">${r.label}</td>
-      <td>${v(p[r.key]?.details)}</td>
       <td>${qtyOut}</td>
-      <td>${v(p[r.key]?.name)}</td>
-      <td>${v(p[r.key]?.signature)}</td>
+    </tr>`;
+    const rs = printMerged.has(r.key) ? ' rowspan="2"' : '';
+    return `
+    <tr class="${cls}">
+      <td class="pp-row-label">${r.label}</td>
+      <td${rs}>${v(p[r.key]?.details)}</td>
+      <td>${qtyOut}</td>
+      <td${rs}>${v(p[r.key]?.name)}</td>
+      <td${rs}>${v(p[r.key]?.signature)}</td>
     </tr>`;
   };
   // Row 6 (coatings) now lives inline in the pc-table showing ONLY the
@@ -42227,9 +42236,17 @@ function buildPrintCard(j) {
       <td class="pp-row-label" style="vertical-align:top;">Comments</td>
       <td colspan="4" style="vertical-align:top;">${v(p.comments)}</td>
     </tr>`;
-  const partRows = particularsRowsFor(j)
-    .filter(r => !PRINT_SKIP_PARTICULARS.has(r.key))
-    .map(dataRow).join('') + commentsRow;
+  const printRowList = particularsRowsFor(j).filter(r => !PRINT_SKIP_PARTICULARS.has(r.key));
+  const printMerged = new Set(), printPairTop = new Set(), printPairBot = new Set();
+  const pv = (k, sub) => String((p[k] && p[k][sub]) || '').trim();
+  printRowList.forEach((r, i) => {
+    const w = printRowList[i + 1];
+    if (!w || !JC_PAIR_TOPS.has(r.key) || JC_ROW_PAIR[r.key] !== w.key) return;
+    printPairTop.add(r.key); printPairBot.add(w.key);
+    const same = ['details', 'name', 'signature'].every(s => pv(r.key, s) === pv(w.key, s));
+    if (same && ['details', 'name', 'signature'].some(s => pv(r.key, s))) { printMerged.add(r.key); printMerged.add(w.key); }
+  });
+  const partRows = printRowList.map(dataRow).join('') + commentsRow;
 
   // Row 6 — only the coatings that were actually ticked, one line. Falls
   // back to a placeholder so the row height doesn't collapse when no
@@ -42395,6 +42412,9 @@ function buildPrintCard(j) {
         font-size: 10pt; white-space: nowrap;
       }
       .pp-table .pp-comments-row td { height: 60px !important; padding: 4px 10px !important; font-size: 11pt; }
+      /* A sheets row and its waste row: a light line between them (owner, 2026-11-30). */
+      .pp-table tr.pp-pair-top > td:not([rowspan]) { border-bottom-color: #b5b5b5 !important; }
+      .pp-table tr.pp-pair-bot > td { border-top-color: #b5b5b5 !important; }
       .pc-sig { margin-top: 4px !important; }
 
       /* Typed/user data prints in blue; LABELS and HEADINGS stay black.
@@ -42623,7 +42643,7 @@ function fitPrintCardText() {
       if (el.scrollWidth <= el.clientWidth + 0.5) return;
       el.style.setProperty('white-space', 'normal', 'important');
       el.style.setProperty('overflow-wrap', 'anywhere', 'important');
-      const rowMax = 48;
+      const rowMax = 48 * (el.rowSpan || 1);   // a merged cell spans two rows
       for (let i = 0; i < 40 && el.offsetHeight > rowMax && size > 7; i++) { size -= 0.5; el.style.setProperty('font-size', size + 'px', 'important'); }
       return;
     }
