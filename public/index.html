@@ -5707,6 +5707,36 @@ function shipperPrefill(j) {
   const left = packed - shipped;
   return left > 0 ? +left.toFixed(3) : '';
 }
+// What is left of each kind of shipper carton (owner, 2026-11-30): packed at the Station (Carton Shipper, or Loose)
+// less the lines earlier deliveries took - "1200x24" packed, "1200x4" delivered -> "1200x20". null when an earlier
+// delivery has only a count (which cartons it took isn't known) - then the old count prefill.
+function shipperLeftText(j, kind) {
+  const p = (j && j.particulars) || {};
+  const list = Array.isArray(j && j.deliveries) ? j.deliveries : [];
+  if (list.some(d => d && !d.shipper_lines && !d.loose_lines && Number(d.cartons_packets) > 0)) return null;
+  const by = new Map();
+  for (const l of shipperLinesUpTo(kind === 'loose' ? p.loose_shipper_qty : p.ready_packets_qty, null)) by.set(l.per, (by.get(l.per) || 0) + l.cartons);
+  for (const d of list) for (const l of shipperLines(d && (kind === 'loose' ? d.loose_lines : d.shipper_lines))) by.set(l.per, (by.get(l.per) || 0) - l.cartons);
+  return shipperLinesText([...by.entries()].map(([per, cartons]) => ({ per, cartons })));
+}
+function shipperFormPrefill(j, kind) {
+  const t = shipperLeftText(j, kind);
+  return t === null ? (kind === 'loose' ? '' : shipperPrefill(j)) : t;
+}
+// "1200x4", "1200x4 + 1000x2" or a plain count.
+function shipperTextOk(t) {
+  return String(t || '').split('+').map(x => x.trim()).filter(Boolean)
+    .every(x => /^\d+(\.\d+)?\s*[x×*]\s*\d+(\.\d+)?$/i.test(x) || /^\d+(\.\d+)?$/.test(x));
+}
+function shipperTextCount(t) { return shipperLines(t).reduce((a, l) => a + l.cartons, 0); }
+// A recorded delivery's Carton Shipper as written: its lines, or (older) its count.
+function deliveryShipperShown(j, i) {
+  const d = (j.deliveries || [])[i] || {};
+  if (d.shipper_lines) return d.shipper_lines;
+  if (d.loose_lines) return '';
+  const v = deliveryShipper(j, i).value;
+  return v > 0 ? String(v) : '';
+}
 // Carton Shipper / Loose Carton Shipper are written "1600x20" - 20 cartons
 // with 1600 in each (owner, 2026-10-13). Older entries are a plain carton
 // count ("6"). per = qty in each carton (0 when not given), cartons = count.
@@ -35710,6 +35740,7 @@ function deliveriesSection(j, opts) {
   const canFillNow = !managerMode && !stationMode && typeof canFillDeliveryDetails === 'function' && canFillDeliveryDetails();
   const canAddDelivery = canDeliverNow(j) && !isDelivered && (canRecordNow || canFillNow);
   const isAdminUser = typeof hasPerm === 'function' && seeBtn('job_btn_delete_delivery');
+  const canEditPlain = !managerMode && !stationMode && typeof canFillDeliveryDetails === 'function' && canFillDeliveryDetails();
   // Pre-fill Unit Cartons with whatever's ready and not yet shipped (Ready
   // Cartons Qty minus what's already been delivered) — same idea as PO
   // No. / Batch No. pre-filling from the job card, still fully editable
@@ -35736,19 +35767,24 @@ function deliveriesSection(j, opts) {
         const delBtn = isAdminUser
           ? `<button type="button" class="btn btn-sm" style="background:#fff;color:#991B1B;border-color:#fecaca;padding:2px 8px;font-size:11px;" onclick="removeDelivery(${j.id}, ${i})" title="Remove this delivery entry">&times;</button>`
           : '';
-        const shipperV = deliveryShipper(j, i).value;
-        const shipper = shipperV > 0 ? String(shipperV) : '';
+        const shipper = deliveryShipperShown(j, i);
+        // Delivery details holders correct a recorded delivery here (owner, 2026-11-30 - the PM could not).
+        const inS = 'width:100%;padding:4px 6px;border:1px solid var(--border);border-radius:4px;box-sizing:border-box;font-size:12px;';
+        const ed = (field, value, extra) => canEditPlain
+          ? `<input type="${field === 'cartons' ? 'number' : 'text'}"${field === 'cartons' ? ' min="0.01" step="any"' : ''} data-dk="${i}:${field}" value="${esc(value)}"${extra || ''} onchange="saveDeliveryEntryField(${j.id}, ${i}, '${field}', this.value)" style="${inS}">`
+          : (esc(value) || '&mdash;');
         return `<div style="background:#dcfce7;border:1px solid #22c55e;border-radius:8px;padding:10px 12px;margin-bottom:8px;">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
-            <div style="font-size:11px;color:var(--text2);">${esc(dt)}${by ? ' &middot; by ' + esc(by) : ''}${linkedTag}</div>
+            <div style="font-size:11px;color:var(--text2);">${canEditPlain ? `<input type="date" value="${esc(dt)}" data-dk="${i}:date" onchange="saveDeliveryEntryField(${j.id}, ${i}, 'date', this.value)" title="Delivery date - editable" style="padding:2px 4px;border:1px solid var(--border);border-radius:4px;font-size:11px;background:#fff;">` : esc(dt)}${by ? ' &middot; by ' + esc(by) : ''}${linkedTag}</div>
             ${delBtn}
           </div>
           <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(125px, 1fr));gap:8px;">
-            ${fieldBox(countLabel, esc(ctns) || '&mdash;')}
-            ${isShadeCard ? '' : fieldBox('Carton Shipper', esc(shipper) || '&mdash;')}
-            ${isShadeCard ? '' : fieldBox('PO No.', esc(po) || '&mdash;')}
-            ${isShadeCard ? '' : fieldBox('Batch No.', esc(bat) || '&mdash;')}
-            ${fieldBox('Invoice No.', esc(nt) || '&mdash;')}
+            ${fieldBox(countLabel, ed('cartons', ctns, ' title="Editing this changes Delivered Qty / stage - recompute is automatic."'))}
+            ${isShadeCard ? '' : fieldBox('Carton Shipper', ed('shipper_lines', shipper, ' placeholder="e.g. 1200x4"'))}
+            ${isShadeCard ? '' : fieldBox('Loose Carton Shipper', ed('loose_lines', d.loose_lines || '', ' placeholder="e.g. 750x1"'))}
+            ${isShadeCard ? '' : fieldBox('PO No.', ed('po_no', po))}
+            ${isShadeCard ? '' : fieldBox('Batch No.', ed('batch_no', bat))}
+            ${fieldBox('Invoice No.', isShadeCard ? (esc(nt) || '&mdash;') : ed('notes', nt))}
           </div>
         </div>`;
       }).join('')
@@ -35800,7 +35836,11 @@ function deliveriesSection(j, opts) {
         </div>
         ${isShadeCard ? '' : `<div style="min-width:0;">
           <label style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:0.4px;display:block;margin-bottom:2px;">Carton Shipper</label>
-          <input type="number" id="deliv-cartons-packets"${roAttr} min="0" step="any" value="${esc(String(draftVal('cartons_packets', shipperPrefill(j))))}"${draftSave('cartons_packets')} title="This shipment's own Carton Shipper (cartons). Starts at what is left: Carton Shipper + Loose Carton Shipper recorded at the Station, minus what earlier shipments took." style="width:100%;padding:6px 8px;border:1px solid var(--border);border-radius:6px;box-sizing:border-box;font-weight:600;">
+          <input type="text" id="deliv-cartons-packets"${roAttr} value="${esc(String(draftVal('cartons_packets', shipperFormPrefill(j, 'main'))))}"${draftSave('cartons_packets')} placeholder="e.g. 1200x4" title="The shipper cartons going in this shipment - qty in each x cartons, e.g. 1200x4 (two kinds: 1200x4 + 1000x2). Starts at what is left of the Carton Shipper packed at the Station." style="width:100%;padding:6px 8px;border:1px solid var(--border);border-radius:6px;box-sizing:border-box;font-weight:600;">
+        </div>
+        <div style="min-width:0;">
+          <label style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:0.4px;display:block;margin-bottom:2px;">Loose Carton Shipper</label>
+          <input type="text" id="deliv-loose-packets"${roAttr} value="${esc(String(draftVal('loose_packets', shipperFormPrefill(j, 'loose'))))}"${draftSave('loose_packets')} placeholder="e.g. 750x1" title="The loose shipper cartons going in this shipment, e.g. 750x1. Starts at what is left of the Loose Carton Shipper packed at the Station." style="width:100%;padding:6px 8px;border:1px solid var(--border);border-radius:6px;box-sizing:border-box;font-weight:600;">
         </div>`}
         <div style="min-width:0;">
           <label style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:0.4px;display:block;margin-bottom:2px;">Date *</label>
@@ -35941,7 +35981,8 @@ function deliveriesSectionFinance(j, opts) {
   // (nobody's asked for that one).
   // Delivery details: the Record Delivery button (or Invoicing fields). E-FBR No., MSI No., Rate and
   // Sale Tax: Invoicing fields only (owner, 2026-11-10).
-  const canEditEntries = !managerMode && (hasPerm('job_btn_record_delivery', 'yes') || hasPerm('job_btn_pricing', 'yes'));
+  // ...and Delivery details too (owner, 2026-11-30: the PM fills the delivery in - and could not correct it once recorded).
+  const canEditEntries = !managerMode && (hasPerm('job_btn_record_delivery', 'yes') || hasPerm('job_btn_pricing', 'yes') || hasPerm('job_btn_delivery_details', 'yes'));
   const canEditInvoicing = !managerMode && hasPerm('job_btn_pricing', 'yes');
   const readCell = value => `<span title="${esc(value)}">${esc(value)}</span>`;
   const editCell = (i, field, value, opts2) => canEditEntries
@@ -35989,8 +36030,11 @@ function deliveriesSectionFinance(j, opts) {
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:10px;">
             ${fieldBox(countLabel, editCell(i, 'cartons', ctns, { title: 'Editing this changes Delivered Qty / stage — recompute is automatic.' }))}
             ${isShadeCard ? '' : fieldBox('Carton Shipper', canEditEntries
-              ? `<input type="number" min="0" step="any" data-dk="${i}:cartons_packets" value="${deliveryShipper(j, i).value > 0 ? deliveryShipper(j, i).value : ''}" placeholder="&mdash;" title="This shipment's own Carton Shipper - the other shipments are not affected." onchange="saveDeliveryEntryField(${j.id}, ${i}, 'cartons_packets', this.value)" style="width:100%;padding:4px 6px;border:1px solid var(--border);border-radius:4px;box-sizing:border-box;font-size:12px;">`
-              : (deliveryShipper(j, i).value > 0 ? `<b>${deliveryShipper(j, i).value.toLocaleString()}</b>` : '&mdash;'))}
+              ? `<input type="text" data-dk="${i}:shipper_lines" value="${esc(deliveryShipperShown(j, i))}" placeholder="e.g. 1200x4" title="This shipment's shipper cartons - qty in each x cartons, e.g. 1200x4. The other shipments are not affected." onchange="saveDeliveryEntryField(${j.id}, ${i}, 'shipper_lines', this.value)" style="width:100%;padding:4px 6px;border:1px solid var(--border);border-radius:4px;box-sizing:border-box;font-size:12px;">`
+              : (deliveryShipperShown(j, i) ? `<b>${esc(deliveryShipperShown(j, i))}</b>` : '&mdash;'))}
+            ${isShadeCard ? '' : fieldBox('Loose Carton Shipper', canEditEntries
+              ? `<input type="text" data-dk="${i}:loose_lines" value="${esc(d.loose_lines || '')}" placeholder="e.g. 750x1" title="This shipment's loose shipper cartons, e.g. 750x1." onchange="saveDeliveryEntryField(${j.id}, ${i}, 'loose_lines', this.value)" style="width:100%;padding:4px 6px;border:1px solid var(--border);border-radius:4px;box-sizing:border-box;font-size:12px;">`
+              : (d.loose_lines ? `<b>${esc(d.loose_lines)}</b>` : '&mdash;'))}
             ${isShadeCard ? '' : fieldBox('PO No.', editCell(i, 'po_no', po))}
             ${isShadeCard ? '' : fieldBox('Batch No.', editCell(i, 'batch_no', bat))}
             ${isShadeCard ? '' : fieldBox('E-FBR No.', canEditInvoicing ? editCell(i, 'fbr_no', fbr) : readCell(fbr))}
@@ -36034,7 +36078,7 @@ function deliveriesSectionFinance(j, opts) {
   const showPricingFields = !managerMode && !isShadeCard && hasPerm('job_btn_pricing', 'yes');
   const addForm = canAddDelivery
     ? `<div class="deliv-add" style="margin-top:10px;padding:10px 12px;background:#f9fafb;border:1px dashed #d1d5db;border-radius:8px;">
-        <div style="display:grid;grid-template-columns:${isShadeCard ? '1fr 1fr' : '1fr 1fr 1fr 1fr 1fr'};gap:8px;align-items:end;">
+        <div style="display:grid;grid-template-columns:${isShadeCard ? '1fr 1fr' : '1fr 1fr 1fr 1fr 1fr 1fr'};gap:8px;align-items:end;">
           <div style="min-width:0;">
             <label style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:0.4px;display:block;margin-bottom:2px;">${countLabel} *</label>
             <input type="number" id="deliv-cartons" min="1" step="any" value="${esc(String(draftVal('cartons', cartonsPrefill)))}"${draftSave('cartons')} placeholder="" title="Pre-filled from Ready Cartons Qty minus what's already shipped — edit if you're shipping a different amount." style="width:100%;padding:6px 8px;border:1px solid var(--border);border-radius:6px;box-sizing:border-box;">
@@ -36042,7 +36086,11 @@ function deliveriesSectionFinance(j, opts) {
           ${isShadeCard ? '' : `
           <div style="min-width:0;">
             <label style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:0.4px;display:block;margin-bottom:2px;">Carton Shipper</label>
-            <input type="number" id="deliv-cartons-packets" min="0" step="any" value="${esc(String(draftVal('cartons_packets', shipperPrefill(j))))}"${draftSave('cartons_packets')} placeholder="" title="This shipment's own Carton Shipper (cartons), saved with it when you press Record Delivery. Starts at what is left: Carton Shipper + Loose Carton Shipper recorded at the Station, minus what earlier shipments took." style="width:100%;padding:6px 8px;border:1px solid var(--border);border-radius:6px;box-sizing:border-box;font-weight:600;">
+            <input type="text" id="deliv-cartons-packets" value="${esc(String(draftVal('cartons_packets', shipperFormPrefill(j, 'main'))))}"${draftSave('cartons_packets')} placeholder="e.g. 1200x4" title="The shipper cartons going in this shipment - qty in each x cartons, e.g. 1200x4 (two kinds: 1200x4 + 1000x2). Starts at what is left of the Carton Shipper packed at the Station." style="width:100%;padding:6px 8px;border:1px solid var(--border);border-radius:6px;box-sizing:border-box;font-weight:600;">
+          </div>
+          <div style="min-width:0;">
+            <label style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:0.4px;display:block;margin-bottom:2px;">Loose Carton Shipper</label>
+            <input type="text" id="deliv-loose-packets" value="${esc(String(draftVal('loose_packets', shipperFormPrefill(j, 'loose'))))}"${draftSave('loose_packets')} placeholder="e.g. 750x1" title="The loose shipper cartons going in this shipment, e.g. 750x1. Starts at what is left of the Loose Carton Shipper packed at the Station." style="width:100%;padding:6px 8px;border:1px solid var(--border);border-radius:6px;box-sizing:border-box;font-weight:600;">
           </div>
           `}
           <div style="min-width:0;">
@@ -37839,13 +37887,13 @@ async function recordDelivery(jobId) {
   const msiNo   = ((document.getElementById('deliv-msi')||{}).value   || '').trim();
   const cpEl    = document.getElementById('deliv-cartons-packets');
   const cpStr   = ((cpEl||{}).value || '').trim();
+  const lpEl    = document.getElementById('deliv-loose-packets');
+  const lpStr   = ((lpEl||{}).value || '').trim();
   const cartonsN = parseFloat(cartons);
   if (!Number.isFinite(cartonsN) || cartonsN <= 0) { await alertDialog({ title: 'Enter delivery cartons', kind: 'warn' }); return; }
   if (!date) { await alertDialog({ title: 'Pick a delivery date', kind: 'warn' }); return; }
-  if (cpStr !== '') {
-    const cpN = parseFloat(cpStr);
-    if (!Number.isFinite(cpN) || cpN < 0) { await alertDialog({ title: 'Carton Shipper must be a positive number', kind: 'warn' }); return; }
-  }
+  // Which shipper cartons went (owner, 2026-11-30): "1200x4" and the loose "750x1".
+  for (const t of [cpStr, lpStr]) if (t && !shipperTextOk(t)) { await alertDialog({ title: 'Carton Shipper: write it like 1200x4', message: `"${t}" can't be read. Qty in each carton x cartons - two kinds: 1200x4 + 1000x2.`, kind: 'warn' }); return; }
   // Rate / Sale Tax inputs only exist for holders of job_btn_pricing (see
   // deliveriesSectionFinance); for everyone else these ride along undefined.
   const rateEl = document.getElementById('deliv-rate');
@@ -37868,7 +37916,10 @@ async function recordDelivery(jobId) {
     if (rateEl || taxEl) { body.rate = rate; body.tax_pct = taxPct; }
     // Carton Shipper is saved ON this shipment (owner, 2026-10-08) - it used
     // to be one job figure, so each new shipment overwrote the earlier ones.
-    if (cpEl) body.cartons_packets = cpStr === '' ? null : cpStr;
+    if (cpEl) {
+      body.shipper_lines = cpStr; body.loose_lines = lpStr;
+      body.cartons_packets = (cpStr || lpStr) ? shipperTextCount(cpStr) + shipperTextCount(lpStr) : null;
+    }
     const updated = await api('POST', `/api/jobs/${jobId}/deliveries`, body);
     const ix = jobs.findIndex(x => x.id === jobId);
     if (ix >= 0) jobs[ix] = updated;
@@ -37963,6 +38014,11 @@ async function saveDeliveryEntryField(jobId, index, field, valueStr) {
     const n = parseFloat(String(valueStr).replace(/[^0-9.\-]/g, ''));
     if (!Number.isFinite(n) || n <= 0) { notify('Cartons must be a positive number'); render(); return; }
   }
+  if ((field === 'shipper_lines' || field === 'loose_lines') && String(valueStr).trim() && !shipperTextOk(valueStr)) {
+    await alertDialog({ title: 'Carton Shipper: write it like 1200x4', message: `"${valueStr}" can't be read. Qty in each carton x cartons - two kinds: 1200x4 + 1000x2.`, kind: 'warn' });
+    if (document.querySelector('.job-edit-modal')) { const place = captureJobEditPlace(); render(); setTimeout(() => { openEdit(jobId); restoreJobEditPlace(place); }, 50); }
+    return;
+  }
   if (field === 'uc_qty' || field === 'wastage_qty' || field === 'cartons_packets') {
     const t = String(valueStr).replace(/,/g, '').trim();
     const n = t === '' ? null : Number(t);
@@ -38014,6 +38070,7 @@ async function saveDeliveryEntryField(jobId, index, field, valueStr) {
 const DELIVERY_DRAFT_INPUTS = [
   ['deliv-cartons',         'cartons'],
   ['deliv-cartons-packets', 'cartons_packets'],
+  ['deliv-loose-packets',   'loose_packets'],
   ['deliv-date',            'date'],
   ['deliv-po',              'po_no'],
   ['deliv-batch',           'batch_no'],
@@ -38027,7 +38084,7 @@ const DELIVERY_DRAFT_INPUTS = [
 // and the job gets PM ✓. The PM check comes only from the PM: this, or the tick on the job.
 async function savePmDeliveryDetails(jobId) {
   // The invoicing boxes are on the form only for whoever may fill them (the finance layout).
-  const fields = [['deliv-cartons', 'cartons'], ['deliv-cartons-packets', 'cartons_packets'], ['deliv-date', 'date'], ['deliv-po', 'po_no'], ['deliv-batch', 'batch_no'], ['deliv-notes', 'invoice_no'],
+  const fields = [['deliv-cartons', 'cartons'], ['deliv-cartons-packets', 'cartons_packets'], ['deliv-loose-packets', 'loose_packets'], ['deliv-date', 'date'], ['deliv-po', 'po_no'], ['deliv-batch', 'batch_no'], ['deliv-notes', 'invoice_no'],
     ['deliv-fbr', 'efbr_no'], ['deliv-msi', 'msi_no'], ['deliv-rate', 'rate'], ['deliv-tax', 'tax_pct']];
   showSaving(true);
   try {

@@ -2848,7 +2848,8 @@ function deliveryFactsText(d) {
   const inv = String(d.notes || '').trim();
   const parts = [
     `${Number.isFinite(n) ? n.toLocaleString() : (d.cartons || '?')} cartons`,
-    d.cartons_packets !== null && d.cartons_packets !== undefined && d.cartons_packets !== '' ? `Carton Shipper ${d.cartons_packets}` : '',
+    d.shipper_lines || d.loose_lines ? `Carton Shipper ${[d.shipper_lines, d.loose_lines ? 'loose ' + d.loose_lines : ''].filter(Boolean).join(' + ')}`
+      : (d.cartons_packets !== null && d.cartons_packets !== undefined && d.cartons_packets !== '' ? `Carton Shipper ${d.cartons_packets}` : ''),
     inv && inv !== 'Backfilled from legacy delqty on schema upgrade' ? `Invoice No. ${inv}` : '',
     d.po_no ? `PO ${d.po_no}` : '',
     d.batch_no ? `Batch ${d.batch_no}` : '',
@@ -11226,9 +11227,26 @@ function freezeLegacyShippers(list, job) {
 // A typed Carton Shipper: null when blank, NaN when not a valid number.
 function parseShipperInput(raw) {
   if (raw === null || raw === undefined || String(raw).trim() === '') return null;
-  const n = Number(String(raw).replace(/,/g, '').trim());
+  const s = String(raw).replace(/,/g, '').trim();
+  if (/[x×*+]/i.test(s)) return shipperLinesCount(s);   // "1200x4" / "1200x4 + 750x1" (owner, 2026-11-30)
+  const n = Number(s);
   return Number.isFinite(n) && n >= 0 ? n : NaN;
 }
+// A delivery's Carton Shipper written as lines (owner, 2026-11-30): "1200x4" = 4 cartons with 1200 in each, several
+// joined by "+", or a plain carton count. The number of cartons; NaN when a line can't be read.
+function shipperLinesCount(text) {
+  const parts = String(text || '').replace(/,/g, '').split('+').map(x => x.trim()).filter(Boolean);
+  let n = 0;
+  for (const p of parts) {
+    const m = /^(\d+(?:\.\d+)?)\s*[x×*]\s*(\d+(?:\.\d+)?)$/i.exec(p);
+    if (m) { n += Number(m[2]); continue; }
+    const v = Number(p);
+    if (!Number.isFinite(v) || v < 0) return NaN;
+    n += v;
+  }
+  return n;
+}
+const shipperLinesClean = t => String(t == null ? '' : t).replace(/\s+/g, ' ').trim().slice(0, 200);
 // The shipped total at which a job counts as fully delivered: its booked
 // qty - except a job sent back from Delivered because Ready cartons were
 // still unshipped (client undoFinalizeDelivery stamps stages[6].reopened),
@@ -11277,7 +11295,7 @@ async function withTolerance(sql, job) {
   if (job && job._tolPct === undefined) job._tolPct = (job.is_shade_card || job.stock_group_name || job.group_job_id) ? null : await companyTolerancePct(sql, job.client);
   return job;
 }
-function computeDeliveryUpdate(job, { cartonsN, date, notes, poNo, batchNo, fbrNo, msiNo, linkedJobId, byEmail, pricing, cartonsPackets }) {
+function computeDeliveryUpdate(job, { cartonsN, date, notes, poNo, batchNo, fbrNo, msiNo, linkedJobId, byEmail, pricing, cartonsPackets, shipperText, looseText }) {
   const bookedQty  = parseFloat(String(job.qty || '').replace(/[^0-9.\-]/g, '')) || 0;
   const priorTotal = sumDeliveryCartons(job.deliveries);
   const nextTotal  = priorTotal + cartonsN;
@@ -11294,6 +11312,9 @@ function computeDeliveryUpdate(job, { cartonsN, date, notes, poNo, batchNo, fbrN
     // This shipment's own Carton Shipper (null = none typed).
     cartons_packets: (cartonsPackets === null || cartonsPackets === undefined || !Number.isFinite(Number(cartonsPackets))) ? null : Number(cartonsPackets),
   };
+  // Which cartons went (owner, 2026-11-30): "1200x4" and the loose "750x1"; cartons_packets is their count.
+  if (shipperText) entry.shipper_lines = shipperText;
+  if (looseText) entry.loose_lines = looseText;
   if (pricing) { entry.rate = pricing.rate; entry.tax_pct = pricing.taxPct; entry.rate_override = !!pricing.override; }
   const deliveries = [...freezeLegacyShippers(freezeLegacyDeliveryRates(job.deliveries, job), job), entry];
   // Stage/log timestamps reflect the delivery's OWN date (what the store
@@ -11391,7 +11412,7 @@ app.get('/api/shade-card-dc/peek', requireAuth, async (req, res) => {
 // A draft is NOT a delivery: it moves no stock, changes no stage and appears
 // in no report. It is only what is sitting in the form.
 const DELIVERY_DRAFT_FIELDS = new Set([
-  'cartons', 'cartons_packets', 'date', 'po_no', 'batch_no',
+  'cartons', 'cartons_packets', 'loose_packets', 'date', 'po_no', 'batch_no',
   'efbr_no', 'msi_no', 'invoice_no', 'rate', 'tax_pct',
 ]);
 app.patch('/api/jobs/:id/delivery-draft', requireDeliveryDetailsWriter, async (req, res) => {
@@ -11524,8 +11545,16 @@ async function recordDeliveryHandler(req, res, o) {
     // the running total against the booked qty for context.
     // A Carton Shipper typed into the form's draft (by whoever filled it in).
     if (shipper === null) { const ds = parseShipperInput(draft.cartons_packets); if (ds !== null && !Number.isNaN(ds)) shipper = ds; }
+    // Its lines (owner, 2026-11-30): Carton Shipper "1200x4" and Loose Carton Shipper "750x1" - the count is both.
+    const linesLike = t => /[x×*+]/i.test(String(t || ''));
+    let shipperText = shipperLinesClean(req.body.shipper_lines !== undefined ? req.body.shipper_lines : (linesLike(req.body.cartons_packets) ? req.body.cartons_packets : ''));
+    if (!shipperText && (req.body.cartons_packets === undefined || String(req.body.cartons_packets).trim() === '') && linesLike(draft.cartons_packets)) shipperText = shipperLinesClean(draft.cartons_packets);
+    let looseText = shipperLinesClean(req.body.loose_lines !== undefined ? req.body.loose_lines : (draft.loose_packets || ''));
+    for (const t of [shipperText, looseText]) if (t && Number.isNaN(shipperLinesCount(t))) return res.status(400).json({ error: `Carton Shipper "${t}" can't be read - write it like 1200x4 (several: 1200x4 + 1000x2).` });
+    if (shipperText || looseText) shipper = (shipperText ? shipperLinesCount(shipperText) : (shipper || 0)) + (looseText ? shipperLinesCount(looseText) : 0);
+    if (job.is_shade_card) { shipperText = ''; looseText = ''; }
     const { deliveries, delqty, stage_index, stages, log, entry, nextTotal, bookedQty } =
-      computeDeliveryUpdate(await withTolerance(sql, job), { cartonsN, date, notes, poNo, batchNo, fbrNo, msiNo, byEmail: o.by, pricing: await deliveryPricing(sql, job, { hasPricing, rate, taxPct }), cartonsPackets: job.is_shade_card ? null : shipper });
+      computeDeliveryUpdate(await withTolerance(sql, job), { cartonsN, date, notes, poNo, batchNo, fbrNo, msiNo, byEmail: o.by, pricing: await deliveryPricing(sql, job, { hasPricing, rate, taxPct }), cartonsPackets: job.is_shade_card ? null : shipper, shipperText, looseText });
     // Draft-sourced pricing never CLEARS a job-level value it did not set.
     const nextRate   = hasPricing ? ((pricingFromDraft && rate   === null) ? job.rate    : rate)   : job.rate;
     const nextTaxPct = hasPricing ? ((pricingFromDraft && taxPct === null) ? job.tax_pct : taxPct) : job.tax_pct;
@@ -13946,7 +13975,14 @@ app.post('/api/jobs/:id/history/:auditId/reverse', requireAuth, async (req, res)
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
 
-app.patch('/api/jobs/:id/deliveries/:index', requireAnyBtn(['job_btn_pricing', 'job_btn_record_delivery']), async (req, res) => {
+// A recorded delivery's details: Record Delivery, Invoicing fields - or Delivery details (owner, 2026-11-30: the PM fills
+// the delivery in and could not correct it once recorded).
+const requireDeliveryEntryEditor = (req, res, next) => {
+  if (!req.user) return res.status(401).json({ error: 'Not signed in' });
+  if (canFillDeliveryDetails(req.user) || userHasBtn(req.user, 'job_btn_pricing')) return next();
+  return res.status(403).json({ error: 'Not allowed - delivery details access required' });
+};
+app.patch('/api/jobs/:id/deliveries/:index', requireDeliveryEntryEditor, async (req, res) => {
   try {
     await dbReady;
     const sql = getDb();
@@ -14031,6 +14067,29 @@ app.patch('/api/jobs/:id/deliveries/:index', requireAnyBtn(['job_btn_pricing', '
         action: 'job.delivery.edit', entityType: 'job', entityId: id,
         summary: `${revId ? 'Reversed - ' : ''}Job E-${id} delivery #${ix + 1}: Sale Report ${label} "${prev[which] ?? 'calculated'}" -> "${num ?? 'calculated'}"${droppedWastage !== undefined ? ` (typed Wastage ${droppedWastage} cleared - recalculated)` : ''}`,
         metadata: { reverses_audit_id: revId || undefined, index: ix, field: which, before: prev[which] ?? null, after: num, wastage_cleared: droppedWastage ?? null },
+      });
+      return res.json(upd[0]);
+    }
+    // Its Carton Shipper / Loose Carton Shipper lines (owner, 2026-11-30): "1200x4"; the count is both.
+    if (req.body?.field === 'shipper_lines' || req.body?.field === 'loose_lines') {
+      const which = req.body.field;
+      const text = shipperLinesClean(req.body.value);
+      if (text && Number.isNaN(shipperLinesCount(text))) return res.status(400).json({ error: `Carton Shipper "${text}" can't be read - write it like 1200x4 (several: 1200x4 + 1000x2).` });
+      const frozen = freezeLegacyShippers(list, job);
+      const prev = { ...frozen[ix] };
+      const next = { ...prev };
+      if (text) next[which] = text; else delete next[which];
+      // An older delivery with only a count: that count is its Carton Shipper until lines are written.
+      const mainCount = next.shipper_lines ? shipperLinesCount(next.shipper_lines)
+        : (which === 'loose_lines' && deliveryHasOwnShipper(prev) && prev.cartons_packets != null && !prev.loose_lines ? Number(prev.cartons_packets) || 0 : 0);
+      const total = mainCount + (next.loose_lines ? shipperLinesCount(next.loose_lines) : 0);
+      next.cartons_packets = (next.shipper_lines || next.loose_lines || mainCount) ? total : null;
+      frozen[ix] = next;
+      const upd = await sql`UPDATE jobs SET deliveries = ${JSON.stringify(frozen)} WHERE id = ${id} RETURNING *`;
+      await logAudit(sql, req, {
+        action: 'job.delivery.edit', entityType: 'job', entityId: id,
+        summary: `${revId ? 'Reversed - ' : ''}Job E-${id} delivery #${ix + 1}: ${which === 'loose_lines' ? 'Loose Carton Shipper' : 'Carton Shipper'} "${prev[which] ?? ''}" -> "${text}" (${next.cartons_packets ?? 0} cartons)`,
+        metadata: { reverses_audit_id: revId || undefined, index: ix, field: which, before: prev[which] ?? null, after: text || null, cartons_packets: next.cartons_packets },
       });
       return res.json(upd[0]);
     }
