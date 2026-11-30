@@ -17568,6 +17568,9 @@ function invBatchNo(n, at) {
   const d = localDateISO(at ? new Date(at) : new Date());
   return String(n).padStart(2, '0') + '-' + d.slice(5, 7) + '-' + d.slice(2, 4);
 }
+// A batch with no Stock In of its own (an item's stock from before batches were kept) is dated the day batches began -
+// its number never moves with the month (owner, 2026-11-30; it was worked out from today).
+const BATCH_ERA_START = '2026-11-03T12:00:00';
 function invBatchShown(b, at) { return (b && (b.label || b.batch_label)) || invBatchNo(b.n != null ? b.n : b.batch, at || b.first_at || b.created_at); }
 function invQtyHtml(sheets, it) {
   const ps = packetSize(it.paper_type || ''), u = packetUnitLabel(it.paper_type || '').toLowerCase();
@@ -17629,7 +17632,7 @@ async function openInvSticker(itemId, n, tx) {
   // The whole Stock In on one pallet; split it into the real pallets with "+ Another quantity".
   const rows = [{ q: total > 0 ? String(total) : '', n: '1' }];
   const date = b.first_at ? localDateISO(new Date(b.first_at)) : localDateISO();
-  Object.assign(_ist, { itemId, n, txId: b.tx_id || 0, label: b.batch_label || '', po: b.po_no || '', inv: b.invoice_no || '', ref: total, units, rows, autoBatch: manual ? '' : invBatchNo(n, b.first_at) });
+  Object.assign(_ist, { itemId, n, txId: b.tx_id || 0, label: b.batch_label || '', po: b.po_no || '', inv: b.invoice_no || '', ref: total, units, rows, autoBatch: manual ? '' : invBatchNo(n, b.first_at || BATCH_ERA_START) });
   const desc = it ? `${it.paper_type || ''}${it.size ? ' ' + it.size : ''}${it.gsm ? ' ' + it.gsm + ' gsm' : ''}`.trim() : '';
   openModal(`<div class="modal" style="max-width:900px;" onclick="event.stopPropagation()">
     <h2>Print Sticker</h2>
@@ -17984,7 +17987,7 @@ function txBatchHtml(t) {
   if (typeof alloc === 'string') { try { alloc = JSON.parse(alloc); } catch (e) { alloc = null; } }
   if (Array.isArray(alloc) && alloc.length) {
     const u = packetUnitLabel(t.paper_type || t.item_paper_type || '').toLowerCase();
-    return alloc.map(a => `<div style="white-space:nowrap;font-weight:700;line-height:1.2;">${esc(a.label || invBatchNo(a.n))}${alloc.length > 1 ? `<div style="font-weight:500;color:var(--text2);font-size:10.5px;margin-bottom:2px;">${invPkts(+a.sheets || 0, t.paper_type || t.item_paper_type)} ${u}</div>` : ''}</div>`).join('');
+    return alloc.map(a => `<div style="white-space:nowrap;font-weight:700;line-height:1.2;">${esc(a.label || invBatchNo(a.n, BATCH_ERA_START))}${alloc.length > 1 ? `<div style="font-weight:500;color:var(--text2);font-size:10.5px;margin-bottom:2px;">${invPkts(+a.sheets || 0, t.paper_type || t.item_paper_type)} ${u}</div>` : ''}</div>`).join('');
   }
   if (t && t.batch) return `<div style="white-space:nowrap;font-weight:700;">${esc(invBatchShown(t))}</div>`;
   return '<span style="color:var(--text3)">&mdash;</span>';
@@ -28850,7 +28853,7 @@ function crBatchInfo(itemId, n) { return _costBatchList.find(b => Number(b.item_
 function crBatchName(itemId, n) {
   if (invIsOffcutItem(itemId)) return 'offcut';
   const b = crBatchInfo(itemId, n);
-  return `${ordinalNum(n)} batch${b ? ' (' + (b.batch_label || invBatchNo(n, b.at || undefined)) + ')' : ''}`;
+  return `${ordinalNum(n)} batch${b ? ' (' + (b.batch_label || invBatchNo(n, b.at || BATCH_ERA_START)) + ')' : ''}`;
 }
 function ordinalNum(n) { const v = n % 100, sx = ['th', 'st', 'nd', 'rd']; return n + (sx[(v - 20) % 10] || sx[v] || sx[0]); }
 // kg per packet / ream of one paper item.
@@ -30233,7 +30236,7 @@ function smBatchValues(t) {
   if (t && t.item_id && invIsOffcutItem(t.item_id)) return ['(no batch)'];
   let alloc = t && t.batch_alloc;
   if (typeof alloc === 'string') { try { alloc = JSON.parse(alloc); } catch (e) { alloc = null; } }
-  if (Array.isArray(alloc) && alloc.length) return [...new Set(alloc.map(a => String(a.label || invBatchNo(a.n))))];
+  if (Array.isArray(alloc) && alloc.length) return [...new Set(alloc.map(a => String(a.label || invBatchNo(a.n, BATCH_ERA_START))))];
   if (t && t.batch) return [String(invBatchShown(t))];
   return ['(no batch)'];
 }

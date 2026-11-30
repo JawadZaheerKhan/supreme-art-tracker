@@ -6494,6 +6494,10 @@ function batchNoOf(n, at) {
   const d = businessDateISO(at ? new Date(at) : new Date());
   return String(n).padStart(2, '0') + '-' + d.slice(5, 7) + '-' + d.slice(2, 4);
 }
+// A batch with no Stock In of its own - the stock an item held before batches were kept (1st batch) - is dated the
+// day batches began, so its number never moves (owner, 2026-11-30: it was worked out from TODAY - 01-11-26 would
+// have turned 01-12-26 on 1 December, then 01-01-27 ...). 131 of 145 papers had one.
+const BATCH_ERA_START = '2026-11-03T12:00:00+05:00';
 // Ledger rows show each batch's number as it is now (its first Stock In's date, or the number typed on
 // its sticker), so rows saved with the old NN-YYYY read the same as the Batches window.
 async function relabelBatches(sql, txs) {
@@ -6507,7 +6511,7 @@ async function relabelBatches(sql, txs) {
        AND NOT EXISTS (SELECT 1 FROM inventory_transactions r WHERE r.reverses_tx_id = inventory_transactions.id)
      ORDER BY item_id, batch, created_at, id`;
   const lab = new Map(firsts.map(f => [f.item_id + ':' + f.batch, f.batch_label || batchNoOf(f.batch, f.created_at)]));
-  const labelOf = (itemId, n) => lab.get(itemId + ':' + n) || batchNoOf(n);
+  const labelOf = (itemId, n) => lab.get(itemId + ':' + n) || batchNoOf(n, BATCH_ERA_START);
   for (const t of txs) {
     if (t.batch != null && t.item_id) t.label = labelOf(t.item_id, t.batch);
     let a = t.batch_alloc;
@@ -6577,7 +6581,7 @@ function batchesFromRows(currentBalance, rows) {
     rest -= b.left;
   }
   list[0].left = Math.max(0, rest);
-  for (const b of list) b.label = b.batch_label || batchNoOf(b.n, b.first_at);
+  for (const b of list) b.label = b.batch_label || batchNoOf(b.n, b.first_at || BATCH_ERA_START);
   return list;
 }
 // Which batch(es) a movement goes to, before it is written. In: the batch picked
@@ -6653,7 +6657,7 @@ async function batchPlan(sql, itemId, change, reason, batch, reversesTxId, occur
   }
   if (need > 0) {
     const first = alloc.find(a => a.n === 1);
-    if (first) first.sheets += need; else alloc.unshift({ n: 1, sheets: need, label: list[0] ? list[0].label : batchNoOf(1) });
+    if (first) first.sheets += need; else alloc.unshift({ n: 1, sheets: need, label: list[0] ? list[0].label : batchNoOf(1, BATCH_ERA_START) });
   }
   return { batch: null, alloc: alloc.length ? alloc : null };
 }
