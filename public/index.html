@@ -18425,10 +18425,6 @@ function openInventoryReport() {
     </div>
     <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end;">
       <div>
-        <div class="dash-flbl">&nbsp;</div>
-        <button type="button" class="btn" id="ir-offcut-btn" onclick="toggleIROffcutInStock()" title="Only offcut paper that has stock - click again for everything" style="${irOffcutBtnStyle()}">&#9986; Offcut</button>
-      </div>
-      <div>
         <div class="dash-flbl">Stock level</div>
         <select class="filter" id="ir-stock-level" onchange="setIRStockLevel(this.value)">
           <option value=""${!invReportState.stockLevel?' selected':''}>All</option>
@@ -18811,11 +18807,11 @@ function irGsmColors(rows) {
   gsms.forEach((g, k) => gsmColor.set(g, IR_GSM_COLORS[k % IR_GSM_COLORS.length]));
   return gsmColor;
 }
-function renderInventoryReport() {
+function renderInventoryReport(targetId) {
   const rows = irBatchFilter(buildInventoryReportRows());
   invReportState._rows = rows;   // what a row click resolves against (see irOpenItem)
   const { groupBy } = invReportState;
-  const el = document.getElementById('ir-content');
+  const el = document.getElementById(targetId || 'ir-content');   // the Offcut report's Offcut in Stock draws it in its own place
   if (!el) return;
   if (!rows.length) {
     el.innerHTML = `<div class="empty" style="padding:40px;text-align:center;color:var(--text2);">No inventory items match this filter.${(invReportState.batchPick || []).length ? ' <button class="btn btn-sm" onclick="invReportState.batchPick = []; renderInventoryReport();">Clear the batch filter</button>' : ''}</div>`;
@@ -31912,8 +31908,9 @@ function openOffcutConsumptionPane() {
   pane.innerHTML = `
     <div id="oc-return-bar" style="display:none;"></div>
     <div id="oc-dir" class="oc-dir">
-      <button type="button" data-dir="out" class="${state.dir !== 'in' ? 'is-on' : ''}" onclick="setOffcutDir('out')">&#8593; Stock Out</button>
+      <button type="button" data-dir="out" class="${state.dir !== 'in' && state.dir !== 'stock' ? 'is-on' : ''}" onclick="setOffcutDir('out')">&#8593; Stock Out</button>
       <button type="button" data-dir="in" class="${state.dir === 'in' ? 'is-on' : ''}" onclick="setOffcutDir('in')">&#8595; Stock In</button>
+      <button type="button" data-dir="stock" class="${state.dir === 'stock' ? 'is-on' : ''}" onclick="setOffcutDir('stock')" title="The offcut paper in stock now">&#9986; Offcut in Stock</button>
     </div>
     <div style="margin-bottom:14px;display:flex;flex-direction:column;gap:10px;">
     <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end;">
@@ -31973,6 +31970,7 @@ async function loadOffcutConsumption() {
   const s = offcutConsumptionState;
   const {from,to} = periodToDateRange(s.period, s.from, s.to);
   const dirIn = s.dir === 'in';
+  if (s.dir === 'stock') { renderOffcutConsumption(); return; }   // Offcut in Stock: the live balance, nothing to fetch
   const qs = new URLSearchParams(dirIn ? { direction: 'in', include_offcut_in: '1' } : { direction: 'out', include_offcut_auto: '1' });
   if (from) qs.set('from', from); if (to) qs.set('to', to);
   try {
@@ -32055,7 +32053,22 @@ async function saveOcTxDate(ids, value) {
   } catch (e) { notify('Error: ' + e.message); }
   loadOffcutConsumption();
 }
+// Offcut in Stock (owner, 2026-11-30 - the Offcut button of the Current Balance Summary, moved here so Stock Out,
+// Stock In and what is in stock are in one place): the offcut paper with stock, as that button showed it - drawn
+// with the Current Balance Summary's own table, its filters left as they were. The Paper search and Paper Type apply.
+function withOffcutStockState(fn) {
+  const s = invReportState, keep = {};
+  const set = { offcutMode: 'offcut', offcutInStock: true, stockLevel: '', search: offcutConsumptionState.paperQ || '', paperType: offcutConsumptionState.paperType || '', _laterByItem: null, batchPick: [], groupBy: 'ignore' };
+  for (const k of Object.keys(set)) { keep[k] = s[k]; s[k] = set[k]; }
+  try { return fn(); } finally { for (const k of Object.keys(keep)) s[k] = keep[k]; }
+}
+function renderOffcutStockBalance() {
+  const sum = document.getElementById('oc-summary'); if (sum) sum.innerHTML = '';
+  const bulk = document.getElementById('oc-bulk-bar'); if (bulk) bulk.style.display = 'none';
+  withOffcutStockState(() => renderInventoryReport('oc-content'));
+}
 function renderOffcutConsumption() {
+  if (offcutConsumptionState.dir === 'stock') { renderOffcutStockBalance(); return; }
   const rows = offcutConsumptionRows();
   const isIn = offcutConsumptionState.dir === 'in';
   const canDate = isSuperAdmin() || hasPerm(isIn ? 'inv_btn_stock_in' : 'inv_btn_stock_out');
@@ -32200,6 +32213,13 @@ async function deleteSelectedOffcutConsumption() {
 }
 async function exportOffcutConsumption() {
   try { await ensureXlsx(); } catch(e) { notify(e.message); return; }
+  if (offcutConsumptionState.dir === 'stock') {   // Offcut in Stock: the Current Balance Summary's Excel, as its Offcut button made it
+    const s = invReportState, keep = {};
+    const set = { offcutMode: 'offcut', offcutInStock: true, stockLevel: '', search: offcutConsumptionState.paperQ || '', paperType: offcutConsumptionState.paperType || '', _laterByItem: null, batchPick: [], groupBy: 'ignore' };
+    for (const k of Object.keys(set)) { keep[k] = s[k]; s[k] = set[k]; }
+    try { await exportInventoryReport(); } finally { for (const k of Object.keys(keep)) s[k] = keep[k]; }
+    return;
+  }
   const rows=offcutConsumptionRows(); if(!rows.length){notify('Nothing to export.');return;}
   const isIn = offcutConsumptionState.dir === 'in';
   const header=['When','E-Job No.','Reason','Paper Type','Size','GSM','Brand',isIn?'Added Sheets':'Issued Sheets',isIn?'Added Packets/Reams':'Issued Packets/Reams',isIn?'Entered By':'Issued By'];
@@ -32226,6 +32246,7 @@ function offcutConsumptionDateText() {
   return `Date: ${fmtDMY(from) || '(any)'} to ${fmtDMY(to) || '(any)'}`;
 }
 function printOffcutConsumption() {
+  if (offcutConsumptionState.dir === 'stock') { withOffcutStockState(() => printInventoryReport()); return; }
   const isIn = offcutConsumptionState.dir === 'in';
   const rows=offcutConsumptionRows(); const td='style="border:1px solid #000;padding:4px;"';
   const body=rows.map(t=>`<tr><td ${td}>${esc(fmtDMYT12(t.created_at))}</td><td ${td}>${esc(offcutRowJobText(t))}</td><td ${td}>${esc(offcutRowReason(t))}</td><td ${td}>${esc(t.paper_type||'')}</td><td ${td}>${esc(t.item_size||'')}</td><td ${td}>${esc(t.item_gsm||'')}</td><td ${td}>${esc(t.item_brand||'')}</td><td ${td}>${Math.abs(t.change).toLocaleString()} sheets</td></tr>`).join('');
