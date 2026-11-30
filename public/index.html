@@ -13544,7 +13544,7 @@ function ssJumpBalance(ri, bi) {
   Object.assign(s, { period: 'custom', from, to,
     paperType: row.item.paper_type || '',
     search: [row.item.size, row.item.gsm].filter(v => v || v === 0).join(' '),
-    offcutMode: '', stockLevel: '' });
+    offcutMode: 'fresh', stockLevel: '' });
   setReportsTab('inventory-report');      // openInventoryReport rebuilds + rewinds balances
   renderSsReturnBars();
   window.scrollTo(0, 0);
@@ -18365,9 +18365,10 @@ function buildSummaryBuckets(from, to, granularity) {
 //   both     — one row per (brand, supplier) combination — both columns visible
 //   ignore   — collapse to paper/size/gsm/fresh-offcut only, NO brand/supplier columns
 // (Legacy value 'consolidated' auto-migrates to 'ignore' at read time.)
-// offcutMode: '' = fresh + offcut, 'fresh' = fresh only, 'offcut' = offcut only (owner, 2026-10-13).
+// offcutMode: 'fresh' = fresh only - the Current Balance Summary has no offcut paper (owner, 2026-11-30); 'offcut' = offcut
+// only, used by the Offcut report's Offcut in Stock (withOffcutStockState).
 // offcutInStock: the Offcut button - offcut items with stock only (owner, 2026-10-21).
-let invReportState = { batches: null, batchPick: [], period: 'all', groupBy: 'ignore', paperType: '', search: '', offcutMode: '', offcutInStock: false, from: '', to: '', stockLevel: '', lowPeriod: 30, consumption: {}, pendingImports: [] };
+let invReportState = { batches: null, batchPick: [], period: 'all', groupBy: 'ignore', paperType: '', search: '', offcutMode: 'fresh', offcutInStock: false, from: '', to: '', stockLevel: '', lowPeriod: 30, consumption: {}, pendingImports: [] };
 // This report gets its own period picker instead of the shared
 // reportPeriodOptions list. A stock position is only ever "now" or "as at a
 // past date": Today / This Week / This Month described a movement window,
@@ -18410,12 +18411,6 @@ function openInventoryReport() {
           <option value="supplier"${invReportState.groupBy==='supplier'?' selected':''}>By supplier</option>
           <option value="both"${invReportState.groupBy==='both'?' selected':''}>By both</option>
           <option value="ignore"${(invReportState.groupBy==='ignore'||invReportState.groupBy==='consolidated')?' selected':''}>Ignore both</option>
-        </select>
-      </div>
-      <div>
-        <div class="dash-flbl">Fresh / Offcut</div>
-        <select class="filter" id="ir-offcut-mode" onchange="setIROffcutMode(this.value)">
-          ${IR_OFFCUT_MODES.map(([k, l]) => `<option value="${k}"${(invReportState.offcutMode || '') === k ? ' selected' : ''}>${l}</option>`).join('')}
         </select>
       </div>
       <div style="margin-left:auto;display:flex;gap:8px;">
@@ -18672,7 +18667,7 @@ function buildInventoryReportRows() {
   // range (see refreshIRAsOfBalances).
   const balanceOf = (i) => (i.current_balance || 0) - (_laterByItem ? (_laterByItem.get(i.id) || 0) : 0);
   let items = paperType ? inventory.filter(i => i.paper_type === paperType) : inventory.slice();
-  if (offcutMode === 'fresh')  items = items.filter(i => !i.is_offcut);
+  if (offcutMode !== 'offcut') items = items.filter(i => !i.is_offcut);   // fresh only (owner, 2026-11-30)
   if (offcutMode === 'offcut') items = items.filter(i => !!i.is_offcut);
   // Free-text search — narrows to a single item (or handful) so the user
   // can pull up and print just one paper's record instead of the whole
@@ -18861,7 +18856,7 @@ function renderInventoryReport(targetId) {
         ? `<td style="padding:6px 8px;text-align:right;" title="Pending import — not yet received. Click to open it on the Imports page."><span onclick="event.stopPropagation(); irOpenImports(${i})" style="cursor:pointer;">${importPill(r.importPkts)}</span></td>`
         : `<td style="padding:6px 8px;text-align:right;" title="Pending import — not yet received">${importPill(r.importPkts)}</td>`)
     : `<td style="padding:6px 8px;text-align:right;color:var(--text3);">—</td>`;
-  const totalSpan = (offcutOnly ? 3 : 4) + (showBrand ? 1 : 0) + (showSupplier ? 1 : 0);
+  const totalSpan = 3 + (showBrand ? 1 : 0) + (showSupplier ? 1 : 0);   // no Fresh / Offcut column (owner, 2026-11-30)
   const canJump = tabAllowed('inventory');
   el.innerHTML = `
     <div style="font-size:12px;color:var(--text2);margin-bottom:6px;">
@@ -18875,7 +18870,7 @@ function renderInventoryReport(targetId) {
           <th style="text-align:left;padding:8px;color:var(--text);font-weight:700;">Paper Type</th>
           <th style="text-align:left;padding:8px;color:var(--text);font-weight:700;">Size</th>
           <th style="text-align:right;padding:8px;color:var(--text);font-weight:700;">GSM</th>
-          ${offcutOnly ? '' : '<th style="text-align:left;padding:8px;color:var(--text);font-weight:700;">Fresh / Offcut</th>'}
+
           ${brandHead}${supplierHead}
           ${noIW || showBrand ? '' : '<th style="text-align:left;padding:8px;color:var(--text);font-weight:700;">Brand</th>'}
           <th style="text-align:right;padding:8px;color:var(--text);font-weight:700;">Packets / Reams</th>
@@ -18902,7 +18897,6 @@ function renderInventoryReport(targetId) {
             <td style="padding:6px 8px;">${esc(r.paperType)}</td>
             <td style="padding:6px 8px;">${esc(r.size) || '—'}</td>
             <td style="padding:6px 8px;text-align:right;">${esc(r.gsm) || '—'}</td>
-            ${offcutOnly ? '' : `<td style="padding:6px 8px;">${r.isOffcut ? '<span style="color:#155e75;font-weight:600;">Offcut</span>' : 'Fresh'}</td>`}
             ${brandCell(r)}${supplierCell(r)}
             ${noIW || showBrand ? '' : `<td style="padding:6px 8px;">${irBrandCellHtml(r)}</td>`}
             <td style="padding:6px 8px;text-align:right;font-weight:600;">${fmtPkts(r.packets, {keepZero:true})}</td>
@@ -18943,7 +18937,7 @@ async function exportInventoryReport() {
   const showConsumed = invReportState.stockLevel === 'low' || invReportState.stockLevel === 'lowAll';
   // Build header matching the on-screen columns. Both / neither / one —
   // whatever the grouping surfaces on screen goes into the export too.
-  const header = ['Paper Type', 'Size', 'GSM', 'Fresh / Offcut'];
+  const header = ['Paper Type', 'Size', 'GSM'];   // no Fresh / Offcut column (owner, 2026-11-30)
   if (showBrand)    header.push('Brand');
   if (showSupplier) header.push('Supplier');
   // Offcut button on: no Items / Weight (owner, 2026-10-21).
@@ -18956,7 +18950,7 @@ async function exportInventoryReport() {
   if (showBatchesX) header.push('Batches');
   const aoa = reportExcelAoa(header);
   for (const r of rows) {
-    const row = [r.paperType, r.size, r.gsm, r.isOffcut ? 'Offcut' : 'Fresh'];
+    const row = [r.paperType, r.size, r.gsm];
     if (showBrand)    row.push(r.brand    || '');
     if (showSupplier) row.push(r.supplier || '');
     if (noIW) row.push(+(r.packets.toFixed(2)), r.sheets);
@@ -19192,7 +19186,6 @@ function printInventoryReport(challanNo) {
       <td ${tdL}>${esc(r.paperType)}</td>
       <td ${tdL}>${esc(r.size || '—')}</td>
       <td ${tdL}>${esc(r.gsm || '—')}</td>
-      ${offcutOnly ? '' : `<td ${tdL}>${r.isOffcut ? '<span style="color:#155e75;font-weight:bold;">Offcut</span>' : 'Fresh'}</td>`}
       ${brandTd}${supplierTd}
       ${invReportState.offcutInStock ? '' : `<td ${tdR}>${r.itemCount}</td>`}
       <td ${tdR}>${fmt(+r.packets.toFixed(2))}</td>
@@ -19218,7 +19211,6 @@ function printInventoryReport(challanNo) {
           <th ${tdL}>Paper Type</th>
           <th ${tdL}>Size</th>
           <th ${tdL}>GSM</th>
-          ${offcutOnly ? '' : `<th ${tdL}>Fresh / Offcut</th>`}
           ${showBrand    ? `<th ${tdL}>Brand</th>`    : ''}
           ${showSupplier ? `<th ${tdL}>Supplier</th>` : ''}
           ${invReportState.offcutInStock ? '' : `<th ${tdR}>Items</th>`}
