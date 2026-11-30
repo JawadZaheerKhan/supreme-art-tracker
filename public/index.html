@@ -76,8 +76,29 @@
   #ready-noti .rn-list::-webkit-scrollbar { width: 7px; }
   #ready-noti .rn-list::-webkit-scrollbar-track { background: #dcfce7; border-radius: 4px; }
   #ready-noti .rn-list::-webkit-scrollbar-thumb { background: #4ade80; border-radius: 4px; }
+  /* The right-side column (owner, 2026-11-30): Ready carton shippers on top, the Ready notices under it. */
+  #right-notis { display: contents; }
+  #ship-noti { max-width: 1100px; margin: 6px auto 0; padding: 0 16px; box-sizing: border-box; display: flex; justify-content: flex-end; }
+  .sn-box { width: 260px; background: #eff6ff; border: 1px solid #93c5fd; border-left: 4px solid #1d4ed8; border-radius: 8px; box-shadow: 0 2px 8px rgba(29,78,216,.12); color: #1e3a8a; overflow: hidden; }
+  .sn-head { display: flex; align-items: center; gap: 6px; width: 100%; background: none; border: 0; padding: 6px 9px; font-family: inherit; color: inherit; cursor: pointer; text-align: left; }
+  .sn-head:hover { background: #dbeafe; }
+  .sn-title { flex: 1; font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sn-total { font-size: 13px; font-weight: 800; }
+  .sn-caret { font-size: 10px; transition: transform .2s ease; }
+  .sn-box.is-open .sn-caret { transform: rotate(180deg); }
+  .sn-list { max-height: 0; overflow-y: auto; transition: max-height .25s ease; scrollbar-width: thin; scrollbar-color: #93c5fd #dbeafe; }
+  .sn-box.is-open .sn-list { max-height: min(60vh, 420px); border-top: 1px solid #bfdbfe; }
+  .sn-row { display: flex; justify-content: space-between; gap: 8px; padding: 5px 9px; font-size: 12px; border-bottom: 1px solid #dbeafe; }
+  .sn-row:last-child { border-bottom: 0; }
+  .sn-row b { font-weight: 800; white-space: nowrap; }
+  .sn-row span { min-width: 0; overflow-wrap: anywhere; }
+  body:not([data-mode="jobs"]) #ship-noti, body.role-operator #ship-noti, body.role-client #ship-noti { display: none !important; }
   @media (min-width: 1440px) {
-    #ready-noti { position: fixed; top: 122px; right: 16px; z-index: 39; width: min(240px, calc((100vw - 1100px) / 2 - 26px)); margin: 0; padding: 6px; max-height: calc(100vh - 140px); background: #f0fdf4; border: 1px solid #86efac; border-radius: 10px; box-shadow: 0 4px 14px rgba(22,101,52,.12); }
+    #right-notis { display: flex; flex-direction: column; gap: 8px; position: fixed; top: 122px; right: 16px; z-index: 39; width: min(240px, calc((100vw - 1100px) / 2 - 26px)); max-height: calc(100vh - 140px); pointer-events: none; }
+    #right-notis > * { pointer-events: auto; }
+    #ship-noti { margin: 0; padding: 0; max-width: none; flex: 0 0 auto; }
+    .sn-box { width: 100%; }
+    #ready-noti { margin: 0; padding: 6px; min-height: 0; flex: 0 1 auto; max-width: none; background: #f0fdf4; border: 1px solid #86efac; border-radius: 10px; box-shadow: 0 4px 14px rgba(22,101,52,.12); }
     #ready-noti .rn-list { flex-direction: column; flex-wrap: nowrap; justify-content: flex-start; max-height: none; flex: 1 1 auto; min-height: 0; padding-right: 3px; }
   }
   body:not([data-mode="jobs"]) #ready-noti, body.role-operator #ready-noti, body.role-client #ready-noti { display: none !important; }
@@ -4078,7 +4099,11 @@ td.jc-details-cell > input[type="text"] { padding-right: 20px; }
      so it tracks midnight without a page reload. -->
 <div id="app-date" aria-hidden="true"></div>
 <!-- Ready notices (owner, 2026-11-18): jobs forwarded to Ready to Deliver, until the PM checks them. -->
-<div id="ready-noti" style="display:none;"></div>
+<div id="right-notis">
+  <!-- Ready carton shippers by company (owner, 2026-11-30): one row until clicked. -->
+  <div id="ship-noti" style="display:none;"></div>
+  <div id="ready-noti" style="display:none;"></div>
+</div>
 <div id="warn-noti" style="display:none;"></div>
 
 <div class="main" id="jobs-mode">
@@ -10821,6 +10846,44 @@ function renderReadyNoti() {
     + list.map(j => `<button type="button" class="rn-item" onclick="openEdit(${j.id})" title="Reached Ready to Deliver ${esc(fmtDMYT12(new Date(readyNotiAt(j))))} - open the job card"><b>E-${j.id}</b> ${esc(j.name || '')}<small>${esc(j.client || '')}</small></button>`).join('') + '</div>';
   const list2 = el.querySelector('.rn-list'); if (list2 && top) list2.scrollTop = top;
 }
+// Ready carton shippers by company (owner, 2026-11-30): the Carton Shippers (not unit cartons) still in Ready to
+// Deliver - packed (Carton Shipper + Loose) less those delivered - one row until clicked, then each company's.
+let shipNotiOpen = false;
+function readyShippersLeft(j) {
+  const packed = readyPacketsQtyTotal(j);
+  if (!(packed > 0)) return 0;
+  if (jobHasPerDeliveryShipper(j)) return Math.max(0, packed - jobShipperTotal(j));
+  const R = readyCartonsTotal(j), D = totalDeliveredCartons(j);   // older deliveries: their share of the Ready cartons
+  if (!(D > 0)) return packed;
+  return R > 0 ? Math.max(0, Math.round(packed * Math.max(0, R - D) / R)) : 0;
+}
+function renderShipNoti() {
+  const el = document.getElementById('ship-noti');
+  if (!el) return;
+  const by = new Map();
+  for (const j of (jobs || [])) {
+    if (!j || j.deleted_at || !inReadyTile(j)) continue;
+    const n = readyShippersLeft(j);
+    if (!(n > 0)) continue;
+    const co = companyNameOf(j.client) || j.client || 'No company';
+    by.set(co, (by.get(co) || 0) + n);
+  }
+  const list = [...by.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  if (!list.length) { el.style.display = 'none'; el.innerHTML = ''; return; }
+  const total = list.reduce((a, x) => a + x[1], 0);
+  el.style.display = '';
+  const keep = el.querySelector('.sn-list'), top = keep ? keep.scrollTop : 0;
+  el.innerHTML = `<div class="sn-box${shipNotiOpen ? ' is-open' : ''}">
+    <button type="button" class="sn-head" onclick="toggleShipNoti()" title="${shipNotiOpen ? 'Close' : 'Each company\'s ready carton shippers'}">
+      <span class="sn-title">&#128230; Ready Carton Shippers</span><span class="sn-total">${total.toLocaleString()}</span><span class="sn-caret">&#9660;</span></button>
+    <div class="sn-list">${list.map(([co, n]) => `<div class="sn-row"><span>${esc(co)}</span><b>${n.toLocaleString()}</b></div>`).join('')}</div></div>`;
+  const l2 = el.querySelector('.sn-list'); if (l2 && top) l2.scrollTop = top;
+}
+function toggleShipNoti() {
+  shipNotiOpen = !shipNotiOpen;
+  const box = document.querySelector('#ship-noti .sn-box');
+  if (box) { box.classList.toggle('is-open', shipNotiOpen); const h = box.querySelector('.sn-head'); if (h) h.title = shipNotiOpen ? 'Close' : 'Each company\'s ready carton shippers'; }
+}
 // Ready cartons not shipped yet: Ready to Delivery Qty minus what was delivered.
 function readyLeftCartons(j) { return Math.max(0, readyCartonsTotal(j) - totalDeliveredCartons(j)); }
 // The Ready to Deliver tile: jobs at Ready, and partly delivered jobs with Ready cartons still waiting.
@@ -10849,6 +10912,7 @@ function renderWarnNoti() {
 }
 function renderStats() {
   try { updateOffcutIssueBtn(); } catch (e) { /* the button is a shortcut - never break the figures */ }
+  try { renderShipNoti(); } catch (e) { /* a notice - never break the figures */ }
   try { renderReadyNoti(); } catch (e) { /* a notice - never break the figures */ }
   try { renderWarnNoti(); } catch (e) { /* a notice - never break the figures */ }
   const s = {
@@ -10877,7 +10941,6 @@ function renderStats() {
     `<div class="stat"><div class="stat-label">${label}</div><div class="stat-value ${valueCls}">${value}</div></div>`;
   // Daily Cartons (Printing started today) reuses the same number the
   // inventory dashboard computes — share dailyStats so we don't fetch twice.
-  const cartonsCell = dailyStats.loaded ? dailyStats.cartons.toLocaleString() : '—';
   // Partly delivered (owner, 2026-11-25): normal and MIL apart, with the cartons still to ship.
   const partialLeft = j => Math.max(0, (deliveryTargetCartons(j) || 0) - totalDeliveredCartons(j));
   const pd = jobs.filter(j => isPartialDelivery(j) && !isMilJobRow(j)), pdMil = jobs.filter(j => isPartialDelivery(j) && isMilJobRow(j));
@@ -10888,8 +10951,7 @@ function renderStats() {
     stat('Pending Stock', `${pick('pending', s.pending, 'Jobs waiting for their stock', s.pending > 0 ? '#b45309' : '#7a1f1f')}<div style="font-size:12px;font-weight:700;margin-top:3px;white-space:nowrap;color:var(--text2);">In Progress ${pick('active', s.active, 'Jobs in production', '#1d4ed8')}</div>`, s.pending>0?'stock-warn':''),
     stat('Partial Delivered', `${pick('partial', `${pd.length} · ${pd.reduce((a, j) => a + partialLeft(j), 0).toLocaleString()}`, 'Partly delivered jobs (cartons still to ship)', '#c2410c')}${pdMil.length ? `<div style="font-size:12px;font-weight:700;margin-top:3px;white-space:nowrap;">${pick('partial-mil', `MIL ${pdMil.length} · ${pdMil.reduce((a, j) => a + partialLeft(j), 0).toLocaleString()}`, 'Partly delivered MIL jobs', '#7c3aed')}</div>` : ''}`),
     stat('Ready to Deliver',        `${pick('ready', `${s.storage} · ${s.storageQty.toLocaleString()}`, 'Jobs ready to deliver (not MIL, not checked)')}${s.milStorage ? `<div style="font-size:12px;font-weight:700;margin-top:2px;white-space:nowrap;">${pick('ready-mil', `MIL ${s.milStorage} · ${s.milStorageQty.toLocaleString()}`, 'MIL jobs ready to deliver (not checked)', '#7c3aed')}</div>` : ''}<div><button type="button" class="pm-chk-toggle${filterPmChecked ? ' is-on' : ''}" onclick="togglePmCheckedFilter()" title="${filterPmChecked ? 'Showing only the jobs the PM checked - click to show all' : 'Jobs the PM checked (Ready / Partial Ready) - click to show only them'}">&#10003; Checked ${s.checked} · ${s.checkedQty.toLocaleString()}</button></div>`),
-    stat('Daily Printed UC Qty',  cartonsCell),
-  ].join('');
+  ].join('');   // no Daily Printed UC Qty card (owner, 2026-11-30)
 }
 
 function renderTabs() {
