@@ -2637,6 +2637,17 @@ function canProcessStation(user) { return userHasRole(user, 'super_admin') || ro
 function canOperatorEntryFromJobCard(user) {
   return userHasRole(user, 'super_admin') || roleHasPermission(user, 'job_btn_operator_entry');
 }
+// The green dot for a QC / QA PIN signed in at the Station tablet (owner, 2026-11-30): its own column in the Access
+// Register decides - the tablet's login need not hold the row. The PIN's operators row, or null.
+async function jobCardEntryPin(sql, rawPin) {
+  const pin = String(rawPin || '').trim();
+  if (!validPin(pin)) return null;
+  const [op] = await sql`SELECT id, name, kind FROM operators WHERE pin = ${pin} AND active LIMIT 1`;
+  if (!op || !OPERATOR_KIND_ROLE[op.kind]) return null;
+  await ensureRolePermsFresh();
+  const perms = operatorKindPerms(op.kind) || {};
+  return perms.job_btn_operator_entry === 'yes' ? op : null;
+}
 // Which machine a job-card entry acts as: by name when the particulars row
 // names one, else by preferred role (coatings vs embellish share stage 2),
 // else the first active machine covering the stage.
@@ -3984,7 +3995,7 @@ app.post('/api/station/job-card-context', requireAuth, async (req, res) => {
   try {
     await dbReady;
     const sql = getDb();
-    if (!canOperatorEntryFromJobCard(req.user)) {
+    if (!canOperatorEntryFromJobCard(req.user) && !(await jobCardEntryPin(sql, req.body.qa_pin))) {
       return res.status(403).json({ error: 'Not allowed — Operator Entry access required' });
     }
     const op = await resolveJobCardMachine(sql, req.body);
@@ -16665,14 +16676,16 @@ app.post('/api/jobs/:id/station-update', requireStationUser, async (req, res) =>
     // Job-card entries (the green/yellow dot) pass on their own permission
     // instead — a finance user may hold the dot without station_write.
     const viaJobCard = req.body.via_job_card === true;
-    if (viaJobCard && !canOperatorEntryFromJobCard(req.user)) {
+    await dbReady;
+    const sql = getDb();
+    // ...or a QC / QA PIN whose column allows the dot (owner, 2026-11-30).
+    const viaPinOp = viaJobCard && !canOperatorEntryFromJobCard(req.user) ? await jobCardEntryPin(sql, req.body.qa_pin) : null;
+    if (viaJobCard && !canOperatorEntryFromJobCard(req.user) && !viaPinOp) {
       return res.status(403).json({ error: 'Not allowed — Operator Entry access required' });
     }
     if (!viaJobCard && !canProcessStation(req.user)) {
       return res.status(403).json({ error: 'View-only: your role cannot process jobs at the station.' });
     }
-    await dbReady;
-    const sql = getDb();
     const id = parseInt(req.params.id, 10);
     const pin = String(req.body.pin || '').trim();
     const particularsPatch = req.body.particulars_patch && typeof req.body.particulars_patch === 'object'
@@ -16711,7 +16724,7 @@ app.post('/api/jobs/:id/station-update', requireStationUser, async (req, res) =>
     let personIsCustom = false;
     if (viaJobCard) {
       // Attributed to the signed-in app user, not one of the machine's people.
-      person = { name: reqPersonName || req.user.name || req.user.email || 'App user' };
+      person = { name: reqPersonName || (viaPinOp && viaPinOp.name) || req.user.name || req.user.email || 'App user' };
     } else if (personsList.length === 1 && !reqPersonName) person = personsList[0];
     else if (reqPersonName) {
       person = personsList.find(p => p && p.name === reqPersonName) || null;

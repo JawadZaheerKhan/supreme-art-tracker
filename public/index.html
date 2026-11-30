@@ -43821,6 +43821,10 @@ function enterStation() {
 let stationJobCardReturn = null;
 async function openStationEntryFromJob(jobId, key) {
   if (!hasPerm('job_btn_operator_entry')) return;
+  // A QC / QA PIN signed in at the tablet (owner, 2026-11-30): its own column allowed the dot (its access is the one
+  // swapped in) - the server checks that PIN, and the QC / QA stays signed in when the entry is done.
+  const kindOp = (stationOperator && _stationSavedPerms && stationOperator.pin && !stationOperator.viaJobCard) ? stationOperator : null;
+  const kindBack = kindOp ? { op: kindOp, person: stationPerson } : null;
   const stageName = PARTICULARS_STAGE_MAP[key];
   const stageIdx = STAGES.indexOf(stageName);
   if (stageIdx < 0) return;
@@ -43834,13 +43838,13 @@ async function openStationEntryFromJob(jobId, key) {
   showSaving(true);
   try {
     const machine = await api('POST', '/api/station/job-card-context',
-      { stage_index: stageIdx, machine_name: machineName, prefer_role: preferRole });
+      { stage_index: stageIdx, machine_name: machineName, prefer_role: preferRole, ...(kindOp ? { qa_pin: kindOp.pin } : {}) });
     const stages = (machine.stage_indices && machine.stage_indices.length) ? machine.stage_indices : [machine.stage_index];
     closeModal();
     setMode('station');                     // enterStation() wipes to the PIN pad first
-    stationOperator = { ...machine, pin: null, viaJobCard: true, stage_indices: stages, machine: machine.name, stage_index: stageIdx };
-    stationPerson = { name: (currentUser && (currentUser.name || currentUser.email)) || 'App user' };
-    stationJobCardReturn = { jobId };
+    stationOperator = { ...machine, pin: null, viaJobCard: true, stage_indices: stages, machine: machine.name, stage_index: stageIdx, qaPin: kindOp ? kindOp.pin : null };
+    stationPerson = kindBack ? { name: (kindBack.person && kindBack.person.name) || kindBack.op.name } : { name: (currentUser && (currentUser.name || currentUser.email)) || 'App user' };
+    stationJobCardReturn = { jobId, kindBack };
     document.body.classList.add('station-jobcard-entry');
     stationOpenJob(jobId);
   } catch (e) {
@@ -43852,6 +43856,13 @@ function stationReturnToJobCard() {
   const back = stationJobCardReturn;
   stationLogout(true);                      // clears the entry session + body class
   if (!back) return;
+  // The QC / QA who tapped the dot is signed in again, with their access (owner, 2026-11-30).
+  if (back.kindBack) {
+    stationOperator = back.kindBack.op; stationPerson = back.kindBack.person;
+    stationView = stationOpsHome();
+    stationApplyKindPerms(back.kindBack.op);
+    _stationLastActive = Date.now(); stationResetIdle();
+  }
   setMode('jobs');
   setTimeout(() => openEdit(back.jobId), 50);
 }
@@ -47379,7 +47390,7 @@ async function stationSubmit(advance, skipTo) {
     }
     stationRecBlobs = [];
     const stationBody = stationOperator.viaJobCard
-      ? { via_job_card: true, machine_name: stationOperator.machine, stage_index: stationOperator.stage_index, particulars_patch: patch, advance: false }
+      ? { via_job_card: true, machine_name: stationOperator.machine, stage_index: stationOperator.stage_index, particulars_patch: patch, advance: false, ...(stationOperator.qaPin ? { qa_pin: stationOperator.qaPin } : {}) }
       : { pin: stationOperator.pin, particulars_patch: patch, advance };
     if (stationPerson && stationPerson.name) stationBody.person_name = stationPerson.name;
     if (Object.keys(cartonTypesPatch).length) stationBody.carton_types_patch = cartonTypesPatch;
