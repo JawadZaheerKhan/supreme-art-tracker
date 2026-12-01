@@ -29192,10 +29192,33 @@ function openLcWarn(id) {
     <div style="font-size:14px;line-height:1.45;padding:8px 10px;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;">${esc(e.prev_warn.text)}</div>
     <div style="font-size:12px;color:var(--text2);margin-top:6px;">The sign goes away by itself once the operator enters the job.</div>
     <div class="modal-actions">
+      ${lcCanWarnIgnore() ? `<button class="btn" data-acc="rpt_line_clearance_warn_ignore" onclick="lcWarnIgnore(${e.id})" title="Take the sign off this entry - it does not come back">Ignore</button>` : ''}
       ${inApp ? `<button class="btn" onclick="closeModal(); openEdit(${jid})">Open job card</button>` : ''}
       <button class="btn btn-primary" onclick="closeModal()">OK</button>
     </div>
   </div>`);
+}
+// Ignore on the NO ENTRY sign (owner, 2026-12-01): its Access Register row - in the app the login's, at the Station
+// the PIN's (QA's column has it on Yes to start with).
+function lcCanWarnIgnore() {
+  if (typeof mode !== 'undefined' && mode === 'station') return !!(stationOperator && stationOperator.perms && stationOperator.perms.rpt_line_clearance_warn_ignore === 'yes');
+  return seeBtn('rpt_line_clearance_warn_ignore');
+}
+async function lcWarnIgnore(id) {
+  const e = (lcState.rows || []).find(r => r.id === id);
+  if (!e) return;
+  const ok = await confirmDialog({ title: 'Ignore this sign?', confirmText: 'Ignore',
+    message: `${lcJobNo(e.prev_job)} on ${e.machine}: the red NO ENTRY sign goes off this entry and does not come back.` });
+  if (!ok) return;
+  showSaving(true);
+  try {
+    if (lcAtStation()) await api('POST', `/api/station/line-clearance/${id}/warn-ignore`, lcStationWho());
+    else await api('POST', `/api/line-clearance/${id}/warn-ignore`, {});
+    closeModal();
+    notify('Sign ignored');
+    if (lcAtStation()) await stationLoadLcReport(); else await openLineClearanceReport();
+  } catch (err) { notify('Could not ignore: ' + err.message); }
+  showSaving(false);
 }
 function lcJobId(v) { const m = String(v || '').match(/\d+/); return m && !m[0].startsWith('4') ? +m[0] : 0; }
 // A job number with its company under it.
@@ -48261,6 +48284,7 @@ const ACC_REPORTS_TAB_ROWS = [
   { key: 'rpt_line_clearance',              type: 'tab' },
   { key: 'rpt_line_clearance_edit',         type: 'action' },
   { key: 'rpt_line_clearance_delete',       type: 'action' },
+  { key: 'rpt_line_clearance_warn_ignore',  type: 'action' },
   { key: 'qa_btn_waiting_ignore',           type: 'action' },
   { key: 'rpt_days_off',                    type: 'action' },
 ];

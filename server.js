@@ -470,7 +470,7 @@ function getDb() {
 // Bumped again for stock_groups.old_shipped (MIL Products report: shipped before the app, 2026-11-17).
 // Bumped again for stock_groups.remarks (MIL Products report Remarks column, 2026-11-17).
 // Bumped again for stock_groups.old_shipments (more than one old shipment per MIL product, 2026-11-17).
-const SCHEMA_VERSION = 'v2026-12-01-lc-start-date';   // + line_clearance.start_date   // was v2026-11-28-lc-start-time: + line_clearance.start_time   // was v2026-11-26-topups-in-packets   // Store / carton / plate-from-Store rows: Procurement only   // was v2026-11-24-cartons-in-store   // plate_btn_use / _stock_in -> Procurement   // was v2026-11-24-plates-from-store   // + plate_sizes_store_part_uq   // was v2026-11-24-store-procurement   // Store rows -> Procurement   // was v2026-11-24-plates-in-store   // + plate_sizes.store_part_id, plate_stock_tx.store_tx_ids   // + store_* Access Register rows (the Store's tables are made by store-routes.js)   // + plate_btn_add/_stock_in/_use/_pickup/_delete rows   // + plate_pickups   // + finance.products.plate_colors   // + plate_stock_tx.plate_names   // + plate_stock_tx.job_no   // + plate_sizes.brand/.supplier, plate_stock_tx.job_name/.damaged_by/.recorded_at   // + plate_sizes, plate_stock_tx, plates, plate_events tables (v2026-11-23-plates)   // + plate_sizes, plate_stock_tx, plates, plate_events tables, + inv_btn_plate_store row   // + finance.products table, + products_btn_new row   // + inv_btn_rename_paper row   // + inv_btn_edit_paper row   // + job_btn_low_issue_ignore row   // + qa_waiting_ignore table, + qa_btn_waiting_ignore row   // + jobs.pm_check, + rpt_pm_checked row, + jobs.warn_ignored, + job_btn_warning_ignore row   // + operators.machine_code, line_clearance.machine_code   // + line_clearance.qc_cleared, .waste, .prev_company, .new_company
+const SCHEMA_VERSION = 'v2026-12-01-lc-warn-ignore';   // + line_clearance.warn_ignored, + rpt_line_clearance_warn_ignore row   // was v2026-12-01-lc-start-date   // + line_clearance.start_date   // was v2026-11-28-lc-start-time: + line_clearance.start_time   // was v2026-11-26-topups-in-packets   // Store / carton / plate-from-Store rows: Procurement only   // was v2026-11-24-cartons-in-store   // plate_btn_use / _stock_in -> Procurement   // was v2026-11-24-plates-from-store   // + plate_sizes_store_part_uq   // was v2026-11-24-store-procurement   // Store rows -> Procurement   // was v2026-11-24-plates-in-store   // + plate_sizes.store_part_id, plate_stock_tx.store_tx_ids   // + store_* Access Register rows (the Store's tables are made by store-routes.js)   // + plate_btn_add/_stock_in/_use/_pickup/_delete rows   // + plate_pickups   // + finance.products.plate_colors   // + plate_stock_tx.plate_names   // + plate_stock_tx.job_no   // + plate_sizes.brand/.supplier, plate_stock_tx.job_name/.damaged_by/.recorded_at   // + plate_sizes, plate_stock_tx, plates, plate_events tables (v2026-11-23-plates)   // + plate_sizes, plate_stock_tx, plates, plate_events tables, + inv_btn_plate_store row   // + finance.products table, + products_btn_new row   // + inv_btn_rename_paper row   // + inv_btn_edit_paper row   // + job_btn_low_issue_ignore row   // + qa_waiting_ignore table, + qa_btn_waiting_ignore row   // + jobs.pm_check, + rpt_pm_checked row, + jobs.warn_ignored, + job_btn_warning_ignore row   // + operators.machine_code, line_clearance.machine_code   // + line_clearance.qc_cleared, .waste, .prev_company, .new_company
 
 // Extra papers on a job card beside the main one: the 2nd paper and the 3rd
 // paper (owner, 2026-10-21). Each lives in particulars[key] =
@@ -500,7 +500,7 @@ function extraPaperBySource(source) { return EXTRA_PAPERS.find(e => e.source ===
 // group (currently just inventory_reverse's '30-day').
 // Buttons that are only Edit or Hidden (owner, 2026-11-11): a View on a button only greyed it
 // out, so these rows have no View. The rest keep View, where seeing something means something.
-const ACTION_BUTTON_KEYS = ['job_btn_history_reverse', 'job_btn_link', 'job_btn_print', 'job_btn_block', 'job_btn_delete', 'job_btn_duplicate', 'job_btn_create_mil', 'job_btn_new_job', 'job_btn_stage_moves', 'job_btn_process_without_paper', 'job_btn_extra_packets', 'job_btn_over_issue', 'job_btn_over_issue_ignore', 'job_btn_paper_to_offcut', 'job_btn_record_delivery', 'job_btn_pm_check', 'job_btn_warning_ignore','job_btn_low_issue_ignore','qa_btn_waiting_ignore', 'job_btn_operator_entry', 'job_btn_delete_delivery', 'job_btn_adjust', 'inv_btn_stock_in', 'inv_btn_stock_out', 'inv_btn_offcut_issuance', 'inv_btn_edit', 'inv_btn_delete', 'inv_btn_add_offcut', 'inv_btn_add_paper', 'inv_btn_add_import', 'inv_btn_reverse', 'inv_btn_edit_paper', 'inv_btn_rename_paper', 'inv_btn_dismiss_pending', 'inv_btn_print_sticker', 'rpt_btn_delete_history', 'rpt_btn_delete_consumption', 'rpt_job_number_reuse', 'rpt_party_ledger_entry', 'rpt_chart_accounts_edit', 'products_btn_name', 'products_btn_new', 'user_btn_change_role', 'carton_btn_types', 'carton_btn_stock_in', 'carton_btn_issue', 'carton_btn_reverse', 'plate_btn_add', 'plate_btn_stock_in', 'plate_btn_use', 'plate_btn_pickup', 'plate_btn_delete', 'store_btn_edit', 'store_btn_stock_in', 'store_btn_stock_out', 'store_btn_reverse', 'station_btn_deliver', 'station_btn_mil_report', 'station_btn_lc_form', 'station_btn_waste_ready', 'store_btn_delete_history', 'store_btn_part_delete', 'store_btn_reconcile', 'store_btn_settings', 'store_btn_orders', 'dash_btn_ignore_warning', 'rpt_line_clearance_edit', 'rpt_line_clearance_delete', 'rpt_days_off'];
+const ACTION_BUTTON_KEYS = ['job_btn_history_reverse', 'job_btn_link', 'job_btn_print', 'job_btn_block', 'job_btn_delete', 'job_btn_duplicate', 'job_btn_create_mil', 'job_btn_new_job', 'job_btn_stage_moves', 'job_btn_process_without_paper', 'job_btn_extra_packets', 'job_btn_over_issue', 'job_btn_over_issue_ignore', 'job_btn_paper_to_offcut', 'job_btn_record_delivery', 'job_btn_pm_check', 'job_btn_warning_ignore','job_btn_low_issue_ignore','qa_btn_waiting_ignore', 'rpt_line_clearance_warn_ignore', 'job_btn_operator_entry', 'job_btn_delete_delivery', 'job_btn_adjust', 'inv_btn_stock_in', 'inv_btn_stock_out', 'inv_btn_offcut_issuance', 'inv_btn_edit', 'inv_btn_delete', 'inv_btn_add_offcut', 'inv_btn_add_paper', 'inv_btn_add_import', 'inv_btn_reverse', 'inv_btn_edit_paper', 'inv_btn_rename_paper', 'inv_btn_dismiss_pending', 'inv_btn_print_sticker', 'rpt_btn_delete_history', 'rpt_btn_delete_consumption', 'rpt_job_number_reuse', 'rpt_party_ledger_entry', 'rpt_chart_accounts_edit', 'products_btn_name', 'products_btn_new', 'user_btn_change_role', 'carton_btn_types', 'carton_btn_stock_in', 'carton_btn_issue', 'carton_btn_reverse', 'plate_btn_add', 'plate_btn_stock_in', 'plate_btn_use', 'plate_btn_pickup', 'plate_btn_delete', 'store_btn_edit', 'store_btn_stock_in', 'store_btn_stock_out', 'store_btn_reverse', 'station_btn_deliver', 'station_btn_mil_report', 'station_btn_lc_form', 'station_btn_waste_ready', 'store_btn_delete_history', 'store_btn_part_delete', 'store_btn_reconcile', 'store_btn_settings', 'store_btn_orders', 'dash_btn_ignore_warning', 'rpt_line_clearance_edit', 'rpt_line_clearance_delete', 'rpt_days_off'];
 const ROLE_PERMISSION_DEFAULTS = {
   job_write:            { label: 'Create, edit/save, move, duplicate, link/unlink, block/unblock a job, or manage a MIL group', levels: { admin: 'yes', production_manager: 'yes' } },
   job_print:            { label: 'Print a job card (display only — not independently server-enforced)', levels: { admin: 'yes', production_manager: 'yes', ceo: 'yes' } },
@@ -694,6 +694,8 @@ const ROLE_PERMISSION_DEFAULTS = {
   rpt_cost_report:                 { label: 'Cost Report — view every job\'s cost', levels: {} },
   rpt_line_clearance:              { label: 'Line Clearance — QA\'s line clearance log for every machine (previous job, new job, check points), with Print', levels: { admin: 'view', ceo: 'view', production_manager: 'view' } },
   rpt_line_clearance_edit:         { label: 'Line Clearance — green dot: open an entry and correct it', levels: { admin: 'yes' } },
+  // Owner, 2026-12-01: Ignore on the red NO ENTRY sign of a Previous Job - QA too (at the Station, with the QA PIN).
+  rpt_line_clearance_warn_ignore:  { label: 'Line Clearance — Ignore the red NO ENTRY sign on a Previous Job', levels: { admin: 'yes', operator_qa: 'yes' } },
   // QA station (owner, 2026-11-19): take a job off "Waiting for line clearance" without an entry. Needs a QA PIN too.
   qa_btn_waiting_ignore:           { label: 'Waiting for line clearance — Ignore a job (QA at the Station)', levels: { admin: 'yes', operator: 'yes' } },
   rpt_days_off:                    { label: 'Days off — set the days with no work time (holidays); Sundays are always off', levels: { admin: 'yes' } },
@@ -1640,6 +1642,8 @@ async function initDb() {
     // The New Job's own day when it started on a later day than the entry's Date (owner, 2026-12-01: a New Job filled in
     // next morning moved the whole entry - its Date and Completion Time - to that morning). NULL = the entry's Date.
     await sql`ALTER TABLE line_clearance ADD COLUMN IF NOT EXISTS start_date DATE`;
+    // The NO ENTRY sign ignored (owner, 2026-12-01): { by, at } - the sign stays off for that entry.
+    await sql`ALTER TABLE line_clearance ADD COLUMN IF NOT EXISTS warn_ignored JSONB`;
     // Waste QA counts for the previous job (owner, 2026-11-11); empty when not counted.
     await sql`ALTER TABLE line_clearance ADD COLUMN IF NOT EXISTS waste NUMERIC`;
     // The two jobs' companies as QA saved them (filled from the job card, or typed for a special job).
@@ -9760,7 +9764,7 @@ async function lineClearanceRows(sql, from, to) {
         }
       }
       r.jc_waste = total;
-      r.prev_warn = pj ? lcNoEntryWarn(r, pj, rolesOf(r.machine)) : null;
+      r.prev_warn = pj && !r.warn_ignored ? lcNoEntryWarn(r, pj, rolesOf(r.machine)) : null;   // Ignored: the sign stays off
     }
   return rows;
 }
@@ -9896,6 +9900,35 @@ app.post('/api/station/line-clearance/:id/edit', requireStationUser, async (req,
     const r = await lcUpdate(sql, req, parseInt(req.params.id, 10), req.body || {}, a.by);
     if (r.error) return res.status(r.status).json({ error: r.error });
     res.json(r.row);
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+// Ignore the red NO ENTRY sign on an entry's Previous Job (owner, 2026-12-01) - in the app, or QA at the Station.
+async function lcWarnIgnore(sql, req, id, by) {
+  const cur = (await sql`SELECT id, machine, prev_job, new_job FROM line_clearance WHERE id = ${id} AND deleted_at IS NULL`)[0];
+  if (!cur) return { status: 404, error: 'Entry not found' };
+  const mark = { by, at: new Date().toISOString() };
+  await sql`UPDATE line_clearance SET warn_ignored = ${JSON.stringify(mark)} WHERE id = ${id}`;
+  await logAudit(sql, req, { action: 'line_clearance.warn_ignore', entityType: 'line_clearance', entityId: id,
+    summary: `Line clearance NO ENTRY sign ignored by ${by}: ${cur.machine} - previous job ${cur.prev_job}` });
+  return { ok: true, warn_ignored: mark };
+}
+app.post('/api/line-clearance/:id/warn-ignore', requirePermission('rpt_line_clearance_warn_ignore'), async (req, res) => {
+  try {
+    await dbReady;
+    const r = await lcWarnIgnore(getDb(), req, parseInt(req.params.id, 10), req.user.email);
+    if (r.error) return res.status(r.status).json({ error: r.error });
+    res.json(r);
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+app.post('/api/station/line-clearance/:id/warn-ignore', requireStationUser, async (req, res) => {
+  try {
+    await dbReady;
+    const sql = getDb();
+    const a = await lcStationActor(sql, req.body, 'rpt_line_clearance_warn_ignore');
+    if (a.error) return res.status(a.status).json({ error: a.error });
+    const r = await lcWarnIgnore(sql, req, parseInt(req.params.id, 10), a.by);
+    if (r.error) return res.status(r.status).json({ error: r.error });
+    res.json(r);
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
 app.post('/api/station/line-clearance/:id/delete', requireStationUser, async (req, res) => {
