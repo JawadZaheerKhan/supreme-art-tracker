@@ -36794,6 +36794,8 @@ function plateAtStation() { return typeof mode !== 'undefined' && mode === 'stat
 function plateCan(key) { return plateAtStation() || isSuperAdmin() || hasPerm(key, 'yes'); }
 function plateCanDelete() { return isSuperAdmin() || hasPerm('plate_btn_delete', 'yes'); }
 function plateApi(method, path, body) {
+  // Signed out at the Station while a plate window was open: say so - the app's own route would only answer "Not allowed".
+  if (method !== 'GET' && typeof mode !== 'undefined' && mode === 'station' && !stationOperator) return Promise.reject(new Error('You were signed out at the Station - close this, enter your PIN again and redo it.'));
   if (!plateAtStation() || (method === 'GET' && path === '/api/plates/sizes')) return api(method, path, body);
   const who = { pin: stationOperator.pin, person_name: (stationPerson && stationPerson.name) || '' };
   if (method === 'GET' && path.startsWith('/api/plates/stock-tx')) {
@@ -43896,7 +43898,12 @@ function stationResetIdle() {
 // A QC / QA PIN that went to another tab (e.g. Stickers, owner 2026-11-25) keeps its access while it is used there;
 // 5 minutes with no tap or key and it is signed out - the tablet's own access comes back, never left to the next one.
 let _stationLastActive = Date.now();
-if (typeof document !== 'undefined') ['pointerdown', 'keydown'].forEach(ev => document.addEventListener(ev, () => { _stationLastActive = Date.now(); }, true));
+// Any tap or key at the Station counts - in a pop-up too (owner, 2026-12-01: the CTP filling a plate Use window was signed
+// out after 90 s underneath it - only taps on the station screen itself reset the timer - and Save then said "Not allowed").
+if (typeof document !== 'undefined') ['pointerdown', 'keydown'].forEach(ev => document.addEventListener(ev, () => {
+  _stationLastActive = Date.now();
+  if (typeof mode !== 'undefined' && mode === 'station' && stationOperator) stationResetIdle();
+}, true));
 function stationAwayCheck() {
   if (!stationOperator || !_stationSavedPerms) return;
   if (mode === 'station') { stationResetIdle(); return; }
