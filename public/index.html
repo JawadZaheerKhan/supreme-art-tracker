@@ -28994,6 +28994,13 @@ function lcSortCmp(a, b) {
 }
 // The new job's Starting Time (owner, 2026-11-28); an older entry's one time is both - none without a new job.
 function lcStartTime(e) { return (e && e.start_time) || (e && String(e.new_job || '').trim() ? e.entry_time || '' : ''); }
+// ...with its own day in front when the New Job started on a later day than the entry's Date (owner, 2026-12-01).
+function lcStartDay(e) { const d = e && e.start_date ? String(e.start_date).slice(0, 10) : ''; return d && d !== String(e.entry_date || '').slice(0, 10) ? d : ''; }
+function lcStartShown(e) {
+  const t = lcStartTime(e); if (!t) return '';
+  const d = lcStartDay(e);
+  return (d ? fmtDMY(d).slice(0, 5) + ' ' : '') + hm12(t);
+}
 function lcEntryTimeHtml(e) { const t = lcEntryAt(e); return t ? `${esc(fmtDMY(new Date(t)))}<div class="lc-sub">${esc(fmtTime12(new Date(t)))}</div>` : ''; }
 // One log per machine - a machine with entries on both paper forms (Die Cutting + Coating) is one log too
 // (owner, 2026-11-18): its forms B then A, so Die Cutting sits left of Coating.
@@ -29085,7 +29092,7 @@ function lcTableHtml(g, withLegend) {
     ${cols.map(c => { const sec = c.sec; return `<th class="lc-pth" style="--sec:${LC_SEC_STRONG[sec.color] || 'var(--border)'};" title="${esc(sec.name || '')}: ${esc(((sec.points || []).find(pt => pt[0] === c.n) || [])[1] || '')}">${c.n}</th>`; }).join('')}
     <th style="text-align:center;line-height:1.15;" title="Line cleared by the Line Manager">Line<br>Manager</th><th>QA</th><th>Remarks</th>${canDel ? '<th></th>' : ''}</tr>`;
   const body = g.list.map((e, i) => `<tr class="row-hover-red${lcState.highlight === e.id ? ' lc-hl' : ''}" data-lc-id="${e.id}"><td style="white-space:nowrap;">${canEdit ? `<button class="lc-dot" data-acc="rpt_line_clearance_edit" onclick="openLcEdit(${e.id})" title="Open this entry and correct it"></button>` : ''}${i + 1}</td><td>${esc(fmtDMY(e.entry_date))}</td><td style="white-space:nowrap;">${lcEntryTimeHtml(e)}</td><td style="white-space:nowrap;">${esc(hm12(e.entry_time))}</td>
-    <td>${lcSecTagHtml(e, mixed)}${lcWarnHtml(e)}${canEdit ? lcJobCellIn(e, 'prev') : lcJobCell(e.prev_job, e.prev_company, false, e.prev_job_name)}</td><td style="text-align:right;">${canEdit ? lcWasteIn(e) : lcWasteHtml(e)}</td><td style="white-space:nowrap;">${esc(hm12(lcStartTime(e)))}</td><td>${canEdit ? lcJobCellIn(e, 'new') : lcJobCell(e.new_job, e.new_company, false, e.new_job_name)}</td>
+    <td>${lcSecTagHtml(e, mixed)}${lcWarnHtml(e)}${canEdit ? lcJobCellIn(e, 'prev') : lcJobCell(e.prev_job, e.prev_company, false, e.prev_job_name)}</td><td style="text-align:right;">${canEdit ? lcWasteIn(e) : lcWasteHtml(e)}</td><td style="white-space:nowrap;">${esc(lcStartShown(e))}</td><td>${canEdit ? lcJobCellIn(e, 'new') : lcJobCell(e.new_job, e.new_company, false, e.new_job_name)}</td>
     ${cols.map(col => { const [c, m] = lcColMark(e, col); return canEdit && c !== 'lc-na' ? `<td class="${c} lc-tap" data-acc="rpt_line_clearance_edit" onclick="lcTogglePoint(${e.id}, ${col.n})" title="Click to ${c === 'lc-ok' ? 'untick' : 'tick'}">${m}</td>` : `<td class="${c}">${m}</td>`; }).join('')}
     <td class="${e.qc_cleared ? 'lc-ok' : 'lc-no'}${canEdit ? ' lc-tap' : ''}"${canEdit ? ` data-acc="rpt_line_clearance_edit" onclick="lcToggleQc(${e.id})" title="Click to mark ${e.qc_cleared ? 'not cleared' : 'cleared'} by the Line Manager"` : ''}>${e.qc_cleared ? '&#10003;' : '&#10007;'}</td><td>${esc(e.qa_name || '')}</td><td>${canEdit ? lcRemarksIn(e) : esc(e.remarks || '')}</td>${canDel ? `<td><button class="btn btn-sm btn-danger" data-acc="rpt_line_clearance_delete" style="padding:2px 8px;font-size:11px;" onclick="deleteLcEntry(${e.id})" title="Delete this entry">&#128465;</button></td>` : ''}</tr>`).join('');
   return `<div class="lc-log">
@@ -29152,7 +29159,7 @@ function openLcEdit(id) {
   openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:720px;">
     <h2>Correct Line Clearance &middot; ${esc(e.machine)}</h2>
     <div style="color:var(--text2);font-size:13px;margin:-6px 0 10px;">${esc(secs.map(x => x.name).join(' · '))} &middot; saved by ${esc(e.qa_name || 'QA')}</div>
-    <div class="form-row">${inp('entry_date', 'Date', 'date')}${inp('entry_time', 'Completion Time', 'time')}<div class="form-group"><label class="form-label">Starting Time (new job)</label><input type="time" id="lce-start_time" value="${esc(lcStartTime(e))}"></div></div>
+    <div class="form-row">${inp('entry_date', 'Date', 'date')}${inp('entry_time', 'Completion Time', 'time')}<div class="form-group"><label class="form-label">Starting Time (new job)</label><div style="display:flex;gap:6px;"><input type="date" id="lce-start_date" value="${esc(lcStartDay(e) || String(e.entry_date || '').slice(0, 10))}" title="The day the new job started - when it is not the entry's Date"><input type="time" id="lce-start_time" value="${esc(lcStartTime(e))}"></div></div></div>
     <div class="form-row">${inp('prev_job', 'Previous Job No.')}${inp('prev_company', 'Previous Company')}${inp('waste', 'Waste (QA)', 'number', 'min="0" step="any"')}</div>
     <div class="form-row">${inp('new_job', 'New Job No.')}${inp('new_company', 'New Company')}</div>
     <div class="form-group"><label class="form-label">Check points</label>
@@ -29226,7 +29233,7 @@ async function saveLcEdit(id) {
   const v = k => (document.getElementById('lce-' + k) || {}).value || '';
   const points = {};
   document.querySelectorAll('.lce-pt').forEach(cb => { points[cb.value] = cb.checked; });
-  const body = { entry_date: v('entry_date'), entry_time: v('entry_time'), start_time: v('start_time'), prev_job: v('prev_job').trim(), prev_company: v('prev_company').trim(),
+  const body = { entry_date: v('entry_date'), entry_time: v('entry_time'), start_time: v('start_time'), start_date: v('start_date'), prev_job: v('prev_job').trim(), prev_company: v('prev_company').trim(),
     waste: v('waste'), new_job: v('new_job').trim(), new_company: v('new_company').trim(), points, qc_cleared: !!document.getElementById('lce-qc')?.checked, remarks: v('remarks').trim() };
   if (!body.prev_job && !body.new_job) { notify('Enter the previous job or the new job'); return; }
   showSaving(true);
@@ -29273,7 +29280,7 @@ function printLineClearance() {
       ${cols.map(c => `<th style="${td}background:${c.sec.color};width:20px;">${c.n}</th>`).join('')}
       <th style="${td}">Line Manager</th><th style="${td}">QA</th><th style="${td}">Remarks</th></tr>`;
     const body = g.list.map((e, i) => `<tr><td style="${td}text-align:center;">${i + 1}</td><td style="${td}">${esc(fmtDMY(e.entry_date))}</td><td style="${td}">${lcEntryAt(e) ? esc(fmtDMYT12(new Date(lcEntryAt(e)))) : ''}</td><td style="${td}">${esc(hm12(e.entry_time))}</td>
-      <td style="${td}">${lcSecTagHtml(e, mixed, true)}${lcJobCell(e.prev_job, e.prev_company, true, e.prev_job_name)}</td><td style="${td}text-align:right;">${lcWasteHtml(e, true)}</td><td style="${td}">${esc(hm12(lcStartTime(e)))}</td><td style="${td}">${lcJobCell(e.new_job, e.new_company, true, e.new_job_name)}</td>
+      <td style="${td}">${lcSecTagHtml(e, mixed, true)}${lcJobCell(e.prev_job, e.prev_company, true, e.prev_job_name)}</td><td style="${td}text-align:right;">${lcWasteHtml(e, true)}</td><td style="${td}">${esc(lcStartShown(e))}</td><td style="${td}">${lcJobCell(e.new_job, e.new_company, true, e.new_job_name)}</td>
       ${cols.map(col => { const [c] = lcColMark(e, col); return `<td style="${td}text-align:center;font-weight:bold;${c === 'lc-ok' ? 'color:#166534;background:#dcfce7;' : c === 'lc-no' ? 'color:#b91c1c;background:#fee2e2;' : 'color:#888;'}">${c === 'lc-ok' ? '&#10003;' : c === 'lc-no' ? '&#10007;' : '&ndash;'}</td>`; }).join('')}
       <td style="${td}text-align:center;font-weight:bold;color:${e.qc_cleared ? '#166534' : '#b91c1c'};background:${e.qc_cleared ? '#dcfce7' : '#fee2e2'};">${e.qc_cleared ? '&#10003;' : '&#10007;'}</td><td style="${td}">${esc(e.qa_name || '')}</td><td style="${td}">${esc(e.remarks || '')}</td></tr>`).join('');
     const dates = g.list.map(e => String(e.entry_date).slice(0, 10)).sort();
@@ -44873,7 +44880,7 @@ function stationQaRecentHtml() {
     const miss = lcMissing(e);
     return `<div class="lc-entry ${e.cleared ? 'ok' : 'no'}">
       <b>${esc(fmtDMY(e.entry_date))} ${esc(hm12(e.entry_time))}</b> &middot; ${esc(e.machine)} &middot; ${esc((e.sections || []).join(', '))}<br>
-      Job ${esc(lcJobNo(e.prev_job))}${e.prev_company ? ' (' + esc(e.prev_company) + ')' : ''}${e.waste != null ? ` (waste ${esc(lcWaste(e.waste))})` : ''} &rarr; ${esc(lcJobNo(e.new_job))}${lcStartTime(e) ? ` (starts ${esc(hm12(lcStartTime(e)))})` : ''} &middot; Line Cleared: ${e.cleared ? '<b class="lc-y">Y</b>' : `<b class="lc-x">N</b> (not ticked: ${miss.join(', ')})`} &middot; Line Manager: ${e.qc_cleared ? '<b class="lc-y">&#10003;</b>' : '<b class="lc-x">&#10007;</b>'}
+      Job ${esc(lcJobNo(e.prev_job))}${e.prev_company ? ' (' + esc(e.prev_company) + ')' : ''}${e.waste != null ? ` (waste ${esc(lcWaste(e.waste))})` : ''} &rarr; ${esc(lcJobNo(e.new_job))}${lcStartTime(e) ? ` (starts ${esc(lcStartShown(e))})` : ''} &middot; Line Cleared: ${e.cleared ? '<b class="lc-y">Y</b>' : `<b class="lc-x">N</b> (not ticked: ${miss.join(', ')})`} &middot; Line Manager: ${e.qc_cleared ? '<b class="lc-y">&#10003;</b>' : '<b class="lc-x">&#10007;</b>'}
       ${e.remarks ? `<br><span style="color:var(--text2);">${esc(e.remarks)}</span>` : ''}</div>`;
   }).join('');
 }
