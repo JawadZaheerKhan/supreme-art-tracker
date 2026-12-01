@@ -44723,6 +44723,7 @@ function stationQaMachine(name) {
   q.machine_code = (m && m.code) || '';
   const hit = m && lcSectionsForRoles(m.roles);
   if (hit) { q.form = hit.form; q.sections = hit.sections; q.points = {}; }
+  q.extra = null; q.extraPoints = {};
   q.section_note = '';
   stationRender();
   // A previous job already typed: a die + embellishment machine takes the section from what it did there.
@@ -44736,9 +44737,44 @@ function stationQaSecOptions(m) {
   return new Set(out.map(o => o[0])).size > 1 ? out : [];
 }
 const lcSecLabel = n => n === 'Coating' ? 'Embellishment / Coating' : n;
+// A machine that does both (owner, 2026-12-01): QA may pick both - Embellishment / Coating (form A) and Die Cutting
+// (form B). The second form's sections and ticks are kept apart (q.extra / q.extraPoints) and saved as an entry of
+// their own, the same machine, times and jobs - the paper log has two forms.
+function stationQaPicks(q) {
+  return [...(q.sections || []).map(n => [q.form, n]), ...(q.extra ? q.extra.sections.map(n => [q.extra.form, n]) : [])];
+}
+function stationQaToggleSection(form, name) {
+  const q = stationQa;
+  if (!q) return;
+  const picks = stationQaPicks(q);
+  const i = picks.findIndex(p => p[0] === form && p[1] === name);
+  if (i >= 0) picks.splice(i, 1); else picks.push([form, name]);
+  const main = picks.length ? picks[0][0] : '';
+  if (main !== q.form) {   // the main form changed: its ticks follow it
+    const wasExtra = q.extra && q.extra.form === main;
+    const keep = q.points;
+    q.points = wasExtra ? (q.extraPoints || {}) : {};
+    q.extraPoints = q.form && picks.some(p => p[0] === q.form) ? keep : {};
+  }
+  q.form = main;
+  q.sections = picks.filter(p => p[0] === main).map(p => p[1]);
+  const other = picks.filter(p => p[0] !== main);
+  q.extra = other.length ? { form: other[0][0], sections: other.map(p => p[1]) } : null;
+  if (!q.extra) q.extraPoints = {};
+  q.section_note = '';
+  stationRender();
+}
+function stationQaTickExtra(n, on, el) {
+  stationQa.extraPoints = stationQa.extraPoints || {};
+  stationQa.extraPoints[n] = !!on;
+  const row = el && el.closest('.lc-pt');
+  if (row) row.classList.toggle('is-on', !!on);
+  stationResetIdle();
+}
 function stationQaPickSection(form, name, note) {
   const q = stationQa;
   if (!q) return;
+  q.extra = null; q.extraPoints = {};
   if (!(q.form === form && q.sections.length === 1 && q.sections[0] === name)) { q.form = form; q.sections = [name]; q.points = {}; }
   q.section_note = note || '';
   const act = document.activeElement && document.activeElement.id;
@@ -44807,7 +44843,13 @@ function stationQaHtml() {
     <div class="lc-sec-title" style="background:${x.color};">${esc(x.name)} <span class="urdu" dir="rtl" lang="ur">${x.ur}</span></div>
     ${x.points.map(([n, en, ur]) => `<label class="lc-pt ${q.points[n] ? 'is-on' : ''}">
       <input type="checkbox" ${q.points[n] ? 'checked' : ''} onchange="stationQaTick(${n}, this.checked, this)">
-      <span class="lc-n">${n}</span><span class="lc-t">${esc(en)}<span class="urdu" dir="rtl" lang="ur">${ur}</span></span></label>`).join('')}`).join('') + '</div>'
+      <span class="lc-n">${n}</span><span class="lc-t">${esc(en)}<span class="urdu" dir="rtl" lang="ur">${ur}</span></span></label>`).join('')}`).join('')
+    // The other form's sections, picked too (a machine that does both): their own ticks, saved as their own entry.
+    + (q.extra && LC_FORMS[q.extra.form] ? LC_FORMS[q.extra.form].sections.filter(x => q.extra.sections.includes(x.name)).map(x => `
+    <div class="lc-sec-title" style="background:${x.color};">${esc(x.name)} <span class="urdu" dir="rtl" lang="ur">${x.ur}</span></div>
+    ${x.points.map(([n, en, ur]) => `<label class="lc-pt ${(q.extraPoints || {})[n] ? 'is-on' : ''}">
+      <input type="checkbox" ${(q.extraPoints || {})[n] ? 'checked' : ''} onchange="stationQaTickExtra(${n}, this.checked, this)">
+      <span class="lc-n">${n}</span><span class="lc-t">${esc(en)}<span class="urdu" dir="rtl" lang="ur">${ur}</span></span></label>`).join('')}`).join('') : '') + '</div>'
     : '<div style="color:var(--text2);font-size:13px;">Pick the machine - its check points show here.</div>';
   const others = stationWorkStages().length || stationHasPapercut();
   return `
@@ -44820,13 +44862,14 @@ function stationQaHtml() {
       <div class="lc-card">
         <h3>Machine &amp; jobs</h3>
         <div class="lc-grid">
-          <div class="lc-field lc-wide"><label>Machine <span class="urdu" dir="rtl" lang="ur">مشین</span>${q.sections.map(n => ` <span class="lc-sec-tag">${esc(n)}</span>`).join('')}</label>
+          <div class="lc-field lc-wide"><label>Machine <span class="urdu" dir="rtl" lang="ur">مشین</span>${[...q.sections, ...(q.extra ? q.extra.sections : [])].map(n => ` <span class="lc-sec-tag">${esc(n)}</span>`).join('')}</label>
             ${stationMpickHtml(machineOpts, q.machine)}
             ${(() => {
               const opts = stationQaSecOptions(stationQaMachines.find(x => x.name === q.machine));
               if (opts.length < 2) return '';
-              return `<div class="lc-secpick">${opts.map(o => `<button type="button" class="lc-secpick-btn${q.form === o[0] && q.sections.includes(o[1]) ? ' is-on' : ''}" onclick="stationQaPickSection('${o[0]}', ${esc(JSON.stringify(o[1]))})">${esc(lcSecLabel(o[1]))}</button>`).join('')}
-                <span class="lc-secpick-note">${q.section_note ? esc(q.section_note) : 'this machine does both - pick what the job was'}</span></div>`;
+              const picks = stationQaPicks(q);
+              return `<div class="lc-secpick">${opts.map(o => `<button type="button" class="lc-secpick-btn${picks.some(p => p[0] === o[0] && p[1] === o[1]) ? ' is-on' : ''}" onclick="stationQaToggleSection('${o[0]}', ${esc(JSON.stringify(o[1]))})">${esc(lcSecLabel(o[1]))}</button>`).join('')}
+                <span class="lc-secpick-note">${q.section_note ? esc(q.section_note) : 'this machine does both - tap one or both'}</span></div>`;
             })()}</div>
           <div class="lc-field"><label>Date <span class="urdu" dir="rtl" lang="ur">تاریخ</span></label><input type="date" value="${esc(q.entry_date)}" onchange="stationQaSet('entry_date', this.value)"></div>
           <div class="lc-field"><label>Completion Time <span class="urdu" dir="rtl" lang="ur">اختتامی وقت</span></label><input type="time" value="${esc(q.entry_time)}" onchange="stationQaSet('entry_time', this.value)"></div>
@@ -44898,12 +44941,20 @@ async function stationQaSave(btn) {
   for (const n of nums) points[n] = !!q.points[n];
   if (btn) btn.disabled = true;
   try {
-    const row = await api('POST', '/api/station/line-clearance', { ...q, points, pin: stationOperator.pin,
-      qa_name: (stationPerson && stationPerson.name) || stationOperator.name });
-    const miss = lcMissing(row);
-    notify(row.cleared ? 'Saved - Line Cleared: Y' : `Saved - Line Cleared: N (not ticked: ${miss.join(', ')})`);
+    const qaName = (stationPerson && stationPerson.name) || stationOperator.name;
+    const row = await api('POST', '/api/station/line-clearance', { ...q, points, pin: stationOperator.pin, qa_name: qaName });
+    // Both picked on a machine that does both (owner, 2026-12-01): the other form's entry too - the same machine, times
+    // and jobs, its own sections and ticks; the waste is counted once (on the first).
+    let row2 = null;
+    if (q.extra && q.extra.sections.length) {
+      const pts2 = {};
+      for (const n of lcPointNums(q.extra.form, q.extra.sections)) pts2[n] = !!(q.extraPoints || {})[n];
+      row2 = await api('POST', '/api/station/line-clearance', { ...q, form: q.extra.form, sections: q.extra.sections, points: pts2, waste: '', pin: stationOperator.pin, qa_name: qaName });
+    }
+    const say = r => r.cleared ? 'Line Cleared: Y' : `Line Cleared: N (not ticked: ${lcMissing(r).join(', ')})`;
+    notify(row2 ? `Saved both - ${(row.sections || []).join(', ')}: ${say(row)} · ${(row2.sections || []).join(', ')}: ${say(row2)}` : 'Saved - ' + say(row));
     stationQa = { ...stationQaBlank(), entry_date: q.entry_date };
-    stationQaRecent = [row, ...(stationQaRecent || [])].slice(0, 30);
+    stationQaRecent = [...(row2 ? [row2] : []), row, ...(stationQaRecent || [])].slice(0, 30);
     stationQaWaiting = (stationQaWaiting || []).filter(w => !(String(w.machine).toLowerCase() === String(row.machine).toLowerCase() && String(w.job_id) === String(row.prev_job).replace(/\D/g, '')));
     if (_stationQaWaitKeys) _stationQaWaitKeys = new Set(stationQaWaiting.map(w => w.machine + '|' + w.job_id));
     stationRender();
