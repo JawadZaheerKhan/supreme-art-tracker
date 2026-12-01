@@ -28979,8 +28979,13 @@ function lcPointMark(e, n) {
   if (!lcPointNums(e.form, e.sections).includes(n)) return ['lc-na', '&ndash;'];
   return (e.points || {})[n] ? ['lc-ok', '&#10003;'] : ['lc-no', '&#10007;'];
 }
-// Latest first, by the Job Time QA typed (date + time) or by when the entry was saved (owner, 2026-11-13).
-const lcJobAt = e => String(e.entry_date || '').slice(0, 10) + 'T' + (e.entry_time || '00:00');
+// Oldest first, by the Completion Time QA typed (date + time) or by when the entry was saved (owner, 2026-11-13).
+// An entry with no time typed sorts by the time it was saved, not as midnight (owner, 2026-12-01).
+const lcJobAt = e => {
+  let t = e.entry_time;
+  if (!t) { const d = new Date(e.created_at); t = isFinite(d) ? String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') : '00:00'; }
+  return String(e.entry_date || '').slice(0, 10) + 'T' + t;
+};
 const lcEntryAt = e => { const t = new Date(e.created_at).getTime(); return isFinite(t) ? t : 0; };
 // Oldest first (owner, 2026-11-14) - the way the paper log reads.
 function lcSortCmp(a, b) {
@@ -29130,7 +29135,7 @@ function lcToolbarHtml() {
           <input type="search" placeholder="Job no., company..." value="${esc(lcState.search)}" oninput="lcSearch(this.value)">
         </div></div>
       <div><div class="dash-flbl">Sort by <span style="font-weight:500;text-transform:none;">(oldest first)</span></div>
-        <div class="lc-sortby">${[['job', 'Job time'], ['entry', 'Entry time']].map(([k, l]) => `<button type="button" class="${(lcState.sort || 'job') === k ? 'is-on' : ''}" onclick="lcSetFilter('sort', '${k}')">${l}</button>`).join('')}</div></div>
+        <div class="lc-sortby">${[['job', 'Completion time'], ['entry', 'Entry time']].map(([k, l]) => `<button type="button" class="${(lcState.sort || 'job') === k ? 'is-on' : ''}" onclick="lcSetFilter('sort', '${k}')">${l}</button>`).join('')}</div></div>
       <div style="margin-left:auto;display:flex;gap:8px;"><button class="btn btn-sm" onclick="printLineClearance()">&#128424; Print</button></div>
     </div>`;
 }
