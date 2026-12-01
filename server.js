@@ -9543,6 +9543,22 @@ app.post('/api/station/qa-waiting', requireStationUser, async (req, res) => {
     const sql = getDb();
     const v = await verifyQaPin(sql, req.body.pin);
     if (v.error) return res.status(v.status).json({ error: v.error });
+    res.json(await qaWaitingList(sql));
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+// QA's waiting list as an alert for everyone in the app (owner, 2026-12-01: "so others are also informed - but only QA
+// can access it through his station PIN") - read only: which job, on which machine, since when. Not for clients.
+app.get('/api/qa-waiting/notices', requireAuth, async (req, res) => {
+  try {
+    const roles = Array.isArray(req.user?.roles) ? req.user.roles : [];
+    if (roles.includes('client')) return res.json([]);
+    await dbReady;
+    const sql = getDb();
+    res.json((await qaWaitingList(sql)).map(x => ({ job_id: x.job_id, job_name: x.job_name, machine: x.machine, at: x.at, stage: x.stage })));
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+// Jobs finished on a printing / die cutting / embellishment machine today with no QA line clearance yet.
+async function qaWaitingList(sql) {
     const yday = yesterdayISO(), today = businessDateISO();
     // Only jobs off a printing or die cutting / embellishment machine (owner, 2026-11-16).
     const machines = (await stationMachineList(sql)).filter(isQaMachine);
@@ -9581,9 +9597,8 @@ app.post('/api/station/qa-waiting', requireStationUser, async (req, res) => {
       const prev = latest.get(key);
       if (!prev || prev.at < at) latest.set(key, { job_id: j.id, job_name: j.name || '', company: j.client || '', machine: mach.name, machine_code: mach.machine_code || '', operator: m[1].trim(), stage: m[3].trim(), at });
     }
-    res.json([...latest.values()].sort((a, b) => b.at.localeCompare(a.at)));
-  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
-});
+    return [...latest.values()].sort((a, b) => b.at.localeCompare(a.at));
+}
 // Ignore a job on "Waiting for line clearance" (owner, 2026-11-19): a QA PIN whose QA column has the row on Yes.
 app.post('/api/station/qa-waiting/ignore', requireStationUser, async (req, res) => {
   try {

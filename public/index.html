@@ -103,6 +103,23 @@
     #ready-noti .rn-list { flex-direction: column; flex-wrap: nowrap; justify-content: flex-start; max-height: none; flex: 1 1 auto; min-height: 0; padding-right: 3px; }
   }
   body:not([data-mode="jobs"]) #ready-noti, body.role-operator #ready-noti, body.role-client #ready-noti { display: none !important; }
+  /* Alerts like a phone's (owner, 2026-12-01): a new notice slides in at the top right with a chime. */
+  #app-toasts { position: fixed; top: 14px; right: 14px; z-index: 10050; display: flex; flex-direction: column; gap: 8px; width: min(340px, calc(100vw - 28px)); pointer-events: none; }
+  .app-toast { pointer-events: auto; display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; background: #fff; border: 1px solid #d6d3cc; border-left: 5px solid #16a34a; border-radius: 12px; box-shadow: 0 10px 28px rgba(0,0,0,.18); cursor: pointer; animation: appToastIn .35s cubic-bezier(.2,.9,.3,1.2); transition: opacity .35s ease, transform .35s ease; }
+  .app-toast.is-out { opacity: 0; transform: translateX(110%); }
+  .app-toast-warn { border-left-color: #d97706; }
+  .app-toast-qa { border-left-color: #7c3aed; }
+  .app-toast-ico { flex: 0 0 auto; width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 15px; color: #fff; background: #16a34a; }
+  .app-toast-warn .app-toast-ico { background: #d97706; }
+  .app-toast-qa .app-toast-ico { background: #7c3aed; }
+  .app-toast-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; color: #1c1b18; }
+  .app-toast-txt b { font-size: 13px; font-weight: 800; }
+  .app-toast-txt span { font-size: 12.5px; overflow-wrap: anywhere; }
+  .app-toast-x { flex: 0 0 auto; background: none; border: 0; font-size: 18px; line-height: 1; color: #3d3c37; cursor: pointer; padding: 0 2px; }
+  @keyframes appToastIn { from { opacity: 0; transform: translateX(110%); } to { opacity: 1; transform: none; } }
+  .noti-perm-chip { align-self: flex-end; margin: 6px 16px 0 auto; display: block; padding: 5px 11px; font-weight: 700; font-size: 12px; font-family: inherit; color: #1e3a8a; background: #eff6ff; border: 1px solid #93c5fd; border-radius: 999px; cursor: pointer; }
+  .noti-perm-chip:hover { background: #dbeafe; }
+  body:not([data-mode="jobs"]) .noti-perm-chip, body.role-client .noti-perm-chip { display: none !important; }
   /* Warnings (owner, 2026-11-20): the jobs with a warning sign - left side, its own scroll box like the Ready notices. */
   #warn-noti { display: flex; flex-direction: column; gap: 4px; max-width: 1100px; margin: 6px auto 0; padding: 0 16px; box-sizing: border-box; }
   #warn-noti .wn-head { font-size: 10.5px; font-weight: 800; color: #b91c1c; text-transform: uppercase; letter-spacing: .04em; }
@@ -10943,8 +10960,114 @@ function renderWarnNoti() {
     + list.map(({ j, w }) => `<button type="button" class="wn-item" onclick="goToJobTile(${j.id})" title="${esc(w.map(x => x.title).join(', '))} - go to the job"><b>E-${j.id}</b><span class="wn-tags">${[...new Set(w.map(x => x.tag))].map(t => `<span class="wn-tag">${esc(t)}</span>`).join('')}</span><small>${esc(j.name || '')}</small></button>`).join('') + '</div>';
   const l2 = el.querySelector('.wn-list'); if (l2 && top) l2.scrollTop = top;
 }
+// ── Alerts like a phone's (owner, 2026-12-01) ─────────────────────────────────────
+// A new notice - a job Ready for the PM's check, a new warning on a job, a job waiting for QA's line clearance - arrives
+// as a card sliding in at the top right with a chime; with the app minimised / behind another window, as a Windows /
+// phone notification. Only NEW ones: what was already there when the app opened (or seen before, kept per login in
+// this browser) stays quiet. QA's are for everyone to know - only QA acts on them, at the Station with the QA PIN.
+const NOTI_SEEN_DAYS = 10;
+let _notiSeen = null, _notiBaseline = new Set(), _notiAudio = null, _notiQaTimer = null;
+function notiStoreKey() { return 'sa_noti_seen:' + ((currentUser && (currentUser.id || currentUser.email)) || 'x'); }
+function notiLoadSeen() {
+  if (_notiSeen) return _notiSeen;
+  _notiSeen = {};
+  try { _notiSeen = JSON.parse(localStorage.getItem(notiStoreKey()) || '{}') || {}; } catch (e) { _notiSeen = {}; }
+  const cut = Date.now() - NOTI_SEEN_DAYS * 864e5;
+  for (const k of Object.keys(_notiSeen)) if (!(_notiSeen[k] > cut)) delete _notiSeen[k];
+  return _notiSeen;
+}
+function notiSaveSeen() { try { localStorage.setItem(notiStoreKey(), JSON.stringify(_notiSeen || {})); } catch (e) { /* private window: alerts may repeat after a reload */ } }
+function notiSupported() { return typeof window !== 'undefined' && 'Notification' in window; }
+// A soft two-note chime (no sound file); browsers allow sound only after the first tap on the page.
+function notiChime() {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+    _notiAudio = _notiAudio || new AC();
+    if (_notiAudio.state === 'suspended') _notiAudio.resume();
+    const t0 = _notiAudio.currentTime;
+    [[880, 0], [1320, 0.16]].forEach(([f, d]) => {
+      const o = _notiAudio.createOscillator(), g = _notiAudio.createGain();
+      o.type = 'sine'; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t0 + d); g.gain.exponentialRampToValueAtTime(0.25, t0 + d + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + d + 0.45);
+      o.connect(g).connect(_notiAudio.destination); o.start(t0 + d); o.stop(t0 + d + 0.5);
+    });
+  } catch (e) { /* no sound - the card still shows */ }
+}
+if (typeof document !== 'undefined') document.addEventListener('pointerdown', () => {
+  try { const AC = window.AudioContext || window.webkitAudioContext; if (AC && !_notiAudio) _notiAudio = new AC(); if (_notiAudio && _notiAudio.state === 'suspended') _notiAudio.resume(); } catch (e) { /* later */ }
+}, { once: true, capture: true });
+const _notiActions = new Map();
+function notiShow(n) {   // n: { key, kind: 'ready' | 'warn' | 'qa', title, body, act }
+  if (notiOff()) return;   // the Station tablets stay quiet
+  _notiActions.set(n.key, n.act);
+  if (document.hidden && notiSupported() && Notification.permission === 'granted') {
+    try {
+      const sys = new Notification(n.title, { body: n.body, tag: n.key, icon: '/favicon-32.png' });
+      sys.onclick = () => { try { window.focus(); } catch (e) { /* ok */ } sys.close(); notiAct(n.key); };
+    } catch (e) { /* the card below still shows when the app is opened */ }
+  } else notiChime();
+  let box = document.getElementById('app-toasts');
+  if (!box) { box = document.createElement('div'); box.id = 'app-toasts'; document.body.appendChild(box); }
+  const card = document.createElement('div');
+  card.className = 'app-toast app-toast-' + n.kind;
+  card.innerHTML = `<div class="app-toast-ico">${n.kind === 'ready' ? '&#10004;' : n.kind === 'qa' ? '&#9203;' : '&#9888;'}</div>
+    <div class="app-toast-txt"><b>${esc(n.title)}</b><span>${esc(n.body)}</span></div><button type="button" class="app-toast-x" title="Close">&times;</button>`;
+  card.onclick = ev => { if (ev.target.closest('.app-toast-x')) { card.remove(); return; } card.remove(); notiAct(n.key); };
+  box.prepend(card);
+  while (box.children.length > 4) box.lastChild.remove();
+  setTimeout(() => { card.classList.add('is-out'); setTimeout(() => card.remove(), 400); }, 9000);
+}
+function notiAct(key) { const f = _notiActions.get(key); if (typeof f === 'function') f(); }
+// Only the ones not seen: the first look of this page load marks what is already there as seen, quietly.
+function notiFeed(kind, items) {   // items: [{ key, title, body, act }]
+  const seen = notiLoadSeen(), now = Date.now();
+  const first = !_notiBaseline.has(kind);
+  _notiBaseline.add(kind);
+  const fresh = items.filter(x => !seen[x.key]);
+  for (const x of items) seen[x.key] = seen[x.key] || now;
+  notiSaveSeen();
+  if (first || !fresh.length) return;
+  if (fresh.length > 3) {   // many at once: one card
+    const t = { ready: 'jobs Ready - PM to check', warn: 'new warnings', qa: 'jobs waiting for QA line clearance' }[kind];
+    notiShow({ key: kind + ':many:' + now, kind, title: `${fresh.length} ${t}`, body: fresh.slice(0, 3).map(x => x.body.split(' · ')[0]).join(', ') + '...', act: fresh[0].act });
+  } else fresh.forEach(x => notiShow({ ...x, kind }));
+  renderNotiPermChip();
+}
+function notiOff() { return !currentUser || isClient() || (hasRole('operator') && !isAdmin()) || mode === 'station'; }
+function notiCheckJobs() {
+  if (notiOff() || !Array.isArray(jobs) || !jobs.length) return;   // jobs not loaded yet: no quiet first look on an empty list
+  if (seeBtn('job_btn_pm_check')) notiFeed('ready', readyNotiJobs().map(j => ({ key: 'ready:' + j.id, title: 'Ready to deliver - PM to check',
+    body: `E-${j.id} · ${j.name || ''}${j.client ? ' · ' + j.client : ''}`, act: () => { setMode('jobs'); setTimeout(() => openEdit(j.id), 60); } })));
+  notiFeed('warn', warnNotiJobs().flatMap(({ j, w }) => w.map(x => ({ key: 'warn:' + j.id + ':' + x.key, title: x.title,
+    body: `E-${j.id} · ${j.name || ''}`, act: () => { setMode('jobs'); setTimeout(() => goToJobTile(j.id), 60); } }))));
+  if (!_notiQaTimer) { _notiQaTimer = setInterval(notiCheckQa, 60000); setTimeout(notiCheckQa, 3000); }
+  renderNotiPermChip();
+}
+async function notiCheckQa() {
+  if (notiOff()) return;
+  let list = [];
+  try { list = await api('GET', '/api/qa-waiting/notices'); } catch (e) { return; }
+  notiFeed('qa', (list || []).map(x => ({ key: 'qa:' + x.machine + ':' + x.job_id + ':' + x.at, title: 'Waiting for QA line clearance',
+    body: `E-${x.job_id} · ${x.job_name || ''} · ${x.machine}`,
+    act: () => alertDialog({ title: `E-${x.job_id} is waiting for QA`, message: `${x.job_name || ''} finished on ${x.machine} (${String(x.at).slice(11, 16)}). QA clears the line at the Station with the QA PIN.` }) })));
+}
+// The browser asks once - from a tap, as browsers require.
+function renderNotiPermChip() {
+  const host = document.getElementById('right-notis'); if (!host) return;
+  let chip = document.getElementById('noti-perm-chip');
+  const want = notiSupported() && Notification.permission === 'default' && currentUser && !isClient();
+  if (!want) { if (chip) chip.remove(); return; }
+  if (!chip) {
+    chip = document.createElement('button'); chip.type = 'button'; chip.id = 'noti-perm-chip'; chip.className = 'noti-perm-chip';
+    chip.innerHTML = '&#128276; Turn on alerts';
+    chip.title = 'Get a Windows / phone notification for new Ready jobs, warnings and QA - even with the app minimised';
+    chip.onclick = async () => { try { await Notification.requestPermission(); } catch (e) { /* old browser */ } notiChime(); renderNotiPermChip(); };
+    host.prepend(chip);
+  }
+}
 function renderStats() {
   try { updateOffcutIssueBtn(); } catch (e) { /* the button is a shortcut - never break the figures */ }
+  try { notiCheckJobs(); } catch (e) { /* alerts - never break the figures */ }
   try { renderShipNoti(); } catch (e) { /* a notice - never break the figures */ }
   try { renderReadyNoti(); } catch (e) { /* a notice - never break the figures */ }
   try { renderWarnNoti(); } catch (e) { /* a notice - never break the figures */ }
