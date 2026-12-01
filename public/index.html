@@ -11033,14 +11033,20 @@ function notiFeed(kind, items) {   // items: [{ key, title, body, act }]
   } else fresh.forEach(x => notiShow({ ...x, kind }));
   renderNotiPermChip();
 }
-function notiOff() { return !currentUser || isClient() || (hasRole('operator') && !isAdmin()) || mode === 'station'; }
+// Everywhere (owner, 2026-12-01: the Station tablets share one login - operators, QA and QC - so every alert shows
+// on every screen, the Station included). Only clients never get them.
+function notiOff() { return !currentUser || isClient(); }
+function notiAtStation() { return typeof mode !== 'undefined' && mode === 'station'; }
+// At the Station a tap never leaves the Station screen: it says what it is; QA's opens QA's Pending list.
+function notiInfo(title, message) { alertDialog({ title, message }); }
 function notiCheckJobs() {
   if (notiOff() || !Array.isArray(jobs) || !jobs.length) return;   // jobs not loaded yet: no quiet first look on an empty list
-  if (seeBtn('job_btn_pm_check')) notiFeed('ready', readyNotiJobs().map(j => ({ key: 'ready:' + j.id, title: 'Ready to deliver - PM to check',
-    body: `E-${j.id} · ${j.name || ''}${j.client ? ' · ' + j.client : ''}`, act: () => { setMode('jobs'); setTimeout(() => openEdit(j.id), 60); } })));
+  notiFeed('ready', readyNotiJobs().map(j => ({ key: 'ready:' + j.id, title: 'Ready to deliver - PM to check',
+    body: `E-${j.id} · ${j.name || ''}${j.client ? ' · ' + j.client : ''}`,
+    act: () => { if (notiAtStation()) return notiInfo(`E-${j.id} is Ready to deliver`, `${j.name || ''}${j.client ? ' (' + j.client + ')' : ''} reached Ready to Deliver. The PM checks it in the app.`); setMode('jobs'); setTimeout(() => openEdit(j.id), 60); } })));
   notiFeed('warn', warnNotiJobs().flatMap(({ j, w }) => w.map(x => ({ key: 'warn:' + j.id + ':' + x.key, title: x.title,
-    body: `E-${j.id} · ${j.name || ''}`, act: () => { setMode('jobs'); setTimeout(() => goToJobTile(j.id), 60); } }))));
-  if (!_notiQaTimer) { _notiQaTimer = setInterval(notiCheckQa, 60000); setTimeout(notiCheckQa, 3000); }
+    body: `E-${j.id} · ${j.name || ''}`,
+    act: () => { if (notiAtStation()) return notiInfo(`E-${j.id}: ${x.title}`, `${j.name || ''} - ${x.text || ''}`); setMode('jobs'); setTimeout(() => goToJobTile(j.id), 60); } }))));
   renderNotiPermChip();
 }
 async function notiCheckQa() {
@@ -11049,8 +11055,22 @@ async function notiCheckQa() {
   try { list = await api('GET', '/api/qa-waiting/notices'); } catch (e) { return; }
   notiFeed('qa', (list || []).map(x => ({ key: 'qa:' + x.machine + ':' + x.job_id + ':' + x.at, title: 'Waiting for QA line clearance',
     body: `E-${x.job_id} · ${x.job_name || ''} · ${x.machine}`,
-    act: () => alertDialog({ title: `E-${x.job_id} is waiting for QA`, message: `${x.job_name || ''} finished on ${x.machine} (${String(x.at).slice(11, 16)}). QA clears the line at the Station with the QA PIN.` }) })));
+    act: () => {
+      if (notiAtStation() && typeof stationHasQa === 'function' && stationHasQa()) return stationOpenPending();   // QA signed in: his Pending list
+      notiInfo(`E-${x.job_id} is waiting for QA`, `${x.job_name || ''} finished on ${x.machine} (${String(x.at).slice(11, 16)}). QA clears the line at the Station with the QA PIN.`);
+    } })));
 }
+// Once a minute on every screen. The Station screen does not redraw the Jobs figures, so there the jobs are fetched
+// here (only the changes since the last look) - never while an operator is filling an entry.
+async function notiTick() {
+  if (notiOff()) return;
+  if (notiAtStation() && !(typeof pollWouldDisrupt === 'function' && pollWouldDisrupt())) {
+    try { await fetchJobsSynced(false); } catch (e) { /* next minute */ }
+    try { notiCheckJobs(); } catch (e) { /* alerts - never break the Station */ }
+  }
+  await notiCheckQa();
+}
+if (typeof window !== 'undefined' && !_notiQaTimer) { _notiQaTimer = setInterval(notiTick, 60000); setTimeout(notiTick, 5000); }
 // The browser asks once - from a tap, as browsers require.
 function renderNotiPermChip() {
   const host = document.getElementById('right-notis'); if (!host) return;
