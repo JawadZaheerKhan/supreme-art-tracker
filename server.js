@@ -372,6 +372,17 @@ function setShellCacheHeaders(res) {
   res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
   res.setHeader('Vercel-CDN-Cache-Control', 'max-age=31536000');
 }
+// The push alerts' service worker (owner, 2026-12-02): always fresh, so a fix reaches every phone on its next open.
+app.get('/sw.js', (req, res) => {
+  res.setHeader('Cache-Control', 'no-cache, max-age=0');
+  res.type('application/javascript');
+  res.sendFile(path.join(__dirname, 'public', 'sw.js'));
+});
+app.get('/manifest.webmanifest', (req, res) => {
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.type('application/manifest+json');
+  res.sendFile(path.join(__dirname, 'public', 'manifest.webmanifest'));
+});
 app.use(express.static(path.join(__dirname, 'public'), {
   setHeaders: (res, filePath) => {
     if (filePath.endsWith('.html')) {
@@ -470,7 +481,7 @@ function getDb() {
 // Bumped again for stock_groups.old_shipped (MIL Products report: shipped before the app, 2026-11-17).
 // Bumped again for stock_groups.remarks (MIL Products report Remarks column, 2026-11-17).
 // Bumped again for stock_groups.old_shipments (more than one old shipment per MIL product, 2026-11-17).
-const SCHEMA_VERSION = 'v2026-12-01-lc-warn-ignore';   // + line_clearance.warn_ignored, + rpt_line_clearance_warn_ignore row   // was v2026-12-01-lc-start-date   // + line_clearance.start_date   // was v2026-11-28-lc-start-time: + line_clearance.start_time   // was v2026-11-26-topups-in-packets   // Store / carton / plate-from-Store rows: Procurement only   // was v2026-11-24-cartons-in-store   // plate_btn_use / _stock_in -> Procurement   // was v2026-11-24-plates-from-store   // + plate_sizes_store_part_uq   // was v2026-11-24-store-procurement   // Store rows -> Procurement   // was v2026-11-24-plates-in-store   // + plate_sizes.store_part_id, plate_stock_tx.store_tx_ids   // + store_* Access Register rows (the Store's tables are made by store-routes.js)   // + plate_btn_add/_stock_in/_use/_pickup/_delete rows   // + plate_pickups   // + finance.products.plate_colors   // + plate_stock_tx.plate_names   // + plate_stock_tx.job_no   // + plate_sizes.brand/.supplier, plate_stock_tx.job_name/.damaged_by/.recorded_at   // + plate_sizes, plate_stock_tx, plates, plate_events tables (v2026-11-23-plates)   // + plate_sizes, plate_stock_tx, plates, plate_events tables, + inv_btn_plate_store row   // + finance.products table, + products_btn_new row   // + inv_btn_rename_paper row   // + inv_btn_edit_paper row   // + job_btn_low_issue_ignore row   // + qa_waiting_ignore table, + qa_btn_waiting_ignore row   // + jobs.pm_check, + rpt_pm_checked row, + jobs.warn_ignored, + job_btn_warning_ignore row   // + operators.machine_code, line_clearance.machine_code   // + line_clearance.qc_cleared, .waste, .prev_company, .new_company
+const SCHEMA_VERSION = 'v2026-12-02-push';   // + push_subs, push_sent   // was v2026-12-01-lc-warn-ignore   // + line_clearance.warn_ignored, + rpt_line_clearance_warn_ignore row   // was v2026-12-01-lc-start-date   // + line_clearance.start_date   // was v2026-11-28-lc-start-time: + line_clearance.start_time   // was v2026-11-26-topups-in-packets   // Store / carton / plate-from-Store rows: Procurement only   // was v2026-11-24-cartons-in-store   // plate_btn_use / _stock_in -> Procurement   // was v2026-11-24-plates-from-store   // + plate_sizes_store_part_uq   // was v2026-11-24-store-procurement   // Store rows -> Procurement   // was v2026-11-24-plates-in-store   // + plate_sizes.store_part_id, plate_stock_tx.store_tx_ids   // + store_* Access Register rows (the Store's tables are made by store-routes.js)   // + plate_btn_add/_stock_in/_use/_pickup/_delete rows   // + plate_pickups   // + finance.products.plate_colors   // + plate_stock_tx.plate_names   // + plate_stock_tx.job_no   // + plate_sizes.brand/.supplier, plate_stock_tx.job_name/.damaged_by/.recorded_at   // + plate_sizes, plate_stock_tx, plates, plate_events tables (v2026-11-23-plates)   // + plate_sizes, plate_stock_tx, plates, plate_events tables, + inv_btn_plate_store row   // + finance.products table, + products_btn_new row   // + inv_btn_rename_paper row   // + inv_btn_edit_paper row   // + job_btn_low_issue_ignore row   // + qa_waiting_ignore table, + qa_btn_waiting_ignore row   // + jobs.pm_check, + rpt_pm_checked row, + jobs.warn_ignored, + job_btn_warning_ignore row   // + operators.machine_code, line_clearance.machine_code   // + line_clearance.qc_cleared, .waste, .prev_company, .new_company
 
 // Extra papers on a job card beside the main one: the 2nd paper and the 3rd
 // paper (owner, 2026-10-21). Each lives in particulars[key] =
@@ -1644,6 +1655,11 @@ async function initDb() {
     await sql`ALTER TABLE line_clearance ADD COLUMN IF NOT EXISTS start_date DATE`;
     // The NO ENTRY sign ignored (owner, 2026-12-01): { by, at } - the sign stays off for that entry.
     await sql`ALTER TABLE line_clearance ADD COLUMN IF NOT EXISTS warn_ignored JSONB`;
+    // Push alerts to phones / tablets (owner, 2026-12-02): each device that turned alerts on, and each alert sent once.
+    await sql`CREATE TABLE IF NOT EXISTS push_subs (
+      id SERIAL PRIMARY KEY, endpoint TEXT UNIQUE NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL,
+      user_id INTEGER, roles TEXT[], ua TEXT, created_at TIMESTAMPTZ DEFAULT NOW(), last_ok TIMESTAMPTZ)`;
+    await sql`CREATE TABLE IF NOT EXISTS push_sent (key TEXT PRIMARY KEY, sent_at TIMESTAMPTZ DEFAULT NOW())`;
     // Waste QA counts for the previous job (owner, 2026-11-11); empty when not counted.
     await sql`ALTER TABLE line_clearance ADD COLUMN IF NOT EXISTS waste NUMERIC`;
     // The two jobs' companies as QA saved them (filled from the job card, or typed for a special job).
@@ -9559,6 +9575,108 @@ app.get('/api/qa-waiting/notices', requireAuth, async (req, res) => {
     await dbReady;
     const sql = getDb();
     res.json((await qaWaitingList(sql)).map(x => ({ job_id: x.job_id, job_name: x.job_name, machine: x.machine, at: x.at, stage: x.stage })));
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+// ── Push alerts to phones / tablets (owner, 2026-12-02: "i dont get any notification on my phone") ──
+// A phone's browser is frozen when the screen is off or another app is open, so only a push from the server reaches
+// it. The open apps already spot a new alert (they show its card); the first to spot one tells the server, which
+// checks it is real, writes the words itself, and pushes it once to every device that turned alerts on (not clients).
+// Keys: VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY in the server's settings - without them push is simply off.
+let _webPush = null;
+function webPush() {
+  if (_webPush !== null) return _webPush || null;
+  const pub = process.env.VAPID_PUBLIC_KEY, priv = process.env.VAPID_PRIVATE_KEY;
+  if (!pub || !priv) { _webPush = false; return null; }
+  try { _webPush = require('web-push'); _webPush.setVapidDetails('https://app.supremeart.pk', pub, priv); }
+  catch (e) { console.error('web-push not available:', e.message); _webPush = false; return null; }
+  return _webPush;
+}
+const PUSH_WARN_TITLES = { uc_po: 'Printed UC less than PO', neg_waste: 'Wastage in minus', print_sheets: 'Printed sheets less than job sheets',
+  ready_empty: 'Ready qty empty', ready_uc: 'Ready more than printed UC', no_entry: 'Operator entry missing', deliv_no_ready: 'Delivered, but no Ready qty' };
+const pushRoles = u => normalizeUserRoles(Array.isArray(u && u.roles) && u.roles.length ? u.roles : (u && u.role));
+app.get('/api/push/key', requireAuth, (req, res) => res.json({ key: webPush() ? process.env.VAPID_PUBLIC_KEY : null }));
+app.post('/api/push/subscribe', requireAuth, async (req, res) => {
+  try {
+    const roles = pushRoles(req.user);
+    if (roles.includes('client')) return res.json({ ok: false });
+    const s = (req.body && req.body.sub) || {}, k = s.keys || {};
+    const endpoint = String(s.endpoint || '');
+    if (!/^https:\/\//.test(endpoint) || endpoint.length > 1000 || !k.p256dh || !k.auth) return res.status(400).json({ error: 'Bad subscription' });
+    await dbReady;
+    const sql = getDb();
+    await sql`INSERT INTO push_subs (endpoint, p256dh, auth, user_id, roles, ua, last_ok)
+              VALUES (${endpoint}, ${String(k.p256dh).slice(0, 200)}, ${String(k.auth).slice(0, 100)}, ${req.user.id || null}, ${roles}, ${String((req.body && req.body.ua) || '').slice(0, 200)}, NOW())
+              ON CONFLICT (endpoint) DO UPDATE SET p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth, user_id = EXCLUDED.user_id, roles = EXCLUDED.roles, ua = EXCLUDED.ua, last_ok = NOW()`;
+    res.json({ ok: true });
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+app.post('/api/push/unsubscribe', requireAuth, async (req, res) => {
+  try {
+    await dbReady;
+    await getDb()`DELETE FROM push_subs WHERE endpoint = ${String((req.body && req.body.endpoint) || '')} AND (user_id = ${req.user.id || null} OR user_id IS NULL)`;
+    res.json({ ok: true });
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+// An open app spotted new alerts: [{ key }] ('ready:ID', 'warn:ID:rule', 'qa:MACHINE:ID:AT'). Each is checked against
+// the data, sent once ever (push_sent), to every device but the one that told.
+app.post('/api/push/notify', requireAuth, async (req, res) => {
+  try {
+    if (pushRoles(req.user).includes('client')) return res.json({ sent: 0 });
+    const wp = webPush();
+    if (!wp) return res.json({ sent: 0, off: true });
+    const keys = [...new Set((Array.isArray(req.body && req.body.keys) ? req.body.keys : []).map(String).filter(k => k.length < 200))].slice(0, 20);
+    if (!keys.length) return res.json({ sent: 0 });
+    await dbReady;
+    const sql = getDb();
+    const ids = [...new Set(keys.map(k => parseInt(k.split(':')[k.startsWith('qa:') ? 2 : 1], 10)).filter(Number.isFinite))];
+    const jobs = ids.length ? await sql`SELECT id, name, client, stage_index, stages, pm_check, deleted_at FROM jobs WHERE id = ANY(${ids})` : [];
+    const byId = new Map(jobs.map(j => [j.id, j]));
+    let qa = null;
+    const alerts = [];
+    for (const key of keys) {
+      const p = key.split(':');
+      if (p[0] === 'ready') {
+        const j = byId.get(parseInt(p[1], 10));
+        const at = Date.parse((j && j.stages && j.stages[6] && j.stages[6].at) || '');
+        if (!j || j.deleted_at || (j.stage_index || 0) !== 6 || j.pm_check || !(at > Date.now() - 2 * 864e5)) continue;
+        alerts.push({ key, title: 'Ready to deliver - PM to check', body: `E-${j.id} · ${j.name || ''}${j.client ? ' · ' + j.client : ''}` });
+      } else if (p[0] === 'warn' && p.length === 3 && PUSH_WARN_TITLES[p[2]]) {
+        const j = byId.get(parseInt(p[1], 10));
+        if (!j || j.deleted_at) continue;
+        alerts.push({ key, title: PUSH_WARN_TITLES[p[2]], body: `E-${j.id} · ${j.name || ''}` });
+      } else if (p[0] === 'qa' && p.length >= 4) {
+        if (!qa) qa = await qaWaitingList(sql);
+        const at = p.slice(3).join(':'), w = qa.find(x => x.machine === p[1] && String(x.job_id) === p[2] && x.at === at);
+        if (!w) continue;
+        alerts.push({ key, title: 'Waiting for QA line clearance', body: `E-${w.job_id} · ${w.job_name || ''} · ${w.machine}` });
+      }
+    }
+    if (!alerts.length) return res.json({ sent: 0 });
+    // Once ever: only the keys this call writes first go out (two devices telling at once send it once).
+    const fresh = new Set((await sql`INSERT INTO push_sent (key) SELECT unnest(${alerts.map(a => a.key)}::text[]) ON CONFLICT (key) DO NOTHING RETURNING key`).map(r => r.key));
+    const out = alerts.filter(a => fresh.has(a.key));
+    if (Math.random() < 0.02) await sql`DELETE FROM push_sent WHERE sent_at < NOW() - INTERVAL '60 days'`;
+    if (!out.length) return res.json({ sent: 0 });
+    const from = String((req.body && req.body.endpoint) || '');
+    const subs = (await sql`SELECT id, endpoint, p256dh, auth, roles FROM push_subs`).filter(s => s.endpoint !== from && !(s.roles || []).includes('client'));
+    const gone = [];
+    let sent = 0;
+    // Several at once: one push ("3 jobs Ready - PM to check") so a phone does not buzz ten times.
+    const msgs = out.length > 3 ? [{ key: 'many:' + out[0].key, title: `${out.length} new alerts`, body: out.slice(0, 3).map(a => a.body.split(' · ')[0] + ' ' + a.title).join(', ') + '...' }] : out;
+    await Promise.all(subs.map(async s => {
+      for (const m of msgs) {
+        try {
+          await wp.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
+            JSON.stringify({ title: m.title, body: m.body, tag: m.key }), { TTL: 6 * 3600, urgency: 'high' });
+          sent++;
+        } catch (e) {
+          if (e && (e.statusCode === 404 || e.statusCode === 410)) { gone.push(s.id); return; }   // the phone turned alerts off / app removed
+          console.error('push failed', e && e.statusCode, e && e.message);
+        }
+      }
+    }));
+    if (gone.length) await sql`DELETE FROM push_subs WHERE id = ANY(${gone})`;
+    res.json({ sent, alerts: out.length });
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
 // Jobs finished on a printing / die cutting / embellishment machine today with no QA line clearance yet.

@@ -10,6 +10,12 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+<!-- Add to Home Screen (owner, 2026-12-02): the app installed on a phone / tablet gets push alerts. -->
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#ffffff">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Supreme Art">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Nastaliq+Urdu:wght@500;700&display=swap" rel="stylesheet">
@@ -117,9 +123,14 @@
   .app-toast-txt span { font-size: 12.5px; overflow-wrap: anywhere; }
   .app-toast-x { flex: 0 0 auto; background: none; border: 0; font-size: 18px; line-height: 1; color: #3d3c37; cursor: pointer; padding: 0 2px; }
   @keyframes appToastIn { from { opacity: 0; transform: translateX(110%); } to { opacity: 1; transform: none; } }
-  .noti-perm-chip { align-self: flex-end; margin: 6px 16px 0 auto; display: block; padding: 5px 11px; font-weight: 700; font-size: 12px; font-family: inherit; color: #1e3a8a; background: #eff6ff; border: 1px solid #93c5fd; border-radius: 999px; cursor: pointer; }
-  .noti-perm-chip:hover { background: #dbeafe; }
-  body:not([data-mode="jobs"]) .noti-perm-chip, body.role-client .noti-perm-chip { display: none !important; }
+  /* The alerts button (owner, 2026-12-02): bottom left on every screen - the Station tablets and phones too. */
+  .noti-perm-chip { position: fixed; left: 12px; bottom: 12px; z-index: 10040; display: flex; align-items: stretch; background: #eff6ff; border: 1px solid #93c5fd; border-radius: 999px; box-shadow: 0 4px 14px rgba(29,78,216,.18); overflow: hidden; }
+  .noti-perm-chip button { font-family: inherit; color: #1e3a8a; background: none; border: 0; cursor: pointer; }
+  .noti-perm-chip .npc-go { padding: 8px 12px; font-weight: 800; font-size: 13px; }
+  .noti-perm-chip .npc-go:hover { background: #dbeafe; }
+  .noti-perm-chip .npc-x { padding: 0 10px; font-size: 16px; border-left: 1px solid #bfdbfe; }
+  body.role-client .noti-perm-chip { display: none !important; }
+  @media print { .noti-perm-chip, #app-toasts { display: none !important; } }
   /* Warnings (owner, 2026-11-20): the jobs with a warning sign - left side, its own scroll box like the Ready notices. */
   #warn-noti { display: flex; flex-direction: column; gap: 4px; max-width: 1100px; margin: 6px auto 0; padding: 0 16px; box-sizing: border-box; }
   #warn-noti .wn-head { font-size: 10.5px; font-weight: 800; color: #b91c1c; text-transform: uppercase; letter-spacing: .04em; }
@@ -10993,18 +11004,34 @@ function notiChime() {
     });
   } catch (e) { /* no sound - the card still shows */ }
 }
-if (typeof document !== 'undefined') document.addEventListener('pointerdown', () => {
-  try { const AC = window.AudioContext || window.webkitAudioContext; if (AC && !_notiAudio) _notiAudio = new AC(); if (_notiAudio && _notiAudio.state === 'suspended') _notiAudio.resume(); } catch (e) { /* later */ }
-}, { once: true, capture: true });
+// Sound unlocks on a tap (iPhone: only on a touchend / click, and only with a sound played in it) - tried on every tap
+// until it is on, not just the first one (owner, 2026-12-02: no chime on the phone).
+function notiUnlockSound() {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+    if (!_notiAudio) _notiAudio = new AC();
+    if (_notiAudio.state !== 'running') {
+      _notiAudio.resume();
+      const b = _notiAudio.createBuffer(1, 1, 22050), s = _notiAudio.createBufferSource();   // a silent blip: iOS needs one
+      s.buffer = b; s.connect(_notiAudio.destination); s.start(0);
+    }
+    if (_notiAudio.state === 'running') ['pointerdown', 'touchend', 'click', 'keydown'].forEach(t => document.removeEventListener(t, notiUnlockSound, true));
+  } catch (e) { /* next tap */ }
+}
+if (typeof document !== 'undefined') ['pointerdown', 'touchend', 'click', 'keydown'].forEach(t => document.addEventListener(t, notiUnlockSound, true));
 const _notiActions = new Map();
 function notiShow(n) {   // n: { key, kind: 'ready' | 'warn' | 'qa', title, body, act }
   if (notiOff()) return;   // the Station tablets stay quiet
   _notiActions.set(n.key, n.act);
   if (document.hidden && notiSupported() && Notification.permission === 'granted') {
-    try {
-      const sys = new Notification(n.title, { body: n.body, tag: n.key, icon: '/favicon-32.png' });
-      sys.onclick = () => { try { window.focus(); } catch (e) { /* ok */ } sys.close(); notiAct(n.key); };
-    } catch (e) { /* the card below still shows when the app is opened */ }
+    if (_notiPushOn) { /* this device gets the server's push - no second notification */ }
+    else if (_notiReg && _notiReg.showNotification) _notiReg.showNotification(n.title, { body: n.body, tag: n.key, icon: '/icon-192.png', data: { tag: n.key, url: '/?noti=' + encodeURIComponent(n.key) } }).catch(() => {});   // Android: only this way
+    else {
+      try {
+        const sys = new Notification(n.title, { body: n.body, tag: n.key, icon: '/icon-192.png' });
+        sys.onclick = () => { try { window.focus(); } catch (e) { /* ok */ } sys.close(); notiAct(n.key); };
+      } catch (e) { /* the card below still shows when the app is opened */ }
+    }
   } else notiChime();
   let box = document.getElementById('app-toasts');
   if (!box) { box = document.createElement('div'); box.id = 'app-toasts'; document.body.appendChild(box); }
@@ -11027,6 +11054,7 @@ function notiFeed(kind, items) {   // items: [{ key, title, body, act }]
   for (const x of items) seen[x.key] = seen[x.key] || now;
   notiSaveSeen();
   if (first || !fresh.length) return;
+  notiReport(fresh.map(x => x.key));   // the server pushes it to the phones / tablets (once, whoever tells first)
   if (fresh.length > 3) {   // many at once: one card
     const t = { ready: 'jobs Ready - PM to check', warn: 'new warnings', qa: 'jobs waiting for QA line clearance' }[kind];
     notiShow({ key: kind + ':many:' + now, kind, title: `${fresh.length} ${t}`, body: fresh.slice(0, 3).map(x => x.body.split(' · ')[0]).join(', ') + '...', act: fresh[0].act });
@@ -11048,6 +11076,7 @@ function notiCheckJobs() {
     body: `E-${j.id} · ${j.name || ''}`,
     act: () => { if (notiAtStation()) return notiInfo(`E-${j.id}: ${x.title}`, `${j.name || ''} - ${x.text || ''}`); setMode('jobs'); setTimeout(() => goToJobTile(j.id), 60); } }))));
   renderNotiPermChip();
+  notiOpenPending();
 }
 async function notiCheckQa() {
   if (notiOff()) return;
@@ -11064,26 +11093,102 @@ async function notiCheckQa() {
 // here (only the changes since the last look) - never while an operator is filling an entry.
 async function notiTick() {
   if (notiOff()) return;
-  if (notiAtStation() && !(typeof pollWouldDisrupt === 'function' && pollWouldDisrupt())) {
+  if (!_notiPushTried) { _notiPushTried = true; notiPushSubscribe(); }
+  renderNotiPermChip();
+  const calm = !(typeof pollWouldDisrupt === 'function' && pollWouldDisrupt());
+  if (notiAtStation() && calm) {
     try { await fetchJobsSynced(false); } catch (e) { /* next minute */ }
     try { notiCheckJobs(); } catch (e) { /* alerts - never break the Station */ }
+  } else if (calm && document.visibilityState === 'visible' && typeof lastActivity !== 'undefined' && Date.now() - lastActivity > IDLE_LIMIT_MS) {
+    // Nobody has tapped for 5 minutes (a phone just looked at): the job list stops refreshing - the alerts still look.
+    try { if (await fetchJobsSynced(false)) notiCheckJobs(); } catch (e) { /* next minute */ }
   }
   await notiCheckQa();
 }
-if (typeof window !== 'undefined' && !_notiQaTimer) { _notiQaTimer = setInterval(notiTick, 60000); setTimeout(notiTick, 5000); }
-// The browser asks once - from a tap, as browsers require.
-function renderNotiPermChip() {
-  const host = document.getElementById('right-notis'); if (!host) return;
-  let chip = document.getElementById('noti-perm-chip');
-  const want = notiSupported() && Notification.permission === 'default' && currentUser && !isClient();
-  if (!want) { if (chip) chip.remove(); return; }
-  if (!chip) {
-    chip = document.createElement('button'); chip.type = 'button'; chip.id = 'noti-perm-chip'; chip.className = 'noti-perm-chip';
-    chip.innerHTML = '&#128276; Turn on alerts';
-    chip.title = 'Get a Windows / phone notification for new Ready jobs, warnings and QA - even with the app minimised';
-    chip.onclick = async () => { try { await Notification.requestPermission(); } catch (e) { /* old browser */ } notiChime(); renderNotiPermChip(); };
-    host.prepend(chip);
+// ── Push: alerts on a phone / tablet with the app closed or the screen off (owner, 2026-12-02) ──
+let _notiReg = null, _notiPushOn = false, _notiEndpoint = '', _notiPushTried = false;
+function notiPushSupported() { return typeof navigator !== 'undefined' && 'serviceWorker' in navigator && 'PushManager' in window && notiSupported(); }
+function notiIsIos() { return /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
+function notiStandalone() { return (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true; }
+function notiB64(s) { const p = '='.repeat((4 - s.length % 4) % 4), b = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, c => c.charCodeAt(0)); }
+async function notiPushSubscribe() {
+  if (!notiPushSupported() || Notification.permission !== 'granted' || notiOff()) return false;
+  try {
+    const reg = _notiReg || await Promise.race([navigator.serviceWorker.ready, new Promise((_, no) => setTimeout(() => no(new Error('no worker')), 8000))]);
+    const r = await api('GET', '/api/push/key');
+    if (!r || !r.key) return false;   // push keys not set on the server yet
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: notiB64(r.key) });
+    await api('POST', '/api/push/subscribe', { sub: sub.toJSON(), ua: navigator.userAgent.slice(0, 200) });
+    _notiPushOn = true; _notiEndpoint = sub.endpoint;
+    return true;
+  } catch (e) { return false; }
+}
+// Tell the server what this screen just spotted - it checks each one and pushes it to the other devices once.
+function notiReport(keys) {
+  if (!keys.length || notiOff()) return;
+  api('POST', '/api/push/notify', { keys: keys.slice(0, 20), endpoint: _notiEndpoint }).catch(() => { /* the cards still show here */ });
+}
+// A push's tap, or one arriving while the app is open: open that job / show the card.
+function notiOpenTag(tag) {
+  tag = String(tag || '');
+  if (_notiActions.has(tag)) return notiAct(tag);
+  const p = tag.split(':'), id = parseInt(p[p[0] === 'qa' ? 2 : 1], 10);
+  if (p[0] === 'qa') {
+    if (notiAtStation() && typeof stationHasQa === 'function' && stationHasQa()) return stationOpenPending();
+    return notiInfo(`E-${id} is waiting for QA`, `Finished on ${p[1]}. QA clears the line at the Station with the QA PIN.`);
   }
+  if (!Number.isFinite(id)) { if (!notiAtStation()) setMode('jobs'); return; }
+  if (notiAtStation()) return notiInfo(`E-${id}`, 'Open the app on a computer to see this job.');
+  setMode('jobs');
+  setTimeout(() => (p[0] === 'ready' ? openEdit(id) : goToJobTile(id)), 80);
+}
+if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => { navigator.serviceWorker.register('/sw.js').then(r => { _notiReg = r; }).catch(() => { /* no push here */ }); });
+  navigator.serviceWorker.addEventListener('message', ev => {
+    const d = ev.data || {};
+    if (d.type === 'sa-open') return notiOpenTag(d.tag);
+    if (d.type === 'sa-push' && d.alert && !notiOff()) {
+      const a = d.alert, tag = String(a.tag || ''), seen = notiLoadSeen();
+      if (seen[tag]) return;   // this screen showed it already
+      seen[tag] = Date.now(); notiSaveSeen();
+      notiShow({ key: tag, kind: tag.startsWith('ready') ? 'ready' : tag.startsWith('qa') ? 'qa' : 'warn', title: a.title || 'Supreme Art', body: a.body || '', act: () => notiOpenTag(tag) });
+    }
+  });
+}
+// Opened from a push (?noti=...): go to that job once the jobs are in.
+let _notiOpenOnLoad = (() => { try { return new URLSearchParams(location.search).get('noti') || ''; } catch (e) { return ''; } })();
+function notiOpenPending() {
+  if (!_notiOpenOnLoad || notiOff() || !Array.isArray(jobs) || !jobs.length) return;
+  const t = _notiOpenOnLoad; _notiOpenOnLoad = '';
+  try { history.replaceState(null, '', location.pathname); } catch (e) { /* ok */ }
+  setTimeout(() => notiOpenTag(t), 300);
+}
+if (typeof window !== 'undefined' && !_notiQaTimer) { _notiQaTimer = setInterval(notiTick, 60000); setTimeout(notiTick, 5000); }
+// The browser asks once - from a tap, as browsers require. A small button at the bottom left of every screen (the
+// Station too); on an iPhone not yet on the Home Screen it shows how to add it there (Apple allows alerts only then).
+function notiChipHidden() { try { return +(localStorage.getItem('sa_noti_chip_hide') || 0) > Date.now(); } catch (e) { return false; } }
+function renderNotiPermChip() {
+  if (typeof document === 'undefined' || !document.body) return;
+  let chip = document.getElementById('noti-perm-chip');
+  const ios = notiIsIos() && !notiStandalone() && !notiSupported();
+  const ask = notiSupported() && Notification.permission === 'default';
+  const want = currentUser && !isClient() && !notiChipHidden() && (ios || ask) ? (ios ? 'ios' : 'ask') : '';
+  if (!want) { if (chip) chip.remove(); return; }
+  if (chip && chip.dataset.kind === want) return;
+  if (chip) chip.remove();
+  chip = document.createElement('div'); chip.id = 'noti-perm-chip'; chip.className = 'noti-perm-chip'; chip.dataset.kind = want;
+  chip.innerHTML = `<button type="button" class="npc-go">&#128276; ${want === 'ios' ? 'Get alerts on this iPhone' : 'Turn on alerts'}</button><button type="button" class="npc-x" title="Hide for a week">&times;</button>`;
+  chip.querySelector('.npc-x').onclick = () => { try { localStorage.setItem('sa_noti_chip_hide', String(Date.now() + 7 * 864e5)); } catch (e) { /* ok */ } chip.remove(); };
+  chip.querySelector('.npc-go').onclick = async () => {
+    if (want === 'ios') return alertDialog({ title: 'Alerts on iPhone', message:
+      'Apple sends alerts only to the app added to the Home Screen:\n\n1. Tap the Share button (the square with an arrow) - in Chrome it is in the address bar, top right.\n2. Tap "Add to Home Screen" (scroll the list if you do not see it), then Add.\n3. Open Supreme Art from the new icon on your Home Screen and sign in.\n4. Tap "Turn on alerts" there and Allow.\n\n(iPhone with iOS 16.4 or newer.)' });
+    try { await Notification.requestPermission(); } catch (e) { /* old browser */ }
+    notiUnlockSound(); notiChime();
+    if (Notification.permission === 'granted') { const ok = await notiPushSubscribe(); notify(ok ? 'Alerts on - this device gets them even with the app closed' : 'Alerts on while the app is open'); }
+    renderNotiPermChip();
+  };
+  document.body.appendChild(chip);
 }
 function renderStats() {
   try { updateOffcutIssueBtn(); } catch (e) { /* the button is a shortcut - never break the figures */ }
