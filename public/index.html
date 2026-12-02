@@ -29115,7 +29115,24 @@ function lcMatches(r, q) {
   if (!q) return true;
   return [r.machine, r.prev_job, r.new_job, r.prev_job_name, r.new_job_name, r.prev_company, r.new_company, r.qa_name, r.remarks].some(v => String(v || '').toLowerCase().includes(q));
 }
-function lcSearched() { const q = lcState.search.trim().toLowerCase(); return (lcState.rows || []).filter(r => lcMatches(r, q)); }
+// One Save at a machine that does both (owner, 2026-12-02): QA ticked Die Cutting and Coating together - saved as one
+// entry per paper form, shown as ONE row: each section's ticks from its own entry, the rest shared. The pair: same
+// machine, Date, times and jobs, the other form, saved within 2 minutes. The first saved (it holds the waste) leads.
+function lcPairKey(r) { return [r.machine, String(r.entry_date || '').slice(0, 10), r.entry_time || '', r.start_time || '', String(r.start_date || '').slice(0, 10), r.prev_job || '', r.new_job || ''].join('|'); }
+function lcPaired() {
+  const rows = [...(lcState.rows || [])].sort((a, b) => a.id - b.id);
+  const open = new Map(), out = [];
+  for (const r of rows) {
+    delete r._pair; delete r._pairOf;
+    const k = lcPairKey(r), lead = open.get(k);
+    if (lead && !lead._pair && lead.form !== r.form && Math.abs(lcEntryAt(r) - lcEntryAt(lead)) <= 120000) { lead._pair = r; r._pairOf = lead.id; open.delete(k); continue; }
+    open.set(k, r); out.push(r);
+  }
+  return out;
+}
+// The entry of a pair that holds this paper form's ticks.
+function lcFormEntry(e, form) { return e._pair && e._pair.form === form && e.form !== form ? e._pair : e; }
+function lcSearched() { const q = lcState.search.trim().toLowerCase(); return lcPaired().filter(r => lcMatches(r, q) || (r._pair && lcMatches(r._pair, q))); }
 function lcFilteredRows() { return lcSearched().filter(r => !lcState.machine || r.machine === lcState.machine); }
 // Point cell: ticked, not ticked, or not part of this entry's sections.
 function lcPointMark(e, n) {
@@ -29155,7 +29172,7 @@ function lcGroups(rows) {
   for (const r of rows) { const k = r.machine; if (!map.has(k)) map.set(k, { machine: r.machine, list: [] }); map.get(k).list.push(r); }
   for (const g of map.values()) {
     g.list.sort(lcSortCmp);
-    g.forms = [...new Set(g.list.map(e => e.form))].filter(f => LC_FORMS[f]).sort().reverse();
+    g.forms = [...new Set(g.list.flatMap(e => [e.form, e._pair && e._pair.form]))].filter(f => LC_FORMS[f]).sort().reverse();
     g.form = g.forms[0] || g.list[0].form;
   }
   // Across machines too: the machine with the earliest entry (by the Sort by pick) on top.
@@ -29165,18 +29182,18 @@ function lcGroups(rows) {
 // The sections a machine's entries used, in the paper form's order, and their point numbers.
 function lcGroupSections(g) {
   return (g.forms || [g.form]).flatMap(f => {
-    const used = new Set(g.list.filter(e => e.form === f).flatMap(e => e.sections || []));
+    const used = new Set(g.list.flatMap(e => [e, e._pair]).filter(e => e && e.form === f).flatMap(e => e.sections || []));
     return LC_FORMS[f].sections.filter(x => used.has(x.name)).map(x => ({ ...x, form: f }));
   });
 }
 // The point columns of a log: { form, n, sec } - a point of the other form reads N/A on an entry.
 function lcGroupCols(g) { return lcGroupSections(g).flatMap(x => x.points.map(pt => ({ form: x.form, n: pt[0], sec: x }))); }
-function lcColMark(e, c) { return e.form === c.form ? lcPointMark(e, c.n) : ['lc-na', '&ndash;']; }
+function lcColMark(e, c) { const x = lcFormEntry(e, c.form); return x.form === c.form ? lcPointMark(x, c.n) : ['lc-na', '&ndash;']; }
 // The sign on the Previous Job when a machine's log holds both forms: what QA chose - Die or Coating.
 function lcSecTagHtml(e, mixed, print) {
   if (!mixed) return '';
-  const f = LC_FORMS[e.form];
-  const secs = f ? f.sections.filter(x => (e.sections || []).includes(x.name)) : [];
+  const secsOf = r => { const f = r && LC_FORMS[r.form]; return f ? f.sections.filter(x => (r.sections || []).includes(x.name)) : []; };
+  const secs = [e, e._pair].filter(Boolean).sort((a, b) => String(b.form).localeCompare(String(a.form))).flatMap(secsOf);   // a pair: both tags, Die then Coating (as the columns)
   return secs.map(x => `<span class="lc-sec-tag" style="background:${x.color};border-color:${LC_SEC_STRONG[x.color] || '#999'};${print ? 'font-size:6.5pt;padding:0 3px;border:1px solid #000;' : ''}">${esc(x.name === 'Die Cutting' ? 'Die' : x.name)}</span>`).join('');
 }
 // No operator entry (owner, 2026-11-19, E-1193): a small red sign on the Previous Job when the job has no entry for
@@ -29260,9 +29277,9 @@ function lcTableHtml(g, withLegend) {
   const head = `<tr><th>#</th><th>Date</th><th title="When QA saved this entry">Entry Time</th><th title="The previous job's completion">Completion Time</th><th>Previous Job</th><th title="Green: the previous job's waste on its job card. Red: what QA counted.">Waste <span style="font-weight:500;"><span style="color:#166534;">job card</span> / <span style="color:#b91c1c;">QA</span></span></th><th title="The new job's start">Starting Time</th><th>New Job</th>
     ${cols.map(c => { const sec = c.sec; return `<th class="lc-pth" style="--sec:${LC_SEC_STRONG[sec.color] || 'var(--border)'};" title="${esc(sec.name || '')}: ${esc(((sec.points || []).find(pt => pt[0] === c.n) || [])[1] || '')}">${c.n}</th>`; }).join('')}
     <th style="text-align:center;line-height:1.15;" title="Line cleared by the Line Manager">Line<br>Manager</th><th>QA</th><th>Remarks</th>${canDel ? '<th></th>' : ''}</tr>`;
-  const body = g.list.map((e, i) => `<tr class="row-hover-red${lcState.highlight === e.id ? ' lc-hl' : ''}" data-lc-id="${e.id}"><td style="white-space:nowrap;">${canEdit ? `<button class="lc-dot" data-acc="rpt_line_clearance_edit" onclick="openLcEdit(${e.id})" title="Open this entry and correct it"></button>` : ''}${i + 1}</td><td>${esc(fmtDMY(e.entry_date))}</td><td style="white-space:nowrap;">${lcEntryTimeHtml(e)}</td><td style="white-space:nowrap;">${esc(hm12(e.entry_time))}</td>
-    <td>${lcSecTagHtml(e, mixed)}${lcWarnHtml(e)}${canEdit ? lcJobCellIn(e, 'prev') : lcJobCell(e.prev_job, e.prev_company, false, e.prev_job_name)}</td><td style="text-align:right;">${canEdit ? lcWasteIn(e) : lcWasteHtml(e)}</td><td style="white-space:nowrap;">${esc(lcStartShown(e))}</td><td>${canEdit ? lcJobCellIn(e, 'new') : lcJobCell(e.new_job, e.new_company, false, e.new_job_name)}</td>
-    ${cols.map(col => { const [c, m] = lcColMark(e, col); return canEdit && c !== 'lc-na' ? `<td class="${c} lc-tap" data-acc="rpt_line_clearance_edit" onclick="lcTogglePoint(${e.id}, ${col.n})" title="Click to ${c === 'lc-ok' ? 'untick' : 'tick'}">${m}</td>` : `<td class="${c}">${m}</td>`; }).join('')}
+  const body = g.list.map((e, i) => `<tr class="row-hover-red${lcState.highlight === e.id || (e._pair && lcState.highlight === e._pair.id) ? ' lc-hl' : ''}" data-lc-id="${e.id}"${e._pair ? ` data-lc-pair="${e._pair.id}"` : ''}><td style="white-space:nowrap;">${canEdit ? `<button class="lc-dot" data-acc="rpt_line_clearance_edit" onclick="openLcEdit(${e.id})" title="Open this entry and correct it"></button>` : ''}${i + 1}</td><td>${esc(fmtDMY(e.entry_date))}</td><td style="white-space:nowrap;">${lcEntryTimeHtml(e)}</td><td style="white-space:nowrap;">${esc(hm12(e.entry_time))}</td>
+    <td>${lcSecTagHtml(e, mixed)}${lcWarnHtml(e) || lcWarnHtml(e._pair)}${canEdit ? lcJobCellIn(e, 'prev') : lcJobCell(e.prev_job, e.prev_company, false, e.prev_job_name)}</td><td style="text-align:right;">${canEdit ? lcWasteIn(e) : lcWasteHtml(e)}</td><td style="white-space:nowrap;">${esc(lcStartShown(e))}</td><td>${canEdit ? lcJobCellIn(e, 'new') : lcJobCell(e.new_job, e.new_company, false, e.new_job_name)}</td>
+    ${cols.map(col => { const [c, m] = lcColMark(e, col); return canEdit && c !== 'lc-na' ? `<td class="${c} lc-tap" data-acc="rpt_line_clearance_edit" onclick="lcTogglePoint(${lcFormEntry(e, col.form).id}, ${col.n})" title="Click to ${c === 'lc-ok' ? 'untick' : 'tick'}">${m}</td>` : `<td class="${c}">${m}</td>`; }).join('')}
     <td class="${e.qc_cleared ? 'lc-ok' : 'lc-no'}${canEdit ? ' lc-tap' : ''}"${canEdit ? ` data-acc="rpt_line_clearance_edit" onclick="lcToggleQc(${e.id})" title="Click to mark ${e.qc_cleared ? 'not cleared' : 'cleared'} by the Line Manager"` : ''}>${e.qc_cleared ? '&#10003;' : '&#10007;'}</td><td>${esc(e.qa_name || '')}</td><td>${canEdit ? lcRemarksIn(e) : esc(e.remarks || '')}</td>${canDel ? `<td><button class="btn btn-sm btn-danger" data-acc="rpt_line_clearance_delete" style="padding:2px 8px;font-size:11px;" onclick="deleteLcEntry(${e.id})" title="Delete this entry">&#128465;</button></td>` : ''}</tr>`).join('');
   return `<div class="lc-log">
     ${lcState.machine ? '' : `<div class="lc-machine">${esc(g.machine)}${(g.list.find(e => e.machine_code) || {}).machine_code ? ` <b style="font-size:12px;color:var(--text2);">${esc(g.list.find(e => e.machine_code).machine_code)}</b>` : ''} <span>${esc(secs.map(x => x.name).join(' · '))} &middot; ${g.list.length} entr${g.list.length === 1 ? 'y' : 'ies'}</span></div>`}
@@ -29283,7 +29300,7 @@ function lcBodyHtml() {
   const bar = `<div class="lc-mbar">${chip('', 'All machines', searched.length)}${machines.map(m => chip(m, m, counts.get(m), codes.get(m))).join('')}</div>`;
   const rows = lcFilteredRows();
   const groups = lcGroups(rows);
-  const notCleared = rows.filter(r => !r.cleared).length;
+  const notCleared = rows.filter(r => !r.cleared || (r._pair && !r._pair.cleared)).length;   // a pair: cleared only when both are
   const summary = `<div style="color:var(--text2);font-size:13px;margin:4px 0 2px;">${rows.length} entr${rows.length === 1 ? 'y' : 'ies'}${rows.length ? ` &middot; <span style="color:#166534;font-weight:700;">${rows.length - notCleared} cleared</span> &middot; <span style="color:#b91c1c;font-weight:700;">${notCleared} not cleared</span>` : ''}</div>`;
   return bar + summary + (groups.length ? groups.map(g => lcTableHtml(g, !!lcState.machine)).join('')
     : '<div class="empty" style="padding:28px;text-align:center;">No line clearance entries for these filters.</div>');
@@ -29295,7 +29312,7 @@ function renderLineClearanceReport() {
   pane.innerHTML = lcToolbarHtml() + `<div id="lc-rep-body">${lcBodyHtml()}</div>`;
   // Opened from a job card: scroll to that entry; the highlight fades after a while.
   if (lcState.highlight) {
-    const row = pane.querySelector(`tr[data-lc-id="${lcState.highlight}"]`);
+    const row = pane.querySelector(`tr[data-lc-id="${lcState.highlight}"], tr[data-lc-pair="${lcState.highlight}"]`);
     if (row) row.scrollIntoView({ block: 'center', behavior: 'smooth' });
     const id = lcState.highlight;
     setTimeout(() => { if (lcState.highlight === id) { lcState.highlight = null; pane.querySelectorAll('tr.lc-hl').forEach(r => r.classList.remove('lc-hl')); } }, 6000);
@@ -29322,8 +29339,8 @@ function lcStationWho() { return { pin: stationOperator.pin, person_name: (stati
 function openLcEdit(id) {
   const e = (lcState.rows || []).find(r => r.id === id);
   if (!e) return;
-  const f = LC_FORMS[e.form];
-  const secs = f ? f.sections.filter(x => (e.sections || []).includes(x.name)) : [];
+  const secsOf = r => { const f = r && LC_FORMS[r.form]; return f ? f.sections.filter(x => (r.sections || []).includes(x.name)).map(x => ({ ...x, entry: r })) : []; };
+  const secs = [e, e._pair].filter(Boolean).sort((a, b) => String(b.form).localeCompare(String(a.form))).flatMap(secsOf);   // a pair: both sections' points (Die first), each saved on its own entry
   const inp = (key, label, type = 'text', extra = '') => `<div class="form-group"><label class="form-label">${label}</label><input type="${type}" id="lce-${key}" value="${esc(e[key] == null ? '' : String(e[key]).slice(0, key === 'entry_date' ? 10 : 500))}" ${extra}></div>`;
   openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:720px;">
     <h2>Correct Line Clearance &middot; ${esc(e.machine)}</h2>
@@ -29332,7 +29349,7 @@ function openLcEdit(id) {
     <div class="form-row">${inp('prev_job', 'Previous Job No.')}${inp('prev_company', 'Previous Company')}${inp('waste', 'Waste (QA)', 'number', 'min="0" step="any"')}</div>
     <div class="form-row">${inp('new_job', 'New Job No.')}${inp('new_company', 'New Company')}</div>
     <div class="form-group"><label class="form-label">Check points</label>
-      ${secs.map(x => `<div style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;padding:3px 8px;border-radius:6px;background:${x.color};margin:6px 0 4px;">${esc(x.name)}</div>${x.points.map(([n, en]) => `<label style="display:flex;gap:8px;align-items:center;padding:3px 0;cursor:pointer;"><input type="checkbox" class="lce-pt" value="${n}" ${(e.points || {})[n] ? 'checked' : ''}> <b>${n}</b> ${esc(en)}</label>`).join('')}`).join('')}
+      ${secs.map(x => `<div style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;padding:3px 8px;border-radius:6px;background:${x.color};margin:6px 0 4px;">${esc(x.name)}</div>${x.points.map(([n, en]) => `<label style="display:flex;gap:8px;align-items:center;padding:3px 0;cursor:pointer;"><input type="checkbox" class="lce-pt" value="${n}" data-entry="${x.entry.id}" ${(x.entry.points || {})[n] ? 'checked' : ''}> <b>${n}</b> ${esc(en)}</label>`).join('')}`).join('')}
     </div>
     <div class="form-group"><label style="display:flex;gap:8px;align-items:center;cursor:pointer;font-weight:700;"><input type="checkbox" id="lce-qc" ${e.qc_cleared ? 'checked' : ''}> Cleared by the Line Manager</label></div>
     ${inp('remarks', 'Remarks')}
@@ -29386,29 +29403,40 @@ async function lcCellSave(id, key, el) {
   el.disabled = true;
   await lcSaveRow(e, { [key]: v });
 }
-async function lcSaveRow(e, change) {
-  const body = { entry_date: String(e.entry_date || '').slice(0, 10), entry_time: e.entry_time || '', start_time: lcStartTime(e), prev_job: e.prev_job || '', prev_company: e.prev_company || '',
+function lcRowBody(e, change) {
+  return { entry_date: String(e.entry_date || '').slice(0, 10), entry_time: e.entry_time || '', start_time: lcStartTime(e), prev_job: e.prev_job || '', prev_company: e.prev_company || '',
     waste: e.waste == null ? '' : String(e.waste), new_job: e.new_job || '', new_company: e.new_company || '', points: { ...(e.points || {}) },
     qc_cleared: !!e.qc_cleared, remarks: e.remarks || '', ...change };
+}
+async function lcPutRow(id, body) {
+  if (lcAtStation()) await api('POST', `/api/station/line-clearance/${id}/edit`, { ...body, ...lcStationWho() });
+  else await api('PUT', '/api/line-clearance/' + id, body);
+}
+async function lcSaveRow(e, change) {
   try {
-    if (lcAtStation()) await api('POST', `/api/station/line-clearance/${e.id}/edit`, { ...body, ...lcStationWho() });
-    else await api('PUT', '/api/line-clearance/' + e.id, body);
+    await lcPutRow(e.id, lcRowBody(e, change));
+    // One row of a pair (Die + Coating saved together): what both share goes to the other entry too - its own
+    // ticks stay, and the waste stays on the first only.
+    const shared = Object.fromEntries(Object.entries(change).filter(([k]) => k !== 'points' && k !== 'waste'));
+    if (e._pair && Object.keys(shared).length) await lcPutRow(e._pair.id, lcRowBody(e._pair, shared));
     notify('Saved');
-    lcState.highlight = e.id;   // the row it saved flashes - in the app and at the Station
+    lcState.highlight = e._pairOf || e.id;   // the row it saved flashes - in the app and at the Station
     if (lcAtStation()) await stationLoadLcReport(); else await openLineClearanceReport();
   } catch (err) { notify('Error: ' + err.message); renderLineClearanceReport(); }
 }
 async function saveLcEdit(id) {
   const v = k => (document.getElementById('lce-' + k) || {}).value || '';
-  const points = {};
-  document.querySelectorAll('.lce-pt').forEach(cb => { points[cb.value] = cb.checked; });
+  const pointsOf = eid => { const p = {}; document.querySelectorAll(`.lce-pt[data-entry="${eid}"]`).forEach(cb => { p[cb.value] = cb.checked; }); return p; };
   const body = { entry_date: v('entry_date'), entry_time: v('entry_time'), start_time: v('start_time'), start_date: v('start_date'), prev_job: v('prev_job').trim(), prev_company: v('prev_company').trim(),
-    waste: v('waste'), new_job: v('new_job').trim(), new_company: v('new_company').trim(), points, qc_cleared: !!document.getElementById('lce-qc')?.checked, remarks: v('remarks').trim() };
+    waste: v('waste'), new_job: v('new_job').trim(), new_company: v('new_company').trim(), points: pointsOf(id), qc_cleared: !!document.getElementById('lce-qc')?.checked, remarks: v('remarks').trim() };
   if (!body.prev_job && !body.new_job) { notify('Enter the previous job or the new job'); return; }
+  const lead = (lcState.rows || []).find(r => r.id === id), pair = lead && lead._pair;
   showSaving(true);
   try {
-    if (lcAtStation()) await api('POST', `/api/station/line-clearance/${id}/edit`, { ...body, ...lcStationWho() });
-    else await api('PUT', '/api/line-clearance/' + id, body);
+    await lcPutRow(id, body);
+    // Die + Coating saved together: the same Date, times, jobs, Line Manager and remarks on the other entry, with
+    // its own ticks; its waste stays as it was (counted once, on the first).
+    if (pair) await lcPutRow(pair.id, { ...body, points: pointsOf(pair.id), waste: pair.waste == null ? '' : String(pair.waste) });
     closeModal();
     notify('Line clearance corrected');
     if (lcAtStation()) await stationLoadLcReport(); else await openLineClearanceReport();
@@ -29419,12 +29447,14 @@ async function deleteLcEntry(id) {
   const e = (lcState.rows || []).find(r => r.id === id);
   if (!e) return;
   const ok = await confirmDialog({ title: 'Delete this line clearance?', danger: true, confirmText: 'Delete',
-    message: `${e.machine} · ${fmtDMY(e.entry_date)} ${hm12(e.entry_time)} · job ${e.prev_job} → ${e.new_job}. It leaves the report and the QA screen.` });
+    message: `${e.machine} · ${fmtDMY(e.entry_date)} ${hm12(e.entry_time)} · job ${e.prev_job} → ${e.new_job}${e._pair ? ' (Die Cutting and Coating - both go)' : ''}. It leaves the report and the QA screen.` });
   if (!ok) return;
   showSaving(true);
   try {
-    if (lcAtStation()) await api('POST', `/api/station/line-clearance/${id}/delete`, lcStationWho());
-    else await api('DELETE', '/api/line-clearance/' + id);
+    for (const did of [id, ...(e._pair ? [e._pair.id] : [])]) {   // one row of a pair = both its entries
+      if (lcAtStation()) await api('POST', `/api/station/line-clearance/${did}/delete`, lcStationWho());
+      else await api('DELETE', '/api/line-clearance/' + did);
+    }
     notify('Line clearance deleted');
     if (lcAtStation()) await stationLoadLcReport(); else await openLineClearanceReport();
   } catch (err) { notify('Error: ' + err.message); }
@@ -44569,7 +44599,7 @@ async function stationLoadLcReport() {
 // The saved row: scroll to it, the highlight fades after a while (the report and the Station).
 function lcFlashHighlight(root) {
   if (!lcState.highlight || !root) return;
-  const row = root.querySelector(`tr[data-lc-id="${lcState.highlight}"]`);
+  const row = root.querySelector(`tr[data-lc-id="${lcState.highlight}"], tr[data-lc-pair="${lcState.highlight}"]`);
   if (row) row.scrollIntoView({ block: 'center', behavior: 'smooth' });
   const id = lcState.highlight;
   setTimeout(() => { if (lcState.highlight === id) { lcState.highlight = null; root.querySelectorAll('tr.lc-hl').forEach(r => r.classList.remove('lc-hl')); } }, 6000);
