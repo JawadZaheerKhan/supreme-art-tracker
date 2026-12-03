@@ -481,7 +481,7 @@ function getDb() {
 // Bumped again for stock_groups.old_shipped (MIL Products report: shipped before the app, 2026-11-17).
 // Bumped again for stock_groups.remarks (MIL Products report Remarks column, 2026-11-17).
 // Bumped again for stock_groups.old_shipments (more than one old shipment per MIL product, 2026-11-17).
-const SCHEMA_VERSION = 'v2026-12-02-push';   // + push_subs, push_sent   // was v2026-12-01-lc-warn-ignore   // + line_clearance.warn_ignored, + rpt_line_clearance_warn_ignore row   // was v2026-12-01-lc-start-date   // + line_clearance.start_date   // was v2026-11-28-lc-start-time: + line_clearance.start_time   // was v2026-11-26-topups-in-packets   // Store / carton / plate-from-Store rows: Procurement only   // was v2026-11-24-cartons-in-store   // plate_btn_use / _stock_in -> Procurement   // was v2026-11-24-plates-from-store   // + plate_sizes_store_part_uq   // was v2026-11-24-store-procurement   // Store rows -> Procurement   // was v2026-11-24-plates-in-store   // + plate_sizes.store_part_id, plate_stock_tx.store_tx_ids   // + store_* Access Register rows (the Store's tables are made by store-routes.js)   // + plate_btn_add/_stock_in/_use/_pickup/_delete rows   // + plate_pickups   // + finance.products.plate_colors   // + plate_stock_tx.plate_names   // + plate_stock_tx.job_no   // + plate_sizes.brand/.supplier, plate_stock_tx.job_name/.damaged_by/.recorded_at   // + plate_sizes, plate_stock_tx, plates, plate_events tables (v2026-11-23-plates)   // + plate_sizes, plate_stock_tx, plates, plate_events tables, + inv_btn_plate_store row   // + finance.products table, + products_btn_new row   // + inv_btn_rename_paper row   // + inv_btn_edit_paper row   // + job_btn_low_issue_ignore row   // + qa_waiting_ignore table, + qa_btn_waiting_ignore row   // + jobs.pm_check, + rpt_pm_checked row, + jobs.warn_ignored, + job_btn_warning_ignore row   // + operators.machine_code, line_clearance.machine_code   // + line_clearance.qc_cleared, .waste, .prev_company, .new_company
+const SCHEMA_VERSION = 'v2026-12-03-design-role';   // + 'design' in users_role_check, its Product Rate rows   // was v2026-12-02-push   // + push_subs, push_sent   // was v2026-12-01-lc-warn-ignore   // + line_clearance.warn_ignored, + rpt_line_clearance_warn_ignore row   // was v2026-12-01-lc-start-date   // + line_clearance.start_date   // was v2026-11-28-lc-start-time: + line_clearance.start_time   // was v2026-11-26-topups-in-packets   // Store / carton / plate-from-Store rows: Procurement only   // was v2026-11-24-cartons-in-store   // plate_btn_use / _stock_in -> Procurement   // was v2026-11-24-plates-from-store   // + plate_sizes_store_part_uq   // was v2026-11-24-store-procurement   // Store rows -> Procurement   // was v2026-11-24-plates-in-store   // + plate_sizes.store_part_id, plate_stock_tx.store_tx_ids   // + store_* Access Register rows (the Store's tables are made by store-routes.js)   // + plate_btn_add/_stock_in/_use/_pickup/_delete rows   // + plate_pickups   // + finance.products.plate_colors   // + plate_stock_tx.plate_names   // + plate_stock_tx.job_no   // + plate_sizes.brand/.supplier, plate_stock_tx.job_name/.damaged_by/.recorded_at   // + plate_sizes, plate_stock_tx, plates, plate_events tables (v2026-11-23-plates)   // + plate_sizes, plate_stock_tx, plates, plate_events tables, + inv_btn_plate_store row   // + finance.products table, + products_btn_new row   // + inv_btn_rename_paper row   // + inv_btn_edit_paper row   // + job_btn_low_issue_ignore row   // + qa_waiting_ignore table, + qa_btn_waiting_ignore row   // + jobs.pm_check, + rpt_pm_checked row, + jobs.warn_ignored, + job_btn_warning_ignore row   // + operators.machine_code, line_clearance.machine_code   // + line_clearance.qc_cleared, .waste, .prev_company, .new_company
 
 // Extra papers on a job card beside the main one: the 2nd paper and the 3rd
 // paper (owner, 2026-10-21). Each lives in particulars[key] =
@@ -740,12 +740,12 @@ const ROLE_PERMISSION_DEFAULTS = {
   // Access Register — Products tab (Product Rate). Merged in from the Finance
   // app; all three are live gates (setMode / productTileHtml / the
   // /api/product-rates and /api/product-aliases routes read them directly).
-  products_tab_access:  { label: 'Product Rate tab — view jobs grouped by product', levels: { ceo: 'view', finance: 'view' } },
+  products_tab_access:  { label: 'Product Rate tab — view jobs grouped by product', levels: { ceo: 'view', finance: 'view', design: 'view' } },
   products_btn_rate:    { label: 'Rate — edit a Product Rate tile\'s default Rate, and use its "+" (fold another product in)', levels: { finance: 'yes', ceo: 'view' } },
   products_btn_revenue: { label: 'Revenue / Avg Rate — see those two stats on a Product Rate tile', levels: { ceo: 'view', finance: 'view' } },
   dashboard_tab_access: { label: 'Dashboard tab — the CEO overview: jobs, deliveries, sales, wastage, production & MIL and stock tiles with date filters (view only)', levels: { ceo: 'view' } },
-  products_btn_specials: { label: 'Special Colors — set a product\'s Special Colors on its tile (kept with the product and printed from there - never applied to jobs)', levels: { admin: 'yes', production_manager: 'yes', finance: 'yes', ceo: 'view' } },
-  products_btn_name:    { label: 'Product name — rename a product on its tile (new and duplicated jobs take the new name; the Job Name box offers product names)', levels: { admin: 'yes', production_manager: 'yes', finance: 'yes', ceo: 'hidden' } },
+  products_btn_specials: { label: 'Special Colors — set a product\'s Special Colors on its tile (kept with the product and printed from there - never applied to jobs)', levels: { admin: 'yes', production_manager: 'yes', finance: 'yes', ceo: 'view', design: 'yes' } },
+  products_btn_name:    { label: 'Product name — rename a product on its tile (new and duplicated jobs take the new name; the Job Name box offers product names)', levels: { admin: 'yes', production_manager: 'yes', finance: 'yes', ceo: 'hidden', design: 'yes' } },
   inv_btn_plate_store:  { label: 'Plate Store tab — see the plates in stock, their History, the Register and In Process (the buttons have their own rows below)', levels: { admin: 'yes', store_manager: 'yes', production_manager: 'view', ceo: 'view' } },
   // Plate Store buttons, each its own row (owner, 2026-11-24). They start with what each role had on the Plate Store row.
   plate_btn_add:      { label: 'Plate Store — + Add Plate, and Edit on a plate (size, machine, brand, supplier)', levels: { admin: 'yes', store_manager: 'yes' } },
@@ -753,7 +753,7 @@ const ROLE_PERMISSION_DEFAULTS = {
   plate_btn_use: { label: "CTCP Plate Use — − Stock on a plate opens the plate Use (New job / Old job / Damaged / Adjustment; job, plates, damaged by)", levels: { procurement: 'yes' } },
   plate_btn_pickup:   { label: 'Plate Store — In Process: Picked up (CTP took the plates back)', levels: { admin: 'yes', store_manager: 'yes' } },
   plate_btn_delete: { label: "CTCP Plate Reverse — a CTP Station Use / Stock In in the CTP Register (in the Store the Reverse row does it); the stock comes back", levels: { procurement: 'yes' } },
-  products_btn_new:     { label: 'New / edit product — + New Product (a product without a job card), its details on a tile (company, item code, No. of Colors, UPS) and Delete for a product with no jobs', levels: { admin: 'yes', finance: 'yes' } },
+  products_btn_new:     { label: 'New / edit product — + New Product (a product without a job card), its details on a tile (company, item code, No. of Colors, UPS, Inside Leaflet) and Delete for a product with no jobs', levels: { admin: 'yes', finance: 'yes', design: 'yes' } },
 
   // Access Register — Carton Shippers tab (owner, 2026-10-14). Hidden for
   // every role until a Super Admin turns it on, except Procurement, whose tab
@@ -1483,11 +1483,11 @@ async function initDb() {
     // each cold start. Own try/catch so a stale list can never do that again.
     try {
       await sql`ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check`;
-      await sql`ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('admin','user','stock','ceo','production_manager','store_manager','operator','finance','client','super_admin','procurement','gate_admin'))`;
+      await sql`ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('admin','user','stock','ceo','production_manager','store_manager','operator','finance','client','super_admin','procurement','gate_admin','design'))`;
       await sql`UPDATE users SET role = 'production_manager' WHERE role = 'user'`;
       await sql`UPDATE users SET role = 'store_manager'      WHERE role = 'stock'`;
       await sql`ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check`;
-      await sql`ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('admin','production_manager','store_manager','finance','operator','ceo','client','super_admin','procurement','gate_admin'))`;
+      await sql`ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('admin','production_manager','store_manager','finance','operator','ceo','client','super_admin','procurement','gate_admin','design'))`;
     } catch (roleErr) {
       // Log loudly but keep going — the migrations below must still run.
       console.error('users_role_check migration failed (roles in the table may not match the allowed list):', roleErr.message);
@@ -3098,7 +3098,8 @@ function publicUser(u) {
 // 'procurement' (owner, 2026-10-14): the carton shipper buyer - by default
 // sees only the Carton Shippers tab.
 // 'gate_admin' (owner, 2026-10-26): Gate Admin - what it may do is set in the Access Register; nothing by default.
-const ROLE_PRIORITY = ['super_admin', 'admin', 'production_manager', 'store_manager', 'finance', 'ceo', 'procurement', 'gate_admin', 'operator', 'client'];
+// 'design' (owner, 2026-12-03): Design - adds products and their details on the Product Rate tab; no rates, no revenue.
+const ROLE_PRIORITY = ['super_admin', 'admin', 'production_manager', 'store_manager', 'finance', 'ceo', 'procurement', 'design', 'gate_admin', 'operator', 'client'];
 // actingUser: only a Super Admin can grant or keep the super_admin role on
 // anyone (including themselves) — a plain Admin submitting 'super_admin' in
 // the payload (by tampering with the request, since the checkbox is hidden
@@ -3588,7 +3589,7 @@ app.get('/api/audit', requireAuth, async (req, res) => {
 // invite a mistaken edit into something that actually can't take effect
 // safely, which is worse than just not offering it.
 // Gate Admin left the register (owner, 2026-11-11) - nobody holds it.
-const EDITABLE_PERMISSION_ROLES = ['admin', 'ceo', 'production_manager', 'store_manager', 'finance', 'operator', 'procurement', 'operator_qc', 'operator_qa'];
+const EDITABLE_PERMISSION_ROLES = ['admin', 'ceo', 'production_manager', 'store_manager', 'finance', 'operator', 'procurement', 'design', 'operator_qc', 'operator_qa'];
 
 // Every signed-in user needs to know their OWN effective permissions
 // (client-side canWriteJobs() etc. read this at boot) — this is not
@@ -12318,7 +12319,11 @@ app.get('/api/product-rates', requireFinanceView, async (req, res) => {
     await dbReady;
     const sql = getDb();
     const rows = await sql`SELECT * FROM finance.product_rates ORDER BY product ASC`;
-    res.json(rows);
+    // Design (owner, 2026-12-03) opens the Product Rate tab for the products only - a login that may not see
+    // a rate, revenue or any invoicing gets the rows without the rate.
+    const seeRates = userHasRole(req.user, 'super_admin')
+      || ['products_btn_rate', 'products_btn_revenue', 'rpt_sale_report', 'job_btn_pricing', 'rpt_party_ledger'].some(k => roleHasPermission(req.user, k, 'view'));
+    res.json(seeRates ? rows : rows.map(r => ({ ...r, rate: null })));
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
 app.post('/api/product-rates', requirePermission('products_btn_rate'), async (req, res) => {
@@ -12565,13 +12570,15 @@ app.post('/api/products', requirePermission('products_btn_new'), async (req, res
     if ((await sql`SELECT 1 FROM finance.products WHERE key = ${key}`).length) return res.status(409).json({ error: `"${name}" is already in the products - change its details with the edit button on its tile.` });
     const [pn] = await sql`SELECT name FROM finance.product_names WHERE key = ${key}`;
     const v = Object.fromEntries(PRODUCT_FIELDS.map(f => [f, productText(req.body && req.body[f])]));
+    // Inside Leaflet (owner, 2026-12-03): kept where the Plates window keeps it (plate_colors.__leaflet).
+    const leaflet = !!(req.body && req.body.leaflet === true);
     const [row] = await sql`
-      INSERT INTO finance.products (key, name, company, code, colors, ups, created_by, updated_by)
-      VALUES (${key}, ${(pn && pn.name) || name}, ${v.company}, ${v.code}, ${v.colors}, ${v.ups}, ${req.user.email}, ${req.user.email})
+      INSERT INTO finance.products (key, name, company, code, colors, ups, plate_colors, created_by, updated_by)
+      VALUES (${key}, ${(pn && pn.name) || name}, ${v.company}, ${v.code}, ${v.colors}, ${v.ups}, ${leaflet ? JSON.stringify({ __leaflet: true }) : null}::jsonb, ${req.user.email}, ${req.user.email})
       RETURNING *`;
     const jobsNow = await productJobCount(sql, key);
     await logAudit(sql, req, { action: 'product.create', entityType: 'product', entityId: key,
-      summary: `Product added: "${row.name}"${v.company ? ' · ' + v.company : ''}${v.code ? ' · code ' + v.code : ''}${v.colors ? ' · ' + v.colors + ' colors' : ''}${v.ups ? ' · ups ' + v.ups : ''}${jobsNow ? ` (already has ${jobsNow} job${jobsNow === 1 ? '' : 's'})` : ' (no job card yet)'}` });
+      summary: `Product added: "${row.name}"${v.company ? ' · ' + v.company : ''}${v.code ? ' · code ' + v.code : ''}${v.colors ? ' · ' + v.colors + ' colors' : ''}${v.ups ? ' · ups ' + v.ups : ''}${leaflet ? ' · inside leaflet' : ''}${jobsNow ? ` (already has ${jobsNow} job${jobsNow === 1 ? '' : 's'})` : ' (no job card yet)'}` });
     res.json({ ...row, jobs: jobsNow });
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
@@ -12584,15 +12591,21 @@ app.put('/api/products/:key', requirePermission('products_btn_new'), async (req,
     const name = productText(req.body && req.body.name) || key;
     if (!key) return res.status(400).json({ error: 'Which product?' });
     const v = Object.fromEntries(PRODUCT_FIELDS.map(f => [f, productText(req.body && req.body[f])]));
+    // Inside Leaflet (owner, 2026-12-03): changed only when sent; the plate names beside it stay.
+    const leaflet = (req.body && typeof req.body.leaflet === 'boolean') ? req.body.leaflet : null;
     const [before] = await sql`SELECT * FROM finance.products WHERE key = ${key}`;
     const [row] = await sql`
-      INSERT INTO finance.products (key, name, company, code, colors, ups, created_by, updated_by)
-      VALUES (${key}, ${name}, ${v.company}, ${v.code}, ${v.colors}, ${v.ups}, ${req.user.email}, ${req.user.email})
+      INSERT INTO finance.products (key, name, company, code, colors, ups, plate_colors, created_by, updated_by)
+      VALUES (${key}, ${name}, ${v.company}, ${v.code}, ${v.colors}, ${v.ups}, ${leaflet ? JSON.stringify({ __leaflet: true }) : null}::jsonb, ${req.user.email}, ${req.user.email})
       ON CONFLICT (key) DO UPDATE SET company = EXCLUDED.company, code = EXCLUDED.code, colors = EXCLUDED.colors, ups = EXCLUDED.ups,
+                                      plate_colors = CASE WHEN ${leaflet}::boolean IS NULL THEN finance.products.plate_colors
+                                                          ELSE COALESCE(finance.products.plate_colors, '{}'::jsonb) || jsonb_build_object('__leaflet', ${leaflet}::boolean) END,
                                       updated_by = EXCLUDED.updated_by, updated_at = NOW()
       RETURNING *`;
     const label = { company: 'Company', code: 'Code', colors: 'No. of Colors', ups: 'UPS' };
     const changes = PRODUCT_FIELDS.filter(f => String((before && before[f]) || '') !== String(v[f] || '')).map(f => `${label[f]}: "${(before && before[f]) || '—'}" -> "${v[f] || '—'}"`);
+    const leafBefore = !!(before && before.plate_colors && before.plate_colors.__leaflet === true);
+    if (leaflet !== null && leaflet !== leafBefore) changes.push(`Inside Leaflet: ${leafBefore ? 'yes' : 'no'} -> ${leaflet ? 'yes' : 'no'}`);
     if (changes.length) await logAudit(sql, req, { action: 'product.update', entityType: 'product', entityId: key, summary: `Product details: "${row.name}" — ${changes.join('; ')}` });
     res.json(row);
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }

@@ -6496,6 +6496,7 @@ function roleLabel(role) {
     operator_qc: 'Operator - QC',
     operator_qa: 'Operator - QA',
     procurement: 'Procurement',
+    design: 'Design',
     gate_admin: 'Gate Admin',
     client: 'Client',
     // Legacy role names that may still appear on un-migrated user rows.
@@ -37665,11 +37666,13 @@ function productFormHtml(v, opts) {
       ${f('np-colors', 'No. of Colors', v.colors, 'placeholder="e.g. 4"')}
       ${f('np-ups', 'UPS', v.ups, 'inputmode="numeric" placeholder="e.g. 6"')}
       ${opts.withRate ? f('np-rate', 'Rate', v.rate, 'type="number" min="0" step="any" placeholder="e.g. 4.5"').replace('type="text" ', '') : ''}
-    </div>`;
+    </div>
+    <label style="display:inline-flex;align-items:center;gap:8px;font-weight:600;font-size:13px;margin:2px 0 6px;cursor:pointer;"><input type="checkbox" id="np-leaflet" ${v.leaflet ? 'checked' : ''} style="width:18px;height:18px;"> Inside Leaflet</label>`;
 }
 function productFormValues() {
   const g = id => String((document.getElementById(id) || {}).value || '').trim();
-  return { name: g('np-name'), company: g('np-company'), code: g('np-code'), colors: g('np-colors'), ups: g('np-ups'), rate: g('np-rate') };
+  return { name: g('np-name'), company: g('np-company'), code: g('np-code'), colors: g('np-colors'), ups: g('np-ups'), rate: g('np-rate'),
+           leaflet: !!(document.getElementById('np-leaflet') || {}).checked };   // Inside Leaflet (owner, 2026-12-03)
 }
 function openNewProductModal() {
   if (!seeBtn('products_btn_new')) return;
@@ -37692,7 +37695,7 @@ async function saveNewProduct() {
   if (rate !== null && (!Number.isFinite(rate) || rate < 0)) { await alertDialog({ title: 'Enter a valid rate', kind: 'warn' }); return; }
   showSaving(true);
   try {
-    const row = await api('POST', '/api/products', { name: v.name, company: v.company, code: v.code, colors: v.colors, ups: v.ups });
+    const row = await api('POST', '/api/products', { name: v.name, company: v.company, code: v.code, colors: v.colors, ups: v.ups, leaflet: v.leaflet });
     if (rate !== null && hasPerm('products_btn_rate', 'yes')) {
       const existing = productRates.find(r => prodKey(r.product) === row.key);
       if (existing) await api('PUT', `/api/product-rates/${existing.id}`, { product: row.name, rate });
@@ -37710,10 +37713,11 @@ async function saveNewProduct() {
 function openProductDetailsModal(i) {
   const g = __productGroupsCache[i];
   if (!g || !seeBtn('products_btn_new')) return;
-  let v = g.master || null;
+  let v = g.master ? { ...g.master, leaflet: !!(g.master.plate_colors && g.master.plate_colors.__leaflet === true) } : null;
   if (!v) {
     const j = [...(g.jobs || [])].sort((a, b) => b.id - a.id)[0] || {};
-    v = { company: j.client || '', code: j.jobcode || '', colors: String((((j.particulars || {}).no_of_colors) || {}).quantity || ''), ups: j.ups || '' };
+    v = { company: j.client || '', code: j.jobcode || '', colors: String((((j.particulars || {}).no_of_colors) || {}).quantity || ''), ups: j.ups || '',
+          leaflet: String((((j.particulars || {}).inside_leaflet) || {}).quantity || '').trim().toLowerCase() === 'yes' };
   }
   const can = hasPerm('products_btn_new', 'yes');
   openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:560px;">
@@ -37734,7 +37738,7 @@ async function saveProductDetails(i) {
   const v = productFormValues();
   showSaving(true);
   try {
-    await api('PUT', `/api/products/${encodeURIComponent(g.key)}`, { name: g.name, company: v.company, code: v.code, colors: v.colors, ups: v.ups });
+    await api('PUT', `/api/products/${encodeURIComponent(g.key)}`, { name: g.name, company: v.company, code: v.code, colors: v.colors, ups: v.ups, leaflet: v.leaflet });
     await loadProductsMaster();
     closeModal();
     renderProductsTab();
@@ -37771,7 +37775,11 @@ function productAutofillJob() {
   n += fill('f-jobcode', pm.code);
   n += fill('p-ctp-colors', pm.colors);
   if (fill('f-ups', pm.ups)) { n++; try { jobCartonQtySync(); } catch (e) { /* the carton qty fills on its own later */ } }
-  if (n) notify(`Filled from the product: ${[pm.company && 'company', pm.code && 'code', pm.colors && 'colors', pm.ups && 'UPS'].filter(Boolean).join(', ')}`);
+  // Inside Leaflet (owner, 2026-12-03): ticked when the product has it; a tick already there stays.
+  const leafEl = document.getElementById('p-ctp-leaflet');
+  const leaf = !!(pm.plate_colors && pm.plate_colors.__leaflet === true && leafEl && !leafEl.checked);
+  if (leaf) { leafEl.checked = true; n++; }
+  if (n) notify(`Filled from the product: ${[pm.company && 'company', pm.code && 'code', pm.colors && 'colors', pm.ups && 'UPS', leaf && 'inside leaflet'].filter(Boolean).join(', ')}`);
 }
 async function saveProductRateInline(i, valueStr) {
   const g = __productGroupsCache[i];
@@ -47909,7 +47917,7 @@ function renderUsersTab() {
           ? `<span class="inv-badge" style="text-transform:uppercase;font-size:10px;letter-spacing:0.04em;background:var(--bg2);color:var(--text2);padding:4px 10px;border-radius:10px;">${esc(visibleRolesOf(u).map(roleLabel).join(' + '))}${u.client_company ? ' · '+esc(u.client_company) : ''}</span>`
           : `<div class="user-role-checks" data-uid="${u.id}" style="display:flex;flex-direction:column;gap:4px;max-width:300px;">
               <div style="display:flex;flex-wrap:wrap;gap:4px 10px;">
-                ${(isSuperAdmin() ? [['super_admin','Super Admin']] : []).concat([['admin','Admin'],['production_manager','Prod. Manager'],['store_manager','Store Manager'],['finance','Finance'],['ceo','CEO'],['procurement','Procurement'],['operator','Operator'],['client','Client']]).map(([r,lbl]) => `
+                ${(isSuperAdmin() ? [['super_admin','Super Admin']] : []).concat([['admin','Admin'],['production_manager','Prod. Manager'],['store_manager','Store Manager'],['finance','Finance'],['ceo','CEO'],['procurement','Procurement'],['design','Design'],['operator','Operator'],['client','Client']]).map(([r,lbl]) => `
                   <label style="display:flex;align-items:center;gap:4px;font-size:11px;cursor:pointer;white-space:nowrap;">
                     <input type="checkbox" data-acc="user_btn_change_role" value="${r}" ${userRolesOf(u).includes(r)?'checked':''}
                            ${isMe && (r==='admin' || r==='super_admin') ? 'disabled' : ''}
@@ -48606,7 +48614,7 @@ async function cycleRolePermission(key, role) {
 // Column order for every row — Super Admin and Client stay locked (Super
 // Admin always has full access; Client is never part of this system at
 // all — see roleHasPermission's hard client block server-side).
-const COLUMN_ROLES = ['super_admin', 'admin', 'ceo', 'production_manager', 'store_manager', 'finance', 'operator', 'procurement', 'client'];   // no Gate Admin (owner, 2026-11-11)
+const COLUMN_ROLES = ['super_admin', 'admin', 'ceo', 'production_manager', 'store_manager', 'finance', 'operator', 'procurement', 'design', 'client'];   // no Gate Admin (owner, 2026-11-11)
 // Rows where every role except Super Admin is force-locked to HIDDEN,
 // no matter what's saved in the DB — currently just the Access Register
 // row itself, so no role can ever grant itself (or another role) a way
@@ -48666,6 +48674,7 @@ function renderAccessRegisterHtml(matrixData) {
               <th>Finance</th>
               <th><select class="acc-op-kind" onchange="setAccOperatorKind(this.value)" title="Which operators this column is for: machine operators, QC or QA (set each one's Type under Users → Operators)">${[['operator', 'Operator'], ['operator_qc', 'QC'], ['operator_qa', 'QA']].map(([v, l]) => `<option value="${v}" ${_accOperatorKind === v ? 'selected' : ''}>${l}</option>`).join('')}</select></th>
               <th>Procure-<br>ment</th>
+              <th>Design</th>
               <th>Client</th>
             </tr>
           </thead>
@@ -48693,7 +48702,7 @@ function openInviteUser() {
     <div class="form-group"><label class="form-label">Email *</label><input type="email" id="invite-email" placeholder="someone@gmail.com"></div>
     <div class="form-group"><label class="form-label">Roles <span style="font-weight:400;color:var(--text2);">(pick one or more — access combines)</span></label>
       <div id="invite-roles" style="display:flex;flex-direction:column;gap:6px;">
-        ${(isSuperAdmin() ? [['super_admin','Super Admin',false]] : []).concat([['production_manager','Production Manager',true],['store_manager','Store Manager',false],['finance','Finance (view-only + delivery ledger)',false],['operator','Operator (Station only)',false],['ceo','CEO (view-only)',false],['procurement','Procurement (Carton Shippers only)',false],['admin','Admin',false],['client','Client (external — sees only the portal)',false]]).map(([r,lbl,def]) => `
+        ${(isSuperAdmin() ? [['super_admin','Super Admin',false]] : []).concat([['production_manager','Production Manager',true],['store_manager','Store Manager',false],['finance','Finance (view-only + delivery ledger)',false],['operator','Operator (Station only)',false],['ceo','CEO (view-only)',false],['procurement','Procurement (Carton Shippers only)',false],['design','Design (adds products and their details - no rates)',false],['admin','Admin',false],['client','Client (external — sees only the portal)',false]]).map(([r,lbl,def]) => `
           <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;">
             <input type="checkbox" value="${r}" ${def?'checked':''} onchange="onInviteRolesChanged()"> ${lbl}
           </label>`).join('')}
