@@ -481,7 +481,7 @@ function getDb() {
 // Bumped again for stock_groups.old_shipped (MIL Products report: shipped before the app, 2026-11-17).
 // Bumped again for stock_groups.remarks (MIL Products report Remarks column, 2026-11-17).
 // Bumped again for stock_groups.old_shipments (more than one old shipment per MIL product, 2026-11-17).
-const SCHEMA_VERSION = 'v2026-12-03-design-role';   // + 'design' in users_role_check, its Product Rate rows   // was v2026-12-02-push   // + push_subs, push_sent   // was v2026-12-01-lc-warn-ignore   // + line_clearance.warn_ignored, + rpt_line_clearance_warn_ignore row   // was v2026-12-01-lc-start-date   // + line_clearance.start_date   // was v2026-11-28-lc-start-time: + line_clearance.start_time   // was v2026-11-26-topups-in-packets   // Store / carton / plate-from-Store rows: Procurement only   // was v2026-11-24-cartons-in-store   // plate_btn_use / _stock_in -> Procurement   // was v2026-11-24-plates-from-store   // + plate_sizes_store_part_uq   // was v2026-11-24-store-procurement   // Store rows -> Procurement   // was v2026-11-24-plates-in-store   // + plate_sizes.store_part_id, plate_stock_tx.store_tx_ids   // + store_* Access Register rows (the Store's tables are made by store-routes.js)   // + plate_btn_add/_stock_in/_use/_pickup/_delete rows   // + plate_pickups   // + finance.products.plate_colors   // + plate_stock_tx.plate_names   // + plate_stock_tx.job_no   // + plate_sizes.brand/.supplier, plate_stock_tx.job_name/.damaged_by/.recorded_at   // + plate_sizes, plate_stock_tx, plates, plate_events tables (v2026-11-23-plates)   // + plate_sizes, plate_stock_tx, plates, plate_events tables, + inv_btn_plate_store row   // + finance.products table, + products_btn_new row   // + inv_btn_rename_paper row   // + inv_btn_edit_paper row   // + job_btn_low_issue_ignore row   // + qa_waiting_ignore table, + qa_btn_waiting_ignore row   // + jobs.pm_check, + rpt_pm_checked row, + jobs.warn_ignored, + job_btn_warning_ignore row   // + operators.machine_code, line_clearance.machine_code   // + line_clearance.qc_cleared, .waste, .prev_company, .new_company
+const SCHEMA_VERSION = 'v2026-12-03-product-seq';   // + jobs.product_seq (numbered once), jobs trigger skips it   // was v2026-12-03-design-role   // + 'design' in users_role_check, its Product Rate rows   // was v2026-12-02-push   // + push_subs, push_sent   // was v2026-12-01-lc-warn-ignore   // + line_clearance.warn_ignored, + rpt_line_clearance_warn_ignore row   // was v2026-12-01-lc-start-date   // + line_clearance.start_date   // was v2026-11-28-lc-start-time: + line_clearance.start_time   // was v2026-11-26-topups-in-packets   // Store / carton / plate-from-Store rows: Procurement only   // was v2026-11-24-cartons-in-store   // plate_btn_use / _stock_in -> Procurement   // was v2026-11-24-plates-from-store   // + plate_sizes_store_part_uq   // was v2026-11-24-store-procurement   // Store rows -> Procurement   // was v2026-11-24-plates-in-store   // + plate_sizes.store_part_id, plate_stock_tx.store_tx_ids   // + store_* Access Register rows (the Store's tables are made by store-routes.js)   // + plate_btn_add/_stock_in/_use/_pickup/_delete rows   // + plate_pickups   // + finance.products.plate_colors   // + plate_stock_tx.plate_names   // + plate_stock_tx.job_no   // + plate_sizes.brand/.supplier, plate_stock_tx.job_name/.damaged_by/.recorded_at   // + plate_sizes, plate_stock_tx, plates, plate_events tables (v2026-11-23-plates)   // + plate_sizes, plate_stock_tx, plates, plate_events tables, + inv_btn_plate_store row   // + finance.products table, + products_btn_new row   // + inv_btn_rename_paper row   // + inv_btn_edit_paper row   // + job_btn_low_issue_ignore row   // + qa_waiting_ignore table, + qa_btn_waiting_ignore row   // + jobs.pm_check, + rpt_pm_checked row, + jobs.warn_ignored, + job_btn_warning_ignore row   // + operators.machine_code, line_clearance.machine_code   // + line_clearance.qc_cleared, .waste, .prev_company, .new_company
 
 // Extra papers on a job card beside the main one: the 2nd paper and the 3rd
 // paper (owner, 2026-10-21). Each lives in particulars[key] =
@@ -982,7 +982,12 @@ async function initDb() {
     await sql`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`;
     await sql`
       CREATE OR REPLACE FUNCTION jobs_touch_updated_at() RETURNS trigger AS $$
-      BEGIN NEW.updated_at := NOW(); RETURN NEW; END; $$ LANGUAGE plpgsql`;
+      BEGIN
+        -- Only the product's job number set (owner, 2026-12-03): not a change to the job, so numbering
+        -- every old job once does not make every screen download every job again.
+        IF (to_jsonb(NEW) - 'product_seq' - 'updated_at') = (to_jsonb(OLD) - 'product_seq' - 'updated_at') THEN RETURN NEW; END IF;
+        NEW.updated_at := NOW(); RETURN NEW;
+      END; $$ LANGUAGE plpgsql`;
     await sql`DROP TRIGGER IF EXISTS jobs_touch_updated_at ON jobs`;
     await sql`CREATE TRIGGER jobs_touch_updated_at BEFORE UPDATE ON jobs FOR EACH ROW EXECUTE FUNCTION jobs_touch_updated_at()`;
     await sql`CREATE INDEX IF NOT EXISTS jobs_updated_at_idx ON jobs(updated_at)`;
@@ -1018,6 +1023,8 @@ async function initDb() {
     // badge on the printed job card (same slot as URGENT) and a filter in
     // the jobs list so PM can see all in-flight shade-card jobs.
     await sql`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS is_shade_card BOOLEAN NOT NULL DEFAULT false`;
+    // Which job card of its product this is (owner, 2026-12-03): 1st, 2nd ... - shade cards counted on their own.
+    await sql`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS product_seq INTEGER`;
 
     // Split issuance record: PM now picks a brand-agnostic paper GROUP
     // (paper_type + size + gsm + is_offcut), and the store keeper chooses
@@ -2459,6 +2466,8 @@ async function initDb() {
         }
       }
     } catch (e) { console.error('Top-ups into packets:', e.message); }
+    // Every job's number within its product, once (owner, 2026-12-03) - oldest first.
+    try { await fillProductSeqs(sql); } catch (e) { console.error('Product job numbers:', e.message); }
     await sql`
       INSERT INTO schema_meta (key, value) VALUES ('schema_version', ${SCHEMA_VERSION})
       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
@@ -2752,6 +2761,12 @@ function canSetPricing(user) { return userHasRole(user, 'super_admin') || roleHa
 function canSeeFinanceData(user) {
   return userHasRole(user, 'super_admin')
     || ['products_tab_access', 'rpt_sale_report', 'job_btn_pricing', 'rpt_party_ledger'].some(k => roleHasPermission(user, k, 'view'));
+}
+// Rates themselves (owner, 2026-12-03): Design opens the Product Rate tab for the products only, so the tab alone
+// is not enough to get a rate - one of the rows that shows a rate, revenue or invoicing is.
+function canSeeRates(user) {
+  return userHasRole(user, 'super_admin')
+    || ['products_btn_rate', 'products_btn_revenue', 'rpt_sale_report', 'job_btn_pricing', 'rpt_party_ledger'].some(k => roleHasPermission(user, k, 'view'));
 }
 function requireFinanceView(req, res, next) {
   if (!req.user) return res.status(401).json({ error: 'Not signed in' });
@@ -5835,7 +5850,7 @@ app.get('/api/jobs', requireAuth, async (req, res) => {
     // Station manager's Issue Stock button (isOffcutJob() also needs the
     // unloaded `inventory` array client-side).
     const deliveredIdx = STAGES.length - 1;
-    const stripPricing = (rows) => { if (!canSeeFinanceData(req.user)) for (const j of rows) { delete j.rate; delete j.tax_pct; } return rows; };
+    const stripPricing = (rows) => { if (!canSeeRates(req.user)) for (const j of rows) { delete j.rate; delete j.tax_pct; } return rows; };
     // Changed-only refresh: jobs updated since ?since= (30 s overlap so a row
     // written while the last refresh ran is never missed), plus every live id
     // so archived jobs drop out on the page.
@@ -5876,7 +5891,7 @@ app.get('/api/jobs', requireAuth, async (req, res) => {
     // Pricing columns are Finance's: strip them from the list for every role that
     // can't see the Product Rate tab / Sale Report / invoicing fields, so they
     // never reach an Admin, PM or Operator browser even via the network tab.
-    if (!canSeeFinanceData(req.user)) {
+    if (!canSeeRates(req.user)) {
       for (const j of jobs) { delete j.rate; delete j.tax_pct; }
     }
     res.json(jobs);
@@ -6898,6 +6913,9 @@ app.post('/api/jobs', requireAnyBtn(['job_btn_new_job', 'job_btn_duplicate']), a
       RETURNING *
     `;
     const job = result[0];
+    // Its number within the product (owner, 2026-12-03).
+    try { await fillProductSeqs(sql, [job.id]); const [s] = await sql`SELECT product_seq FROM jobs WHERE id = ${job.id}`; if (s) job.product_seq = s.product_seq; }
+    catch (e) { console.error('product job number:', e.message); }
     await logAudit(sql, req, {
       action: 'job.create', entityType: 'job', entityId: job.id,
       summary: `Created Job E-${job.id}: ${job.name} (${job.client}) — new job (awaiting Process to CTP)`
@@ -7690,6 +7708,16 @@ app.put('/api/jobs/:id', requirePermission('job_btn_edit'), async (req, res) => 
       WHERE id=${id} RETURNING *
     `;
     const job = result[0];
+    // Named as another product, or made a shade card / not: its number within the new product (owner, 2026-12-03).
+    try {
+      const pr = prior[0];
+      if (pr && job && (!!pr.is_shade_card !== !!job.is_shade_card || (await productKeyOf(sql, pr.name)) !== (await productKeyOf(sql, job.name)))) {
+        await sql`UPDATE jobs SET product_seq = NULL WHERE id = ${id}`;
+        await fillProductSeqs(sql, [id]);
+        const [s] = await sql`SELECT product_seq FROM jobs WHERE id = ${id}`;
+        job.product_seq = s ? s.product_seq : null;
+      }
+    } catch (e) { console.error('product job number:', e.message); }
 
     // Paper swap after issuance = re-issuance REQUEST, not auto-adjustment.
     // Per shop rule: production physically holds the old paper (already cut
@@ -11630,7 +11658,7 @@ app.patch('/api/jobs/:id/delivery-draft', requireDeliveryDetailsWriter, async (r
       : await sql`UPDATE jobs SET delivery_draft = COALESCE(delivery_draft, '{}'::jsonb) || jsonb_build_object(${field}::text, ${text}::text) WHERE id = ${id} AND deleted_at IS NULL RETURNING *`;
     if (!rows.length) return res.status(404).json({ error: 'Job not found' });
     const job = rows[0];
-    if (!canSeeFinanceData(req.user)) { delete job.rate; delete job.tax_pct; }
+    if (!canSeeRates(req.user)) { delete job.rate; delete job.tax_pct; }
     res.json(job);
   } catch (err) {
     console.error(err);
@@ -11771,7 +11799,7 @@ async function recordDeliveryHandler(req, res, o) {
       metadata: { cartons: entry.cartons, date, total: nextTotal, booked: bookedQty, rate: hasPricing ? rate : undefined, tax_pct: hasPricing ? taxPct : undefined, at: entry.at, entry },
     });
     const out = updated[0];
-    if (!canSeeFinanceData(req.user)) { delete out.rate; delete out.tax_pct; }   // as GET /api/jobs
+    if (!canSeeRates(req.user)) { delete out.rate; delete out.tax_pct; }   // as GET /api/jobs
     res.json(out);
     } finally { await releaseOpLocks(sql, _opHeld); }
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
@@ -11841,7 +11869,7 @@ app.post('/api/jobs/:id/station-waste-ready', requireStationUser, requirePermiss
         summary: `Job E-${id}: Ready ${waste.toLocaleString()} of ${left.toLocaleString()} left wasted by ${by}${complete ? ' - Delivered' : (waste < left ? '' : ' - still Partial (short of the PO)')}`,
         // For its History Reverse (owner, 2026-11-26): the entry it added and the stage it closed.
         metadata: { waste, left, complete, waste_id: wasteId, waste_at: entries[entries.length - 1].date, operator: person, prev_stage_index: job.stage_index || 0, prev_stage6: (job.stages || {})[6] || null, moved_to_delivered: complete && (job.stage_index || 0) < STAGES.length - 1 } });
-      if (!canSeeFinanceData(req.user)) { delete updated.rate; delete updated.tax_pct; }
+      if (!canSeeRates(req.user)) { delete updated.rate; delete updated.tax_pct; }
       res.json({ ...updated, _wasted: waste, _complete: complete });
     } finally { await releaseOpLocks(sql, held); }
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
@@ -12321,9 +12349,7 @@ app.get('/api/product-rates', requireFinanceView, async (req, res) => {
     const rows = await sql`SELECT * FROM finance.product_rates ORDER BY product ASC`;
     // Design (owner, 2026-12-03) opens the Product Rate tab for the products only - a login that may not see
     // a rate, revenue or any invoicing gets the rows without the rate.
-    const seeRates = userHasRole(req.user, 'super_admin')
-      || ['products_btn_rate', 'products_btn_revenue', 'rpt_sale_report', 'job_btn_pricing', 'rpt_party_ledger'].some(k => roleHasPermission(req.user, k, 'view'));
-    res.json(seeRates ? rows : rows.map(r => ({ ...r, rate: null })));
+    res.json(canSeeRates(req.user) ? rows : rows.map(r => ({ ...r, rate: null })));
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
 app.post('/api/product-rates', requirePermission('products_btn_rate'), async (req, res) => {
@@ -12543,6 +12569,28 @@ async function fillPlatesFromProduct(sql, name, particulars) {
     if (pr.plate_colors && pr.plate_colors.__leaflet === true && !has('inside_leaflet')) p.inside_leaflet = { ...(p.inside_leaflet || {}), quantity: 'Yes', from_product: true };
   } catch (e) { console.error('plates from the product not filled:', e.message); }
   return p;
+}
+// A job's number within its product (owner, 2026-12-03: "this is this product's 5th or 6th job card"): saved once,
+// never from today - a job with none gets the product's highest number + 1, oldest first. The product = the job's
+// name, or the product it is folded into. Shade cards are counted on their own. onlyIds: just these jobs.
+async function fillProductSeqs(sql, onlyIds) {
+  const ids = Array.isArray(onlyIds) ? onlyIds.map(n => parseInt(n, 10)).filter(Number.isFinite) : null;
+  if (ids && !ids.length) return;
+  await sql`
+    WITH k AS (
+      SELECT j.id, j.is_shade_card AS sc, j.product_seq, j.created_at, COALESCE(a.ckey, lower(btrim(j.name))) AS pk
+        FROM jobs j
+        LEFT JOIN (SELECT alias, lower(btrim(canonical)) AS ckey FROM finance.product_aliases) a ON a.alias = lower(btrim(j.name))
+       WHERE j.deleted_at IS NULL AND btrim(COALESCE(j.name, '')) <> ''
+    ),
+    base AS (SELECT pk, sc, COALESCE(MAX(product_seq), 0) AS mx FROM k GROUP BY pk, sc),
+    todo AS (
+      SELECT id, pk, sc, ROW_NUMBER() OVER (PARTITION BY pk, sc ORDER BY created_at NULLS FIRST, id) AS rn
+        FROM k WHERE product_seq IS NULL AND (${ids}::int[] IS NULL OR id = ANY(${ids}::int[]))
+    )
+    UPDATE jobs j SET product_seq = b.mx + t.rn
+      FROM todo t JOIN base b ON b.pk = t.pk AND b.sc = t.sc
+     WHERE j.id = t.id`;
 }
 // Jobs that sit on a product's tile: their own name is the product's, or a name folded into it.
 async function productJobCount(sql, key) {
@@ -13734,6 +13782,8 @@ app.post('/api/stock-groups/:id/duplicate-into-job', requirePermission('job_btn_
       )
       RETURNING *
     `;
+    try { await fillProductSeqs(sql, [created[0].id]); const [s] = await sql`SELECT product_seq FROM jobs WHERE id = ${created[0].id}`; if (s) created[0].product_seq = s.product_seq; }
+    catch (e) { console.error('product job number:', e.message); }   // its number within the product (owner, 2026-12-03)
     await logAudit(sql, req, {
       action: 'group.duplicate_into_job', entityType: 'job', entityId: created[0].id,
       summary: `Created sub job E-${created[0].id} from group "${g.product}"`,

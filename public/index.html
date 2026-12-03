@@ -2673,6 +2673,9 @@
   }
   .mil-sign { color:#6d28d9; background:rgba(237,233,254,.78); border:1px solid rgba(167,139,250,.72); }
   .shade-card-sign { color:#166534; background:rgba(220,252,231,.72); border:1px solid rgba(134,239,172,.72); }
+  /* Which job card of its product (owner, 2026-12-03) - small, under the job number. */
+  .pseq-sign { display:inline-flex; align-items:center; width:max-content; padding:1px 6px; border-radius:999px; font-size:10px; line-height:1.25; font-weight:800; white-space:nowrap; color:#475569; background:#f1f5f9; border:1px solid #cbd5e1; }
+  .pseq-sign.sc { color:#166534; background:rgba(220,252,231,.72); border-color:rgba(134,239,172,.72); }
   .job-card-type-row, .su-type-row { display:flex; justify-content:center; align-items:center; flex-wrap:wrap; gap:6px; margin:-6px 0 10px; }
   .sj-main { flex: 1; min-width: 0; }
   .sj-name { font-size: 17px; font-weight: 700; color: var(--text); }
@@ -11726,6 +11729,7 @@ function renderJobRowCompact(j, opts) {
             <span class="job-number-stack">
               <span class="job-id">#${j.id}</span>
               ${(j.stock_group_name || j.group_job_id) ? '<span class="mil-sign">MIL</span>' : ''}
+              ${isGroupTile ? '' : productSeqHtml(j)}
             </span>
             ${overDeliveredMarkHtml(j)}
             ${badge}
@@ -12338,6 +12342,7 @@ function renderJobCard(j, opts) {
         : `<span class="job-number-stack">
              <span class="job-id">#${j.id}</span>
              ${(j.stock_group_name || j.group_job_id) ? '<span class="mil-sign">MIL</span>' : ''}
+             ${isGroupTile ? '' : productSeqHtml(j)}
            </span>${overDeliveredMarkHtml(j)}`}
       ${badge}
       ${clientPreview || isGroupTile ? '' : diCheckHtml(j) + pmCheckBoxHtml(j)}
@@ -36750,7 +36755,7 @@ function productTileHtml(g, i) {
         ${canEditRate ? `<button type="button" onclick="event.stopPropagation(); openAddToProductModal(${i})" title="Add another product's jobs (past and future) into this one" style="width:20px;height:20px;line-height:1;padding:0;border:1px solid var(--border);border-radius:5px;background:#fff;color:var(--text2);font-weight:700;cursor:pointer;">&plus;</button>` : ''}
       </span>` : ''}
     </div>
-    ${noJob ? `<div style="margin-top:4px;"><span style="display:inline-block;font-size:10.5px;font-weight:800;color:#fff;background:#dc2626;border-radius:999px;padding:1px 8px;letter-spacing:.03em;">NO JOB YET</span></div>` : ''}
+    ${noJob ? `<div style="margin-top:4px;"><span title="A new product - no job card yet. Its first job card will be a New product job." style="display:inline-block;font-size:10.5px;font-weight:800;color:#fff;background:#dc2626;border-radius:999px;padding:1px 8px;letter-spacing:.03em;">NEW &middot; NO JOB YET</span></div>` : ''}
     ${productCodesLine(g)}
     <div style="font-size:12px;color:var(--text2);margin-top:4px;">${esc(companies) || '&mdash;'}</div>
     ${true ? `<div style="font-size:12px;color:var(--text);margin-top:3px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">${detailBits}<button type="button" onclick="event.stopPropagation(); openProductPlates(${i})" title="This product's plates - which colours, made when, and every change" style="border:1px solid #c7d2fe;background:#eef2ff;border-radius:5px;padding:0 6px;font-size:11px;cursor:pointer;color:#1e3a8a;">&#129513; Plates</button>${canDetails ? `<button type="button" data-acc="products_btn_new" onclick="event.stopPropagation(); openProductDetailsModal(${i})" title="Company, item code, No. of Colors, UPS - a new job card with this name fills them in" style="border:1px solid var(--border);background:#fff;border-radius:5px;padding:0 6px;font-size:11px;cursor:pointer;color:var(--text2);">&#9998; Details</button>` : ''}${noJob && canDetails ? `<button type="button" data-acc="products_btn_new" onclick="event.stopPropagation(); deleteProductNoJobs(${i})" title="Delete this product - it has no jobs" style="border:1px solid #fca5a5;background:#fff;border-radius:5px;padding:0 6px;font-size:11px;cursor:pointer;color:#b91c1c;">Delete</button>` : ''}</div>` : ''}
@@ -37709,16 +37714,62 @@ async function saveNewProduct() {
   } catch (e) { notify('Error: ' + e.message); }
   showSaving(false);
 }
+// A product's details: what is saved on it, else (nothing saved yet) its newest job's.
+function productDetailValues(g) {
+  if (g.master) return { ...g.master, leaflet: !!(g.master.plate_colors && g.master.plate_colors.__leaflet === true) };
+  const j = [...(g.jobs || [])].sort((a, b) => b.id - a.id)[0] || {};
+  return { company: j.client || '', code: j.jobcode || '', colors: String((((j.particulars || {}).no_of_colors) || {}).quantity || ''), ups: j.ups || '',
+           leaflet: String((((j.particulars || {}).inside_leaflet) || {}).quantity || '').trim().toLowerCase() === 'yes' };
+}
+// Product sheet (owner, 2026-12-03): every detail of the product on one page - attached to the job card of a new
+// product, and again whenever the product changes; the designer signs it. A product with no job is ticked New.
+function printProductSheet(i) {
+  const g = __productGroupsCache[i];
+  if (!g) return;
+  const v = productDetailValues(g);
+  const slots = productPlateSlots(g.key, g.jobs);
+  const specials = productSpecialsFor(g.key);
+  const nJobs = (g.jobs || []).filter(j => !j.is_shade_card).length;
+  const td = 'border:1px solid #000;padding:6px 8px;vertical-align:top;';
+  const k = td + 'width:30%;font-weight:700;background:#f3eee4;';
+  const box = on => `<span style="display:inline-block;width:13px;height:13px;border:1.5px solid #000;text-align:center;line-height:12px;font-size:11px;font-weight:800;vertical-align:-2px;margin-right:5px;">${on ? '&#10004;' : ''}</span>`;
+  const row = (label, val) => `<tr><td style="${k}">${label}</td><td style="${td}">${val || '&mdash;'}</td></tr>`;
+  const html = `<div style="${REPORT_PRINT_WRAP}">
+    <div style="margin-bottom:8px;">${reportPrintHeading({ title: 'PRODUCT DETAILS', scope: g.name, dateText: `Printed: ${fmtDMYT12(new Date())}` })}</div>
+    <div style="font-size:11pt;margin:6px 0 10px;display:flex;gap:28px;">
+      <span>${box(!nJobs)}New product</span><span>${box(false)}Design / artwork changed</span>
+    </div>
+    <table style="width:100%;font-size:10.5pt;border-collapse:collapse;">
+      ${row('Product name (Job Name)', `<b>${esc(g.name)}</b>`)}
+      ${row('Company', esc(v.company || ''))}
+      ${row('Item Code', esc(v.code || ''))}
+      ${g.type ? row('Type', esc(g.type)) : ''}
+      ${row('No. of Colors', esc(v.colors || ''))}
+      ${row('Plates', slots.length ? slots.map(x => esc(plateSlotText(x))).join(' &nbsp;|&nbsp; ') : '')}
+      ${row('Inside Leaflet', v.leaflet ? '&#10004; Yes' : 'No')}
+      ${row('UPS', esc(v.ups || ''))}
+      ${row('Special Colors', specials.length ? esc(specialColorsText(specials)) : '')}
+      ${row('Job cards so far', nJobs ? `${nJobs} - the next one is the ${ordinalOf(nJobs + 1)}` : 'None yet - the first job card is the 1st')}
+    </table>
+    <div style="margin-top:14px;font-weight:700;font-size:10.5pt;">Changes / Remarks</div>
+    <div style="border:1px solid #000;height:150px;margin-top:4px;background:repeating-linear-gradient(#fff 0 29px,#999 29px 30px);"></div>
+    <div style="display:flex;justify-content:space-between;gap:30px;margin-top:46px;font-size:10.5pt;">
+      <div style="flex:1;border-top:1px solid #000;padding-top:4px;">Designer - sign &amp; date</div>
+      <div style="flex:1;border-top:1px solid #000;padding-top:4px;">Production Manager - received</div>
+    </div>
+  </div>`;
+  const area = document.getElementById('print-area');
+  area.innerHTML = `<style>@media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }</style>${html}`;
+  reportPrintPrepare(area, 'portrait');
+  const imgs = Array.from(area.querySelectorAll('img'));
+  const waits = imgs.map(img => img.complete ? Promise.resolve() : new Promise(res => { img.onload = img.onerror = () => res(); }));
+  Promise.race([Promise.all(waits), new Promise(res => setTimeout(res, 1500))]).then(() => { window.print(); setTimeout(() => { area.innerHTML = ''; }, 500); });
+}
 // A tile's details. A product from job cards with nothing saved yet starts from its newest job.
 function openProductDetailsModal(i) {
   const g = __productGroupsCache[i];
   if (!g || !seeBtn('products_btn_new')) return;
-  let v = g.master ? { ...g.master, leaflet: !!(g.master.plate_colors && g.master.plate_colors.__leaflet === true) } : null;
-  if (!v) {
-    const j = [...(g.jobs || [])].sort((a, b) => b.id - a.id)[0] || {};
-    v = { company: j.client || '', code: j.jobcode || '', colors: String((((j.particulars || {}).no_of_colors) || {}).quantity || ''), ups: j.ups || '',
-          leaflet: String((((j.particulars || {}).inside_leaflet) || {}).quantity || '').trim().toLowerCase() === 'yes' };
-  }
+  const v = productDetailValues(g);
   const can = hasPerm('products_btn_new', 'yes');
   openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:560px;">
     <h2>Product details</h2>
@@ -37727,6 +37778,7 @@ function openProductDetailsModal(i) {
     ${productFormHtml(v, { withName: false, withRate: false })}
     <div class="modal-actions">
       <button class="btn" onclick="closeModal()">${can ? 'Cancel' : 'Close'}</button>
+      <button class="btn" onclick="closeModal(); printProductSheet(${i})" title="Every detail of the product on one page - attach it to the job card; the designer signs it. Save first if you changed something.">&#128424; Print</button>
       ${can ? `<button class="btn btn-primary" onclick="saveProductDetails(${i})">Save</button>` : ''}
     </div>
   </div>`);
@@ -37760,6 +37812,15 @@ async function deleteProductNoJobs(i) {
     notify('Product deleted');
   } catch (e) { notify('Error: ' + e.message); }
   showSaving(false);
+}
+// Which job card of its product this is (owner, 2026-12-03: "this is this product's 5th job card or 6th") - saved on
+// the job when it is made (jobs.product_seq), shade cards counted on their own.
+function ordinalOf(n) { const v = n % 100; return n + (v >= 11 && v <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' })[n % 10] || 'th'); }
+function productSeqText(j) { const n = j && parseInt(j.product_seq, 10); return n > 0 ? (j.is_shade_card ? ordinalOf(n) + ' shade card' : ordinalOf(n) + ' job') : ''; }
+function productSeqHtml(j) {
+  const n = j && parseInt(j.product_seq, 10);
+  if (!(n > 0)) return '';
+  return `<span class="pseq-sign${j.is_shade_card ? ' sc' : ''}" title="The ${ordinalOf(n)} ${j.is_shade_card ? 'shade card' : 'job card'} of this product">${esc(productSeqText(j))}</span>`;
 }
 // New job card (owner, 2026-11-23): the name of a saved product fills its company, item code, No. of Colors and UPS -
 // only boxes still empty, so nothing typed is overwritten.
@@ -41463,9 +41524,10 @@ function openEdit(id, opts) {
       </div>` : '';
   openModal(`<div class="modal modal-card job-edit-modal" onclick="event.stopPropagation()">
     <h2 style="text-align:center;letter-spacing:1px;">JOB CARD #${j.id}</h2>
-    ${(j.stock_group_name || j.group_job_id || j.is_shade_card) ? `<div class="job-card-type-row">
+    ${(j.stock_group_name || j.group_job_id || j.is_shade_card || productSeqText(j)) ? `<div class="job-card-type-row">
       ${(j.stock_group_name || j.group_job_id) ? '<span class="mil-sign">MIL</span>' : ''}
       ${j.is_shade_card ? '<span class="shade-card-sign">&#127912; Shade Card</span>' : ''}
+      ${productSeqHtml(j)}
     </div>` : ''}
     <div class="ceo-only-block" style="margin:-4px 0 12px;padding:10px 14px;background:#fef3c7;color:#78350f;border:1px solid #fcd34d;border-radius:10px;font-weight:600;font-size:13px;text-align:center;">
       &#128065; View-only — your role can review this job card but can&rsquo;t edit or save changes.
@@ -43014,7 +43076,7 @@ function buildPrintCard(j) {
         ${cell('Ups', j.ups)}
       </tr>
       <tr>
-        <td colspan="5"><div class="pc-label">Job Name</div><div class="pc-value pc-jobname">${v(j.name)}</div></td>
+        <td colspan="5"><div class="pc-label">Job Name${productSeqText(j) ? ` <span style="float:right;font-weight:700;">(${esc(productSeqText(j))} of this product)</span>` : ''}</div><div class="pc-value pc-jobname">${v(j.name)}</div></td>
         <td colspan="2"><div class="pc-label">Company</div><div class="pc-value pc-company">${v(j.client)}</div></td>
       </tr>
       <tr>
