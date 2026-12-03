@@ -36753,12 +36753,27 @@ function platesPanelHtml() {
     if (!byProduct.has(key)) byProduct.set(key, []);
     byProduct.get(key).push(p);
   }
+  // A product whose job went past CTP has its plates even when CTP never recorded them at the Station (owner,
+  // 2026-12-03: "5 colours so 5 plates, inside leaflet so 6") - the set from its No. of Colors / Inside Leaflet, the
+  // same as its Plates window. Plates CTP recorded (or entered by hand) win. A new product with no job: none.
+  const pastCtp = j => j && !j.deleted_at && ((j.stage_index || 0) >= 1 || (j.stages && j.stages[0] && j.stages[0].status === 'done'));
+  let noColors = 0;
+  for (const g of (__productGroupsAll || [])) {
+    if (byProduct.has(g.key)) continue;
+    const done = (g.jobs || []).filter(pastCtp);
+    if (!done.length) continue;
+    const slots = productPlateSlots(g.key, g.jobs);
+    if (!slots.length) { noColors++; continue; }
+    const lastJob = done.slice().sort((a, b) => b.id - a.id)[0];
+    const at = (lastJob.stages && lastJob.stages[0] && lastJob.stages[0].at) || lastJob.dateissued || '';
+    byProduct.set(g.key, slots.map(x => ({ product_key: g.key, product_name: g.name, color_name: x.name ? `${x.slot} · ${x.name}` : x.slot, size_name: '', made_at: at, made_job_id: lastJob.id, fromColors: true })));
+  }
   const q = productsSubPanel.q.trim().toLowerCase(), co = productsSubPanel.company.toLowerCase();
   const rows = [...byProduct.entries()].map(([key, list]) => {
     const g = groups.get(key);
     const company = productCompanyOf(g);
     const last = list.reduce((a, p) => (!a || new Date(p.made_at) > new Date(a.made_at)) ? p : a, null);
-    return { key, name: (g && g.name) || list[0].product_name || key, company, list, last, sizes: [...new Set(list.map(p => p.size_name).filter(Boolean))] };
+    return { key, name: (g && g.name) || list[0].product_name || key, company, list, last, fromColors: !!list[0].fromColors, sizes: [...new Set(list.map(p => p.size_name).filter(Boolean))] };
   }).filter(r => (!q || r.name.toLowerCase().includes(q) || r.company.toLowerCase().includes(q)) && (!co || r.company.toLowerCase() === co));
   const total = rows.reduce((a, r) => a + r.list.length, 0);
   const byCo = new Map();
@@ -36767,16 +36782,16 @@ function platesPanelHtml() {
   const th = l => `<th style="text-align:left;padding:6px 8px;">${l}</th>`;
   const head = `<div style="display:flex;gap:18px;flex-wrap:wrap;align-items:baseline;margin:0 0 10px;font-size:13px;">
       <span><b style="font-size:20px;">${total.toLocaleString()}</b> plates</span><span><b>${rows.length.toLocaleString()}</b> products</span><span><b>${cos.length}</b> ${cos.length === 1 ? 'company' : 'companies'}</span>
-      <span style="color:var(--text2);font-size:12px;">Plates in use, made at the CTP Station or entered by hand. Blank plates are in the Store.</span></div>`;
-  if (!rows.length) return productsSubFilterBar('Search product or company...') + head + `<div class="empty" style="padding:30px;">${(platesAll || []).length ? 'No product matches.' : 'No plates recorded yet - CTP records them at the Station; old plates can be entered from a product\'s Plates window.'}</div>`;
+      <span style="color:var(--text2);font-size:12px;">Every product whose job went past CTP: its No. of Colors (+1 for Inside Leaflet), or the plates CTP recorded. New products with no job have none. Blank plates are in the Store.</span></div>${noColors ? `<div style="font-size:12px;color:#b45309;margin:-4px 0 10px;">&#9888; ${noColors} printed product${noColors === 1 ? ' has' : 's have'} no No. of Colors on the product or its jobs - not counted.</div>` : ''}`;
+  if (!rows.length) return productsSubFilterBar('Search product or company...') + head + `<div class="empty" style="padding:30px;">${byProduct.size ? 'No product matches.' : 'No product with a job past CTP yet.'}</div>`;
   return productsSubFilterBar('Search product or company...') + head + cos.map(([c, list]) => `
     <div style="margin-bottom:14px;border:1px solid var(--border);border-radius:10px;background:#fff;overflow:hidden;">
       <div style="padding:8px 12px;background:var(--bg2);font-weight:800;display:flex;justify-content:space-between;"><span>${esc(c)}</span><span>${(n => n.toLocaleString() + (n === 1 ? ' plate' : ' plates'))(list.reduce((a, r) => a + r.list.length, 0))} &middot; ${list.length} product${list.length === 1 ? '' : 's'}</span></div>
       <div class="report-scroll-wrap" style="min-height:0;"><table class="ss-table" style="width:100%;border-collapse:collapse;font-size:12.5px;">
-        <thead><tr>${th('Product')}${th('Plates')}${th('Colours')}${th('Plate size')}${th('Last made')}</tr></thead>
+        <thead><tr>${th('Product')}${th('Plates')}${th('Colours')}${th('Plate size')}${th('Last made / job')}</tr></thead>
         <tbody>${list.sort((a, b) => a.name.localeCompare(b.name)).map(r => `<tr style="cursor:pointer;" onclick="openProductPlatesByKey('${esc(r.key).replace(/'/g, '&#39;')}')" title="Open its plates">
           <td style="padding:5px 8px;font-weight:700;">${esc(r.name)}</td>
-          <td style="padding:5px 8px;font-weight:800;">${r.list.length}</td>
+          <td style="padding:5px 8px;font-weight:800;" title="${r.fromColors ? 'From its No. of Colors / Inside Leaflet' : 'Recorded at the CTP Station / entered by hand'}">${r.list.length}${r.fromColors ? '' : ' <span style="font-size:10px;color:#15803d;">&#10004; CTP</span>'}</td>
           <td style="padding:5px 8px;">${r.list.map(p => esc(p.color_name)).join(', ')}</td>
           <td style="padding:5px 8px;">${esc(r.sizes.join(', ')) || '&mdash;'}</td>
           <td style="padding:5px 8px;white-space:nowrap;">${r.last ? esc(fmtDMY(r.last.made_at)) + (r.last.made_job_id ? ' &middot; E-' + r.last.made_job_id : '') : '&mdash;'}</td>
@@ -36966,7 +36981,9 @@ async function saveOldPlates(i) {
   showSaving(false);
 }
 function renderProductsTab() {
-  __productGroupsAll = buildProductGroups();
+  // Plates / Dies are about every product ever printed - the Products date filter does not cut them down.
+  if (productsSub === 'products') __productGroupsAll = buildProductGroups();
+  else { const dr = productsFilter.dateRange; productsFilter.dateRange = ''; try { __productGroupsAll = buildProductGroups(); } finally { productsFilter.dateRange = dr; } }
   renderProductsSubtabs();
   if (!diesData) loadDies().then(() => { if (mode === 'products') { if (productsSub === 'products') refilterProductsGrid(); else renderProductsSubPanel(); } });
   if (productsSub !== 'products') { renderProductsSubPanel(); return; }
