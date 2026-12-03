@@ -37508,6 +37508,7 @@ function plateApi(method, path, body) {
     return api('POST', '/api/station/plates/stock-tx', { ...qs, ...who });
   }
   if (method === 'PUT' && path.startsWith('/api/plates/sizes/')) return api('POST', '/api/station/plates/sizes/' + path.split('/').pop(), { ...(body || {}), ...who });
+  if (method === 'PUT' && /^\/api\/plates\/stock-tx\/\d+$/.test(path)) return api('POST', `/api/station/plates/stock-tx/${path.split('/').pop()}/edit`, { ...(body || {}), ...who });   // Edit an entry (2026-12-03)
   return api(method, path.replace('/api/plates/', '/api/station/plates/'), { ...(body || {}), ...who });
 }
 async function renderPlateStore() {
@@ -37853,6 +37854,66 @@ async function plateTxDelete(id, from) {
   } catch (e) { notify('Error: ' + e.message); }
   showSaving(false);
 }
+// Edit a plate entry (owner, 2026-12-03): Reason, Job No., Job Name, Plates, Damaged by, Notes (a Stock In: its challan)
+// - whoever uses plates (and the CTP at the Station); the Super Admin also the plate and the quantity, the whole entry.
+function plateCanEditTx() { return plateAtStation() || isSuperAdmin() || hasPerm('plate_btn_use', 'yes') || hasPerm('plate_btn_delete', 'yes') || hasPerm('store_btn_stock_out', 'yes'); }
+const PLATE_EDIT_REASONS = { out: [['new-job', 'New job'], ['old-job', 'Old job'], ['damaged', 'Damaged'], ['adjustment', 'Adjustment']], in: [['delivery', 'Delivery'], ['adjustment', 'Adjustment']] };
+async function openPlateTxEdit(id) {
+  const t = (plateRegRows || []).find(x => x.id === id);
+  if (!t) return;
+  const dir = t.change > 0 ? 'in' : 'out';
+  const whole = isSuperAdmin() && !plateAtStation();
+  if (whole && !(plateSizesCache || []).length) { try { plateSizesCache = await plateApi('GET', '/api/plates/sizes'); } catch (e) { /* the plate stays */ } }
+  const jobNoTxt = t.job_id ? 'E-' + t.job_id : (t.job_no || '');
+  const reasons = PLATE_EDIT_REASONS[dir];
+  const cur = reasons.some(([k]) => k === t.reason) ? t.reason : reasons[reasons.length - 1][0];
+  const f = (id2, label, val, extra) => `<div class="form-group" style="flex:1 1 200px;min-width:0;"><label class="form-label">${label}</label><input type="text" id="${id2}" value="${esc(val || '')}" ${extra || ''}></div>`;
+  openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:600px;">
+    <h2>&#9998; Edit ${dir === 'in' ? 'Stock In' : 'plate use'} &middot; ${esc(fmtDMYT12(t.created_at))}</h2>
+    <div style="font-size:12.5px;color:var(--text2);margin-bottom:10px;">${esc(t.size_name || '')} &middot; ${Math.abs(t.change)} plate${Math.abs(t.change) === 1 ? '' : 's'}${whole ? '' : ' - the plate and the quantity: Reverse it and enter it again, or ask the Super Admin.'}</div>
+    ${whole ? `<div style="display:flex;gap:10px;flex-wrap:wrap;padding:8px 10px;margin-bottom:10px;background:#fef3c7;border:1px solid #fcd34d;border-radius:8px;">
+      <div class="form-group" style="flex:2 1 240px;margin:0;"><label class="form-label">Plate (Super Admin)</label><select id="pte-size">${(plateSizesCache || []).map(z => `<option value="${z.id}" ${z.id === t.size_id ? 'selected' : ''}>${esc(z.name)}${z.brand ? ' · ' + esc(z.brand) : ''}</option>`).join('')}</select></div>
+      <div class="form-group" style="flex:1 1 110px;margin:0;"><label class="form-label">Qty (Super Admin)</label><input type="number" id="pte-qty" min="1" step="1" value="${Math.abs(t.change)}"></div>
+      <div style="flex-basis:100%;font-size:11.5px;color:#92400e;">Changing these moves the plates in stock - and the Store's - as if it had been entered so.</div>
+    </div>` : ''}
+    <div class="form-group"><label class="form-label">Reason</label><select id="pte-reason" onchange="plateTxEditReason()">${reasons.map(([k, l]) => `<option value="${k}" ${k === cur ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+    ${dir === 'out' ? `<div id="pte-job-row" style="display:flex;gap:10px;flex-wrap:wrap;">${f('pte-jobno', 'Job No.', jobNoTxt, 'placeholder="e.g. E-1612 or 1612"')}${f('pte-jobname', 'Job Name', t.job_name, 'placeholder="as on the job"')}</div>
+      ${f('pte-plates', 'Plates', t.plate_names, 'placeholder="e.g. C · Cyan, M · Magenta"')}
+      <div id="pte-dmg-row">${f('pte-damaged', 'Damaged by (who and why)', t.damaged_by)}</div>` : f('pte-challan', 'Challan No.', t.challan_no)}
+    ${f('pte-notes', 'Notes', t.notes)}
+    <div class="modal-actions"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn btn-primary" onclick="savePlateTxEdit(${t.id})">Save</button></div>
+  </div>`);
+  plateTxEditReason();
+}
+// New / Old job: the job; Old job / Damaged: who damaged it.
+function plateTxEditReason() {
+  const r = String((document.getElementById('pte-reason') || {}).value || '');
+  const jr = document.getElementById('pte-job-row'), dr = document.getElementById('pte-dmg-row');
+  if (jr) jr.style.display = r === 'new-job' || r === 'old-job' ? 'flex' : 'none';
+  if (dr) dr.style.display = r === 'old-job' || r === 'damaged' ? '' : 'none';
+}
+async function savePlateTxEdit(id) {
+  const t = (plateRegRows || []).find(x => x.id === id); if (!t) return;
+  const g = k => String((document.getElementById(k) || {}).value || '').trim();
+  const reason = g('pte-reason');
+  const body = { reason, job_no: g('pte-jobno'), job_name: g('pte-jobname'), plate_names: g('pte-plates'), damaged_by: g('pte-damaged'), notes: g('pte-notes'), challan_no: g('pte-challan') };
+  if (document.getElementById('pte-qty')) {
+    body.whole = true; body.qty = parseInt(g('pte-qty'), 10); body.size_id = parseInt(g('pte-size'), 10);
+    if (!(body.qty > 0)) { await alertDialog({ title: 'Enter how many plates', kind: 'warn' }); return; }
+    if (body.qty !== Math.abs(t.change) || body.size_id !== t.size_id) {
+      const z = (plateSizesCache || []).find(x => x.id === body.size_id);
+      if (!(await confirmDialog({ title: 'Change the whole entry?', message: `${Math.abs(t.change)} ${t.size_name || ''} -> ${body.qty} ${z ? z.name : ''}\n\nThe plates in stock (and the Store's) move to match, as if it had been entered so.`, confirmText: 'Change it' }))) return;
+    }
+  }
+  showSaving(true);
+  try {
+    await plateApi('PUT', `/api/plates/stock-tx/${id}`, body);
+    closeModal();
+    notify('Plate entry changed');
+    await loadPlateRegister();
+  } catch (e) { notify('Error: ' + e.message); }
+  showSaving(false);
+}
 // Register (owner, 2026-11-24): every plate line's Stock In and Usage in a period, each with the columns it needs.
 async function loadPlateRegister() {
   const el = document.getElementById('plate-store-body'); if (!el) return;
@@ -37900,8 +37961,10 @@ function renderPlateRegister() {
       + (t.recorded_at ? `<div style="font-size:10px;color:#92400e;font-weight:700;">LATE · entered ${esc(fmtDMY(t.recorded_at))}</div>` : '');
   };
   const fh = (k, l) => th(invColHeadHtml('pr', k, l));   // a column with its green filter
-  const del = plateCanDelete();
-  const delTd = t => del ? td(plateTxDelBtn(t, 'register')) : '';
+  // Edit (owner, 2026-12-03): Reason, Job, Job Name, Plates, Damaged by, Notes changed later - the Super Admin also the
+  // plate and the quantity. Beside Reverse.
+  const del = plateCanDelete() || plateCanEditTx();
+  const delTd = t => del ? td(`<div style="display:flex;flex-direction:column;gap:4px;align-items:stretch;">${plateCanEditTx() && !t.from_store && t.reason !== 'plate-made' ? `<button class="btn btn-sm" onclick="openPlateTxEdit(${t.id})" title="Change the reason, job, plates, damaged by, notes${isSuperAdmin() ? ' - and the plate / quantity' : ''}">&#9998; Edit</button>` : ''}${plateCanDelete() ? plateTxDelBtn(t, 'register') : ''}</div>`) : '';
   const qtyTh = '<th style="text-align:right;padding:6px 5px;vertical-align:bottom;">Qty</th>';
   const head = isIn
     ? th('Date') + fh('plate', 'Plate') + qtyTh + fh('reason', 'Reason') + th('Challan No.') + th('Notes') + th('By') + (del ? th('') : '')
