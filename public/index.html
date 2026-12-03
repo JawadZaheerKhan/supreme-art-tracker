@@ -2673,6 +2673,11 @@
   }
   .mil-sign { color:#6d28d9; background:rgba(237,233,254,.78); border:1px solid rgba(167,139,250,.72); }
   .shade-card-sign { color:#166534; background:rgba(220,252,231,.72); border:1px solid rgba(134,239,172,.72); }
+  /* CTP Register: the columns typed in the table (2026-12-03) - look like text until pointed at / typed in. */
+  #plate-store-body .pr-in { width: 100%; min-width: 0; box-sizing: border-box; font: inherit; font-size: 12px; color: inherit; padding: 2px 4px; border: 1px solid transparent; border-radius: 5px; background: transparent; }
+  #plate-store-body select.pr-in { padding: 1px 0; cursor: pointer; }
+  #plate-store-body .pr-in:hover { border-color: var(--border); background: #fff; }
+  #plate-store-body .pr-in:focus { outline: none; border-color: #2563eb; background: #fff; box-shadow: 0 0 0 2px rgba(37,99,235,.15); }
   /* The job card's ticks (Shade Card, New product, Repeat, Artwork changed ...) each on one line; the row wraps. */
   .jc-head-opts > label { white-space: nowrap; }
   /* Which job card of its product (owner, 2026-12-03) - small, under the job number. */
@@ -37858,11 +37863,27 @@ async function plateTxDelete(id, from) {
 // - whoever uses plates (and the CTP at the Station); the Super Admin also the plate and the quantity, the whole entry.
 function plateCanEditTx() { return plateAtStation() || isSuperAdmin() || hasPerm('plate_btn_use', 'yes') || hasPerm('plate_btn_delete', 'yes') || hasPerm('store_btn_stock_out', 'yes'); }
 const PLATE_EDIT_REASONS = { out: [['new-job', 'New job'], ['old-job', 'Old job'], ['damaged', 'Damaged'], ['adjustment', 'Adjustment']], in: [['delivery', 'Delivery'], ['adjustment', 'Adjustment']] };
+// A column typed in the table: saved when the box is left (owner, 2026-12-03); the Store entry follows.
+async function plateTxInline(id, field, value) {
+  const t = (plateRegRows || []).find(x => x.id === id);
+  if (!t) return;
+  const body = { reason: t.reason, job_no: t.job_id ? 'E-' + t.job_id : (t.job_no || ''), job_name: t.job_name || '', plate_names: t.plate_names || '',
+    damaged_by: t.damaged_by || '', notes: t.notes || '', challan_no: t.challan_no || '' };
+  body[field] = String(value == null ? '' : value).trim();
+  showSaving(true);
+  try {
+    const row = await plateApi('PUT', `/api/plates/stock-tx/${id}`, body);
+    Object.assign(t, row, { size_name: t.size_name, size_brand: t.size_brand, job_name: row.job_name || t.job_name });
+    notify('Saved' + (t.store_tx_ids && t.store_tx_ids.length ? ' - in the Store too' : ''));
+  } catch (e) { notify('Error: ' + e.message); }
+  showSaving(false);
+  renderPlateRegister();
+}
 async function openPlateTxEdit(id) {
   const t = (plateRegRows || []).find(x => x.id === id);
   if (!t) return;
   const dir = t.change > 0 ? 'in' : 'out';
-  const whole = isSuperAdmin() && !plateAtStation();
+  const whole = isSuperAdmin();   // the Edit button is the Super Admin's - at the Station too (2026-12-03)
   if (whole && !(plateSizesCache || []).length) { try { plateSizesCache = await plateApi('GET', '/api/plates/sizes'); } catch (e) { /* the plate stays */ } }
   const jobNoTxt = t.job_id ? 'E-' + t.job_id : (t.job_no || '');
   const reasons = PLATE_EDIT_REASONS[dir];
@@ -37874,6 +37895,7 @@ async function openPlateTxEdit(id) {
     ${whole ? `<div style="display:flex;gap:10px;flex-wrap:wrap;padding:8px 10px;margin-bottom:10px;background:#fef3c7;border:1px solid #fcd34d;border-radius:8px;">
       <div class="form-group" style="flex:2 1 240px;margin:0;"><label class="form-label">Plate (Super Admin)</label><select id="pte-size">${(plateSizesCache || []).map(z => `<option value="${z.id}" ${z.id === t.size_id ? 'selected' : ''}>${esc(z.name)}${z.brand ? ' · ' + esc(z.brand) : ''}</option>`).join('')}</select></div>
       <div class="form-group" style="flex:1 1 110px;margin:0;"><label class="form-label">Qty (Super Admin)</label><input type="number" id="pte-qty" min="1" step="1" value="${Math.abs(t.change)}"></div>
+      <div class="form-group" style="flex:1 1 150px;margin:0;"><label class="form-label">Date</label><input type="date" id="pte-date" max="${localDateISO()}" value="${esc(new Date(t.created_at).toLocaleDateString('en-CA', { timeZone: 'Asia/Karachi' }))}"></div>
       <div style="flex-basis:100%;font-size:11.5px;color:#92400e;">Changing these moves the plates in stock - and the Store's - as if it had been entered so.</div>
     </div>` : ''}
     <div class="form-group"><label class="form-label">Reason</label><select id="pte-reason" onchange="plateTxEditReason()">${reasons.map(([k, l]) => `<option value="${k}" ${k === cur ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
@@ -37896,7 +37918,7 @@ async function savePlateTxEdit(id) {
   const t = (plateRegRows || []).find(x => x.id === id); if (!t) return;
   const g = k => String((document.getElementById(k) || {}).value || '').trim();
   const reason = g('pte-reason');
-  const body = { reason, job_no: g('pte-jobno'), job_name: g('pte-jobname'), plate_names: g('pte-plates'), damaged_by: g('pte-damaged'), notes: g('pte-notes'), challan_no: g('pte-challan') };
+  const body = { reason, job_no: g('pte-jobno'), job_name: g('pte-jobname'), plate_names: g('pte-plates'), damaged_by: g('pte-damaged'), notes: g('pte-notes'), challan_no: g('pte-challan'), date: g('pte-date') };
   if (document.getElementById('pte-qty')) {
     body.whole = true; body.qty = parseInt(g('pte-qty'), 10); body.size_id = parseInt(g('pte-size'), 10);
     if (!(body.qty > 0)) { await alertDialog({ title: 'Enter how many plates', kind: 'warn' }); return; }
@@ -37961,19 +37983,30 @@ function renderPlateRegister() {
       + (t.recorded_at ? `<div style="font-size:10px;color:#92400e;font-weight:700;">LATE · entered ${esc(fmtDMY(t.recorded_at))}</div>` : '');
   };
   const fh = (k, l) => th(invColHeadHtml('pr', k, l));   // a column with its green filter
-  // Edit (owner, 2026-12-03): Reason, Job, Job Name, Plates, Damaged by, Notes changed later - the Super Admin also the
-  // plate and the quantity. Beside Reverse.
-  const del = plateCanDelete() || plateCanEditTx();
-  const delTd = t => del ? td(`<div style="display:flex;flex-direction:column;gap:4px;align-items:stretch;">${plateCanEditTx() && !t.from_store && t.reason !== 'plate-made' ? `<button class="btn btn-sm" onclick="openPlateTxEdit(${t.id})" title="Change the reason, job, plates, damaged by, notes${isSuperAdmin() ? ' - and the plate / quantity' : ''}">&#9998; Edit</button>` : ''}${plateCanDelete() ? plateTxDelBtn(t, 'register') : ''}</div>`) : '';
+  // Editable columns (owner, 2026-12-03): Date, Reason (+ Job No.), Job Name, Plates, Damaged by, Notes (a Stock In:
+  // Challan No.) are typed in the table itself and saved when left - whoever uses plates, also the CTP at the Station.
+  // The Edit button is the Super Admin's: everything, the plate and the quantity too. The Store entry follows both.
+  const canIn = plateCanEditTx();
+  const editable = t => canIn && !t.from_store && t.reason !== 'plate-made';
+  const inp = (t, field, val, x) => `<input type="text" class="pr-in" value="${esc(val || '')}" placeholder="${field === 'job_no' ? 'job no.' : '—'}" title="Type to change - saved when you leave the box (the Store too)" onchange="plateTxInline(${t.id}, '${field}', this.value)" style="${x || ''}">`;
+  const del = plateCanDelete() || isSuperAdmin();
+  const delTd = t => del ? td(`<div style="display:flex;flex-direction:column;gap:4px;align-items:stretch;">${isSuperAdmin() && !t.from_store && t.reason !== 'plate-made' ? `<button class="btn btn-sm" onclick="openPlateTxEdit(${t.id})" title="Super Admin: change everything - the plate, the quantity, the date and the rest">&#9998; Edit</button>` : ''}${plateCanDelete() ? plateTxDelBtn(t, 'register') : ''}</div>`) : '';
   const qtyTh = '<th style="text-align:right;padding:6px 5px;vertical-align:bottom;">Qty</th>';
   const head = isIn
     ? th('Date') + fh('plate', 'Plate') + qtyTh + fh('reason', 'Reason') + th('Challan No.') + th('Notes') + th('By') + (del ? th('') : '')
     : th('Date') + fh('plate', 'Plate') + qtyTh + th(`${invColHeadHtml('pr', 'reason', 'Reason')}<div style="margin-top:2px;">${invColHeadHtml('pr', 'jobno', 'Job No.')}</div>`) + fh('jobname', 'Job Name') + fh('plates', 'Plates') + fh('damaged', 'Damaged by') + th('Notes') + th('By') + (del ? th('') : '');
   const anyPick = Object.values(picks).some(v => v && v.length);
-  const reasonJob = t => `<div>${esc(PLATE_TX_TXT[t.reason] || t.reason)}</div>${jobNo(t) ? `<div style="font-weight:700;">${esc(jobNo(t))}</div>` : ''}`;
+  const reasonSel = t => `<select class="pr-in" onchange="plateTxInline(${t.id}, 'reason', this.value)">${PLATE_EDIT_REASONS[t.change > 0 ? 'in' : 'out'].map(([k, l]) => `<option value="${k}" ${k === t.reason ? 'selected' : ''}>${l}</option>`).join('')}${PLATE_EDIT_REASONS[t.change > 0 ? 'in' : 'out'].some(([k]) => k === t.reason) ? '' : `<option value="${esc(t.reason)}" selected>${esc(PLATE_TX_TXT[t.reason] || t.reason)}</option>`}</select>`;
+  const reasonJob = t => editable(t)
+    ? `${reasonSel(t)}${t.reason === 'new-job' || t.reason === 'old-job' ? inp(t, 'job_no', jobNo(t), 'font-weight:700;margin-top:2px;') : ''}`
+    : `<div>${esc(PLATE_TX_TXT[t.reason] || t.reason)}</div>${jobNo(t) ? `<div style="font-weight:700;">${esc(jobNo(t))}</div>` : ''}`;
+  const dateCell = t => editable(t)
+    ? `<input type="date" class="pr-in" value="${esc(String(new Date(t.created_at).toLocaleDateString('en-CA', { timeZone: 'Asia/Karachi' })))}" max="${localDateISO()}" onchange="plateTxInline(${t.id}, 'date', this.value)" style="width:128px;">${date(t).replace(/^<div style="white-space:nowrap;">[^<]*<\/div>/, '')}`
+    : date(t);
+  const cell = (t, field, val, x, show) => editable(t) ? inp(t, field, val, x) : (show || esc(val || '') || dash);
   const body = rows.map(t => '<tr style="border-bottom:1px solid var(--border);">' + (isIn
-    ? td(date(t)) + td(esc(plateOf(t)), 'font-weight:700;min-width:96px;') + td('+' + t.change, 'text-align:right;font-weight:800;color:#166534;') + td(esc(PLATE_TX_TXT[t.reason] || t.reason)) + td(esc(t.challan_no || '') || dash) + td(esc(t.notes || '') || dash) + td(by(t)) + delTd(t)
-    : td(date(t)) + td(esc(plateOf(t)), 'font-weight:700;min-width:96px;') + td(String(Math.abs(t.change)), 'text-align:right;font-weight:800;color:#b91c1c;') + td(reasonJob(t)) + td(esc(t.job_name || '') || dash, 'min-width:88px;') + td(esc(t.plate_names || '') || dash, 'font-weight:700;color:#1e3a8a;') + td(esc(t.damaged_by || '') || dash) + td(esc(t.notes || '') || dash) + td(by(t)) + delTd(t)) + '</tr>').join('');
+    ? td(dateCell(t)) + td(esc(plateOf(t)), 'font-weight:700;min-width:96px;') + td('+' + t.change, 'text-align:right;font-weight:800;color:#166534;') + td(editable(t) ? reasonSel(t) : esc(PLATE_TX_TXT[t.reason] || t.reason)) + td(cell(t, 'challan_no', t.challan_no)) + td(cell(t, 'notes', t.notes)) + td(by(t)) + delTd(t)
+    : td(dateCell(t)) + td(esc(plateOf(t)), 'font-weight:700;min-width:96px;') + td(String(Math.abs(t.change)), 'text-align:right;font-weight:800;color:#b91c1c;') + td(reasonJob(t), 'min-width:96px;') + td(cell(t, 'job_name', t.job_name), 'min-width:110px;') + td(cell(t, 'plate_names', t.plate_names, 'font-weight:700;color:#1e3a8a;'), 'font-weight:700;color:#1e3a8a;min-width:96px;') + td(cell(t, 'damaged_by', t.damaged_by), 'min-width:96px;') + td(cell(t, 'notes', t.notes), 'min-width:90px;') + td(by(t)) + delTd(t)) + '</tr>').join('');
   const sub = (id, label, n) => `<button class="btn btn-sm" style="${plateRegSub === id ? (id === 'in' ? 'background:#166534;border-color:#166534;color:#fff;' : 'background:#DC2626;border-color:#DC2626;color:#fff;') : ''}font-weight:700;" onclick="plateRegSub = '${id}'; renderPlateRegister()">${label} (${n})</button>`;
   // The search box stays while typing (2026-12-03 - it lost the cursor after every letter).
   renderKeepingFocus(el, `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:8px;">
