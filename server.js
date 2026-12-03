@@ -9312,26 +9312,29 @@ plateH.reverse = async (req, res) => {
 // challan) - the CTP Register's Edit, also at the CTP Station. A Super Admin can change the whole entry: the plate
 // (size) and the quantity too - the plates in stock and its Store entries move to match, as if it was entered so.
 // Its linked Store entries say the same in short.
-function plateEntryFields(body, dir) {
+function plateEntryFields(body, dir, prevReason) {
   const txt = (v, n) => String(v == null ? '' : v).trim().slice(0, n) || null;
   const reasons = dir === 'in' ? PLATE_IN_REASONS : PLATE_OUT_REASONS;
-  const reason = reasons[body.reason] ? body.reason : null;
+  // An older entry may keep a reason no longer offered (Wasted at CTP, Test plate ...).
+  const reason = reasons[body.reason] || (body.reason && body.reason === prevReason) ? body.reason : null;
   if (!reason) return { error: 'Pick the reason.' };
   return { reason, rawJob: txt(body.job_no, 40), jobName: txt(body.job_name, 200), damagedBy: txt(body.damaged_by, 300), notes: txt(body.notes, 300),
     challan: reason === 'delivery' ? txt(body.challan_no, 60) : null,
     plateNames: dir === 'out' ? (String(body.plate_names == null ? '' : body.plate_names).split(',').map(x => x.trim().slice(0, 40)).filter(Boolean).slice(0, 16).join(', ') || null) : null };
 }
-async function plateEntryResolve(sql, f) {
+// prevReason: an entry kept on its reason is not asked again for what an older entry may not have.
+async function plateEntryResolve(sql, f, prevReason) {
+  const asked = f.reason !== prevReason;
   let jobId = null, jobNo = null, jobName = null;
   if (f.reason === 'new-job' || f.reason === 'old-job') {
-    if (!f.rawJob && !f.jobName) return { error: 'Enter the job number or the job name.' };
+    if (!f.rawJob && !f.jobName && asked) return { error: 'Enter the job number or the job name.' };
     jobName = f.jobName;
     const m = f.rawJob && f.rawJob.match(/^E?-?\s*(\d+)$/i);
     const [j] = m ? await sql`SELECT id, name FROM jobs WHERE id = ${parseInt(m[1], 10)} AND deleted_at IS NULL` : [];
     if (j) { jobId = j.id; jobName = jobName || j.name; } else jobNo = f.rawJob;
   }
   const damagedBy = (f.reason === 'old-job' || f.reason === 'damaged') ? f.damagedBy : null;
-  if ((f.reason === 'old-job' || f.reason === 'damaged') && !damagedBy) return { error: 'Write who damaged it and why.' };
+  if ((f.reason === 'old-job' || f.reason === 'damaged') && !damagedBy && asked) return { error: 'Write who damaged it and why.' };
   return { jobId, jobNo, jobName, damagedBy };
 }
 function plateStoreWords(t, reasons) {
@@ -9349,9 +9352,9 @@ plateH.edit = async (req, res) => {
     if (t.reason === 'plate-made') return res.status(400).json({ error: 'This one was a plate made at the CTP Station - it is changed there.' });
     const dir = t.change > 0 ? 'in' : 'out';
     const reasons = dir === 'in' ? PLATE_IN_REASONS : PLATE_OUT_REASONS;
-    const f = plateEntryFields(req.body || {}, dir);
+    const f = plateEntryFields(req.body || {}, dir, t.reason);
     if (f.error) return res.status(400).json({ error: f.error });
-    const r = await plateEntryResolve(sql, f);
+    const r = await plateEntryResolve(sql, f, t.reason);
     if (r.error) return res.status(400).json({ error: r.error });
     // The whole entry (Super Admin only): another plate (size) and / or another quantity.
     const whole = !!req.body.whole;
@@ -9365,7 +9368,18 @@ plateH.edit = async (req, res) => {
       if (!s2) return res.status(404).json({ error: 'Plate not found' });
       sizeId = s2.id; change = dir === 'in' ? qty : -qty;
     }
-    const next = { ...t, reason: f.reason, job_id: r.jobId, job_no: r.jobNo, job_name: r.jobName, damaged_by: r.damagedBy, plate_names: f.plateNames, notes: f.notes, challan_no: f.challan, change, size_id: sizeId };
+    // Its date (owner, 2026-12-03 - "date ... editable"): the same time of day on the new day; the Store entry follows.
+    let createdAt = t.created_at;
+    const dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String((req.body && req.body.date) || ''));
+    if (dm) {
+      const hm = new Date(t.created_at).toLocaleTimeString('en-GB', { timeZone: 'Asia/Karachi', hour12: false }).split(':');
+      const at = new Date(businessWallClockToMs(+dm[1], +dm[2], +dm[3], +hm[0] || 0, +hm[1] || 0));
+      if (at.getTime() > Date.now() + 60000) return res.status(400).json({ error: 'The date can not be in the future.' });
+      createdAt = at.toISOString();
+    }
+    const dateMoved = new Date(createdAt).getTime() !== new Date(t.created_at).getTime();
+    const storeDate = new Date(createdAt).toLocaleDateString('en-CA', { timeZone: 'Asia/Karachi' });
+    const next = { ...t, reason: f.reason, job_id: r.jobId, job_no: r.jobNo, job_name: r.jobName, damaged_by: r.damagedBy, plate_names: f.plateNames, notes: f.notes, challan_no: f.challan, change, size_id: sizeId, created_at: createdAt };
     const words = plateStoreWords(next, reasons);
     let storeIds = Array.isArray(t.store_tx_ids) ? t.store_tx_ids : null;
     const moved = whole && (sizeId !== t.size_id || change !== t.change);
@@ -9377,7 +9391,7 @@ plateH.edit = async (req, res) => {
         const [sp] = await sql`SELECT id FROM store_parts WHERE id = ${s2.store_part_id} AND deleted_at IS NULL`;
         if (!sp) return res.status(400).json({ error: `"${s2.name}" is not in the Store any more (it is in the Store's Trash). Restore it there first.` });
       }
-      const date = new Date(t.created_at).toLocaleDateString('en-CA', { timeZone: 'Asia/Karachi' });
+      const date = storeDate;
       let newIds = null;
       if (s2.store_part_id) {
         try {
@@ -9391,22 +9405,25 @@ plateH.edit = async (req, res) => {
       await sql`UPDATE plate_sizes SET balance = balance + ${change} WHERE id = ${sizeId}`;
     } else if (storeIds && storeIds.length) {
       await storeApi.ensureStore();
-      await sql`UPDATE store_tx SET issued_to = ${words.issuedTo}, notes = ${words.notes}, challan_no = CASE WHEN type = 'in' THEN ${f.challan || ''} ELSE challan_no END WHERE id = ANY(${storeIds})`;
+      await sql`UPDATE store_tx SET issued_to = ${words.issuedTo}, notes = ${words.notes}, challan_no = CASE WHEN type = 'in' THEN ${f.challan || ''} ELSE challan_no END, date = ${storeDate}::date WHERE id = ANY(${storeIds})`;
     }
     const [row] = await sql`
       UPDATE plate_stock_tx SET reason = ${f.reason}, job_id = ${r.jobId}, job_no = ${r.jobNo}, job_name = ${r.jobName}, damaged_by = ${r.damagedBy},
-             plate_names = ${f.plateNames}, notes = ${f.notes}, challan_no = ${f.challan}, size_id = ${sizeId}, change = ${change}, store_tx_ids = ${storeIds}
+             plate_names = ${f.plateNames}, notes = ${f.notes}, challan_no = ${f.challan}, size_id = ${sizeId}, change = ${change}, store_tx_ids = ${storeIds},
+             created_at = ${createdAt}::timestamptz
        WHERE id = ${id} RETURNING *`;
     const show = x => [reasons[x.reason] || x.reason, x.job_id ? 'E-' + x.job_id : x.job_no ? 'Job ' + x.job_no : '', x.job_name || '', x.plate_names ? 'plates: ' + x.plate_names : '', x.damaged_by ? 'damaged by: ' + x.damaged_by : '', x.notes || '', x.challan_no ? 'challan ' + x.challan_no : ''].filter(Boolean).join(' · ');
     await logAudit(sql, req, { action: whole ? 'plate_stock.edit_whole' : 'plate_stock.edit', entityType: 'plate_size', entityId: sizeId,
       summary: `Plate entry changed${req.user && req.user.station_actor ? ' (CTP Station)' : ''}: ${dir === 'in' ? 'Stock In' : 'Use'} of ${new Date(t.created_at).toLocaleDateString('en-GB', { timeZone: 'Asia/Karachi' })}`
         + (moved ? ` · ${Math.abs(t.change)} ${t.size_name || ''} -> ${Math.abs(change)} ${s2.name || ''}` : '')
+        + (dateMoved ? ` · date -> ${new Date(createdAt).toLocaleDateString('en-GB', { timeZone: 'Asia/Karachi' })}` : '')
         + ` · was: ${show(t) || '—'} · now: ${show(next) || '—'}` });
     res.json(row);
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 };
 app.put('/api/plates/stock-tx/:id', requireAnyBtn(['plate_btn_use', 'plate_btn_delete', 'store_btn_stock_out']), (req, res) => plateH.edit(req, res));
-app.post('/api/station/plates/stock-tx/:id/edit', requireStationUser, stationCtpGate, (req, res) => { if (req.body) req.body.whole = false; return plateH.edit(req, res); });
+// At the Station too; the whole entry (plate, quantity) still only for a Super Admin login (checked in the handler).
+app.post('/api/station/plates/stock-tx/:id/edit', requireStationUser, stationCtpGate, (req, res) => plateH.edit(req, res));
 // The Plate Register: every plate made / reused / scrapped.
 app.get('/api/plates/register', requirePermission('inv_btn_plate_store', 'view'), async (req, res) => {
   try {
