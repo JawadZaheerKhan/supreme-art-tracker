@@ -564,7 +564,7 @@ const ROLE_PERMISSION_DEFAULTS = {
   job_btn_edit:            { label: 'Edit button — also covers Add Special Color, Request Extra Packets, Show to Client, Edit Group, View Jobs (in a group), Add/Remove Job from Group, and a MIL product\'s Code / MIL Qty on the MIL Products report', levels: { admin: 'yes', production_manager: 'yes', ceo: 'view', finance: 'view', store_manager: 'view', operator: 'view', design: 'view' } },
   // Design before CTP (owner, 2026-12-03): a Design changed job goes to Design first; the designers write the changes
   // on the job card, sign, and send it on to CTP.
-  job_btn_design:          { label: 'Design — write the Design changes on a Design changed job and send it from the Design list to CTP (or back to Design)', levels: { admin: 'yes', production_manager: 'yes', design: 'yes' } },
+  job_btn_design:          { label: 'Design — write the Artwork changes on an Artwork changed job and send it from the Design list to CTP (or back to Design)', levels: { admin: 'yes', production_manager: 'yes', design: 'yes' } },
   job_btn_history:         { label: 'History button', levels: { admin: 'yes', production_manager: 'yes', ceo: 'view', store_manager: 'view', finance: 'view', operator: 'view' } },
   // Job History's Reverse button (2026-10-12). Also needs the row for that
   // kind of change (Delete Delivery / Invoicing fields / Edit). Defaults =
@@ -7007,7 +7007,7 @@ async function recordBurnedJobNumber(sql, req, err) {
 // Stock once CTP is done (see process-from-ctp / station-update below).
 // Job types (owner, 2026-12-03): 1 New product (first printing), 2 Design changed (old job, artwork changed - goes to
 // Design before CTP), 3 Repeat (normal old job); 4 Shade card stays the job's Shade Card tick.
-const JOB_TYPE_LABELS = { new_product: 'New product', design_change: 'Design changed', repeat: 'Repeat' };
+const JOB_TYPE_LABELS = { new_product: 'New product', design_change: 'Artwork changed', repeat: 'Repeat' };
 function jobTypeOf(v) { const s = String(v == null ? '' : v).trim(); return Object.prototype.hasOwnProperty.call(JOB_TYPE_LABELS, s) ? s : null; }
 function jobInDesign(job) { return !!(job && job.design && typeof job.design === 'object' && job.design.status === 'in'); }
 function actorName(req) { return String((req && req.user && req.user.name) || 'Manager'); }
@@ -7032,9 +7032,9 @@ app.post('/api/jobs/:id/process-to-ctp', requirePermission('job_btn_stage_moves'
     if (type === 'design_change') {
       const design = { ...((job.design && typeof job.design === 'object') ? job.design : {}), status: 'in', sent_by: actorName(req), sent_at: new Date().toISOString() };
       const log = Array.isArray(job.log) ? [...job.log] : [];
-      log.push({ stage: 'Design', status: 'active', notes: 'Sent to Design (design changed) - CTP gets it when Design sends it on', by: actorName(req), time: businessStamp() });
+      log.push({ stage: 'Design', status: 'active', notes: 'Sent to Design (artwork changed) - CTP gets it when Design sends it on', by: actorName(req), time: businessStamp() });
       const [row] = await sql`UPDATE jobs SET job_type = 'design_change', design = ${JSON.stringify(design)}::jsonb, log = ${JSON.stringify(log)}::jsonb WHERE id = ${id} RETURNING *`;
-      await logAudit(sql, req, { action: 'job.process_to_design', entityType: 'job', entityId: id, summary: `Processed Job E-${id}: ${job.name} to Design (design changed) — CTP gets it when Design sends it on` });
+      await logAudit(sql, req, { action: 'job.process_to_design', entityType: 'job', entityId: id, summary: `Processed Job E-${id}: ${job.name} to Design (artwork changed) — CTP gets it when Design sends it on` });
       return res.json(row);
     }
     const updated = sentType !== undefined && sentType !== job.job_type
@@ -7061,7 +7061,7 @@ app.post('/api/jobs/:id/design', requirePermission('job_btn_design'), async (req
     if (d.status !== 'in') return res.status(400).json({ error: `Job E-${id} is not with Design.` });
     const changes = String((req.body && req.body.changes) || '').replace(/\r\n/g, '\n').trim().slice(0, 4000);
     const send = !!(req.body && req.body.send);
-    if (send && !changes) return res.status(400).json({ error: 'Write the design changes first - they print on the job card.' });
+    if (send && !changes) return res.status(400).json({ error: 'Write the artwork changes first - they print on the job card.' });
     const now = new Date().toISOString();
     const design = { ...d, changes, edited_by: actorName(req), edited_at: now, ...(send ? { status: 'done', done_by: actorName(req), done_at: now } : {}) };
     const log = Array.isArray(job.log) ? [...job.log] : [];
@@ -7072,7 +7072,7 @@ app.post('/api/jobs/:id/design', requirePermission('job_btn_design'), async (req
       : await sql`UPDATE jobs SET design = ${JSON.stringify(design)}::jsonb, log = ${JSON.stringify(log)}::jsonb WHERE id = ${id} RETURNING *`;
     if (send || String(d.changes || '') !== changes) {
       await logAudit(sql, req, { action: send ? 'job.design_done' : 'job.design_changes', entityType: 'job', entityId: id,
-        summary: send ? `Job E-${id}: ${job.name} — Design done, sent to CTP. Changes: ${changes}` : `Job E-${id}: design changes written: ${changes || '—'}` });
+        summary: send ? `Job E-${id}: ${job.name} — Design done, sent to CTP. Changes: ${changes}` : `Job E-${id}: artwork changes written: ${changes || '—'}` });
     }
     res.json(row);
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
