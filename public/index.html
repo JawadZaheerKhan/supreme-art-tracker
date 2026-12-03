@@ -3114,6 +3114,16 @@
   .lc-input { text-transform: uppercase; }
   .tile-name, .job-name, .inv-name { text-transform: uppercase; letter-spacing: 0.02em; }
   .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid var(--border); }
+  /* Tablets / phones (owner, 2026-12-03: "the cancel button below hides behind the tablet's buttons", app and Station):
+     100vh counts the strip behind the browser bar / navigation buttons, so a pop-up's bottom row sat under them. Pop-ups
+     now fit the screen that is actually visible (dvh), and their buttons row stays pinned to the pop-up's bottom while
+     it scrolls - Cancel / Save are always on screen. */
+  .modal > .modal-actions { position: sticky; bottom: -1.5rem; margin-bottom: -1.5rem; padding-bottom: calc(1rem + env(safe-area-inset-bottom)); background: var(--bg); z-index: 5; flex-wrap: wrap; }
+  @supports (height: 100dvh) {
+    .modal { max-height: 90dvh; }
+    .overlay { height: 100dvh; }
+    .adjust-layout > #adj-side-panel { max-height: calc(100dvh - 24px); }
+  }
   .section-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 7px; margin: 8px 0; }
   .sec-btn { padding: 10px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; background: var(--bg); text-align: center; font-size: 12px; font-weight: 500; color: var(--text2); transition: all 0.12s; font-family: var(--font); }
   .sec-btn:hover { background: var(--bg2); color: var(--text); }
@@ -3976,7 +3986,8 @@ td.jc-details-cell > input[type="text"] { padding-right: 20px; }
   body:not([data-mode="station"]) #bulkout-table > tbody > tr.bulkout-warn-row > td { display: block; }
   /* Pop-ups use the whole screen. */
   body:not([data-mode="station"]) .overlay { padding: 6px; }
-  body:not([data-mode="station"]) .modal { padding: 12px; max-height: calc(100vh - 12px); }
+  body:not([data-mode="station"]) .modal { padding: 12px; max-height: calc(100vh - 12px); max-height: calc(100dvh - 12px); }
+  body:not([data-mode="station"]) .modal > .modal-actions { bottom: -12px; margin-bottom: -12px; }
 
   /* ── Phones, more compact (owner, 2026-11-05) ── */
   body:not([data-mode="station"]) .main { padding: 8px; }
@@ -36742,9 +36753,8 @@ async function renderProductsSubPanel(keepFocus) {
   if (!panel || productsSub === 'products') return;
   if (productsSub === 'plates' && !platesAll) { panel.innerHTML = '<div class="empty" style="padding:30px;">Loading plates…</div>'; await loadPlatesAll(); }
   if (productsSub === 'dies' && !diesData) { panel.innerHTML = '<div class="empty" style="padding:30px;">Loading dies…</div>'; await loadDies(); }
-  if (productsSub === 'plates') panel.innerHTML = platesPanelHtml();
-  else panel.innerHTML = diesPanelHtml();
-  if (keepFocus) { const q = document.getElementById('psub-q'); if (q) { q.focus(); const n = q.value.length; try { q.setSelectionRange(n, n); } catch (e) { /* fine */ } } }
+  renderKeepingFocus(panel, productsSub === 'plates' ? platesPanelHtml() : diesPanelHtml());   // the search box stays while typing
+  if (keepFocus) refocusIfLost('psub-q');
 }
 // Plates: the plates in use of every product, by company - the totals of one company or the whole company.
 function platesPanelHtml() {
@@ -37424,7 +37434,7 @@ function platesProcessBodyHtml() {
       </div>
       ${isReady && plateCanPickup() ? `<button class="btn" onclick="stationPlatesPickup(${j.id})" style="padding:10px 14px;font-weight:800;background:#166534;border-color:#166534;color:#fff;white-space:nowrap;">&#10003; Picked up</button>` : ''}
     </div>`;
-  return stationSearchBarHtml('station-process-search', stationProcessQ, '\u{1F50D} Job no., name or item code…', "stationProcessQ = this.value; platesProcessRerender(); setTimeout(() => { const e = document.getElementById('station-process-search'); if (e) { e.focus(); e.setSelectionRange(e.value.length, e.value.length); } }, 0)", "stationProcessQ = ''; platesProcessRerender()")
+  return stationSearchBarHtml('station-process-search', stationProcessQ, '\u{1F50D} Job no., name or item code…', "stationProcessQ = this.value; platesProcessRerender(); refocusIfLost('station-process-search')", "stationProcessQ = ''; platesProcessRerender()")
     + `<div style="padding:0 16px 24px;">
       ${stationPickups == null ? '<div class="empty">Loading…</div>' : ''}
       ${ready.length ? `<div style="font-weight:900;color:#166534;margin-top:8px;">&#10003; Printing done - pick up the plates (${ready.length})</div>${ready.map(j => card(j, true)).join('')}` : ''}
@@ -37446,7 +37456,7 @@ async function loadPlatesProcessApp() {
 }
 function renderPlatesProcessApp() {
   const el = document.getElementById('plate-store-body'); if (!el || plateStoreTab !== 'process') return;
-  el.innerHTML = platesProcessBodyHtml();
+  renderKeepingFocus(el, platesProcessBodyHtml());   // the search box stays while typing (2026-12-03)
 }
 async function stationPlatesPickup(id) {
   const j = (jobs || []).find(x => x && x.id === id);
@@ -37473,7 +37483,7 @@ function stationCtpProductsHtml() {
   __productGroupsCache = shown;
   const chips = g => productPlateSlots(g.key, g.jobs).map(x => `<span style="display:inline-block;padding:1px 7px;margin:1px;border-radius:999px;background:#e0e7ff;color:#1e3a8a;font-size:11px;font-weight:800;">${esc(plateSlotText(x))}</span>`).join('');
   return stationPlatesHead('', null)
-    + stationSearchBarHtml('station-ctpprod-search', stationCtpProductsQ, '\u{1F50D} Product name, company or item code…', "stationCtpProductsQ = this.value; stationRender(); setTimeout(() => { const e = document.getElementById('station-ctpprod-search'); if (e) { e.focus(); e.setSelectionRange(e.value.length, e.value.length); } }, 0)", "stationCtpProductsQ = ''; stationRender()")
+    + stationSearchBarHtml('station-ctpprod-search', stationCtpProductsQ, '\u{1F50D} Product name, company or item code…', "stationCtpProductsQ = this.value; stationRender(); refocusIfLost('station-ctpprod-search')", "stationCtpProductsQ = ''; stationRender()")
     + `<div style="padding:0 16px 24px;">${shown.map((g, i) => `<button class="station-job" onclick="openProductPlates(${i})" style="text-align:left;">
         <div class="sj-main"><div class="sj-name">${esc(g.name)}</div><div class="sj-sub">${esc([...g.companies].join(', '))} · ${g.jobs.length} job${g.jobs.length === 1 ? '' : 's'}</div><div style="margin-top:3px;">${chips(g)}</div></div>
         <div class="sj-go">›</div></button>`).join('') || '<div class="empty">No product matches.</div>'}
@@ -37897,18 +37907,19 @@ function renderPlateRegister() {
     ? td(date(t)) + td(esc(plateOf(t)), 'font-weight:700;min-width:96px;') + td('+' + t.change, 'text-align:right;font-weight:800;color:#166534;') + td(esc(PLATE_TX_TXT[t.reason] || t.reason)) + td(esc(t.challan_no || '') || dash) + td(esc(t.notes || '') || dash) + td(by(t)) + delTd(t)
     : td(date(t)) + td(esc(plateOf(t)), 'font-weight:700;min-width:96px;') + td(String(Math.abs(t.change)), 'text-align:right;font-weight:800;color:#b91c1c;') + td(reasonJob(t)) + td(esc(t.job_name || '') || dash, 'min-width:88px;') + td(esc(t.plate_names || '') || dash, 'font-weight:700;color:#1e3a8a;') + td(esc(t.damaged_by || '') || dash) + td(esc(t.notes || '') || dash) + td(by(t)) + delTd(t)) + '</tr>').join('');
   const sub = (id, label, n) => `<button class="btn btn-sm" style="${plateRegSub === id ? (id === 'in' ? 'background:#166534;border-color:#166534;color:#fff;' : 'background:#DC2626;border-color:#DC2626;color:#fff;') : ''}font-weight:700;" onclick="plateRegSub = '${id}'; renderPlateRegister()">${label} (${n})</button>`;
-  el.innerHTML = `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:8px;">
+  // The search box stays while typing (2026-12-03 - it lost the cursor after every letter).
+  renderKeepingFocus(el, `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:8px;">
       <div style="display:flex;gap:6px;">${sub('in', '+ Stock In', inCount)}${sub('use', 'Usage', useCount)}</div>
       <div><div class="dash-flbl">From</div><input type="date" class="filter" value="${plateRegFrom}" onchange="plateRegFrom = this.value; loadPlateRegister()"></div>
       <div><div class="dash-flbl">To</div><input type="date" class="filter" value="${plateRegTo}" onchange="plateRegTo = this.value; loadPlateRegister()"></div>
-      <div><div class="dash-flbl">Search</div><input type="search" class="filter" value="${esc(plateRegQ)}" placeholder="plate, job, reason, challan" oninput="plateRegQ = this.value; renderPlateRegister()"></div>
+      <div><div class="dash-flbl">Search</div><input type="search" id="plate-reg-q" class="filter" value="${esc(plateRegQ)}" placeholder="plate, job, reason, challan" oninput="plateRegQ = this.value; renderPlateRegister()"></div>
       ${anyPick ? `<button class="btn btn-sm" onclick="plateRegColState[plateRegSub === 'use' ? 'use' : 'in'].colPick = {}; renderPlateRegister()">Clear filters</button>` : ''}
       <div style="margin-left:auto;font-size:13px;">Total <b style="color:${isIn ? '#166534' : '#b91c1c'};">${total.toLocaleString()}</b> plates ${isIn ? 'in' : 'used'}</div>
     </div>
     <div style="overflow-x:auto;"><table class="ss-table" style="width:100%;border-collapse:collapse;font-size:12px;line-height:1.3;">
       <thead><tr style="background:var(--bg2);">${head}</tr></thead>
       <tbody>${body || `<tr><td colspan="11" style="padding:14px;text-align:center;color:var(--text3);">No ${isIn ? 'stock in' : 'usage'} in this period.</td></tr>`}</tbody>
-    </table></div>`;
+    </table></div>`);
 }
 // A product's plates (its tile): the plates in use per size, and its register.
 async function openProductPlates(i) {
@@ -39730,7 +39741,7 @@ function openGroupJobsModal(groupName) {
       : '';
     return `<div style="margin-bottom:12px;">${removeChip}${perJob(j)}</div>`;
   }).join('');
-  openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:1200px;width:calc(100vw - 40px);max-height:calc(100vh - 40px);display:flex;flex-direction:column;">
+  openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:1200px;width:calc(100vw - 40px);max-height:calc(100vh - 40px);max-height:calc(100dvh - 40px);display:flex;flex-direction:column;">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:10px;flex:0 0 auto;">
       <div>
         <h2 style="margin:0 0 4px;">&#128230; ${esc(groupName)}</h2>
@@ -40263,7 +40274,7 @@ function openClientGroupJobsModal(groupName) {
   const groupJobs = isAdmin ? allGroupJobs : allGroupJobs.filter(j => j.client_visible !== false);
   if (!groupJobs.length) { notify('No individually-visible jobs in this group'); return; }
   const tiles = groupJobs.map(j => `<div style="margin-bottom:12px;">${renderJobCard(j, { clientPreview: true, adminControls: isAdmin })}</div>`).join('');
-  openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:1100px;max-height:calc(100vh - 40px);display:flex;flex-direction:column;">
+  openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:1100px;max-height:calc(100vh - 40px);max-height:calc(100dvh - 40px);display:flex;flex-direction:column;">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:10px;flex:0 0 auto;">
       <div>
         <h2 style="margin:0 0 4px;">&#128230; ${esc(groupName)}</h2>
@@ -41482,16 +41493,28 @@ document.addEventListener('mousedown', (e) => {
 // server also lowercases on save (belt + braces) so an old browser or
 // programmatic value-set can't sneak a capital in. Cursor is preserved so
 // mid-word edits don't jump to the end.
-document.addEventListener('input', (e) => {
-  const el = e.target;
-  if (!el || !el.classList || !el.classList.contains('lc-input')) return;
+// Tablets (owner, 2026-12-03: "the keyboard is getting glitches, can't type continuously"): rewriting the box while
+// the keyboard is still building a word (its suggestion / auto-capital) broke the word - so nothing is rewritten
+// mid-word: it is lowercased when the word is done (compositionend) or the box is left; the keyboard's auto-capital is
+// turned off on these boxes, and they show lowercase as typed.
+function lcInputLower(el) {
   const v = el.value || '';
   const low = v.toLowerCase();
   if (v === low) return;
   const pos = el.selectionStart;
   el.value = low;
-  try { el.setSelectionRange(pos, pos); } catch {}
+  if (document.activeElement === el) { try { el.setSelectionRange(pos, pos); } catch {} }
+}
+document.addEventListener('input', (e) => {
+  const el = e.target;
+  if (!el || !el.classList || !el.classList.contains('lc-input')) return;
+  if (e.isComposing || el._lcComposing) return;
+  lcInputLower(el);
 });
+document.addEventListener('compositionstart', (e) => { const el = e.target; if (el && el.classList && el.classList.contains('lc-input')) el._lcComposing = true; });
+document.addEventListener('compositionend', (e) => { const el = e.target; if (el && el.classList && el.classList.contains('lc-input')) { el._lcComposing = false; setTimeout(() => { if (!el._lcComposing) lcInputLower(el); }, 0); } });
+document.addEventListener('focusin', (e) => { const el = e.target; if (el && el.classList && el.classList.contains('lc-input')) { el.setAttribute('autocapitalize', 'off'); el.setAttribute('autocorrect', 'off'); } });
+document.addEventListener('focusout', (e) => { const el = e.target; if (el && el.classList && el.classList.contains('lc-input')) { el._lcComposing = false; lcInputLower(el); } }, true);
 
 // Pre-save stock check — fires before POST/PUT. Returns true if okay to proceed,
 // false if the user chose to cancel after seeing the negative-stock warning.
@@ -41729,7 +41752,7 @@ async function saveAdd() {
 function viewJobCard(id) {
   const j = jobs.find(x => x.id === id);
   if (!j) return;
-  openModal(`<div class="modal modal-card" onclick="event.stopPropagation()" style="max-width:1200px !important;max-height:calc(100vh - 24px);display:flex;flex-direction:column;overflow:hidden;padding:12px 16px;">
+  openModal(`<div class="modal modal-card" onclick="event.stopPropagation()" style="max-width:1200px !important;max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);display:flex;flex-direction:column;overflow:hidden;padding:12px 16px;">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex:0 0 auto;">
       <h2 style="margin:0;font-size:18px;">Job Card #${esc(j.id)}</h2>
       <button class="btn btn-sm" onclick="closeModal()">Close</button>
@@ -44943,6 +44966,77 @@ function stationIsTouchDevice() {
   return !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
 }
 
+// Redraw a screen without touching the box being typed in (owner, 2026-12-03: at the CTP Station "the keyboard is
+// getting glitches, can't type continuously"). Rebuilding the whole screen on every key also rebuilt the search box,
+// so the tablet keyboard lost it mid-word - letters dropped, suggestions reset. Now, while a text box inside it has
+// the focus, everything around that box is replaced and the box itself stays. Anything that does not line up the same
+// way (another screen) is drawn whole as before. prep: run on the new HTML first (e.g. moving the Station tabs).
+function renderKeepingFocus(container, html, prep) {
+  const a = document.activeElement;
+  const typing = a && container && container.contains(a) && a.id && (a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|reset|file|range|color)$/i.test(a.type || '')));
+  if (typing) {
+    const tmp = document.createElement('div');
+    tmp.innerHTML = html;
+    if (prep) prep(tmp);
+    const twin = tmp.querySelector('#' + (window.CSS && CSS.escape ? CSS.escape(a.id) : a.id));
+    // At each level, the child holding the box (old) and the one holding its twin (new). Their places may differ (a
+    // clear × that comes and goes beside the box) - everything before and after is simply replaced.
+    const branch = (kids, target) => { for (let i = 0; i < kids.length; i++) if (kids[i] === target || (kids[i].contains && kids[i].contains(target))) return i; return -1; };
+    // Same layout down to the box? (checked first, so nothing is half swapped)
+    const fits = (o, n) => {
+      if (o === a) return n === twin;
+      const bo = branch(o.childNodes, a), bn = branch(n.childNodes, twin);
+      if (bo < 0 || bn < 0) return false;
+      return o.childNodes[bo].nodeName === n.childNodes[bn].nodeName && fits(o.childNodes[bo], n.childNodes[bn]);
+    };
+    const swap = (o, n) => {
+      if (o === a) return;
+      const oc = [...o.childNodes], nc = [...n.childNodes];
+      const bo = branch(oc, a), bn = branch(nc, twin);
+      const ob = oc[bo], nb = nc[bn];
+      // keep the branch, bring its attributes up to date
+      if (ob !== a && ob.nodeType === 1) { for (const at of [...ob.attributes]) if (!nb.hasAttribute(at.name)) ob.removeAttribute(at.name); for (const at of [...nb.attributes]) if (ob.getAttribute(at.name) !== at.value) ob.setAttribute(at.name, at.value); }
+      oc.forEach((x, i) => { if (i !== bo) o.removeChild(x); });
+      nc.slice(0, bn).forEach(x => o.insertBefore(x, ob));
+      const after = ob.nextSibling;
+      nc.slice(bn + 1).forEach(x => o.insertBefore(x, after));
+      swap(ob, nb);
+    };
+    if (twin && twin.tagName === a.tagName && fits(container, tmp)) {
+      if (twin.placeholder !== a.placeholder) a.placeholder = twin.placeholder;
+      swap(container, tmp);
+      return true;
+    }
+  }
+  container.innerHTML = html;
+  if (prep) prep(container);
+  return false;
+}
+// Put the focus back in a box only if it was lost - focusing (and moving the caret) on a box already in use broke the
+// tablet keyboard's word in progress.
+function refocusIfLost(id) {
+  const e = document.getElementById(id);
+  if (!e || document.activeElement === e) return;
+  e.focus();
+  try { const n = e.value.length; e.setSelectionRange(n, n); } catch (x) { /* some keyboards refuse */ }
+}
+function stationScreenHtml() {
+  if (stationView === 'person-pick') return stationPersonPickHtml();
+  if (stationView === 'stage-pick') return stationStagePickHtml();
+  if (stationView === 'update' && stationJobId != null) return stationUpdateHtml();
+  if (stationView === 'manager-queue') return stationManagerQueueHtml();
+  if (stationView === 'papercut') return stationPapercutHtml();
+  if (stationView === 'qa') return stationQaHtml();
+  if (stationView === 'lc-report') return stationLcReportHtml();
+  if (stationView === 'qa-ops') return stationQaOpsHtml();
+  if (stationView === 'qa-pending') return stationQaPendingHtml();
+  if (stationView === 'plates') return stationPlatesHtml();
+  if (stationView === 'plates-damaged') return stationDamagedPlatesHtml();
+  if (stationView === 'plate-store') return stationPlateStoreHtml();
+  if (stationView === 'plates-process') return stationPlatesProcessHtml();
+  if (stationView === 'ctp-products') return stationCtpProductsHtml();
+  return stationQueueHtml();
+}
 function stationRender() {
   const root = document.getElementById('station-root');
   if (!root) return;
@@ -44951,22 +45045,8 @@ function stationRender() {
   if (!stationOperator) { root.innerHTML = stationPinPadHtml(); return; }
   stationResetIdle();
   if (stationView === 'mil-report') { root.innerHTML = stationMilReportHtml(); setTimeout(renderJrMil, 0); return; }
-  if (stationView === 'person-pick') root.innerHTML = stationPersonPickHtml();
-  else if (stationView === 'stage-pick') root.innerHTML = stationStagePickHtml();
-  else if (stationView === 'update' && stationJobId != null) root.innerHTML = stationUpdateHtml();
-  else if (stationView === 'manager-queue') root.innerHTML = stationManagerQueueHtml();
-  else if (stationView === 'papercut') root.innerHTML = stationPapercutHtml();
-  else if (stationView === 'qa') root.innerHTML = stationQaHtml();
-  else if (stationView === 'lc-report') root.innerHTML = stationLcReportHtml();
-  else if (stationView === 'qa-ops') root.innerHTML = stationQaOpsHtml();
-  else if (stationView === 'qa-pending') root.innerHTML = stationQaPendingHtml();
-  else if (stationView === 'plates') root.innerHTML = stationPlatesHtml();
-  else if (stationView === 'plates-damaged') root.innerHTML = stationDamagedPlatesHtml();
-  else if (stationView === 'plate-store') { root.innerHTML = stationPlateStoreHtml(); setTimeout(stationPlateStoreFill, 0); }
-  else if (stationView === 'plates-process') root.innerHTML = stationPlatesProcessHtml();
-  else if (stationView === 'ctp-products') root.innerHTML = stationCtpProductsHtml();
-  else root.innerHTML = stationQueueHtml();
-  stationTabsIntoHead(root);
+  renderKeepingFocus(root, stationScreenHtml(), stationTabsIntoHead);
+  if (stationView === 'plate-store') setTimeout(stationPlateStoreFill, 0);
   if (document.getElementById('ctp-tab-ind')) setTimeout(stationCtpTabsSync, 0);   // slide the CTP tab highlight
   if (document.getElementById('mil-content')) setTimeout(renderJrMil, 0);          // the Dispatch Incharge's MIL Report tab
 }
@@ -45645,6 +45725,7 @@ function stationQaPickSection(form, name, note) {
   q.section_note = note || '';
   const act = document.activeElement && document.activeElement.id;
   stationRender();
+  if (act && document.activeElement && document.activeElement.id === act) return;   // the box stayed (2026-12-03)
   if (act) { const el = document.getElementById(act); if (el && el.focus) { el.focus(); try { const n = el.value.length; el.setSelectionRange(n, n); } catch (e) { /* not a text box */ } } }
 }
 // The previous job's latest entry on this machine says what it did there: Die Cutting or Embellishment. Points
@@ -46602,7 +46683,7 @@ function stationPlatesHtml() {
         <div class="sj-main"><div class="sj-name">${esc(j.name)}</div><div class="sj-sub">${esc(j.client || '')}${j.machine ? ' · ' + esc(j.machine) : ''}</div></div>
         <div class="sj-go">›</div></button>`).join('') : `<div class="empty">${q ? 'No job matches.' : 'No job at CTP right now - search a job number.'}</div>`;
     return stationPlatesHead('', null)
-      + stationSearchBarHtml('station-plates-search', stationPlatesQ, '\u{1F50D} Job no., name or item code\u2026', 'stationPlatesQ = this.value; stationRender(); setTimeout(() => { const e = document.getElementById(\'station-plates-search\'); if (e) { e.focus(); e.setSelectionRange(e.value.length, e.value.length); } }, 0)', "stationPlatesQ = ''; stationRender()")
+      + stationSearchBarHtml('station-plates-search', stationPlatesQ, '\u{1F50D} Job no., name or item code\u2026', 'stationPlatesQ = this.value; stationRender(); refocusIfLost(\'station-plates-search\')', "stationPlatesQ = ''; stationRender()")
       + `<div class="station-queue">${rows}</div>`;
   }
   const sizeOpts = (d.sizes || []).map(z => `<option value="${z.id}" ${z.id === stationPlatesSize ? 'selected' : ''}>${esc(z.name)}${(z.machines || []).length ? ' (' + esc(z.machines.join(', ')) + ')' : ''}</option>`).join('');
@@ -46704,7 +46785,7 @@ function stationDamagedPlatesHtml() {
   const list = [...byProduct.values()].map(g => `<div style="padding:10px 12px;border:1px solid var(--border);border-radius:10px;margin:8px 0;background:#fff;">
       <div style="font-weight:800;font-size:15px;margin-bottom:4px;">${esc(g.name || '')}</div>
       <div>${g.plates.map(x => `<button class="btn" onclick="stationDamagedPick = ${x.id}; stationRender();" style="margin:3px;padding:8px 12px;font-weight:700;">${esc(x.color_name)} <span style="font-size:11px;color:var(--text2);">${esc(x.size_name || '')}</span></button>`).join('')}</div></div>`).join('');
-  return head + stationSearchBarHtml('station-dmg-search', stationDamagedQ, '\u{1F50D} Product name\u2026', 'stationDamagedQ = this.value; stationRender(); setTimeout(() => { const e = document.getElementById(\'station-dmg-search\'); if (e) { e.focus(); e.setSelectionRange(e.value.length, e.value.length); } }, 0)', "stationDamagedQ = ''; stationRender()")
+  return head + stationSearchBarHtml('station-dmg-search', stationDamagedQ, '\u{1F50D} Product name\u2026', 'stationDamagedQ = this.value; stationRender(); refocusIfLost(\'station-dmg-search\')', "stationDamagedQ = ''; stationRender()")
     + `<div style="padding:0 16px 16px;">${list || '<div class="empty">No plates in use yet - they show here once made on the Plates screen.</div>'}</div>`;
 }
 async function stationDamagedSave() {
@@ -46750,13 +46831,7 @@ function stationSearchBarHtml(id, value, placeholder, onInput, onClear) {
 }
 // stationRender() replaces the whole screen, so the box has to be re-focused
 // after every keystroke or the keypad closes on the first digit.
-function stationQueueFocusSearch() {
-  const el = document.getElementById('station-queue-search-input');
-  if (!el) return;
-  el.focus();
-  const len = el.value.length;
-  try { el.setSelectionRange(len, len); } catch (e) { /* some mobile keyboards refuse */ }
-}
+function stationQueueFocusSearch() { refocusIfLost('station-queue-search-input'); }   // the box now stays while typing (2026-12-03)
 
 // Manager station screen — not scoped to a stage. Tabs across every
 // production stage (shows every job currently sitting there, no
@@ -46775,8 +46850,7 @@ function stationManagerClearSearch() { stationManagerSearch = ''; stationRender(
 function stationManagerSearchInput(v) {
   stationManagerSearch = v;
   stationRender();
-  const el = document.getElementById('station-mgr-search-input');
-  if (el) { el.focus(); const len = el.value.length; el.setSelectionRange(len, len); }
+  refocusIfLost('station-mgr-search-input');
 }
 // Same stage-pill pipeline the Jobs tab shows on every job row (compact
 // view, public/index.html ~4997), simplified: no partial-delivery/partial-
@@ -49747,7 +49821,7 @@ function renderClientSummary(rows, containerId) {
     normalTable = `
       <div style="margin-bottom:16px;">
         <div style="font-size:12px;color:var(--text2);text-transform:uppercase;letter-spacing:0.05em;font-weight:700;margin-bottom:6px;">Jobs · ${normalRows.length} record${normalRows.length===1?'':'s'}</div>
-        <div class="report-scroll-wrap" style="max-height:calc(100vh - 520px);min-height:180px;">
+        <div class="report-scroll-wrap" style="max-height:calc(100vh - 520px);max-height:calc(100dvh - 520px);min-height:180px;">
           <table class="ss-table" style="width:100%;border-collapse:collapse;font-size:12.5px;min-width:max-content;">
             <thead>
               <tr style="background:var(--bg2);">
@@ -49825,7 +49899,7 @@ function renderClientSummary(rows, containerId) {
           <div style="font-size:12px;color:var(--text2);text-transform:uppercase;letter-spacing:0.05em;font-weight:700;">Mil Products · ${groupedByName.size} record${groupedByName.size===1?'':'s'}</div>
           <button class="btn btn-sm" onclick="exportClientMilProducts('${containerId}')">&#128202; Export to Excel</button>
         </div>
-        <div class="report-scroll-wrap" style="max-height:calc(100vh - 520px);min-height:180px;">
+        <div class="report-scroll-wrap" style="max-height:calc(100vh - 520px);max-height:calc(100dvh - 520px);min-height:180px;">
           <table class="ss-table" style="width:100%;border-collapse:collapse;font-size:12.5px;min-width:max-content;">
             <thead>
               <tr style="background:var(--bg2);">
@@ -49888,7 +49962,7 @@ function renderClientSummary(rows, containerId) {
     shipsTable = `
       <div style="margin-top:14px;">
         <div style="font-size:12px;color:var(--text2);text-transform:uppercase;letter-spacing:0.05em;font-weight:700;margin-bottom:6px;">Shipments · ${ships.length} record${ships.length===1?'':'s'}</div>
-        <div class="report-scroll-wrap" style="max-height:calc(100vh - 460px);min-height:180px;">
+        <div class="report-scroll-wrap" style="max-height:calc(100vh - 460px);max-height:calc(100dvh - 460px);min-height:180px;">
           <table class="ss-table" style="width:100%;border-collapse:collapse;font-size:12.5px;min-width:max-content;">
             <thead>
               <tr style="background:var(--bg2);">
