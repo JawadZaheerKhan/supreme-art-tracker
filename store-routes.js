@@ -232,6 +232,7 @@ module.exports = function registerStoreRoutes(app, deps) {
         canDelete: can(u, 'store.delete'), canReconcile: can(u, 'store.reconcile'), canEdit: can(u, 'store'),
         canStockIn: can(u, 'store.stockin'), canStockOut: can(u, 'store.stockout'), canReverse: can(u, 'store.reverse'),
         canPartDelete: can(u, 'store.partdelete'), canSettings: can(u, 'store.settings'), canOrders: can(u, 'store.orders'),
+        superAdmin: isSA(u),   // the Super Admin's Edit on a stock in / out (2026-12-03)
       },
     });
   });
@@ -563,6 +564,87 @@ module.exports = function registerStoreRoutes(app, deps) {
         if (orderId) { await sql`UPDATE store_tx SET order_id = ${orderId} WHERE id = ${id}`; row.orderId = orderId; }
       }
       await log(sql, req, 'store.consumables.txn.details', `set PO "${poNo || '—'}" and invoice "${invoiceNo || '—'}" on a stock in`, id);
+      res.json(row);
+    } catch (e) { fail(res, e); }
+  });
+
+  // Edit a stock in / out - anything, any time (owner, 2026-12-03: "same as the Stock Out report's edit ... edit anything
+  // anytime as super admin"). Super Admin only. The item, quantity, date, batch and the words change; the stock moves as
+  // if the entry had been made so (old effect undone, new one done - one statement). A reversal row, a reversed entry, a
+  // Carton Shipper entry and a CTP plate entry are not edited here (the plate one: the CTP Register's Edit).
+  app.put('/api/store/transactions/edit', requireAuth, async (req, res) => {
+    try {
+      if (!isSA(req.user)) return res.status(403).json({ error: 'Only the Super Admin edits a stock entry.' });
+      const sql = await db();
+      const b = req.body || {};
+      const id = parseInt(b.id, 10);
+      const [t] = await sql`SELECT * FROM store_tx WHERE id = ${id}`;
+      if (!t) return res.status(404).json({ error: 'That entry is not there any more.' });
+      if (t.reverses_id) return res.status(409).json({ error: 'That is a reversal row - it stays with the entry it reversed.' });
+      if ((await sql`SELECT 1 FROM store_tx WHERE reverses_id = ${id}`).length) return res.status(409).json({ error: 'This entry was reversed - it is not edited.' });
+      if (t.carton_tx_id) return res.status(409).json({ error: 'A Carton Shipper entry - change it on the carton (reverse it and enter it again).' });
+      const [pe] = await sql`SELECT id FROM plate_stock_tx WHERE ${id} = ANY(store_tx_ids) LIMIT 1`;
+      if (pe) return res.status(409).json({ error: 'A CTP plate entry - change it in the CTP Register (Edit): the Store follows.' });
+      const partId = parseInt(b.partId, 10) || Number(t.part_id);
+      const qty = roundQty(Number(b.qty));
+      const date = String(b.date || '').slice(0, 10);
+      if (!isFinite(qty) || qty <= 0) return res.status(400).json({ error: 'Quantity must be greater than zero' });
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ error: 'Pick the date.' });
+      const [pA] = await sql`SELECT id, qty, name, sku, unit, module, category FROM store_parts WHERE id = ${t.part_id}`;
+      const [pB] = await sql`SELECT id, qty, name, sku, unit, module, category, carton_type_id, deleted_at FROM store_parts WHERE id = ${partId}`;
+      if (!pB || pB.deleted_at) return res.status(400).json({ error: 'That item is not in the Store (or it is in the Trash).' });
+      if (pB.carton_type_id && partId !== Number(t.part_id)) return res.status(409).json({ error: `"${pB.name}" is a Carton Shipper - its entries go through the carton.` });
+      if (t.type === 'out' && partId !== Number(t.part_id) && pB.module === 'consumables' && /ctcp|plates/i.test(String(pB.category || ''))) return res.status(409).json({ error: `"${pB.name}" is a CTCP plate - its use is entered as a plate Use.` });
+      const same = partId === Number(t.part_id);
+      const undo = t.type === 'out' ? Number(t.qty) : -Number(t.qty);   // on the old item
+      const redo = t.type === 'out' ? -qty : qty;                        // on the new item
+      // Stock: only what the edit makes worse is refused (an item may be below zero already).
+      if (same) {
+        const net = roundQty(undo + redo);
+        if (net < 0 && Number(pA.qty) + net < -0.0005) return res.status(400).json({ error: `Not enough stock! Available: ${pA.qty} ${pA.unit || ''}`.trim() });
+      } else {
+        if (undo < 0 && Number(pA.qty) + undo < -0.0005) return res.status(400).json({ error: `Taking this stock in off "${pA.name}" would leave it below zero (it has ${pA.qty}).` });
+        if (redo < 0 && Number(pB.qty) + redo < -0.0005) return res.status(400).json({ error: `Not enough stock of "${pB.name}"! Available: ${pB.qty} ${pB.unit || ''}`.trim() });
+      }
+      // Batch (Inks & Consumables): the one picked, else the entry's own when the item stays, else as a new entry.
+      let batch = null;
+      if (pB.module === 'consumables') {
+        const { batches, any } = await batchBalances(sql, partId, { skipTxns: [id], qtyOverride: Number(pB.qty) + (same ? undo : 0) });
+        const want = parseInt(b.batch, 10) || (same ? Number(t.batch) || 0 : 0);
+        if (t.type === 'in') {
+          if (want > 0) { if (!(batches.some(x => x.n === want) || want === 1)) return res.status(400).json({ error: `There is no ${ordinal(want)} batch of this item.` }); batch = want; }
+          else { const neg = batches.find(x => x.qty < -0.0005); batch = neg ? neg.n : any ? batches[batches.length - 1].n + 1 : 1; }
+        } else if (want > 0) {
+          const hit = batches.find(x => x.n === want);
+          if (!hit) return res.status(400).json({ error: `There is no ${ordinal(want)} batch of this item.` });
+          if (hit.qty < qty - 0.0005) return res.status(400).json({ error: `Only ${hit.qty} ${pB.unit || ''} left in the ${ordinal(want)} batch.`.replace('  ', ' ') });
+          batch = want;
+        } else if (batches.length <= 1) batch = 1;
+        else return res.status(400).json({ error: 'This item has more than one batch. Choose which batch.' });
+      }
+      const txt = (v, n) => String(v == null ? '' : v).slice(0, n || 500);
+      const v = { ref: txt(b.ref), notes: txt(b.notes), issuedTo: txt(b.issuedTo), purpose: txt(b.purpose), challanNo: txt(b.challanNo, 60),
+        poNo: t.type === 'in' ? txt(b.poNo, 60).trim() : (t.po_no || ''), invoiceNo: t.type === 'in' ? txt(b.invoiceNo, 60).trim() : (t.invoice_no || '') };
+      const orderId = same ? t.order_id : null;   // another item: not that order's any more
+      if (same) {
+        const net = roundQty(undo + redo);
+        await sql`
+          WITH upd AS (UPDATE store_parts SET qty = ROUND((qty + ${net})::numeric, 3)::double precision WHERE id = ${partId} RETURNING id)
+          UPDATE store_tx SET qty = ${qty}, date = ${date}::date, batch = ${batch}::integer, ref = ${v.ref}, notes = ${v.notes},
+                 issued_to = ${v.issuedTo}, purpose = ${v.purpose}, challan_no = ${v.challanNo}, po_no = ${v.poNo}, invoice_no = ${v.invoiceNo}
+           WHERE id = ${id} AND EXISTS (SELECT 1 FROM upd)`;
+      } else {
+        await sql`
+          WITH a AS (UPDATE store_parts SET qty = ROUND((qty + ${undo})::numeric, 3)::double precision WHERE id = ${t.part_id} RETURNING id),
+               bb AS (UPDATE store_parts SET qty = ROUND((qty + ${redo})::numeric, 3)::double precision WHERE id = ${partId} RETURNING id)
+          UPDATE store_tx SET part_id = ${partId}, qty = ${qty}, date = ${date}::date, batch = ${batch}::integer, ref = ${v.ref}, notes = ${v.notes},
+                 issued_to = ${v.issuedTo}, purpose = ${v.purpose}, challan_no = ${v.challanNo}, po_no = ${v.poNo}, invoice_no = ${v.invoiceNo}, order_id = ${orderId}::integer
+           WHERE id = ${id} AND EXISTS (SELECT 1 FROM a) AND EXISTS (SELECT 1 FROM bb)`;
+      }
+      const show = (p, q, d, bt, x) => `${q} ${(p && p.unit) || ''} of "${p ? labelOf(p) : '?'}" on ${d}${bt ? ` (${ordinal(bt)} batch)` : ''}${x.issuedTo ? ' to ' + x.issuedTo : ''}${x.ref ? ' ref ' + x.ref : ''}${x.purpose ? ' · ' + x.purpose : ''}${x.notes ? ' · ' + x.notes : ''}${x.challanNo ? ' · challan ' + x.challanNo : ''}`;
+      const before = show(pA, t.qty, String(t.date instanceof Date ? t.date.toISOString().slice(0, 10) : t.date).slice(0, 10), t.batch, { issuedTo: t.issued_to, ref: t.ref, purpose: t.purpose, notes: t.notes, challanNo: t.challan_no });
+      await log(sql, req, `store.${pB.module}.txn.edit`, `Edited ${t.type === 'in' ? 'Stock In' : 'Stock Out'} (Super Admin): was ${before} · now ${show(pB, qty, date, batch, v)}`, id);
+      const [row] = await sql(`SELECT ${TX_COLS} FROM store_tx t WHERE t.id = $1`, [id]);
       res.json(row);
     } catch (e) { fail(res, e); }
   });

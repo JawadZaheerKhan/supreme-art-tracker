@@ -3448,6 +3448,75 @@ async function bulkDeleteTxns(kind,historyOnly,idsOverride){
   }catch(e){await errorDialog('Could not delete records',e.message);}
 }
 
+// ---- Super Admin: Edit a stock in / out - anything, any time (owner, 2026-12-03) ----
+// The item, quantity, date, batch and every word. The stock moves as if the entry had been made so; the Activity Log
+// keeps what it was. A reversed / reversal / Carton Shipper / CTP plate entry is not edited here.
+function isStoreSA(){return !!(state.user&&state.user.superAdmin);}
+function txEditBtn(t){
+  if(!isStoreSA()||t.reversesId)return '';
+  return `<button class="btn btn-sm" title="Super Admin: edit this entry - item, quantity, date, batch, everything" onclick="openTxEdit(${t.id})"><i class="ti ti-pencil"></i> Edit</button> `;
+}
+function openTxEdit(id){
+  const t=state.transactions.find(x=>x.id===id);
+  if(!t)return;
+  const inks=isInks();
+  const plain=p=>(p.sku?'['+p.sku+'] ':'')+(p.name||'')+(p.size?' · '+p.size:'');   // the list shows text, not the page's labels
+  const parts=state.parts.filter(p=>!isGone(p.id)||p.id===t.partId).slice().sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''))||plain(a).localeCompare(plain(b)));
+  const f=(id2,label,val,extra)=>`<label style="display:block;margin:0 0 10px;font-size:12px;font-weight:600;color:#555">${label}<input id="${id2}" value="${_escHtml(val==null?'':val)}" ${extra||''} style="display:block;width:100%;box-sizing:border-box;margin-top:4px;padding:8px 10px;border:1px solid #ddd;border-radius:8px;font:inherit;font-size:14px"></label>`;
+  const isIn=t.type==='in';
+  const ov=document.createElement('div');
+  ov.className='app-dialog-overlay';
+  ov.id='tx-edit-ov';
+  ov.innerHTML=`<div class="app-dialog" role="dialog" aria-modal="true" style="max-width:560px;width:calc(100vw - 24px);text-align:left;max-height:calc(100dvh - 24px);overflow:auto">
+    <div class="app-dialog-title" style="text-align:left">Edit ${isIn?'Stock In':'Stock Out'} <span style="font-weight:400;color:#888;font-size:13px">(Super Admin)</span></div>
+    <div style="font-size:12px;color:#854F0B;background:#fdf4e3;border-radius:8px;padding:8px 10px;margin:6px 0 12px">The stock moves as if the entry had been made like this. The Activity Log keeps what it was.</div>
+    <label style="display:block;margin:0 0 10px;font-size:12px;font-weight:600;color:#555">Item
+      <select id="txe-part" onchange="txEditPartChanged()" style="display:block;width:100%;margin-top:4px;padding:8px 10px;border:1px solid #ddd;border-radius:8px;font:inherit;font-size:14px">${parts.map(p=>`<option value="${p.id}" ${p.id===t.partId?'selected':''}>${_escHtml(plain(p))}${p.unit?' ('+_escHtml(p.unit)+')':''}</option>`).join('')}</select></label>
+    <div style="display:flex;gap:10px;flex-wrap:wrap">
+      <div style="flex:1 1 140px">${f('txe-qty','Quantity',t.qty,'type="number" min="0" step="any"')}</div>
+      <div style="flex:1 1 160px">${f('txe-date','Date',t.date,'type="date"')}</div>
+      ${inks?`<div style="flex:1 1 140px"><label style="display:block;margin:0 0 10px;font-size:12px;font-weight:600;color:#555">Batch<select id="txe-batch" style="display:block;width:100%;margin-top:4px;padding:8px 10px;border:1px solid #ddd;border-radius:8px;font:inherit;font-size:14px"></select></label></div>`:''}
+    </div>
+    ${isIn?f('txe-ref','Ref / Supplier',t.ref):f('txe-issued','Issued To',t.issuedTo)}
+    ${isIn?'':f('txe-purpose','Purpose',t.purpose)}
+    ${f('txe-challan','Challan No.',t.challanNo)}
+    ${isIn&&inks?`<div style="display:flex;gap:10px;flex-wrap:wrap"><div style="flex:1 1 160px">${f('txe-po','P.O. No.',t.poNo)}</div><div style="flex:1 1 160px">${f('txe-inv','Invoice No.',t.invoiceNo)}</div></div>`:''}
+    ${f('txe-notes','Notes',t.notes)}
+    <div class="app-dialog-actions">
+      <button class="btn app-dialog-cancel" onclick="document.getElementById('tx-edit-ov').remove()">Cancel</button>
+      <button class="btn btn-primary" onclick="saveTxEdit(${t.id})">Save</button>
+    </div>
+  </div>`;
+  document.body.appendChild(ov);
+  requestAnimationFrame(()=>ov.classList.add('open'));
+  ov.onclick=e=>{if(e.target===ov)ov.remove();};
+  txEditPartChanged(t.batch);
+}
+// The batches of the item picked (Inks & Consumables) - the entry's own picked while the item stays.
+function txEditPartChanged(keep){
+  const sel=document.getElementById('txe-batch');if(!sel)return;
+  const pid=parseInt((document.getElementById('txe-part')||{}).value,10);
+  const p=state.parts.find(x=>x.id===pid);
+  const list=p?partBatches(p):[];
+  const cur=keep!=null?Number(keep)||0:0;
+  sel.innerHTML='<option value="">'+(list.length>1?'— pick a batch —':'(the only batch)')+'</option>'+list.map(b=>`<option value="${b.n}" ${b.n===cur?'selected':''}>${ordinalTxt(b.n)} batch · ${b.qty} left</option>`).join('');
+}
+function ordinalTxt(n){const v=n%100;return n+(v>=11&&v<=13?'th':({1:'st',2:'nd',3:'rd'})[n%10]||'th');}
+async function saveTxEdit(id){
+  const t=state.transactions.find(x=>x.id===id);if(!t)return;
+  const g=k=>{const e=document.getElementById(k);return e?String(e.value||'').trim():undefined;};
+  const body={id,partId:parseInt(g('txe-part'),10),qty:Number(g('txe-qty')),date:g('txe-date'),batch:g('txe-batch')?parseInt(g('txe-batch'),10):null,
+    ref:g('txe-ref')!==undefined?g('txe-ref'):t.ref,issuedTo:g('txe-issued')!==undefined?g('txe-issued'):t.issuedTo,purpose:g('txe-purpose')!==undefined?g('txe-purpose'):t.purpose,
+    challanNo:g('txe-challan'),notes:g('txe-notes'),poNo:g('txe-po')!==undefined?g('txe-po'):t.poNo,invoiceNo:g('txe-inv')!==undefined?g('txe-inv'):t.invoiceNo};
+  if(!(body.qty>0)){await warnDialog('Enter the quantity','It must be more than zero.');return;}
+  if(!body.date){await warnDialog('Pick the date','');return;}
+  try{
+    await apiFetch('/api/store/transactions/edit','PUT',body);
+    const ov=document.getElementById('tx-edit-ov');if(ov)ov.remove();
+    await loadAll();
+  }catch(e){await errorDialog('Could not save the edit',e.message);}
+}
+
 async function deleteTxn(id){
   const t=state.transactions.find(x=>x.id===id);
   if(!t)return;
@@ -4954,7 +5023,7 @@ function renderStockIn(){
     <td class="machinery-only">${userText(t.ref)||'—'}</td>
     <td class="machinery-only" style="color:#888">${userText(t.notes)||'—'}</td>${batchCell(t)}<td class="consumables-only" style="color:#666;font-size:12px;max-width:280px">${inkNotesHtml(t)}</td>
     <td>${t.createdBy?_escHtml(t.createdBy):'<span style="color:#bbb" title="Not recorded - entered before names were kept">—</span>'}</td>
-    <td class="no-print" style="white-space:nowrap">${isInks()&&t.type==='in'?`<button class="btn btn-sm" title="Print the sticker for this stock in" onclick="openSticker(${t.id})"><i class="ti ti-printer"></i> Sticker</button> `:''}<span class="write-only rev-btn"><button class="btn btn-sm" style="color:#854F0B" title="Reverse this entry — puts the quantity back" onclick="deleteTxn(${t.id})"><i class="ti ti-arrow-back-up"></i> Reverse</button></span>${canDelete()?` <button class="btn btn-sm btn-restricted" title="Delete this record from history - the quantity on hand is NOT changed" onclick="bulkDeleteTxns('in',true,[${t.id}])"><i class="ti ti-trash"></i> Delete</button>`:''}</td>
+    <td class="no-print" style="white-space:nowrap">${isInks()&&t.type==='in'?`<button class="btn btn-sm" title="Print the sticker for this stock in" onclick="openSticker(${t.id})"><i class="ti ti-printer"></i> Sticker</button> `:''}${txEditBtn(t)}<span class="write-only rev-btn"><button class="btn btn-sm" style="color:#854F0B" title="Reverse this entry — puts the quantity back" onclick="deleteTxn(${t.id})"><i class="ti ti-arrow-back-up"></i> Reverse</button></span>${canDelete()?` <button class="btn btn-sm btn-restricted" title="Delete this record from history - the quantity on hand is NOT changed" onclick="bulkDeleteTxns('in',true,[${t.id}])"><i class="ti ti-trash"></i> Delete</button>`:''}</td>
   </tr>`).join('');
   updateBulkInfo('in');
   renderCatPick('in');
@@ -4986,7 +5055,7 @@ function renderStockOut(){
     <td>${userText(t.issuedTo)||'—'}</td>
     <td class="machinery-only" style="color:#888">${userText(t.purpose)||'—'}</td>${batchCell(t)}<td class="consumables-only" style="color:#666;font-size:12px;max-width:280px">${inkNotesHtml(t)}</td>
     <td>${t.createdBy?_escHtml(t.createdBy):'<span style="color:#bbb" title="Not recorded - entered before names were kept">—</span>'}</td>
-    <td class="no-print" style="white-space:nowrap">${isInks()&&t.type==='in'?`<button class="btn btn-sm" title="Print the sticker for this stock in" onclick="openSticker(${t.id})"><i class="ti ti-printer"></i> Sticker</button> `:''}<span class="write-only rev-btn"><button class="btn btn-sm" style="color:#854F0B" title="Reverse this entry — puts the quantity back" onclick="deleteTxn(${t.id})"><i class="ti ti-arrow-back-up"></i> Reverse</button></span>${canDelete()?` <button class="btn btn-sm btn-restricted" title="Delete this record from history - the quantity on hand is NOT changed" onclick="bulkDeleteTxns('out',true,[${t.id}])"><i class="ti ti-trash"></i> Delete</button>`:''}</td>
+    <td class="no-print" style="white-space:nowrap">${isInks()&&t.type==='in'?`<button class="btn btn-sm" title="Print the sticker for this stock in" onclick="openSticker(${t.id})"><i class="ti ti-printer"></i> Sticker</button> `:''}${txEditBtn(t)}<span class="write-only rev-btn"><button class="btn btn-sm" style="color:#854F0B" title="Reverse this entry — puts the quantity back" onclick="deleteTxn(${t.id})"><i class="ti ti-arrow-back-up"></i> Reverse</button></span>${canDelete()?` <button class="btn btn-sm btn-restricted" title="Delete this record from history - the quantity on hand is NOT changed" onclick="bulkDeleteTxns('out',true,[${t.id}])"><i class="ti ti-trash"></i> Delete</button>`:''}</td>
   </tr>`).join('');
   updateBulkInfo('out');
   renderCatPick('out');
