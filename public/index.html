@@ -6517,6 +6517,24 @@ function isNewJob(j) { return j && j.issuance_status === 'new'; }
 // station operator (or a PM using the Process to Printing button on the
 // CTP tab card) advances it to 'pending'.
 function isCtpQueue(j) { return j && j.issuance_status === 'ctp'; }
+// Design before CTP (owner, 2026-12-03): a Design changed job goes to Design first - out of New Jobs, not in CTP's
+// queue and not in the Store's Pending Stock until Design sends it on (design.status 'done').
+function isInDesign(j) { return !!(j && j.design && typeof j.design === 'object' && j.design.status === 'in'); }
+const JOB_TYPE_LABELS = { new_product: 'New product', design_change: 'Design changed', repeat: 'Repeat' };
+function isDesignJob(j) { return !!(j && (j.job_type === 'design_change' || (j.design && typeof j.design === 'object' && j.design.status))); }
+function canDesign() { return isSuperAdmin() || hasPerm('job_btn_design', 'yes'); }
+function designBadgeHtml(j) { return `<span class="badge" style="background:#fdf2f8;color:#9d174d;border:1px solid #f9a8d4;font-weight:800;letter-spacing:.04em;" title="With Design - design changed; CTP gets it when Design sends it on">&#9998; DESIGN</span>`; }
+// A New Job's button: Process to CTP, or Process to Design for a Design changed job; a job with Design: Design (opens
+// the changes) for Design, else nothing.
+function newJobActionBtnHtml(j, cls) {
+  const blue = 'background:#2563eb;border-color:#2563eb;color:#fff;font-weight:700;';
+  const pink = 'background:#be185d;border-color:#be185d;color:#fff;font-weight:700;';
+  if (isInDesign(j)) return canDesign() ? `<button class="${cls}" style="${pink}" onclick="event.stopPropagation(); openDesignModal(${j.id})" title="Write the design changes, sign, and send it to CTP">&#9998; Design</button>` : '';
+  if (!isNewJob(j) || !seeBtn('job_btn_stage_moves')) return '';
+  return j.job_type === 'design_change'
+    ? `<button class="${cls}" style="${pink}" onclick="event.stopPropagation(); processJobToCtp(${j.id})" title="Design changed: the job goes to Design first; Design sends it to CTP.">&rarr; Process to Design</button>`
+    : `<button class="${cls}" style="${blue}" onclick="event.stopPropagation(); processJobToCtp(${j.id})" title="Move this job into the CTP queue. The CTP operator will pick it up and make plates.">&rarr; Process to CTP</button>`;
+}
 // A CTP-queue job whose MAIN paper has not been issued yet. It shows in
 // two queues at once: the CTP tab (plates being made) and the store
 // keeper's Pending Stock (paper can be issued in parallel). The moment
@@ -10689,8 +10707,9 @@ function jobPassesFilters(j) {
 // other tabs are offered as "go to" buttons above the list instead - see
 // searchElsewhereHtml().
 function jobInView(j, view) {
-  if (view === 'new')     return isNewJob(j);
-  if (view === 'ctp')     return isCtpQueue(j);
+  if (view === 'new')     return isNewJob(j) && !isInDesign(j);
+  if (view === 'design')  return isInDesign(j);
+  if (view === 'ctp')     return isCtpQueue(j) && !isInDesign(j);
   // Only TRUE-pending (never issued) lives in the Pending Stock tab.
   // Partial-issued jobs are already in production with real sheets in
   // hand, so they belong in Active with a "Requires More Stock" badge.
@@ -10700,7 +10719,7 @@ function jobInView(j, view) {
   // earlier stays in Active alongside the rest of its stage so the
   // floor sees it in the queue it's actually working from.
   const isPartialDelvPostReady = isPartialDelivery(j) && (j.stage_index || 0) >= 6;
-  if (view === 'active')  return !isNewJob(j) && !isCtpQueue(j) && j.issuance_status !== 'pending' && !isDone(j) && !isStorage(j) && !isBlocked(j) && !isPartialDelvPostReady;
+  if (view === 'active')  return !isNewJob(j) && !isCtpQueue(j) && !isInDesign(j) && j.issuance_status !== 'pending' && !isDone(j) && !isStorage(j) && !isBlocked(j) && !isPartialDelvPostReady;
   if (view === 'storage') return isStorage(j);
   if (view === 'partial') return isPartialDelvPostReady;
   if (view === 'done')    return isDone(j);
@@ -10723,7 +10742,7 @@ function getFiltered() {
 
 // The Jobs tabs, in screen order. Finalized is Super Admin only.
 function jobsTabsList() {
-  const views = [['all','All'],['new','New Jobs'],['ctp','CTP'],['pending','Pending Stock'],['active','In Progress'],['storage','Ready to Deliver'],['partial','Partially Delivered'],['blocked','Blocked'],['done','Delivered']];
+  const views = [['all','All'],['new','New Jobs'],['design','Design'],['ctp','CTP'],['pending','Pending Stock'],['active','In Progress'],['storage','Ready to Deliver'],['partial','Partially Delivered'],['blocked','Blocked'],['done','Delivered']];
   if (canWastageAdjust()) views.push(['finalized','Finalized']);
   return views;
 }
@@ -11621,6 +11640,7 @@ function renderJobRowCompact(j, opts) {
       ? `&#128230; READY TO DELIVER - ${readyTotalCL.toLocaleString()}`
       : '&#128230; READY TO DELIVER';
     const badge0 = partialDelv ? partialPill :
+      isInDesign(j) ? designBadgeHtml(j) :
       isNew ? `<span class="badge badge-new">&#128196; New Job</span>` :
       isCtp ? `<span class="badge badge-ctp">CTP</span>${ctpAwaitingStock(j) ? ' ' + jobStockBadge(j) : ''}` :
       pending ? jobStockBadge(j) :
@@ -11685,6 +11705,8 @@ function renderJobRowCompact(j, opts) {
         const psPill = `<span class="arrow">›</span><span class="stage-pill ${psCls}" title="Send to Pending Stock" onclick="moveJobToPendingStock(${j.id})" style="cursor:pointer">Stock</span>`;
         return `${psPill}<span class="arrow">›</span>${pill}`;
       }
+      // Design before CTP (owner, 2026-12-03): a Design changed job shows Design first - click to send it back there.
+      if (i === 0 && isDesignJob(j)) return `<span class="stage-pill s-done" title="Design - send back to Design" onclick="moveJobToDesign(${j.id})" style="cursor:pointer">Design</span><span class="arrow">›</span>${pill}`;
       return `${i>0?'<span class="arrow">›</span>':''}${pill}`;
     }).join('');
     const note = j.stages?.[si]?.notes;
@@ -11758,8 +11780,8 @@ function renderJobRowCompact(j, opts) {
         </div>
         <div class="job-right">
           <div class="job-actions">
-            ${isNew && seeBtn('job_btn_stage_moves') ? `<button class="btn btn-sm" style="background:#2563eb;border-color:#2563eb;color:#fff;font-weight:700;" onclick="processJobToCtp(${j.id})" title="Move this job into the CTP queue. The CTP operator will pick it up and make plates.">&rarr; Process to CTP</button>` : ''}
-            ${isCtp && seeBtn('job_btn_stage_moves') ? `<button class="btn btn-sm" style="background:#2563eb;border-color:#2563eb;color:#fff;font-weight:700;" onclick="processJobFromCtp(${j.id})" title="Plates are done. Move this job to Printing / Pending Stock so the store keeper can issue paper.">&rarr; Process to Printing</button>` : ''}
+            ${newJobActionBtnHtml(j, 'btn btn-sm')}
+            ${isCtp && !isInDesign(j) && seeBtn('job_btn_stage_moves') ? `<button class="btn btn-sm" style="background:#2563eb;border-color:#2563eb;color:#fff;font-weight:700;" onclick="processJobFromCtp(${j.id})" title="Plates are done. Move this job to Printing / Pending Stock so the store keeper can issue paper.">&rarr; Process to Printing</button>` : ''}
             ${partialDelv && seeBtn('job_btn_stage_moves') ? `<button class="btn btn-sm" style="background:#facc15;border-color:#eab308;color:#422006;font-weight:700;" onclick="finalizeAsDelivered(${j.id})" title="Close this job as Delivered without shipping the remaining cartons.">&rarr; Finalize as Delivered</button>` : ''}
             ${canReopenDelivery(j) && seeBtn('job_btn_stage_moves') ? `<button class="btn btn-sm" style="background:#f59e0b;border-color:#d97706;color:#431407;font-weight:700;" onclick="undoFinalizeDelivery(${j.id})" title="Send this job back to Partially Delivered so the remaining / Ready cartons can be shipped.">&#8617; Back to Partial Delivery</button>` : ''}
             ${processWithoutPaperBtnHtml(j)}
@@ -12091,6 +12113,8 @@ function renderJobCard(j, opts) {
       ? `moveToDeliveredAndEdit(${j.id})`
       : (i === readyIdxR ? `moveToReadyAndEdit(${j.id})` : `moveToStage(${j.id},${i})`);
     const dot = `<button class="rib-dot ${cls}" title="Move to ${esc(s)}" onclick="${handler}"></button>`;
+    // Design before CTP (owner, 2026-12-03) - a Design changed job's first dot: back to Design.
+    if (i === 0 && isDesignJob(j)) return `<button class="rib-dot rib-done" title="Design - send back to Design" onclick="moveJobToDesign(${j.id})"></button>` + dot;
     if (i === 1) {
       const stockDot = `<button class="rib-dot ${stockDotCls}" title="Send to Pending Stock" onclick="moveJobToPendingStock(${j.id})"></button>`;
       return stockDot + dot;
@@ -12226,9 +12250,9 @@ function renderJobCard(j, opts) {
   // CTP-queue job, surface "Process to Printing" so PM can bump plates
   // through when they're done. Both live on the tile so the PM doesn't
   // have to dig into the ⋯ menu.
-  const primary = clientPreview ? '' : (isNew && seeBtn('job_btn_stage_moves'))
-    ? `<button class="btn btn-sm" style="background:#2563eb;border-color:#2563eb;color:#fff;font-weight:700;" onclick="processJobToCtp(${j.id})" title="Move this job into the CTP queue. The CTP operator will pick it up and make plates.">&rarr; Process to CTP</button>`
-    : (isCtp && seeBtn('job_btn_stage_moves'))
+  const primary = clientPreview ? '' : ((isNew || isInDesign(j)) && newJobActionBtnHtml(j, 'btn btn-sm'))
+    ? newJobActionBtnHtml(j, 'btn btn-sm')
+    : (isCtp && !isInDesign(j) && seeBtn('job_btn_stage_moves'))
       ? `<button class="btn btn-sm" style="background:#2563eb;border-color:#2563eb;color:#fff;font-weight:700;" onclick="processJobFromCtp(${j.id})" title="Plates are done. Move this job to Printing / Pending Stock so the store keeper can issue paper.">&rarr; Process to Printing</button>`
       : (partialDelv && seeBtn('job_btn_stage_moves'))
         ? `<button class="btn btn-sm" style="background:#facc15;border-color:#eab308;color:#422006;font-weight:700;" onclick="finalizeAsDelivered(${j.id})" title="Close this job as Delivered without shipping the remaining cartons.">&rarr; Finalize as Delivered</button>`
@@ -13019,7 +13043,8 @@ function setPOFilter(v) {
     if (found) {
       // Map the job to its correct tab view id
       let targetView = 'all';
-      if (isNewJob(found))               targetView = 'new';
+      if (isInDesign(found))             targetView = 'design';
+      else if (isNewJob(found))          targetView = 'new';
       else if (isCtpQueue(found))        targetView = 'ctp';
       else if (found.issuance_status === 'pending') targetView = 'pending';
       else if (isDone(found))            targetView = 'done';
@@ -14282,6 +14307,7 @@ function invLookupJobs() {
 // Where the job is, in words, for the lookup card.
 function invJobWhere(j) {
   const si = j.stage_index || 0;
+  if (isInDesign(j)) return { text: 'With Design - design changes', color: '#be185d' };
   if (isNewJob(j)) return { text: 'New Job - not sent to the store yet (still with the Production Manager)', color: '#7c3aed' };
   if (isCtpQueue(j)) return { text: 'At CTP - plates being made' + (issuedPrimarySheets(j) > 0 ? ' (paper already issued)' : ''), color: '#2563eb' };
   if (isDone(j)) return { text: 'Delivered', color: '#a16207' };
@@ -34805,6 +34831,22 @@ function ctpPersonName(p) {
   for (const r of rows) { const t = clean(r.name); if (t) return t; }
   return '';
 }
+// Design changes (owner, 2026-12-03): on a Design changed job, before the CTP details - what the designers changed and
+// who signed it. Written in the Design window (job_btn_design), so it never rides on Save Changes. Shown while the
+// type is Design changed (hidden with the type changed on the card).
+function designChangesBoxHtml(j) {
+  const d = (j && j.design && typeof j.design === 'object') ? j.design : {};
+  const show = j && (j.job_type === 'design_change' || d.status);
+  const signed = d.status === 'done' && d.done_by ? `Signed: <b>${esc(d.done_by)}</b>${d.done_at ? ' &middot; ' + esc(fmtDMYT12(new Date(d.done_at))) : ''}` : (d.status === 'in' ? '<span style="color:#be185d;font-weight:700;">With Design now</span>' : '');
+  const canWrite = j && j.id && isInDesign(j) && canDesign();
+  return `<div id="f-design-box" style="${show ? '' : 'display:none;'}margin:8px 0;border:1.5px solid #f9a8d4;border-radius:8px;background:#fdf2f8;padding:8px 10px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+      <span style="font-weight:800;color:#9d174d;font-size:12px;letter-spacing:.04em;text-transform:uppercase;">&#9998; Design changes</span>
+      <span style="font-size:11.5px;color:var(--text2);">${signed}${canWrite ? ` <button type="button" class="btn btn-sm" onclick="openDesignModal(${j.id})" style="margin-left:6px;padding:1px 8px;">Write / Send to CTP</button>` : ''}</span>
+    </div>
+    <div style="margin-top:4px;font-size:13px;white-space:pre-wrap;min-height:18px;">${d.changes ? esc(d.changes) : `<span style="color:var(--text3);font-style:italic;">${j && j.id ? 'The designers write the changes here when the job is with Design.' : 'Save the job, then Process to Design - the designers write the changes.'}</span>`}</div>
+  </div>`;
+}
 function ctpSetupRow(p) {
   const amma      = p.artworks_matter_approval || {};
   const shade     = p.shade_card               || {};
@@ -35727,9 +35769,17 @@ function jobForm(j={}, opts) {
                under the E-number so the floor knows this run is a proof, not
                production. Distinct from Row 7's shade_card approval box. -->
           <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
-            <input type="checkbox" id="f-is-shade-card" ${j.is_shade_card ? 'checked' : ''} style="width:14px;height:14px;margin:0;accent-color:#166534;cursor:pointer;">
+            <input type="checkbox" id="f-is-shade-card" ${j.is_shade_card ? 'checked' : ''} onchange="shadeCardTickChanged()" style="width:14px;height:14px;margin:0;accent-color:#166534;cursor:pointer;">
             <span style="font-weight:600;">Shade Card</span>
           </label>
+          <!-- Job type (owner, 2026-12-03): 1 New product, 2 Design changed (goes to Design before CTP), 3 Repeat,
+               4 Shade card (the tick beside it). -->
+          <span style="display:inline-flex;align-items:center;gap:6px;" title="New product = first printing; Design changed = the artwork changed (goes to Design before CTP); Repeat = a normal old job">
+            <span style="font-weight:600;">Job type:</span>
+            <select id="f-job-type" onchange="jobTypeSelectChanged()" style="padding:1px 6px;font-size:11px;border:1px solid var(--border);border-radius:4px;background:#fff;text-transform:none;letter-spacing:0;">
+              ${(() => { const cur = j.is_shade_card ? 'shade_card' : (j.job_type || ''); return [['', '—'], ['new_product', 'New product'], ['design_change', 'Design changed'], ['repeat', 'Repeat'], ['shade_card', 'Shade card']].map(([v, l]) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${l}</option>`).join(''); })()}
+            </select>
+          </span>
           <!-- Client portal opt-in: tick to expose this job to a matching
                client-role account. Server also enforces company + delivered-
                2-day cutoff filters in GET /api/client/jobs. -->
@@ -36010,6 +36060,7 @@ function jobForm(j={}, opts) {
       </tr>
     </table>
     ${specsSection(j.particulars||{}, coatings, j)}
+    ${designChangesBoxHtml(j)}
     ${ctpSetupRow(j.particulars||{})}
     <div id="jc-particulars-wrap">${particularsTable(j.particulars||{}, j, opts.particularsOpts)}</div>
     ${deliveriesSection(j, opts)}
@@ -37829,6 +37880,14 @@ function productAutofillJob() {
   if (!nameEl) return;
   const p = productOfName(nameEl.value);
   const pm = p.key ? productMasterOf(p.key) : null;
+  // Job type (owner, 2026-12-03): a product with no job yet makes a New product job, else Repeat - only on a new card
+  // with no type picked; the PM changes it to Design changed when the artwork changed.
+  const typeEl = document.getElementById('f-job-type');
+  const editingId = String((document.getElementById('f-editing-id') || {}).value || '');
+  if (typeEl && !editingId && !typeEl.value && p.key) {
+    const had = (jobs || []).some(j => j && !j.is_shade_card && productOfName(j.name).key === p.key);
+    if (pm || had) { typeEl.value = had ? 'repeat' : 'new_product'; jobTypeSelectChanged(); }
+  }
   if (!pm) return;
   const fill = (id, val) => { const el = document.getElementById(id); if (el && val && !String(el.value || '').trim()) { el.value = val; return true; } return false; };
   let n = 0;
@@ -38005,6 +38064,7 @@ function openProductHistoryModal(i) {
   const status = j => {
     if (isDone(j)) return 'Delivered';
     if (isBlocked(j)) return 'Blocked';
+    if (isInDesign(j)) return 'Design';
     if (isNewJob(j)) return 'New Job';
     if (isCtpQueue(j)) return ctpAwaitingStock(j) ? 'CTP · Pending Stock' : 'CTP';
     if (j.issuance_status === 'pending') return 'Pending Stock';
@@ -39950,6 +40010,8 @@ function getFormData() {
     cut_size:    sendCut ? cutSizeRaw     : null,
     offcut_size: sendCut ? computedOffcut : null,
     is_shade_card: !!(document.getElementById('f-is-shade-card') || {}).checked,
+    // Job type (owner, 2026-12-03) - only when the card has the box (a group's card has none).
+    job_type: document.getElementById('f-job-type') ? jobTypeFromForm() : undefined,
     client_visible: !!(document.getElementById('f-client-visible') || {}).checked,
     // Group link — populated by duplicateGroupIntoJob when opening the
     // duplicate modal from a group tile. Server attaches the new sub
@@ -41256,6 +41318,11 @@ function openDuplicateJob(id) {
     created_at:     undefined,           // server fills
     particulars:    newParticulars,
     coatings:       Array.isArray(source.coatings) ? [...source.coatings] : [],
+    // Another order of the same product (owner, 2026-12-03): a Repeat - the PM picks Design changed if the artwork
+    // changed. The source's design changes and its number in the product stay with the source.
+    job_type:       source.is_shade_card ? '' : 'repeat',
+    design:         null,
+    product_seq:    null,
   };
 
   // Bug 6 fix — if the source sub job belongs to a group entity,
@@ -41505,8 +41572,10 @@ function openEdit(id, opts) {
   // Process-to-CTP (from New) and Process-to-Printing (from CTP) are
   // both offered from inside the Edit modal so the PM can flip status
   // right after tweaking specs, without closing back to the list.
-  const processBtn = (adjustMode || managerMode) ? '' : (isNewJob(j) && seeBtn('job_btn_stage_moves'))
-    ? `<button class="btn ceo-hide" style="background:#2563eb;border-color:#2563eb;color:#fff;font-weight:700;" onclick="processJobToCtp(${j.id})">&rarr; Process to CTP</button>`
+  const processBtn = (adjustMode || managerMode) ? '' : isInDesign(j)
+    ? (canDesign() ? `<button class="btn" style="background:#be185d;border-color:#be185d;color:#fff;font-weight:700;" onclick="openDesignModal(${j.id})">&#9998; Design</button>` : '')
+    : (isNewJob(j) && seeBtn('job_btn_stage_moves'))
+    ? `<button id="jc-process-btn" class="btn ceo-hide" style="background:${j.job_type === 'design_change' ? '#be185d' : '#2563eb'};border-color:${j.job_type === 'design_change' ? '#be185d' : '#2563eb'};color:#fff;font-weight:700;" onclick="processJobToCtp(${j.id})">&rarr; Process to ${j.job_type === 'design_change' ? 'Design' : 'CTP'}</button>`
     : (isCtpQueue(j) && seeBtn('job_btn_stage_moves'))
       ? `<button class="btn ceo-hide" style="background:#2563eb;border-color:#2563eb;color:#fff;font-weight:700;" onclick="processJobFromCtp(${j.id})">&rarr; Process to Printing</button>`
       : (isPartialDelivery(j) && seeBtn('job_btn_stage_moves'))
@@ -42020,16 +42089,23 @@ async function undoFinalizeDelivery(id) {
 async function processJobToCtp(id) {
   if (!canStageMoves()) { notify('Only Production Manager / Admin can process jobs to CTP.'); return; }
   const j = jobs.find(x => x.id === id);
-  if (!j || !isNewJob(j)) return;
+  if (!j || !isNewJob(j) || isInDesign(j)) return;
+  // The job card open on the screen may have a type not saved yet (owner, 2026-12-03).
+  const typeEl = document.getElementById('f-job-type');
+  const openHere = typeEl && String((document.getElementById('f-editing-id') || {}).value || '') === String(id);
+  const type = openHere ? jobTypeFromForm() : (j.job_type || '');
+  const toDesign = type === 'design_change';
   const ok = await confirmDialog({
-    title: `Process Job E-${id} to CTP?`,
-    message: `"${j.name}" will move into the CTP queue. The CTP operator can then pick it up and start making plates.`,
-    confirmText: 'Process to CTP',
+    title: toDesign ? `Process Job E-${id} to Design?` : `Process Job E-${id} to CTP?`,
+    message: toDesign
+      ? `"${j.name}" - design changed. It goes to Design first: the designers write the changes on the job card, sign, and send it to CTP. The Store's Pending Stock gets it then too.`
+      : `"${j.name}" will move into the CTP queue. The CTP operator can then pick it up and start making plates.`,
+    confirmText: toDesign ? 'Process to Design' : 'Process to CTP',
   });
   if (!ok) return;
   showSaving(true);
   try {
-    const updated = await api('POST', `/api/jobs/${id}/process-to-ctp`);
+    const updated = await api('POST', `/api/jobs/${id}/process-to-ctp`, openHere ? { job_type: type } : undefined);
     const idx = jobs.findIndex(x => x.id === id);
     if (idx >= 0) jobs[idx] = updated;
     // If the button was clicked from inside the Edit modal, close it so
@@ -42037,7 +42113,87 @@ async function processJobToCtp(id) {
     // the CTP tab. No-op when the modal wasn't open.
     closeModal();
     render();
-    notify(`Job E-${id} moved to CTP queue`);
+    notify(isInDesign(updated) ? `Job E-${id} sent to Design` : `Job E-${id} moved to CTP queue`);
+  } catch (e) { notify('Error: ' + e.message); }
+  showSaving(false);
+}
+// The job type on the open job card: the select, or Shade card (its own tick) - '' if none picked.
+function jobTypeFromForm() {
+  const el = document.getElementById('f-job-type');
+  const v = el ? String(el.value || '') : '';
+  return v === 'shade_card' ? '' : v;
+}
+// The type select and the Shade Card tick are one choice: Shade card is type 4 (owner, 2026-12-03).
+function jobTypeSelectChanged() {
+  const el = document.getElementById('f-job-type'), sc = document.getElementById('f-is-shade-card');
+  if (!el) return;
+  if (sc) sc.checked = el.value === 'shade_card';
+  const box = document.getElementById('f-design-box');
+  if (box) box.style.display = el.value === 'design_change' ? '' : 'none';
+  const btn = document.getElementById('jc-process-btn');
+  if (btn) {
+    const toDesign = el.value === 'design_change';
+    btn.innerHTML = toDesign ? '&rarr; Process to Design' : '&rarr; Process to CTP';
+    btn.style.background = btn.style.borderColor = toDesign ? '#be185d' : '#2563eb';
+  }
+}
+function shadeCardTickChanged() {
+  const el = document.getElementById('f-job-type'), sc = document.getElementById('f-is-shade-card');
+  if (!el || !sc) return;
+  if (sc.checked) el.value = 'shade_card'; else if (el.value === 'shade_card') el.value = '';
+  jobTypeSelectChanged();
+}
+// Design (owner, 2026-12-03): the designers write the changes, sign (their login), and send the job to CTP.
+function openDesignModal(id) {
+  const j = jobs.find(x => x.id === id);
+  if (!j || !isInDesign(j)) return;
+  const d = j.design || {};
+  const can = canDesign();
+  openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:620px;">
+    <h2 style="margin:0 0 4px;">&#9998; Design &middot; E-${j.id}</h2>
+    <div style="font-size:13px;font-weight:700;">${esc(j.name || '')}${j.client ? ` <span style="font-weight:500;color:var(--text2);">&middot; ${esc(j.client)}</span>` : ''}</div>
+    <div style="font-size:12px;color:var(--text2);margin:4px 0 10px;">Design changed. Write what was changed - it prints on the job card in <b>Design changes</b>, before the CTP details, with your name. <b>Send to CTP</b> moves the job to CTP and the Store's Pending Stock.${d.sent_by ? ` Sent to Design by ${esc(d.sent_by)}${d.sent_at ? ' on ' + esc(fmtDMYT12(new Date(d.sent_at))) : ''}.` : ''}</div>
+    <div class="form-group"><label class="form-label">Design changes *</label>
+      <textarea id="dz-changes" rows="6" maxlength="4000" style="width:100%;box-sizing:border-box;" ${can ? '' : 'disabled'} placeholder="e.g. new barcode, MRP changed to Rs 450, logo moved, new colour Pantone 286 ...">${esc(d.changes || '')}</textarea></div>
+    <div class="modal-actions">
+      <button class="btn" onclick="closeModal()">${can ? 'Cancel' : 'Close'}</button>
+      ${can ? `<button class="btn" onclick="saveDesign(${j.id}, false)">Save</button>
+      <button class="btn btn-primary" style="background:#be185d;border-color:#be185d;" onclick="saveDesign(${j.id}, true)">Send to CTP &rarr;</button>` : ''}
+    </div>
+  </div>`);
+  setTimeout(() => { const el = document.getElementById('dz-changes'); if (el && can) el.focus(); }, 50);
+}
+async function saveDesign(id, send) {
+  const changes = String((document.getElementById('dz-changes') || {}).value || '').trim();
+  if (send && !changes) { await alertDialog({ title: 'Write the design changes', message: 'They print on the job card before the CTP details.', kind: 'warn' }); return; }
+  if (send && !(await confirmDialog({ title: `Send E-${id} to CTP?`, message: 'Design is done. CTP gets the job, and the Store\'s Pending Stock too.', confirmText: 'Send to CTP' }))) return;
+  showSaving(true);
+  try {
+    const updated = await api('POST', `/api/jobs/${id}/design`, { changes, send });
+    const idx = jobs.findIndex(x => x.id === id);
+    if (idx >= 0) jobs[idx] = updated;
+    closeModal(); render();
+    notify(send ? `E-${id} sent to CTP` : 'Design changes saved');
+  } catch (e) { notify('Error: ' + e.message); }
+  showSaving(false);
+}
+// The stage strip's Design pill: back to Design. A job past CTP goes back to CTP first (the usual way), then to Design.
+async function moveJobToDesign(id) {
+  const j = jobs.find(x => x.id === id);
+  if (!j || isInDesign(j)) return;
+  if (!canStageMoves()) { notify('Only Production Manager / Admin can move jobs back to Design.'); return; }
+  if (isNewJob(j)) { notify('This job has not left New Jobs - use Process to Design.'); return; }
+  if (!isCtpQueue(j)) {
+    await moveJobToCtp(id);   // its own confirmation
+    const j2 = jobs.find(x => x.id === id);
+    if (!j2 || !isCtpQueue(j2)) return;
+  } else if (!(await confirmDialog({ title: `Send Job E-${id} back to Design?`, message: `"${j.name}" leaves CTP and goes back to the Design list (and out of Pending Stock if its paper is not issued yet).`, confirmText: 'Back to Design' }))) return;
+  showSaving(true);
+  try {
+    const updated = await api('POST', `/api/jobs/${id}/move-to-design`);
+    jobs = jobs.map(x => x.id === id ? { ...x, ...updated } : x);
+    notify(`Job E-${id} sent back to Design`);
+    render();
   } catch (e) { notify('Error: ' + e.message); }
   showSaving(false);
 }
@@ -42833,7 +42989,15 @@ function buildPrintCard(j) {
   // is a fallback for the pre-station "typed at desk" case.
   const ctpName = ctpPersonName(p);
   const tickBox = on => `<span class="pc-coat-box${on ? ' pc-coat-on' : ''}">${on ? '✓' : ''}</span>`;
-  const ctpRow = `
+  // Design changes (owner, 2026-12-03): a Design changed job prints what the designers changed, and who signed,
+  // before the CTP row. Kept to one short row so the card still fits its page.
+  const dz = (j.design && typeof j.design === 'object') ? j.design : {};
+  const designRow = (j.job_type === 'design_change' || dz.status) ? `
+    <tr class="pc-design-row">
+      <td colspan="5"><div class="pc-label">Design changes</div><div class="pc-value" style="font-size:9.5pt;line-height:1.2;white-space:pre-wrap;max-height:2.5em;overflow:hidden;">${dz.changes ? esc(dz.changes) : '&nbsp;'}</div></td>
+      <td colspan="2"><div class="pc-label">Designer - sign</div><div class="pc-value" style="font-size:10pt;text-transform:uppercase;">${dz.done_by ? esc(dz.done_by) : '&nbsp;'}</div></td>
+    </tr>` : '';
+  const ctpRow = designRow + `
     <tr class="pc-ctp-row">
       <td colspan="2"><div class="pc-label"><span style="display:inline-flex;align-items:center;gap:6px;">${tickBox(ammaOn)}Artworks &amp; Matter Approval</span></div></td>
       <td colspan="1"><div class="pc-label">Shade Card</div><div class="pc-value" style="text-align:center;">${tickBox(scOn)}</div></td>
@@ -45851,7 +46015,7 @@ function stationQueueHtml() {
   // rule (see the peek block in /api/jobs/:id/station-update) so this is
   // purely what's shown here, never a way to bypass real scope.
   let queue = jobs.filter(j => {
-    if (isDone(j) || isBlocked(j) || isNewJob(j)) return false;
+    if (isDone(j) || isBlocked(j) || isNewJob(j) || isInDesign(j)) return false;   // with Design: not CTP's yet (2026-12-03)
     const si = j.stage_index || 0;
     if (si === stIdx) return true;
     return si < stIdx && stageDoneQty(j, stIdx - 1) > 0;
@@ -48417,6 +48581,7 @@ const ACC_JOBS_TAB_ROWS = [
   { key: 'job_btn_new_job',         type: 'action' },
   { key: 'job_btn_stage_forward',   type: 'button' },
   { key: 'job_btn_stage_moves',     type: 'action' },
+  { key: 'job_btn_design',          type: 'action' },   // Design before CTP (owner, 2026-12-03)
   { key: 'job_btn_process_without_paper', type: 'action' },
   { key: 'job_btn_extra_packets',   type: 'action' },
   { key: 'job_btn_over_issue',      type: 'action' },
@@ -49198,6 +49363,7 @@ function renderClientSummary(rows, containerId) {
   const stageOf = j => {
     if (isDone(j)) return 'Delivered';
     if (isBlocked(j)) return 'Blocked';
+    if (isInDesign(j)) return 'Design';
     if (isNewJob(j)) return 'New Job';
     if (isCtpQueue(j)) return ctpAwaitingStock(j) ? 'CTP · Pending Stock' : 'CTP';
     if (j.issuance_status === 'pending') return 'Pending Stock';

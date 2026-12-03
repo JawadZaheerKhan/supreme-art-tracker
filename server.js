@@ -481,7 +481,7 @@ function getDb() {
 // Bumped again for stock_groups.old_shipped (MIL Products report: shipped before the app, 2026-11-17).
 // Bumped again for stock_groups.remarks (MIL Products report Remarks column, 2026-11-17).
 // Bumped again for stock_groups.old_shipments (more than one old shipment per MIL product, 2026-11-17).
-const SCHEMA_VERSION = 'v2026-12-03-product-seq';   // + jobs.product_seq (numbered once), jobs trigger skips it   // was v2026-12-03-design-role   // + 'design' in users_role_check, its Product Rate rows   // was v2026-12-02-push   // + push_subs, push_sent   // was v2026-12-01-lc-warn-ignore   // + line_clearance.warn_ignored, + rpt_line_clearance_warn_ignore row   // was v2026-12-01-lc-start-date   // + line_clearance.start_date   // was v2026-11-28-lc-start-time: + line_clearance.start_time   // was v2026-11-26-topups-in-packets   // Store / carton / plate-from-Store rows: Procurement only   // was v2026-11-24-cartons-in-store   // plate_btn_use / _stock_in -> Procurement   // was v2026-11-24-plates-from-store   // + plate_sizes_store_part_uq   // was v2026-11-24-store-procurement   // Store rows -> Procurement   // was v2026-11-24-plates-in-store   // + plate_sizes.store_part_id, plate_stock_tx.store_tx_ids   // + store_* Access Register rows (the Store's tables are made by store-routes.js)   // + plate_btn_add/_stock_in/_use/_pickup/_delete rows   // + plate_pickups   // + finance.products.plate_colors   // + plate_stock_tx.plate_names   // + plate_stock_tx.job_no   // + plate_sizes.brand/.supplier, plate_stock_tx.job_name/.damaged_by/.recorded_at   // + plate_sizes, plate_stock_tx, plates, plate_events tables (v2026-11-23-plates)   // + plate_sizes, plate_stock_tx, plates, plate_events tables, + inv_btn_plate_store row   // + finance.products table, + products_btn_new row   // + inv_btn_rename_paper row   // + inv_btn_edit_paper row   // + job_btn_low_issue_ignore row   // + qa_waiting_ignore table, + qa_btn_waiting_ignore row   // + jobs.pm_check, + rpt_pm_checked row, + jobs.warn_ignored, + job_btn_warning_ignore row   // + operators.machine_code, line_clearance.machine_code   // + line_clearance.qc_cleared, .waste, .prev_company, .new_company
+const SCHEMA_VERSION = 'v2026-12-03-design-step';   // + jobs.job_type, jobs.design, + job_btn_design row, Design on the Jobs tab   // was v2026-12-03-product-seq   // + jobs.product_seq (numbered once), jobs trigger skips it   // was v2026-12-03-design-role   // + 'design' in users_role_check, its Product Rate rows   // was v2026-12-02-push   // + push_subs, push_sent   // was v2026-12-01-lc-warn-ignore   // + line_clearance.warn_ignored, + rpt_line_clearance_warn_ignore row   // was v2026-12-01-lc-start-date   // + line_clearance.start_date   // was v2026-11-28-lc-start-time: + line_clearance.start_time   // was v2026-11-26-topups-in-packets   // Store / carton / plate-from-Store rows: Procurement only   // was v2026-11-24-cartons-in-store   // plate_btn_use / _stock_in -> Procurement   // was v2026-11-24-plates-from-store   // + plate_sizes_store_part_uq   // was v2026-11-24-store-procurement   // Store rows -> Procurement   // was v2026-11-24-plates-in-store   // + plate_sizes.store_part_id, plate_stock_tx.store_tx_ids   // + store_* Access Register rows (the Store's tables are made by store-routes.js)   // + plate_btn_add/_stock_in/_use/_pickup/_delete rows   // + plate_pickups   // + finance.products.plate_colors   // + plate_stock_tx.plate_names   // + plate_stock_tx.job_no   // + plate_sizes.brand/.supplier, plate_stock_tx.job_name/.damaged_by/.recorded_at   // + plate_sizes, plate_stock_tx, plates, plate_events tables (v2026-11-23-plates)   // + plate_sizes, plate_stock_tx, plates, plate_events tables, + inv_btn_plate_store row   // + finance.products table, + products_btn_new row   // + inv_btn_rename_paper row   // + inv_btn_edit_paper row   // + job_btn_low_issue_ignore row   // + qa_waiting_ignore table, + qa_btn_waiting_ignore row   // + jobs.pm_check, + rpt_pm_checked row, + jobs.warn_ignored, + job_btn_warning_ignore row   // + operators.machine_code, line_clearance.machine_code   // + line_clearance.qc_cleared, .waste, .prev_company, .new_company
 
 // Extra papers on a job card beside the main one: the 2nd paper and the 3rd
 // paper (owner, 2026-10-21). Each lives in particulars[key] =
@@ -511,11 +511,11 @@ function extraPaperBySource(source) { return EXTRA_PAPERS.find(e => e.source ===
 // group (currently just inventory_reverse's '30-day').
 // Buttons that are only Edit or Hidden (owner, 2026-11-11): a View on a button only greyed it
 // out, so these rows have no View. The rest keep View, where seeing something means something.
-const ACTION_BUTTON_KEYS = ['job_btn_history_reverse', 'job_btn_link', 'job_btn_print', 'job_btn_block', 'job_btn_delete', 'job_btn_duplicate', 'job_btn_create_mil', 'job_btn_new_job', 'job_btn_stage_moves', 'job_btn_process_without_paper', 'job_btn_extra_packets', 'job_btn_over_issue', 'job_btn_over_issue_ignore', 'job_btn_paper_to_offcut', 'job_btn_record_delivery', 'job_btn_pm_check', 'job_btn_warning_ignore','job_btn_low_issue_ignore','qa_btn_waiting_ignore', 'rpt_line_clearance_warn_ignore', 'job_btn_operator_entry', 'job_btn_delete_delivery', 'job_btn_adjust', 'inv_btn_stock_in', 'inv_btn_stock_out', 'inv_btn_offcut_issuance', 'inv_btn_edit', 'inv_btn_delete', 'inv_btn_add_offcut', 'inv_btn_add_paper', 'inv_btn_add_import', 'inv_btn_reverse', 'inv_btn_edit_paper', 'inv_btn_rename_paper', 'inv_btn_dismiss_pending', 'inv_btn_print_sticker', 'rpt_btn_delete_history', 'rpt_btn_delete_consumption', 'rpt_job_number_reuse', 'rpt_party_ledger_entry', 'rpt_chart_accounts_edit', 'products_btn_name', 'products_btn_new', 'user_btn_change_role', 'carton_btn_types', 'carton_btn_stock_in', 'carton_btn_issue', 'carton_btn_reverse', 'plate_btn_add', 'plate_btn_stock_in', 'plate_btn_use', 'plate_btn_pickup', 'plate_btn_delete', 'store_btn_edit', 'store_btn_stock_in', 'store_btn_stock_out', 'store_btn_reverse', 'station_btn_deliver', 'station_btn_mil_report', 'station_btn_lc_form', 'station_btn_waste_ready', 'store_btn_delete_history', 'store_btn_part_delete', 'store_btn_reconcile', 'store_btn_settings', 'store_btn_orders', 'dash_btn_ignore_warning', 'rpt_line_clearance_edit', 'rpt_line_clearance_delete', 'rpt_days_off'];
+const ACTION_BUTTON_KEYS = ['job_btn_history_reverse', 'job_btn_link', 'job_btn_print', 'job_btn_block', 'job_btn_delete', 'job_btn_duplicate', 'job_btn_create_mil', 'job_btn_new_job', 'job_btn_stage_moves', 'job_btn_process_without_paper', 'job_btn_extra_packets', 'job_btn_over_issue', 'job_btn_over_issue_ignore', 'job_btn_paper_to_offcut', 'job_btn_record_delivery', 'job_btn_pm_check', 'job_btn_warning_ignore','job_btn_low_issue_ignore','qa_btn_waiting_ignore', 'rpt_line_clearance_warn_ignore', 'job_btn_design', 'job_btn_operator_entry', 'job_btn_delete_delivery', 'job_btn_adjust', 'inv_btn_stock_in', 'inv_btn_stock_out', 'inv_btn_offcut_issuance', 'inv_btn_edit', 'inv_btn_delete', 'inv_btn_add_offcut', 'inv_btn_add_paper', 'inv_btn_add_import', 'inv_btn_reverse', 'inv_btn_edit_paper', 'inv_btn_rename_paper', 'inv_btn_dismiss_pending', 'inv_btn_print_sticker', 'rpt_btn_delete_history', 'rpt_btn_delete_consumption', 'rpt_job_number_reuse', 'rpt_party_ledger_entry', 'rpt_chart_accounts_edit', 'products_btn_name', 'products_btn_new', 'user_btn_change_role', 'carton_btn_types', 'carton_btn_stock_in', 'carton_btn_issue', 'carton_btn_reverse', 'plate_btn_add', 'plate_btn_stock_in', 'plate_btn_use', 'plate_btn_pickup', 'plate_btn_delete', 'store_btn_edit', 'store_btn_stock_in', 'store_btn_stock_out', 'store_btn_reverse', 'station_btn_deliver', 'station_btn_mil_report', 'station_btn_lc_form', 'station_btn_waste_ready', 'store_btn_delete_history', 'store_btn_part_delete', 'store_btn_reconcile', 'store_btn_settings', 'store_btn_orders', 'dash_btn_ignore_warning', 'rpt_line_clearance_edit', 'rpt_line_clearance_delete', 'rpt_days_off'];
 const ROLE_PERMISSION_DEFAULTS = {
   job_write:            { label: 'Create, edit/save, move, duplicate, link/unlink, block/unblock a job, or manage a MIL group', levels: { admin: 'yes', production_manager: 'yes' } },
   job_print:            { label: 'Print a job card (display only — not independently server-enforced)', levels: { admin: 'yes', production_manager: 'yes', ceo: 'yes' } },
-  job_view:             { label: 'View the Jobs list & every status tab', levels: { admin: 'yes', ceo: 'yes', production_manager: 'yes', store_manager: 'yes', finance: 'yes', operator: 'yes' } },
+  job_view:             { label: 'View the Jobs list & every status tab', levels: { admin: 'yes', ceo: 'yes', production_manager: 'yes', store_manager: 'yes', finance: 'yes', operator: 'yes', design: 'yes' } },
   job_delete:           { label: 'Delete a job', levels: { admin: 'yes' } },
   delivery_write:       { label: 'Record a delivery (including linked-job challans)', levels: { admin: 'yes', production_manager: 'yes', finance: 'yes' } },
   delivery_delete:      { label: 'Delete a delivery ledger entry', levels: { admin: 'yes' } },
@@ -560,8 +560,11 @@ const ROLE_PERMISSION_DEFAULTS = {
   // job_tab_access is 2-state (view/hidden) — whether the Jobs tab shows
   // at all. Every job_btn_* is 3-state (yes=Edit / view=View, disabled /
   // hidden=not shown) — one row per button on the Jobs tab.
-  job_tab_access:          { label: 'Jobs tab — view the job list and every status tab', levels: { admin: 'view', ceo: 'view', production_manager: 'view', store_manager: 'view', finance: 'view', operator: 'view' } },
-  job_btn_edit:            { label: 'Edit button — also covers Add Special Color, Request Extra Packets, Show to Client, Edit Group, View Jobs (in a group), Add/Remove Job from Group, and a MIL product\'s Code / MIL Qty on the MIL Products report', levels: { admin: 'yes', production_manager: 'yes', ceo: 'view', finance: 'view', store_manager: 'view', operator: 'view' } },
+  job_tab_access:          { label: 'Jobs tab — view the job list and every status tab', levels: { admin: 'view', ceo: 'view', production_manager: 'view', store_manager: 'view', finance: 'view', operator: 'view', design: 'view' } },
+  job_btn_edit:            { label: 'Edit button — also covers Add Special Color, Request Extra Packets, Show to Client, Edit Group, View Jobs (in a group), Add/Remove Job from Group, and a MIL product\'s Code / MIL Qty on the MIL Products report', levels: { admin: 'yes', production_manager: 'yes', ceo: 'view', finance: 'view', store_manager: 'view', operator: 'view', design: 'view' } },
+  // Design before CTP (owner, 2026-12-03): a Design changed job goes to Design first; the designers write the changes
+  // on the job card, sign, and send it on to CTP.
+  job_btn_design:          { label: 'Design — write the Design changes on a Design changed job and send it from the Design list to CTP (or back to Design)', levels: { admin: 'yes', production_manager: 'yes', design: 'yes' } },
   job_btn_history:         { label: 'History button', levels: { admin: 'yes', production_manager: 'yes', ceo: 'view', store_manager: 'view', finance: 'view', operator: 'view' } },
   // Job History's Reverse button (2026-10-12). Also needs the row for that
   // kind of change (Delete Delivery / Invoicing fields / Edit). Defaults =
@@ -1025,6 +1028,10 @@ async function initDb() {
     await sql`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS is_shade_card BOOLEAN NOT NULL DEFAULT false`;
     // Which job card of its product this is (owner, 2026-12-03): 1st, 2nd ... - shade cards counted on their own.
     await sql`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS product_seq INTEGER`;
+    // Job type (owner, 2026-12-03): new_product / design_change / repeat (a shade card stays is_shade_card), and the
+    // Design step of a Design changed job: { status: 'in' | 'done', changes, sent_by/at, done_by/at }.
+    await sql`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS job_type TEXT`;
+    await sql`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS design JSONB`;
 
     // Split issuance record: PM now picks a brand-agnostic paper GROUP
     // (paper_type + size + gsm + is_offcut), and the store keeper chooses
@@ -6916,6 +6923,9 @@ app.post('/api/jobs', requireAnyBtn(['job_btn_new_job', 'job_btn_duplicate']), a
     // Its number within the product (owner, 2026-12-03).
     try { await fillProductSeqs(sql, [job.id]); const [s] = await sql`SELECT product_seq FROM jobs WHERE id = ${job.id}`; if (s) job.product_seq = s.product_seq; }
     catch (e) { console.error('product job number:', e.message); }
+    // Its type (owner, 2026-12-03): New product / Design changed / Repeat.
+    const jt = jobTypeOf(req.body && req.body.job_type);
+    if (jt) { await sql`UPDATE jobs SET job_type = ${jt} WHERE id = ${job.id}`; job.job_type = jt; }
     await logAudit(sql, req, {
       action: 'job.create', entityType: 'job', entityId: job.id,
       summary: `Created Job E-${job.id}: ${job.name} (${job.client}) — new job (awaiting Process to CTP)`
@@ -6966,20 +6976,41 @@ async function recordBurnedJobNumber(sql, req, err) {
 // now sits in its OWN tab so the CTP operator can pick it up and start
 // making plates BEFORE paper is ordered/issued. Only advances to Pending
 // Stock once CTP is done (see process-from-ctp / station-update below).
+// Job types (owner, 2026-12-03): 1 New product (first printing), 2 Design changed (old job, artwork changed - goes to
+// Design before CTP), 3 Repeat (normal old job); 4 Shade card stays the job's Shade Card tick.
+const JOB_TYPE_LABELS = { new_product: 'New product', design_change: 'Design changed', repeat: 'Repeat' };
+function jobTypeOf(v) { const s = String(v == null ? '' : v).trim(); return Object.prototype.hasOwnProperty.call(JOB_TYPE_LABELS, s) ? s : null; }
+function jobInDesign(job) { return !!(job && job.design && typeof job.design === 'object' && job.design.status === 'in'); }
+function actorName(req) { return String((req && req.user && req.user.name) || 'Manager'); }
+// A Design changed job (owner, 2026-12-03) goes to Design first: it stays out of the production queue (issuance
+// 'new', so neither CTP nor the Store's Pending Stock has it - owner: "at design stage the job should not show up in
+// pending for paper") until Design sends it on to CTP (design.status 'done', issuance 'ctp').
 app.post('/api/jobs/:id/process-to-ctp', requirePermission('job_btn_stage_moves'), async (req, res) => {
   try {
     await dbReady;
     const sql = getDb();
     const id = parseInt(req.params.id, 10);
-    const rows = await sql`SELECT id, name, issuance_status FROM jobs WHERE id=${id} AND deleted_at IS NULL`;
+    const rows = await sql`SELECT id, name, issuance_status, job_type, design, log FROM jobs WHERE id=${id} AND deleted_at IS NULL`;
     if (!rows.length) return res.status(404).json({ error: 'Job not found' });
     const job = rows[0];
     if (job.issuance_status !== 'new') {
       return res.status(400).json({ error: `Job E-${id} is already in the production queue (status: ${job.issuance_status}).` });
     }
-    const updated = await sql`
-      UPDATE jobs SET issuance_status='ctp' WHERE id=${id} RETURNING *
-    `;
+    if (jobInDesign(job)) return res.status(400).json({ error: `Job E-${id} is with Design - Design sends it to CTP.` });
+    // The card open on the screen may carry a type not saved yet.
+    const sentType = (req.body && req.body.job_type !== undefined) ? jobTypeOf(req.body.job_type) : undefined;
+    const type = sentType !== undefined ? sentType : job.job_type;
+    if (type === 'design_change') {
+      const design = { ...((job.design && typeof job.design === 'object') ? job.design : {}), status: 'in', sent_by: actorName(req), sent_at: new Date().toISOString() };
+      const log = Array.isArray(job.log) ? [...job.log] : [];
+      log.push({ stage: 'Design', status: 'active', notes: 'Sent to Design (design changed) - CTP gets it when Design sends it on', by: actorName(req), time: businessStamp() });
+      const [row] = await sql`UPDATE jobs SET job_type = 'design_change', design = ${JSON.stringify(design)}::jsonb, log = ${JSON.stringify(log)}::jsonb WHERE id = ${id} RETURNING *`;
+      await logAudit(sql, req, { action: 'job.process_to_design', entityType: 'job', entityId: id, summary: `Processed Job E-${id}: ${job.name} to Design (design changed) — CTP gets it when Design sends it on` });
+      return res.json(row);
+    }
+    const updated = sentType !== undefined && sentType !== job.job_type
+      ? await sql`UPDATE jobs SET issuance_status='ctp', job_type = ${sentType} WHERE id=${id} RETURNING *`
+      : await sql`UPDATE jobs SET issuance_status='ctp' WHERE id=${id} RETURNING *`;
     await logAudit(sql, req, {
       action: 'job.process_to_ctp',
       entityType: 'job',
@@ -6987,6 +7018,58 @@ app.post('/api/jobs/:id/process-to-ctp', requirePermission('job_btn_stage_moves'
       summary: `Processed Job E-${id}: ${job.name} to CTP — now in CTP queue`,
     });
     res.json(updated[0]);
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+// Design writes the changes (and may save them before sending on). Only while the job is with Design.
+app.post('/api/jobs/:id/design', requirePermission('job_btn_design'), async (req, res) => {
+  try {
+    await dbReady;
+    const sql = getDb();
+    const id = parseInt(req.params.id, 10);
+    const [job] = await sql`SELECT id, name, issuance_status, design, log FROM jobs WHERE id = ${id} AND deleted_at IS NULL`;
+    if (!job) return res.status(404).json({ error: 'Job not found' });
+    const d = (job.design && typeof job.design === 'object') ? job.design : {};
+    if (d.status !== 'in') return res.status(400).json({ error: `Job E-${id} is not with Design.` });
+    const changes = String((req.body && req.body.changes) || '').replace(/\r\n/g, '\n').trim().slice(0, 4000);
+    const send = !!(req.body && req.body.send);
+    if (send && !changes) return res.status(400).json({ error: 'Write the design changes first - they print on the job card.' });
+    const now = new Date().toISOString();
+    const design = { ...d, changes, edited_by: actorName(req), edited_at: now, ...(send ? { status: 'done', done_by: actorName(req), done_at: now } : {}) };
+    const log = Array.isArray(job.log) ? [...job.log] : [];
+    if (send) log.push({ stage: 'Design', status: 'done', notes: 'Design done - sent to CTP', by: actorName(req), time: businessStamp() });
+    // Sent on: into the CTP queue (and so the Store's Pending Stock) like Process to CTP.
+    const [row] = send && job.issuance_status === 'new'
+      ? await sql`UPDATE jobs SET design = ${JSON.stringify(design)}::jsonb, log = ${JSON.stringify(log)}::jsonb, issuance_status = 'ctp' WHERE id = ${id} RETURNING *`
+      : await sql`UPDATE jobs SET design = ${JSON.stringify(design)}::jsonb, log = ${JSON.stringify(log)}::jsonb WHERE id = ${id} RETURNING *`;
+    if (send || String(d.changes || '') !== changes) {
+      await logAudit(sql, req, { action: send ? 'job.design_done' : 'job.design_changes', entityType: 'job', entityId: id,
+        summary: send ? `Job E-${id}: ${job.name} — Design done, sent to CTP. Changes: ${changes}` : `Job E-${id}: design changes written: ${changes || '—'}` });
+    }
+    res.json(row);
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+// Back to Design (the stage strip): a job in the CTP queue goes back to the Design list. One further along is first
+// sent back to CTP the usual way (move-to-ctp), then here.
+app.post('/api/jobs/:id/move-to-design', requirePermission('job_btn_stage_moves'), async (req, res) => {
+  try {
+    await dbReady;
+    const sql = getDb();
+    const id = parseInt(req.params.id, 10);
+    const [job] = await sql`SELECT id, name, issuance_status, design, log, issued_items FROM jobs WHERE id = ${id} AND deleted_at IS NULL`;
+    if (!job) return res.status(404).json({ error: 'Job not found' });
+    if (job.issuance_status !== 'ctp') return res.status(400).json({ error: `Job E-${id} must be at CTP to go back to Design.` });
+    const d = (job.design && typeof job.design === 'object') ? job.design : {};
+    if (d.status === 'in') return res.json(job);
+    const design = { ...d, status: 'in', sent_by: actorName(req), sent_at: new Date().toISOString() };
+    const log = Array.isArray(job.log) ? [...job.log] : [];
+    log.push({ stage: 'Design', status: 'active', notes: 'Sent back to Design', by: actorName(req), time: businessStamp() });
+    // Out of Pending Stock again while with Design - unless its paper was issued already (then it stays issued).
+    const paperIssued = Array.isArray(job.issued_items) && job.issued_items.some(x => x && !EXTRA_SOURCES.has(x.source));
+    const [row] = paperIssued
+      ? await sql`UPDATE jobs SET design = ${JSON.stringify(design)}::jsonb, job_type = 'design_change', log = ${JSON.stringify(log)}::jsonb WHERE id = ${id} RETURNING *`
+      : await sql`UPDATE jobs SET design = ${JSON.stringify(design)}::jsonb, job_type = 'design_change', log = ${JSON.stringify(log)}::jsonb, issuance_status = 'new' WHERE id = ${id} RETURNING *`;
+    await logAudit(sql, req, { action: 'job.move_to_design', entityType: 'job', entityId: id, summary: `Job E-${id}: ${job.name} sent back to Design` });
+    res.json(row);
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
 
@@ -7171,6 +7254,7 @@ app.post('/api/jobs/:id/process-from-ctp', requirePermission('job_btn_stage_move
     if (job.issuance_status !== 'ctp') {
       return res.status(400).json({ error: `Job E-${id} is not in the CTP queue (status: ${job.issuance_status}).` });
     }
+    if (jobInDesign(job)) return res.status(400).json({ error: `Job E-${id} is with Design - Design sends it to CTP first.` });
     const stages = (job.stages && typeof job.stages === 'object') ? { ...job.stages } : {};
     const log = Array.isArray(job.log) ? [...job.log] : [];
     const time = businessStamp();
@@ -7708,6 +7792,15 @@ app.put('/api/jobs/:id', requirePermission('job_btn_edit'), async (req, res) => 
       WHERE id=${id} RETURNING *
     `;
     const job = result[0];
+    // Its type (owner, 2026-12-03) - only when the card sends one; '' clears it.
+    if (req.body && req.body.job_type !== undefined) {
+      const jt = jobTypeOf(req.body.job_type);
+      if (String((prior[0] && prior[0].job_type) || '') !== String(jt || '')) {
+        await sql`UPDATE jobs SET job_type = ${jt} WHERE id = ${id}`;
+        job.job_type = jt;
+        await logAudit(sql, req, { action: 'job.type', entityType: 'job', entityId: id, summary: `Job E-${id}: job type ${JOB_TYPE_LABELS[(prior[0] && prior[0].job_type)] || '—'} -> ${JOB_TYPE_LABELS[jt] || '—'}` });
+      }
+    }
     // Named as another product, or made a shade card / not: its number within the new product (owner, 2026-12-03).
     try {
       const pr = prior[0];
@@ -17027,6 +17120,8 @@ app.post('/api/jobs/:id/station-update', requireStationUser, async (req, res) =>
     if (job.issuance_status === 'ctp' && dbStage !== 0) {
       return res.status(400).json({ error: 'This job is still in the CTP queue — plates must be finished first.' });
     }
+    // With Design (owner, 2026-12-03): CTP does not get it until Design sends it on.
+    if (!viaJobCard && jobInDesign(job) && dbStage === 0) return res.status(400).json({ error: 'This job is with Design - it comes to CTP when Design sends it on.' });
 
     // 3) Scope: the operator may act on a job sitting exactly at one of
     // their assigned stages (the normal case) — OR, new, on a job that
