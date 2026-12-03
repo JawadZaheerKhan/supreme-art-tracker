@@ -12934,6 +12934,8 @@ app.put('/api/products/:key/plate-colors', requireAnyBtn(['products_btn_new', 'p
       if (slot === '__slots') { if (Array.isArray(v)) colors.__slots = v.map(x => String(x || '').trim().slice(0, 20)).filter(Boolean).slice(0, 16); continue; }
       // __leaflet: the product has an inside leaflet plate (owner, 2026-11-24 - CTP sets the plates on the product).
       if (slot === '__leaflet') { colors.__leaflet = v === true; continue; }
+      // __size: the product's plate size (owner, 2026-12-03 - "there should be plate size too").
+      if (slot === '__size') { const sz = String(v == null ? '' : v).trim().replace(/\s+/g, ' ').slice(0, 60); if (sz) colors.__size = sz; continue; }
       const s = String(slot || '').trim().slice(0, 20), n = String(v == null ? '' : v).trim().replace(/\s+/g, ' ').slice(0, 60);
       if (s) colors[s] = n;
     }
@@ -12948,7 +12950,7 @@ app.put('/api/products/:key/plate-colors', requireAnyBtn(['products_btn_new', 'p
                                       updated_by = EXCLUDED.updated_by, updated_at = NOW()
       RETURNING key, name, plate_colors, colors`;
     const old = (before && before.plate_colors) || {};
-    const changes = Object.keys(colors).filter(s => String(old[s] || '') !== String(colors[s] || '')).map(s => s === '__slots' ? `plates: ${(old.__slots || []).join(' ') || 'usual'} -> ${(colors.__slots || []).join(' ')}` : s === '__leaflet' ? `inside leaflet: ${old.__leaflet ? 'yes' : 'no'} -> ${colors.__leaflet ? 'yes' : 'no'}` : `${s}: "${old[s] || '—'}" -> "${colors[s] || '—'}"`);
+    const changes = Object.keys(colors).filter(s => String(old[s] || '') !== String(colors[s] || '')).map(s => s === '__slots' ? `plates: ${(old.__slots || []).join(' ') || 'usual'} -> ${(colors.__slots || []).join(' ')}` : s === '__leaflet' ? `inside leaflet: ${old.__leaflet ? 'yes' : 'no'} -> ${colors.__leaflet ? 'yes' : 'no'}` : s === '__size' ? `plate size: "${old.__size || '—'}" -> "${colors.__size || '—'}"` :`${s}: "${old[s] || '—'}" -> "${colors[s] || '—'}"`);
     if (count !== null && String((before && before.colors) || '') !== count) changes.unshift(`No. of Colors / Plates: "${(before && before.colors) || '—'}" -> "${count || '—'}"`);
     if (changes.length) await logAudit(sql, req, { action: 'product.plate_colors', entityType: 'product', entityId: key, summary: `Plate names: "${name}" — ${changes.join('; ')}` });
     res.json(row);

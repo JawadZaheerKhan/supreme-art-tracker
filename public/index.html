@@ -36705,6 +36705,8 @@ function productDiesOf(key) {
   return diesData.links.filter(l => l.product_key === key && byId.has(l.die_id)).map(l => ({ ...byId.get(l.die_id), link: l }))
     .sort((a, b) => (a.link.status === 'current' ? 0 : 1) - (b.link.status === 'current' ? 0 : 1));
 }
+// The product's plate size, set in its Plates window (owner, 2026-12-03).
+function productPlateSizeOf(key) { const pm = typeof productMasterOf === 'function' ? productMasterOf(key) : null; return String((pm && pm.plate_colors && pm.plate_colors.__size) || ''); }
 function productCompanyOf(g) { if (!g) return ''; if (g.master && g.master.company) return String(g.master.company); for (const c of (g.companies || [])) if (c) return String(c); return ''; }
 function dieLabel(d) { return [d.size, d.supplier, d.brand].filter(Boolean).join(' · '); }
 function renderProductsSubtabs() {
@@ -36766,7 +36768,7 @@ function platesPanelHtml() {
     if (!slots.length) { noColors++; continue; }
     const lastJob = done.slice().sort((a, b) => b.id - a.id)[0];
     const at = (lastJob.stages && lastJob.stages[0] && lastJob.stages[0].at) || lastJob.dateissued || '';
-    byProduct.set(g.key, slots.map(x => ({ product_key: g.key, product_name: g.name, color_name: x.name ? `${x.slot} · ${x.name}` : x.slot, size_name: '', made_at: at, made_job_id: lastJob.id, fromColors: true })));
+    byProduct.set(g.key, slots.map(x => ({ product_key: g.key, product_name: g.name, color_name: x.name ? `${x.slot} · ${x.name}` : x.slot, size_name: productPlateSizeOf(g.key), made_at: at, made_job_id: lastJob.id, fromColors: true })));
   }
   const q = productsSubPanel.q.trim().toLowerCase(), co = productsSubPanel.company.toLowerCase();
   const rows = [...byProduct.entries()].map(([key, list]) => {
@@ -37934,9 +37936,13 @@ async function openProductPlates(i) {
   const setupHtml = canName ? `<div style="display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:10px;padding:8px 10px;background:var(--bg2);border-radius:8px;">
       <div><div class="dash-flbl">No. of Colors / Plates</div><input type="text" id="pp-count" class="filter" value="${esc(c.colors)}" placeholder="e.g. 4 or 4+1" style="width:130px;" oninput="ppRedraw()"></div>
       <label style="display:flex;align-items:center;gap:6px;font-weight:600;font-size:13px;padding-bottom:7px;cursor:pointer;"><input type="checkbox" id="pp-leaflet" ${c.leaflet ? 'checked' : ''} onchange="ppRedraw()" style="width:18px;height:18px;"> Inside Leaflet</label>
+      <div><div class="dash-flbl">Plate size</div><input type="text" id="pp-size" class="filter" list="pp-size-dl" autocomplete="off" value="${esc(productPlateSizeOf(g.key))}" placeholder="pick or type" style="width:170px;"><datalist id="pp-size-dl"></datalist></div>
       <div style="font-size:11.5px;color:var(--text2);padding-bottom:7px;flex:1;min-width:200px;">A new job of this product starts with these plates; CTP checks them when processing it.</div>
     </div>` : '';
-  const slotHtml = setupHtml + `<div id="pp-slots">${ppSlotsHtml(slots, canName, c)}</div>`
+  // Plate size suggestions: the Store's plate sizes (owner, 2026-12-03).
+  if (canName) api('GET', '/api/plates/sizes').then(list => { const dl = document.getElementById('pp-size-dl'); if (dl && Array.isArray(list)) dl.innerHTML = [...new Set(list.map(s => s.name).filter(Boolean))].map(n => `<option value="${esc(n)}">`).join(''); }).catch(() => {});
+  const sizeLine = !canName && productPlateSizeOf(g.key) ? `<div style="font-size:12.5px;margin-bottom:8px;"><b>Plate size:</b> ${esc(productPlateSizeOf(g.key))}</div>` : '';
+  const slotHtml = setupHtml + sizeLine + `<div id="pp-slots">${ppSlotsHtml(slots, canName, c)}</div>`
     + (canName ? `<div style="display:flex;margin-top:8px;"><button class="btn btn-sm btn-primary" style="margin-left:auto;" onclick="saveProductPlateNames(${i})">Save</button></div>` : '');
   const setHtml = (bySize.size
     ? `<div style="font-size:12px;color:var(--text2);margin-bottom:4px;">Made at the CTP Station:</div>` + [...bySize.entries()].map(([sz, list]) => `<div style="margin-bottom:6px;"><span style="font-size:12px;color:var(--text2);font-weight:700;">${esc(sz)}:</span> ${list.map(pl => chip(pl.color_name, `Made ${fmtDMY(pl.made_at)}${pl.made_job_id ? ' on E-' + pl.made_job_id : ''} by ${pl.made_by || ''}`)).join('')}</div>`).join('') + '<div style="height:8px;"></div>'
@@ -38011,6 +38017,10 @@ async function saveProductPlateNames(i) {
   // The product's plates themselves (owner, 2026-11-24): No. of Colors / Plates and Inside Leaflet.
   const countEl = document.getElementById('pp-count'), leafEl = document.getElementById('pp-leaflet');
   if (leafEl) colors.__leaflet = !!leafEl.checked;
+  // Plate size (owner, 2026-12-03) - sent every time: this save replaces the product's plate settings.
+  const sizeEl = document.getElementById('pp-size');
+  const sizeNow = sizeEl ? String(sizeEl.value || '').trim() : productPlateSizeOf(g.key);
+  if (sizeNow) colors.__size = sizeNow;
   const count = countEl ? String(countEl.value || '').trim() : undefined;
   showSaving(true);
   try {
@@ -38112,6 +38122,7 @@ function printProductSheet(i) {
       ${g.type ? row('Type', esc(g.type)) : ''}
       ${row('No. of Colors', esc(v.colors || ''))}
       ${row('Plates', slots.length ? slots.map(x => esc(plateSlotText(x))).join(' &nbsp;|&nbsp; ') : '')}
+      ${row('Plate size', esc(productPlateSizeOf(g.key)))}
       ${row('Inside Leaflet', v.leaflet ? '&#10004; Yes' : 'No')}
       ${row('UPS', esc(v.ups || ''))}
       ${row('Special Colors', specials.length ? esc(specialColorsText(specials)) : '')}
