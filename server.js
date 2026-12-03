@@ -481,7 +481,7 @@ function getDb() {
 // Bumped again for stock_groups.old_shipped (MIL Products report: shipped before the app, 2026-11-17).
 // Bumped again for stock_groups.remarks (MIL Products report Remarks column, 2026-11-17).
 // Bumped again for stock_groups.old_shipments (more than one old shipment per MIL product, 2026-11-17).
-const SCHEMA_VERSION = 'v2026-12-03-design-step';   // + jobs.job_type, jobs.design, + job_btn_design row, Design on the Jobs tab   // was v2026-12-03-product-seq   // + jobs.product_seq (numbered once), jobs trigger skips it   // was v2026-12-03-design-role   // + 'design' in users_role_check, its Product Rate rows   // was v2026-12-02-push   // + push_subs, push_sent   // was v2026-12-01-lc-warn-ignore   // + line_clearance.warn_ignored, + rpt_line_clearance_warn_ignore row   // was v2026-12-01-lc-start-date   // + line_clearance.start_date   // was v2026-11-28-lc-start-time: + line_clearance.start_time   // was v2026-11-26-topups-in-packets   // Store / carton / plate-from-Store rows: Procurement only   // was v2026-11-24-cartons-in-store   // plate_btn_use / _stock_in -> Procurement   // was v2026-11-24-plates-from-store   // + plate_sizes_store_part_uq   // was v2026-11-24-store-procurement   // Store rows -> Procurement   // was v2026-11-24-plates-in-store   // + plate_sizes.store_part_id, plate_stock_tx.store_tx_ids   // + store_* Access Register rows (the Store's tables are made by store-routes.js)   // + plate_btn_add/_stock_in/_use/_pickup/_delete rows   // + plate_pickups   // + finance.products.plate_colors   // + plate_stock_tx.plate_names   // + plate_stock_tx.job_no   // + plate_sizes.brand/.supplier, plate_stock_tx.job_name/.damaged_by/.recorded_at   // + plate_sizes, plate_stock_tx, plates, plate_events tables (v2026-11-23-plates)   // + plate_sizes, plate_stock_tx, plates, plate_events tables, + inv_btn_plate_store row   // + finance.products table, + products_btn_new row   // + inv_btn_rename_paper row   // + inv_btn_edit_paper row   // + job_btn_low_issue_ignore row   // + qa_waiting_ignore table, + qa_btn_waiting_ignore row   // + jobs.pm_check, + rpt_pm_checked row, + jobs.warn_ignored, + job_btn_warning_ignore row   // + operators.machine_code, line_clearance.machine_code   // + line_clearance.qc_cleared, .waste, .prev_company, .new_company
+const SCHEMA_VERSION = 'v2026-12-03-dies';   // + dies, die_products, + die_btn_edit row   // was v2026-12-03-design-step   // + jobs.job_type, jobs.design, + job_btn_design row, Design on the Jobs tab   // was v2026-12-03-product-seq   // + jobs.product_seq (numbered once), jobs trigger skips it   // was v2026-12-03-design-role   // + 'design' in users_role_check, its Product Rate rows   // was v2026-12-02-push   // + push_subs, push_sent   // was v2026-12-01-lc-warn-ignore   // + line_clearance.warn_ignored, + rpt_line_clearance_warn_ignore row   // was v2026-12-01-lc-start-date   // + line_clearance.start_date   // was v2026-11-28-lc-start-time: + line_clearance.start_time   // was v2026-11-26-topups-in-packets   // Store / carton / plate-from-Store rows: Procurement only   // was v2026-11-24-cartons-in-store   // plate_btn_use / _stock_in -> Procurement   // was v2026-11-24-plates-from-store   // + plate_sizes_store_part_uq   // was v2026-11-24-store-procurement   // Store rows -> Procurement   // was v2026-11-24-plates-in-store   // + plate_sizes.store_part_id, plate_stock_tx.store_tx_ids   // + store_* Access Register rows (the Store's tables are made by store-routes.js)   // + plate_btn_add/_stock_in/_use/_pickup/_delete rows   // + plate_pickups   // + finance.products.plate_colors   // + plate_stock_tx.plate_names   // + plate_stock_tx.job_no   // + plate_sizes.brand/.supplier, plate_stock_tx.job_name/.damaged_by/.recorded_at   // + plate_sizes, plate_stock_tx, plates, plate_events tables (v2026-11-23-plates)   // + plate_sizes, plate_stock_tx, plates, plate_events tables, + inv_btn_plate_store row   // + finance.products table, + products_btn_new row   // + inv_btn_rename_paper row   // + inv_btn_edit_paper row   // + job_btn_low_issue_ignore row   // + qa_waiting_ignore table, + qa_btn_waiting_ignore row   // + jobs.pm_check, + rpt_pm_checked row, + jobs.warn_ignored, + job_btn_warning_ignore row   // + operators.machine_code, line_clearance.machine_code   // + line_clearance.qc_cleared, .waste, .prev_company, .new_company
 
 // Extra papers on a job card beside the main one: the 2nd paper and the 3rd
 // paper (owner, 2026-10-21). Each lives in particulars[key] =
@@ -511,7 +511,7 @@ function extraPaperBySource(source) { return EXTRA_PAPERS.find(e => e.source ===
 // group (currently just inventory_reverse's '30-day').
 // Buttons that are only Edit or Hidden (owner, 2026-11-11): a View on a button only greyed it
 // out, so these rows have no View. The rest keep View, where seeing something means something.
-const ACTION_BUTTON_KEYS = ['job_btn_history_reverse', 'job_btn_link', 'job_btn_print', 'job_btn_block', 'job_btn_delete', 'job_btn_duplicate', 'job_btn_create_mil', 'job_btn_new_job', 'job_btn_stage_moves', 'job_btn_process_without_paper', 'job_btn_extra_packets', 'job_btn_over_issue', 'job_btn_over_issue_ignore', 'job_btn_paper_to_offcut', 'job_btn_record_delivery', 'job_btn_pm_check', 'job_btn_warning_ignore','job_btn_low_issue_ignore','qa_btn_waiting_ignore', 'rpt_line_clearance_warn_ignore', 'job_btn_design', 'job_btn_operator_entry', 'job_btn_delete_delivery', 'job_btn_adjust', 'inv_btn_stock_in', 'inv_btn_stock_out', 'inv_btn_offcut_issuance', 'inv_btn_edit', 'inv_btn_delete', 'inv_btn_add_offcut', 'inv_btn_add_paper', 'inv_btn_add_import', 'inv_btn_reverse', 'inv_btn_edit_paper', 'inv_btn_rename_paper', 'inv_btn_dismiss_pending', 'inv_btn_print_sticker', 'rpt_btn_delete_history', 'rpt_btn_delete_consumption', 'rpt_job_number_reuse', 'rpt_party_ledger_entry', 'rpt_chart_accounts_edit', 'products_btn_name', 'products_btn_new', 'user_btn_change_role', 'carton_btn_types', 'carton_btn_stock_in', 'carton_btn_issue', 'carton_btn_reverse', 'plate_btn_add', 'plate_btn_stock_in', 'plate_btn_use', 'plate_btn_pickup', 'plate_btn_delete', 'store_btn_edit', 'store_btn_stock_in', 'store_btn_stock_out', 'store_btn_reverse', 'station_btn_deliver', 'station_btn_mil_report', 'station_btn_lc_form', 'station_btn_waste_ready', 'store_btn_delete_history', 'store_btn_part_delete', 'store_btn_reconcile', 'store_btn_settings', 'store_btn_orders', 'dash_btn_ignore_warning', 'rpt_line_clearance_edit', 'rpt_line_clearance_delete', 'rpt_days_off'];
+const ACTION_BUTTON_KEYS = ['job_btn_history_reverse', 'job_btn_link', 'job_btn_print', 'job_btn_block', 'job_btn_delete', 'job_btn_duplicate', 'job_btn_create_mil', 'job_btn_new_job', 'job_btn_stage_moves', 'job_btn_process_without_paper', 'job_btn_extra_packets', 'job_btn_over_issue', 'job_btn_over_issue_ignore', 'job_btn_paper_to_offcut', 'job_btn_record_delivery', 'job_btn_pm_check', 'job_btn_warning_ignore','job_btn_low_issue_ignore','qa_btn_waiting_ignore', 'rpt_line_clearance_warn_ignore', 'job_btn_design', 'die_btn_edit', 'job_btn_operator_entry', 'job_btn_delete_delivery', 'job_btn_adjust', 'inv_btn_stock_in', 'inv_btn_stock_out', 'inv_btn_offcut_issuance', 'inv_btn_edit', 'inv_btn_delete', 'inv_btn_add_offcut', 'inv_btn_add_paper', 'inv_btn_add_import', 'inv_btn_reverse', 'inv_btn_edit_paper', 'inv_btn_rename_paper', 'inv_btn_dismiss_pending', 'inv_btn_print_sticker', 'rpt_btn_delete_history', 'rpt_btn_delete_consumption', 'rpt_job_number_reuse', 'rpt_party_ledger_entry', 'rpt_chart_accounts_edit', 'products_btn_name', 'products_btn_new', 'user_btn_change_role', 'carton_btn_types', 'carton_btn_stock_in', 'carton_btn_issue', 'carton_btn_reverse', 'plate_btn_add', 'plate_btn_stock_in', 'plate_btn_use', 'plate_btn_pickup', 'plate_btn_delete', 'store_btn_edit', 'store_btn_stock_in', 'store_btn_stock_out', 'store_btn_reverse', 'station_btn_deliver', 'station_btn_mil_report', 'station_btn_lc_form', 'station_btn_waste_ready', 'store_btn_delete_history', 'store_btn_part_delete', 'store_btn_reconcile', 'store_btn_settings', 'store_btn_orders', 'dash_btn_ignore_warning', 'rpt_line_clearance_edit', 'rpt_line_clearance_delete', 'rpt_days_off'];
 const ROLE_PERMISSION_DEFAULTS = {
   job_write:            { label: 'Create, edit/save, move, duplicate, link/unlink, block/unblock a job, or manage a MIL group', levels: { admin: 'yes', production_manager: 'yes' } },
   job_print:            { label: 'Print a job card (display only — not independently server-enforced)', levels: { admin: 'yes', production_manager: 'yes', ceo: 'yes' } },
@@ -744,6 +744,7 @@ const ROLE_PERMISSION_DEFAULTS = {
   // app; all three are live gates (setMode / productTileHtml / the
   // /api/product-rates and /api/product-aliases routes read them directly).
   products_tab_access:  { label: 'Product Rate tab — view jobs grouped by product', levels: { ceo: 'view', finance: 'view', design: 'view' } },
+  die_btn_edit:         { label: 'Dies — + New Die, edit / remove a die (size, supplier, brand), link it to products, mark a product\'s die old', levels: { admin: 'yes', production_manager: 'yes', design: 'yes' } },
   products_btn_rate:    { label: 'Rate — edit a Product Rate tile\'s default Rate, and use its "+" (fold another product in)', levels: { finance: 'yes', ceo: 'view' } },
   products_btn_revenue: { label: 'Revenue / Avg Rate — see those two stats on a Product Rate tile', levels: { ceo: 'view', finance: 'view' } },
   dashboard_tab_access: { label: 'Dashboard tab — the CEO overview: jobs, deliveries, sales, wastage, production & MIL and stock tiles with date filters (view only)', levels: { ceo: 'view' } },
@@ -2175,6 +2176,34 @@ async function initDb() {
         created_at  TIMESTAMPTZ DEFAULT NOW()
       )`;
     await sql`CREATE INDEX IF NOT EXISTS plate_events_product_idx ON plate_events (product_key)`;
+    // Dies (owner, 2026-12-03): each die - size, supplier, brand - and the products it cuts. One die serves many
+    // products of the same size; a product whose design changed gets a new die and the old one is marked old.
+    await sql`
+      CREATE TABLE IF NOT EXISTS dies (
+        id         SERIAL PRIMARY KEY,
+        size       TEXT NOT NULL,
+        supplier   TEXT NOT NULL DEFAULT '',
+        brand      TEXT NOT NULL DEFAULT '',
+        notes      TEXT NOT NULL DEFAULT '',
+        created_by TEXT,
+        created_at TIMESTAMPTZ DEFAULT NOW(),
+        updated_at TIMESTAMPTZ DEFAULT NOW(),
+        deleted_at TIMESTAMPTZ,
+        deleted_by TEXT
+      )`;
+    await sql`
+      CREATE TABLE IF NOT EXISTS die_products (
+        die_id       INTEGER NOT NULL,
+        product_key  TEXT NOT NULL,
+        product_name TEXT,
+        status       TEXT NOT NULL DEFAULT 'current',
+        linked_at    TIMESTAMPTZ DEFAULT NOW(),
+        linked_by    TEXT,
+        old_at       TIMESTAMPTZ,
+        old_by       TEXT,
+        PRIMARY KEY (die_id, product_key)
+      )`;
+    await sql`CREATE INDEX IF NOT EXISTS die_products_product_idx ON die_products (product_key)`;
     await sql`CREATE INDEX IF NOT EXISTS plate_events_job_idx ON plate_events (job_id)`;
     await sql`
       CREATE TABLE IF NOT EXISTS finance.company_settings (
@@ -9317,6 +9346,144 @@ app.get('/api/plates/product/:key', requireAuth, async (req, res) => {
            ORDER BY t.created_at DESC, t.id DESC LIMIT 500`,
     ]);
     res.json({ plates, events, usage });
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+// Every plate in use, of every product (owner, 2026-12-03): the Products tab's Plates - how many plates each product
+// has, and the whole company's.
+app.get('/api/plates/all', requireAuth, async (req, res) => {
+  try {
+    if (userHasRole(req.user, 'client')) return res.json([]);
+    await dbReady;
+    const sql = getDb();
+    res.json(await sql`
+      SELECT p.id, p.product_key, p.product_name, p.color_name, p.size_id, s.name AS size_name, p.made_at, p.made_job_id, p.made_by
+        FROM plates p LEFT JOIN plate_sizes s ON s.id = p.size_id
+       WHERE p.status = 'active'
+       ORDER BY p.product_key, p.id`);
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+// Plates made before the app (owner, 2026-12-03): entered by hand on the product so its plate count is right from
+// day one. No blank plate leaves the Store - they were made long ago.
+app.post('/api/plates/product/:key/old', requireAnyBtn(['products_btn_new', 'plate_btn_add']), async (req, res) => {
+  try {
+    await dbReady;
+    const sql = getDb();
+    const key = String(req.params.key || '').trim().toLowerCase();
+    const name = productText(req.body && req.body.name) || key;
+    const sizeId = parseInt(req.body && req.body.size_id, 10);
+    const colors = (Array.isArray(req.body && req.body.colors) ? req.body.colors : []).map(c => String(c || '').trim().replace(/\s+/g, ' ').slice(0, 60)).filter(Boolean).slice(0, 16);
+    if (!key) return res.status(400).json({ error: 'Which product?' });
+    if (!colors.length) return res.status(400).json({ error: 'Pick or type the plates (colours).' });
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String((req.body && req.body.made_on) || ''));
+    const madeAt = m ? new Date(businessWallClockToMs(+m[1], +m[2], +m[3], 12, 0)).toISOString() : new Date().toISOString();
+    const by = `${actorName(req)} (entered by hand)`;
+    const sid = Number.isFinite(sizeId) ? sizeId : null;
+    const out = [];
+    for (const c of colors) {
+      const [pl] = await sql`INSERT INTO plates (product_key, product_name, color_name, size_id, status, made_at, made_by)
+                             VALUES (${key}, ${name}, ${c}, ${sid}, 'active', ${madeAt}::timestamptz, ${by}) RETURNING *`;
+      await sql`INSERT INTO plate_events (plate_id, product_key, action, reason, size_id, by_name) VALUES (${pl.id}, ${key}, 'made', 'old', ${sid}, ${by})`;
+      out.push(pl);
+    }
+    await logAudit(sql, req, { action: 'plates.old_entered', entityType: 'product', entityId: key, summary: `Old plates entered by hand: "${name}" — ${colors.join(', ')}${m ? ' · made ' + m[3] + '/' + m[2] + '/' + m[1] : ''}` });
+    res.json({ ok: true, plates: out });
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+// ── Dies (owner, 2026-12-03) ──────────────────────────────────────
+// Size, supplier, brand; linked to the products it cuts (current), and kept on a product as old when its design
+// changed and a new die took over. Deleting a die only hides it - its history stays.
+function dieText(v, n) { return String(v == null ? '' : v).trim().replace(/\s+/g, ' ').slice(0, n || 120); }
+app.get('/api/dies', requireAuth, async (req, res) => {
+  try {
+    if (userHasRole(req.user, 'client')) return res.json({ dies: [], links: [] });
+    await dbReady;
+    const sql = getDb();
+    const [dies, links] = await Promise.all([
+      sql`SELECT * FROM dies WHERE deleted_at IS NULL ORDER BY size, id`,
+      sql`SELECT l.* FROM die_products l JOIN dies d ON d.id = l.die_id AND d.deleted_at IS NULL ORDER BY l.product_key`,
+    ]);
+    res.json({ dies, links });
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+app.post('/api/dies', requirePermission('die_btn_edit'), async (req, res) => {
+  try {
+    await dbReady;
+    const sql = getDb();
+    const size = dieText(req.body && req.body.size, 80);
+    if (!size) return res.status(400).json({ error: 'Type the die size.' });
+    const [row] = await sql`INSERT INTO dies (size, supplier, brand, notes, created_by) VALUES (${size}, ${dieText(req.body.supplier)}, ${dieText(req.body.brand)}, ${dieText(req.body.notes, 400)}, ${actorName(req)}) RETURNING *`;
+    await logAudit(sql, req, { action: 'die.create', entityType: 'die', entityId: row.id, summary: `Die added: ${row.size}${row.supplier ? ' · ' + row.supplier : ''}${row.brand ? ' · ' + row.brand : ''}` });
+    res.json(row);
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+app.put('/api/dies/:id', requirePermission('die_btn_edit'), async (req, res) => {
+  try {
+    await dbReady;
+    const sql = getDb();
+    const id = parseInt(req.params.id, 10);
+    const size = dieText(req.body && req.body.size, 80);
+    if (!size) return res.status(400).json({ error: 'Type the die size.' });
+    const [before] = await sql`SELECT * FROM dies WHERE id = ${id} AND deleted_at IS NULL`;
+    if (!before) return res.status(404).json({ error: 'Die not found' });
+    const v = { size, supplier: dieText(req.body.supplier), brand: dieText(req.body.brand), notes: dieText(req.body.notes, 400) };
+    const [row] = await sql`UPDATE dies SET size = ${v.size}, supplier = ${v.supplier}, brand = ${v.brand}, notes = ${v.notes}, updated_at = NOW() WHERE id = ${id} RETURNING *`;
+    const changes = ['size', 'supplier', 'brand', 'notes'].filter(k => String(before[k] || '') !== v[k]).map(k => `${k}: "${before[k] || '—'}" -> "${v[k] || '—'}"`);
+    if (changes.length) await logAudit(sql, req, { action: 'die.update', entityType: 'die', entityId: id, summary: `Die ${before.size}: ${changes.join('; ')}` });
+    res.json(row);
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+app.delete('/api/dies/:id', requirePermission('die_btn_edit'), async (req, res) => {
+  try {
+    await dbReady;
+    const sql = getDb();
+    const id = parseInt(req.params.id, 10);
+    const [row] = await sql`UPDATE dies SET deleted_at = NOW(), deleted_by = ${actorName(req)} WHERE id = ${id} AND deleted_at IS NULL RETURNING *`;
+    if (!row) return res.status(404).json({ error: 'Die not found' });
+    await logAudit(sql, req, { action: 'die.delete', entityType: 'die', entityId: id, summary: `Die removed: ${row.size}${row.supplier ? ' · ' + row.supplier : ''} (its links kept in the history)` });
+    res.json({ ok: true });
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+// Link a die to a product as its current die. The product's other current dies become old (its design changed -
+// owner: "the older die is not used then") unless keep_others is sent.
+app.post('/api/dies/:id/link', requirePermission('die_btn_edit'), async (req, res) => {
+  try {
+    await dbReady;
+    const sql = getDb();
+    const id = parseInt(req.params.id, 10);
+    const name = productText(req.body && req.body.product_name);
+    const key = String((req.body && req.body.product_key) || (name ? await productKeyOf(sql, name) : '') || '').trim().toLowerCase();
+    if (!key) return res.status(400).json({ error: 'Which product?' });
+    const [die] = await sql`SELECT * FROM dies WHERE id = ${id} AND deleted_at IS NULL`;
+    if (!die) return res.status(404).json({ error: 'Die not found' });
+    const madeOld = req.body && req.body.keep_others ? [] : await sql`
+      UPDATE die_products SET status = 'old', old_at = NOW(), old_by = ${actorName(req)}
+       WHERE product_key = ${key} AND die_id <> ${id} AND status = 'current' RETURNING die_id`;
+    const [row] = await sql`
+      INSERT INTO die_products (die_id, product_key, product_name, status, linked_by)
+      VALUES (${id}, ${key}, ${name || key}, 'current', ${actorName(req)})
+      ON CONFLICT (die_id, product_key) DO UPDATE SET status = 'current', old_at = NULL, old_by = NULL, product_name = COALESCE(NULLIF(EXCLUDED.product_name, ''), die_products.product_name)
+      RETURNING *`;
+    await logAudit(sql, req, { action: 'die.link', entityType: 'die', entityId: id, summary: `Die ${die.size} -> "${name || key}" (current)${madeOld.length ? ` · its earlier die${madeOld.length === 1 ? '' : 's'} marked old` : ''}` });
+    res.json({ link: row, made_old: madeOld.map(r => r.die_id) });
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+// Mark a product's die old / current again, or take a link off (added by mistake).
+app.post('/api/dies/:id/link-status', requirePermission('die_btn_edit'), async (req, res) => {
+  try {
+    await dbReady;
+    const sql = getDb();
+    const id = parseInt(req.params.id, 10);
+    const key = String((req.body && req.body.product_key) || '').trim().toLowerCase();
+    const to = String((req.body && req.body.status) || '');
+    if (!['current', 'old', 'remove'].includes(to)) return res.status(400).json({ error: 'status must be current, old or remove' });
+    const [die] = await sql`SELECT * FROM dies WHERE id = ${id}`;
+    const [link] = await sql`SELECT * FROM die_products WHERE die_id = ${id} AND product_key = ${key}`;
+    if (!die || !link) return res.status(404).json({ error: 'Link not found' });
+    if (to === 'remove') await sql`DELETE FROM die_products WHERE die_id = ${id} AND product_key = ${key}`;
+    else if (to === 'old') await sql`UPDATE die_products SET status = 'old', old_at = NOW(), old_by = ${actorName(req)} WHERE die_id = ${id} AND product_key = ${key}`;
+    else await sql`UPDATE die_products SET status = 'current', old_at = NULL, old_by = NULL WHERE die_id = ${id} AND product_key = ${key}`;
+    await logAudit(sql, req, { action: 'die.link_' + to, entityType: 'die', entityId: id, summary: `Die ${die.size} / "${link.product_name || key}": ${to === 'remove' ? 'link removed' : 'now ' + to}` });
+    res.json({ ok: true });
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
 // Station - a job's plates: its product, the sizes, the size of its machine, the product's plates in use, and what

@@ -4245,7 +4245,9 @@ td.jc-details-cell > input[type="text"] { padding-right: 20px; }
 
 <div class="main" id="products-mode" style="display:none;">
   <div id="products-return-bar" style="display:none;"></div>
-  <div class="toolbar">
+  <!-- Products / Plates / Dies (owner, 2026-12-03) -->
+  <div class="tabs" id="products-subtabs" style="margin:4px 0 10px;"></div>
+  <div class="toolbar" id="products-toolbar">
     <div class="search-wrap">
       <input type="text" id="products-search" placeholder="Search product or company..." oninput="setProductsSearch(this.value)">
       <span class="search-icon">&#128269;</span>
@@ -4291,6 +4293,7 @@ td.jc-details-cell > input[type="text"] { padding-right: 20px; }
     <span id="products-count" style="margin-left:auto;font-size:12px;color:var(--text2);align-self:center;"></span>
   </div>
   <div id="products-grid" style="display:grid;grid-template-columns:repeat(auto-fill, minmax(260px, 1fr));gap:14px;padding:4px 2px;"></div>
+  <div id="products-sub-panel" style="display:none;"></div>
 </div>
 
 <div class="main" id="reports-mode" style="display:none;">
@@ -36671,8 +36674,302 @@ function buildProductGroups() {
   }
   return [...groups.values()];
 }
+// ── Products tab: Products / Plates / Dies (owner, 2026-12-03) ─────────
+// Plates: every plate in use, by company and product (the blank plates stay in the Store). Dies: each die - size,
+// supplier, brand - and the products it cuts (current, or old after a design change).
+let productsSub = (() => { try { return ['products', 'plates', 'dies'].includes(localStorage.getItem('sa_products_sub')) ? localStorage.getItem('sa_products_sub') : 'products'; } catch (e) { return 'products'; } })();
+let diesData = null, platesAll = null, diesLoading = false, platesLoading = false;
+const productsSubPanel = { q: '', company: '' };
+function setProductsSub(s) {
+  productsSub = s;
+  try { localStorage.setItem('sa_products_sub', s); } catch (e) { /* private mode */ }
+  productsSubPanel.q = ''; productsSubPanel.company = '';
+  renderProductsTab();
+}
+async function loadDies(force) {
+  if (diesLoading || (diesData && !force)) return;
+  diesLoading = true;
+  try { diesData = await api('GET', '/api/dies'); } catch (e) { diesData = diesData || { dies: [], links: [] }; }
+  diesLoading = false;
+}
+async function loadPlatesAll(force) {
+  if (platesLoading || (platesAll && !force)) return;
+  platesLoading = true;
+  try { platesAll = await api('GET', '/api/plates/all'); } catch (e) { platesAll = platesAll || []; }
+  platesLoading = false;
+}
+// A product's dies: current first, then old.
+function productDiesOf(key) {
+  if (!diesData) return [];
+  const byId = new Map(diesData.dies.map(d => [d.id, d]));
+  return diesData.links.filter(l => l.product_key === key && byId.has(l.die_id)).map(l => ({ ...byId.get(l.die_id), link: l }))
+    .sort((a, b) => (a.link.status === 'current' ? 0 : 1) - (b.link.status === 'current' ? 0 : 1));
+}
+function productCompanyOf(g) { if (!g) return ''; if (g.master && g.master.company) return String(g.master.company); for (const c of (g.companies || [])) if (c) return String(c); return ''; }
+function dieLabel(d) { return [d.size, d.supplier, d.brand].filter(Boolean).join(' · '); }
+function renderProductsSubtabs() {
+  const el = document.getElementById('products-subtabs');
+  if (!el) return;
+  el.innerHTML = [['products', 'Products'], ['plates', '&#129513; Plates'], ['dies', '&#9986; Dies']]
+    .map(([k, l]) => `<button class="tab ${productsSub === k ? 'active' : ''}" onclick="setProductsSub('${k}')">${l}</button>`).join('');
+  const onProducts = productsSub === 'products';
+  for (const id of ['products-toolbar', 'products-grid']) { const x = document.getElementById(id); if (x) x.style.display = onProducts ? '' : 'none'; }
+  const panel = document.getElementById('products-sub-panel');
+  if (panel) panel.style.display = onProducts ? 'none' : '';
+}
+function productsSubFilterBar(placeholder, extra) {
+  const companies = [...new Set((__productGroupsAll || []).flatMap(g => [...(g.companies || [])]).filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+  return `<div class="toolbar" style="margin-bottom:10px;">
+    <div class="search-wrap"><input type="text" id="psub-q" placeholder="${esc(placeholder)}" value="${esc(productsSubPanel.q)}" oninput="productsSubPanel.q=this.value; renderProductsSubPanel(true)"><span class="search-icon">&#128269;</span></div>
+    <select class="filter" onchange="productsSubPanel.company=this.value; renderProductsSubPanel()"><option value="">All companies</option>${companies.map(c => `<option value="${esc(c)}" ${productsSubPanel.company === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
+    ${extra || ''}
+  </div>`;
+}
+// The group (tile) of a product key, for its windows (Plates, Details) - added to the tile list if it is not there.
+function productGroupIndex(key) {
+  let i = (__productGroupsCache || []).findIndex(g => g.key === key);
+  if (i >= 0) return i;
+  const g = (__productGroupsAll || []).find(x => x.key === key);
+  if (!g) return -1;
+  __productGroupsCache.push(g);
+  return __productGroupsCache.length - 1;
+}
+function openProductPlatesByKey(key) { const i = productGroupIndex(key); if (i >= 0) openProductPlates(i); }
+async function renderProductsSubPanel(keepFocus) {
+  const panel = document.getElementById('products-sub-panel');
+  if (!panel || productsSub === 'products') return;
+  if (productsSub === 'plates' && !platesAll) { panel.innerHTML = '<div class="empty" style="padding:30px;">Loading plates…</div>'; await loadPlatesAll(); }
+  if (productsSub === 'dies' && !diesData) { panel.innerHTML = '<div class="empty" style="padding:30px;">Loading dies…</div>'; await loadDies(); }
+  if (productsSub === 'plates') panel.innerHTML = platesPanelHtml();
+  else panel.innerHTML = diesPanelHtml();
+  if (keepFocus) { const q = document.getElementById('psub-q'); if (q) { q.focus(); const n = q.value.length; try { q.setSelectionRange(n, n); } catch (e) { /* fine */ } } }
+}
+// Plates: the plates in use of every product, by company - the totals of one company or the whole company.
+function platesPanelHtml() {
+  const groups = new Map((__productGroupsAll || []).map(g => [g.key, g]));
+  const byProduct = new Map();
+  for (const p of platesAll || []) {
+    const key = productOfName(p.product_name || p.product_key).key || p.product_key;
+    if (!byProduct.has(key)) byProduct.set(key, []);
+    byProduct.get(key).push(p);
+  }
+  const q = productsSubPanel.q.trim().toLowerCase(), co = productsSubPanel.company.toLowerCase();
+  const rows = [...byProduct.entries()].map(([key, list]) => {
+    const g = groups.get(key);
+    const company = productCompanyOf(g);
+    const last = list.reduce((a, p) => (!a || new Date(p.made_at) > new Date(a.made_at)) ? p : a, null);
+    return { key, name: (g && g.name) || list[0].product_name || key, company, list, last, sizes: [...new Set(list.map(p => p.size_name).filter(Boolean))] };
+  }).filter(r => (!q || r.name.toLowerCase().includes(q) || r.company.toLowerCase().includes(q)) && (!co || r.company.toLowerCase() === co));
+  const total = rows.reduce((a, r) => a + r.list.length, 0);
+  const byCo = new Map();
+  for (const r of rows) { const c = r.company || '(no company)'; if (!byCo.has(c)) byCo.set(c, []); byCo.get(c).push(r); }
+  const cos = [...byCo.entries()].sort((a, b) => a[0].localeCompare(b[0], undefined, { sensitivity: 'base' }));
+  const th = l => `<th style="text-align:left;padding:6px 8px;">${l}</th>`;
+  const head = `<div style="display:flex;gap:18px;flex-wrap:wrap;align-items:baseline;margin:0 0 10px;font-size:13px;">
+      <span><b style="font-size:20px;">${total.toLocaleString()}</b> plates</span><span><b>${rows.length.toLocaleString()}</b> products</span><span><b>${cos.length}</b> ${cos.length === 1 ? 'company' : 'companies'}</span>
+      <span style="color:var(--text2);font-size:12px;">Plates in use, made at the CTP Station or entered by hand. Blank plates are in the Store.</span></div>`;
+  if (!rows.length) return productsSubFilterBar('Search product or company...') + head + `<div class="empty" style="padding:30px;">${(platesAll || []).length ? 'No product matches.' : 'No plates recorded yet - CTP records them at the Station; old plates can be entered from a product\'s Plates window.'}</div>`;
+  return productsSubFilterBar('Search product or company...') + head + cos.map(([c, list]) => `
+    <div style="margin-bottom:14px;border:1px solid var(--border);border-radius:10px;background:#fff;overflow:hidden;">
+      <div style="padding:8px 12px;background:var(--bg2);font-weight:800;display:flex;justify-content:space-between;"><span>${esc(c)}</span><span>${(n => n.toLocaleString() + (n === 1 ? ' plate' : ' plates'))(list.reduce((a, r) => a + r.list.length, 0))} &middot; ${list.length} product${list.length === 1 ? '' : 's'}</span></div>
+      <div class="report-scroll-wrap" style="min-height:0;"><table class="ss-table" style="width:100%;border-collapse:collapse;font-size:12.5px;">
+        <thead><tr>${th('Product')}${th('Plates')}${th('Colours')}${th('Plate size')}${th('Last made')}</tr></thead>
+        <tbody>${list.sort((a, b) => a.name.localeCompare(b.name)).map(r => `<tr style="cursor:pointer;" onclick="openProductPlatesByKey('${esc(r.key).replace(/'/g, '&#39;')}')" title="Open its plates">
+          <td style="padding:5px 8px;font-weight:700;">${esc(r.name)}</td>
+          <td style="padding:5px 8px;font-weight:800;">${r.list.length}</td>
+          <td style="padding:5px 8px;">${r.list.map(p => esc(p.color_name)).join(', ')}</td>
+          <td style="padding:5px 8px;">${esc(r.sizes.join(', ')) || '&mdash;'}</td>
+          <td style="padding:5px 8px;white-space:nowrap;">${r.last ? esc(fmtDMY(r.last.made_at)) + (r.last.made_job_id ? ' &middot; E-' + r.last.made_job_id : '') : '&mdash;'}</td>
+        </tr>`).join('')}</tbody>
+      </table></div>
+    </div>`).join('');
+}
+// Dies: each die and the products it cuts.
+function diesPanelHtml() {
+  const can = seeBtn('die_btn_edit');
+  const q = productsSubPanel.q.trim().toLowerCase(), co = productsSubPanel.company.toLowerCase();
+  const groups = new Map((__productGroupsAll || []).map(g => [g.key, g]));
+  const coOf = key => productCompanyOf(groups.get(key)).toLowerCase();
+  const linksOf = id => diesData.links.filter(l => l.die_id === id);
+  const list = diesData.dies.filter(d => {
+    const ls = linksOf(d.id);
+    if (co && !ls.some(l => coOf(l.product_key) === co)) return false;
+    if (!q) return true;
+    return dieLabel(d).toLowerCase().includes(q) || ls.some(l => String(l.product_name || l.product_key).toLowerCase().includes(q));
+  });
+  const chip = (d, l) => `<span style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;margin:2px;border-radius:999px;font-size:12px;${l.status === 'current' ? 'background:#e0f2fe;color:#075985;font-weight:700;' : 'background:#f1f5f9;color:#64748b;text-decoration:line-through;'}" title="${l.status === 'current' ? 'In use' : 'Old - not used since ' + esc(fmtDMY(l.old_at || ''))}">${esc(l.product_name || l.product_key)}${l.status === 'old' ? ' (old)' : ''}${can ? ` <button type="button" onclick="openDieLinkMenu(${d.id}, '${esc(l.product_key).replace(/'/g, '&#39;')}')" title="Old / current / remove" style="border:none;background:none;padding:0 2px;cursor:pointer;color:inherit;">&#8942;</button>` : ''}</span>`;
+  const newBtn = can ? `<button class="btn btn-primary" onclick="openDieModal()">+ New Die</button>` : '';
+  const head = `<div style="font-size:13px;margin:0 0 10px;"><b style="font-size:20px;">${diesData.dies.length}</b> dies <span style="color:var(--text2);font-size:12px;margin-left:10px;">One die can cut many products of the same size. A product whose design changed gets a new die - the old one is kept as old.</span></div>`;
+  return productsSubFilterBar('Search die size, supplier or product...', newBtn) + head + (list.length ? `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px;">${list.map(d => {
+    const ls = linksOf(d.id).sort((a, b) => (a.status === 'current' ? 0 : 1) - (b.status === 'current' ? 0 : 1));
+    const cur = ls.filter(l => l.status === 'current').length;
+    return `<div style="border:1px solid var(--border);border-radius:10px;padding:12px;background:#fff;">
+      <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;">
+        <div><div style="font-weight:800;font-size:15px;">&#9986; ${esc(d.size)}</div>
+          <div style="font-size:12px;color:var(--text2);margin-top:2px;">${d.supplier ? '<b>Supplier:</b> ' + esc(d.supplier) : ''}${d.supplier && d.brand ? ' &middot; ' : ''}${d.brand ? '<b>Brand:</b> ' + esc(d.brand) : ''}${!d.supplier && !d.brand ? '&mdash;' : ''}</div>
+          ${d.notes ? `<div style="font-size:12px;margin-top:2px;">${esc(d.notes)}</div>` : ''}</div>
+        ${can ? `<span style="white-space:nowrap;"><button class="btn btn-sm" onclick="openDieModal(${d.id})" title="Edit">&#9998;</button> <button class="btn btn-sm" onclick="deleteDie(${d.id})" title="Remove this die" style="color:#b91c1c;">&times;</button></span>` : ''}
+      </div>
+      <div style="margin-top:8px;font-size:11px;color:var(--text3);text-transform:uppercase;">${cur} product${cur === 1 ? '' : 's'}${ls.length > cur ? ` &middot; ${ls.length - cur} old` : ''}</div>
+      <div style="margin-top:2px;">${ls.map(l => chip(d, l)).join('') || '<span style="color:var(--text3);font-size:12px;">No product linked yet</span>'}</div>
+      ${can ? `<button class="btn btn-sm" style="margin-top:8px;" onclick="openDieLinkModal(${d.id})">+ Link product</button>` : ''}
+    </div>`;
+  }).join('')}</div>` : `<div class="empty" style="padding:30px;">${diesData.dies.length ? 'No die matches.' : (can ? 'No dies yet - + New Die adds one.' : 'No dies yet.')}</div>`);
+}
+function dieSuggestDatalists() {
+  const sup = [...new Set((diesData ? diesData.dies : []).map(d => d.supplier).filter(Boolean))];
+  const br = [...new Set((diesData ? diesData.dies : []).map(d => d.brand).filter(Boolean))];
+  return `<datalist id="die-sup-dl">${sup.map(s => `<option value="${esc(s)}">`).join('')}</datalist><datalist id="die-brand-dl">${br.map(s => `<option value="${esc(s)}">`).join('')}</datalist>`;
+}
+function openDieModal(id) {
+  if (!seeBtn('die_btn_edit')) return;
+  const d = id ? (diesData.dies.find(x => x.id === id) || {}) : {};
+  openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:520px;">
+    <h2>${id ? '&#9998; Edit die' : '+ New Die'}</h2>${dieSuggestDatalists()}
+    <div class="form-group"><label class="form-label">Size *</label><input type="text" id="die-size" value="${esc(d.size || '')}" maxlength="80" placeholder="e.g. 120 x 45 x 160 mm"></div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;">
+      <div class="form-group" style="flex:1 1 180px;"><label class="form-label">Supplier</label><input type="text" id="die-supplier" value="${esc(d.supplier || '')}" list="die-sup-dl" autocomplete="off"></div>
+      <div class="form-group" style="flex:1 1 180px;"><label class="form-label">Brand</label><input type="text" id="die-brand" value="${esc(d.brand || '')}" list="die-brand-dl" autocomplete="off"></div>
+    </div>
+    <div class="form-group"><label class="form-label">Notes</label><input type="text" id="die-notes" value="${esc(d.notes || '')}" maxlength="400" placeholder="optional - rack, condition ..."></div>
+    <div class="modal-actions"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn btn-primary" onclick="saveDie(${id || 0})">${id ? 'Save' : 'Add Die'}</button></div>
+  </div>`);
+  setTimeout(() => { const el = document.getElementById('die-size'); if (el) el.focus(); }, 50);
+}
+async function saveDie(id) {
+  const g = k => String((document.getElementById(k) || {}).value || '').trim();
+  const body = { size: g('die-size'), supplier: g('die-supplier'), brand: g('die-brand'), notes: g('die-notes') };
+  if (!body.size) { await alertDialog({ title: 'Type the die size', kind: 'warn' }); return; }
+  showSaving(true);
+  try {
+    await api(id ? 'PUT' : 'POST', id ? `/api/dies/${id}` : '/api/dies', body);
+    await loadDies(true); closeModal(); renderProductsSubPanel();
+    notify(id ? 'Die saved' : 'Die added');
+  } catch (e) { notify('Error: ' + e.message); }
+  showSaving(false);
+}
+async function deleteDie(id) {
+  const d = diesData.dies.find(x => x.id === id); if (!d) return;
+  if (!(await confirmDialog({ title: `Remove die ${d.size}?`, message: 'It leaves the Dies list and the products. Its history stays in the Activity Log.', danger: true, confirmText: 'Remove' }))) return;
+  showSaving(true);
+  try { await api('DELETE', `/api/dies/${id}`); await loadDies(true); renderProductsSubPanel(); notify('Die removed'); } catch (e) { notify('Error: ' + e.message); }
+  showSaving(false);
+}
+// Link a product to a die (its current die; the product's earlier die becomes old).
+function openDieLinkModal(id, presetKey) {
+  const d = diesData.dies.find(x => x.id === id); if (!d) return;
+  const names = [...new Set((__productGroupsAll || []).map(g => g.name))].sort((a, b) => a.localeCompare(b));
+  const preset = presetKey ? ((__productGroupsAll || []).find(g => g.key === presetKey) || {}).name || '' : '';
+  openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:520px;">
+    <h2>Link a product &middot; die ${esc(d.size)}</h2>
+    <div style="font-size:12.5px;color:var(--text2);margin-bottom:8px;">The product's current die becomes this one. If it had another die, that one is kept on it as <b>old</b> (its design changed).</div>
+    <div class="form-group"><label class="form-label">Product (Job Name)</label><input type="text" id="die-link-name" list="die-link-dl" autocomplete="off" value="${esc(preset)}" placeholder="type to search"><datalist id="die-link-dl">${names.map(n => `<option value="${esc(n)}">`).join('')}</datalist></div>
+    <div class="modal-actions"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn btn-primary" onclick="saveDieLink(${id})">Link</button></div>
+  </div>`);
+  setTimeout(() => { const el = document.getElementById('die-link-name'); if (el) el.focus(); }, 50);
+}
+async function saveDieLink(id) {
+  const name = String((document.getElementById('die-link-name') || {}).value || '').trim();
+  if (!name) { await alertDialog({ title: 'Pick the product', kind: 'warn' }); return; }
+  const g = (__productGroupsAll || []).find(x => x.name.toLowerCase() === name.toLowerCase());
+  const key = g ? g.key : productOfName(name).key;
+  if (!key) { await alertDialog({ title: 'Not a product', message: 'Pick a product from the list.', kind: 'warn' }); return; }
+  showSaving(true);
+  try {
+    const r = await api('POST', `/api/dies/${id}/link`, { product_key: key, product_name: g ? g.name : name });
+    await loadDies(true); closeModal(); renderProductsSubPanel(); if (productsSub === 'products') refilterProductsGrid();
+    notify(r.made_old && r.made_old.length ? 'Linked - its earlier die is now old' : 'Linked');
+  } catch (e) { notify('Error: ' + e.message); }
+  showSaving(false);
+}
+async function openDieLinkMenu(id, key) {
+  const l = diesData.links.find(x => x.die_id === id && x.product_key === key); if (!l) return;
+  const d = diesData.dies.find(x => x.id === id) || {};
+  openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:460px;">
+    <h2 style="font-size:16px;">${esc(l.product_name || key)}</h2>
+    <div style="font-size:12.5px;color:var(--text2);margin-bottom:10px;">Die ${esc(d.size || '')} - now <b>${l.status === 'current' ? 'in use' : 'old'}</b>.</div>
+    <div class="modal-actions" style="flex-wrap:wrap;">
+      <button class="btn" onclick="closeModal()">Cancel</button>
+      ${l.status === 'current' ? `<button class="btn" onclick="setDieLinkStatus(${id}, '${esc(key).replace(/'/g, '&#39;')}', 'old')">Mark old (not used)</button>` : `<button class="btn" onclick="setDieLinkStatus(${id}, '${esc(key).replace(/'/g, '&#39;')}', 'current')">In use again</button>`}
+      <button class="btn" style="color:#b91c1c;" onclick="setDieLinkStatus(${id}, '${esc(key).replace(/'/g, '&#39;')}', 'remove')" title="Linked by mistake">Remove link</button>
+    </div>
+  </div>`);
+}
+async function setDieLinkStatus(id, key, status) {
+  showSaving(true);
+  try { await api('POST', `/api/dies/${id}/link-status`, { product_key: key, status }); await loadDies(true); closeModal(); renderProductsSubPanel(); if (productsSub === 'products') refilterProductsGrid(); notify('Saved'); }
+  catch (e) { notify('Error: ' + e.message); }
+  showSaving(false);
+}
+// A tile's Die line: its current die(s) - click to see it in Dies.
+function productDieLineHtml(g, i) {
+  const ds = productDiesOf(g.key).filter(d => d.link.status === 'current');
+  const can = seeBtn('die_btn_edit');
+  if (!ds.length && !can) return '';
+  return `<div onclick="event.stopPropagation()" style="font-size:12px;margin-top:3px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;cursor:default;">
+    <span style="color:var(--text3);font-size:10px;text-transform:uppercase;">Die</span>
+    ${ds.length ? ds.map(d => `<span style="font-weight:700;color:#075985;">&#9986; ${esc(d.size)}</span>`).join(' ') : '<span style="color:var(--text3);">&mdash;</span>'}
+    ${can ? `<button type="button" onclick="openProductDiePicker(${i})" style="border:1px solid var(--border);background:#fff;border-radius:5px;padding:0 6px;font-size:11px;cursor:pointer;color:var(--text2);" title="Pick this product's die (a new one makes the earlier one old)">${ds.length ? 'Change' : '+ Die'}</button>` : ''}
+  </div>`;
+}
+function openProductDiePicker(i) {
+  const g = __productGroupsCache[i]; if (!g || !diesData) return;
+  const mine = productDiesOf(g.key);
+  openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:520px;">
+    <h2>&#9986; Die &middot; ${esc(g.name)}</h2>
+    ${mine.length ? `<div style="font-size:12.5px;margin-bottom:8px;">${mine.map(d => `<div>${d.link.status === 'current' ? '<b>Now:</b>' : '<span style="color:var(--text3);">Old:</span>'} ${esc(dieLabel(d))}${d.link.status === 'old' && d.link.old_at ? ` <span style="color:var(--text3);">(until ${esc(fmtDMY(d.link.old_at))})</span>` : ''}</div>`).join('')}</div>` : ''}
+    <div class="form-group"><label class="form-label">Die</label><select id="pdie-pick"><option value="">— pick a die —</option>${diesData.dies.map(d => `<option value="${d.id}">${esc(dieLabel(d))}</option>`).join('')}</select></div>
+    <div style="font-size:12px;color:var(--text2);">Not in the list? Add it in <b>Dies</b> (+ New Die) first. The product's earlier die is kept as old.</div>
+    <div class="modal-actions"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn btn-primary" onclick="saveProductDiePick(${i})">Save</button></div>
+  </div>`);
+}
+async function saveProductDiePick(i) {
+  const g = __productGroupsCache[i]; if (!g) return;
+  const id = parseInt((document.getElementById('pdie-pick') || {}).value, 10);
+  if (!id) { await alertDialog({ title: 'Pick a die', kind: 'warn' }); return; }
+  showSaving(true);
+  try { await api('POST', `/api/dies/${id}/link`, { product_key: g.key, product_name: g.name }); await loadDies(true); closeModal(); refilterProductsGrid(); notify('Die saved on the product'); }
+  catch (e) { notify('Error: ' + e.message); }
+  showSaving(false);
+}
+// Plates made before the app, entered by hand on the product (owner, 2026-12-03) - so its plate count is right.
+async function openOldPlatesModal(i) {
+  const g = __productGroupsCache[i]; if (!g) return;
+  let sizes = [];
+  try { sizes = await api('GET', '/api/plates/sizes'); } catch (e) { sizes = []; }
+  const slots = productPlateSlots(g.key, g.jobs);
+  const names = slots.length ? slots.map(x => x.name || x.slot) : PLATE_CMYK;
+  openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:560px;">
+    <h2>+ Old plates &middot; ${esc(g.name)}</h2>
+    <div style="font-size:12.5px;color:var(--text2);margin-bottom:8px;">Plates made before the app. They count in its plates; no blank plate leaves the Store.</div>
+    <div class="form-group"><label class="form-label">Plates</label><div id="op-list" style="display:flex;flex-wrap:wrap;gap:8px;">${names.map(n => `<label style="display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border:1px solid var(--border);border-radius:8px;cursor:pointer;"><input type="checkbox" class="op-c" value="${esc(n)}" checked> ${esc(n)}</label>`).join('')}</div>
+      <input type="text" id="op-more" placeholder="more, comma separated - e.g. Gold, Pantone 286" style="margin-top:8px;"></div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;">
+      <div class="form-group" style="flex:1 1 200px;"><label class="form-label">Plate size</label><select id="op-size"><option value="">—</option>${(Array.isArray(sizes) ? sizes : []).map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select></div>
+      <div class="form-group" style="flex:1 1 160px;"><label class="form-label">Made on (if known)</label><input type="date" id="op-date"></div>
+    </div>
+    <div class="modal-actions"><button class="btn" onclick="openProductPlates(${i})">Back</button><button class="btn btn-primary" onclick="saveOldPlates(${i})">Add plates</button></div>
+  </div>`);
+}
+async function saveOldPlates(i) {
+  const g = __productGroupsCache[i]; if (!g) return;
+  const colors = [...document.querySelectorAll('.op-c:checked')].map(x => x.value)
+    .concat(String((document.getElementById('op-more') || {}).value || '').split(',').map(s => s.trim()).filter(Boolean));
+  if (!colors.length) { await alertDialog({ title: 'Pick the plates', kind: 'warn' }); return; }
+  showSaving(true);
+  try {
+    await api('POST', `/api/plates/product/${encodeURIComponent(g.key)}/old`, { name: g.name, colors, size_id: (document.getElementById('op-size') || {}).value || null, made_on: (document.getElementById('op-date') || {}).value || '' });
+    platesAll = null; _productPlatesCache.delete(g.key);
+    notify(`${colors.length} old plate${colors.length === 1 ? '' : 's'} added`);
+    openProductPlates(i);
+  } catch (e) { notify('Error: ' + e.message); }
+  showSaving(false);
+}
 function renderProductsTab() {
   __productGroupsAll = buildProductGroups();
+  renderProductsSubtabs();
+  if (!diesData) loadDies().then(() => { if (mode === 'products') { if (productsSub === 'products') refilterProductsGrid(); else renderProductsSubPanel(); } });
+  if (productsSub !== 'products') { renderProductsSubPanel(); return; }
   const newBtn = document.getElementById('products-new-btn');
   if (newBtn) newBtn.style.display = seeBtn('products_btn_new') ? '' : 'none';
   const companySel = document.getElementById('products-company-filter');
@@ -36809,6 +37106,7 @@ function productTileHtml(g, i) {
     ${noJob ? `<div style="margin-top:4px;"><span title="A new product - no job card yet. Its first job card will be a New product job." style="display:inline-block;font-size:10.5px;font-weight:800;color:#fff;background:#dc2626;border-radius:999px;padding:1px 8px;letter-spacing:.03em;">NEW &middot; NO JOB YET</span></div>` : ''}
     ${productCodesLine(g)}
     <div style="font-size:12px;color:var(--text2);margin-top:4px;">${esc(companies) || '&mdash;'}</div>
+    ${productDieLineHtml(g, i)}
     ${true ? `<div style="font-size:12px;color:var(--text);margin-top:3px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">${detailBits}<button type="button" onclick="event.stopPropagation(); openProductPlates(${i})" title="This product's plates - which colours, made when, and every change" style="border:1px solid #c7d2fe;background:#eef2ff;border-radius:5px;padding:0 6px;font-size:11px;cursor:pointer;color:#1e3a8a;">&#129513; Plates</button>${canDetails ? `<button type="button" data-acc="products_btn_new" onclick="event.stopPropagation(); openProductDetailsModal(${i})" title="Company, item code, No. of Colors, UPS - a new job card with this name fills them in" style="border:1px solid var(--border);background:#fff;border-radius:5px;padding:0 6px;font-size:11px;cursor:pointer;color:var(--text2);">&#9998; Details</button>` : ''}${noJob && canDetails ? `<button type="button" data-acc="products_btn_new" onclick="event.stopPropagation(); deleteProductNoJobs(${i})" title="Delete this product - it has no jobs" style="border:1px solid #fca5a5;background:#fff;border-radius:5px;padding:0 6px;font-size:11px;cursor:pointer;color:#b91c1c;">Delete</button>` : ''}</div>` : ''}
     <div style="display:grid;grid-template-columns:repeat(${statCols},1fr);gap:8px;margin-top:10px;font-size:12px;">
       <div><div style="color:var(--text3);font-size:10px;text-transform:uppercase;">Jobs</div><div style="font-weight:700;">${g.jobs.length}</div></div>
@@ -37598,7 +37896,7 @@ async function openProductPlates(i) {
   const g = __productGroupsCache[i]; if (!g) return;
   openModal(`<div class="modal modal-wide" onclick="event.stopPropagation()" style="max-width:900px !important;">
     <h2>&#129513; Plates &middot; ${esc(g.name)}</h2><div id="product-plates-body">Loading…</div>
-    <div class="modal-actions"><button class="btn btn-primary" onclick="closeModal()">Close</button></div></div>`);
+    <div class="modal-actions">${(typeof mode !== 'undefined' && mode === 'station') || !(isSuperAdmin() || hasPerm('products_btn_new', 'yes') || hasPerm('plate_btn_add', 'yes')) ? '' : `<button class="btn" onclick="openOldPlatesModal(${i})" title="Plates made before the app - so its plate count is right">+ Old plates</button>`}<button class="btn btn-primary" onclick="closeModal()">Close</button></div></div>`);
   const el = document.getElementById('product-plates-body');
   let d;
   try { d = await api('GET', `/api/plates/product/${encodeURIComponent(g.key)}`); } catch (e) { if (el) el.textContent = 'Error: ' + e.message; return; }
@@ -37800,6 +38098,7 @@ function printProductSheet(i) {
       ${row('Inside Leaflet', v.leaflet ? '&#10004; Yes' : 'No')}
       ${row('UPS', esc(v.ups || ''))}
       ${row('Special Colors', specials.length ? esc(specialColorsText(specials)) : '')}
+      ${row('Die', (() => { const ds = productDiesOf(g.key); const cur = ds.filter(d => d.link.status === 'current'), old = ds.filter(d => d.link.status === 'old'); return cur.map(d => '<b>' + esc(dieLabel(d)) + '</b>').join('<br>') + (old.length ? `<br><span style="color:#555;">Old: ${old.map(d => esc(d.size)).join(', ')}</span>` : ''); })())}
       ${row('Job cards so far', nJobs ? `${nJobs} - the next one is the ${ordinalOf(nJobs + 1)}` : 'None yet - the first job card is the 1st')}
     </table>
     <div style="margin-top:14px;font-weight:700;font-size:10.5pt;">Changes / Remarks</div>
@@ -37827,6 +38126,7 @@ function openProductDetailsModal(i) {
     <div style="font-size:13px;font-weight:700;margin-bottom:4px;">${esc(g.name)}</div>
     <div style="font-size:12px;color:var(--text2);margin-bottom:10px;">${g.master ? '' : 'Filled from its newest job - save to keep them. '}A new job card with this name fills these in.</div>
     ${productFormHtml(v, { withName: false, withRate: false })}
+    ${productDieLineHtml(g, i)}
     <div class="modal-actions">
       <button class="btn" onclick="closeModal()">${can ? 'Cancel' : 'Close'}</button>
       <button class="btn" onclick="closeModal(); printProductSheet(${i})" title="Every detail of the product on one page - attach it to the job card; the designer signs it. Save first if you changed something.">&#128424; Print</button>
@@ -48669,6 +48969,7 @@ const ACC_PRODUCTS_TAB_ROWS = [
   { key: 'products_btn_specials', type: 'button' },
   { key: 'products_btn_name',    type: 'action' },
   { key: 'products_btn_new',     type: 'action' },
+  { key: 'die_btn_edit',         type: 'action' },   // Dies (owner, 2026-12-03)
 ];
 // Station tab: one View/Hidden row for the whole tab.
 const ACC_STATION_TAB_ROWS = [
