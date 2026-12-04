@@ -29528,8 +29528,11 @@ function openLcEdit(id) {
 function lcJobCellIn(e, side) {
   const key = side + '_job', v = e[key] == null ? '' : String(e[key]);
   const name = e[side + '_job_name'], co = e[side + '_company'];
-  return `<input class="lc-cell-in" inputmode="numeric" enterkeyhint="done" autocomplete="off" value="${esc(v ? lcJobNo(v) : '')}" data-was="${esc(v ? lcJobNo(v) : '')}"
+  // The box as wide as its number (owner, 2026-12-04: the QA Station tablet cut "E-1737" / a manual 4000... number).
+  const shown = v ? lcJobNo(v) : '';
+  return `<input class="lc-cell-in lc-cell-job" inputmode="numeric" enterkeyhint="done" autocomplete="off" value="${esc(shown)}" data-was="${esc(shown)}" style="width:${Math.max(9, shown.length + 2)}ch;"
       placeholder="${side === 'new' ? '+ new job' : '+ job no.'}" title="Type the job number - Enter or tap away saves"
+      oninput="this.style.width = Math.max(9, this.value.length + 2) + 'ch'"
       onkeydown="if (event.key === 'Enter') { event.preventDefault(); this.blur(); }" onchange="lcCellSave(${e.id}, '${key}', this)">${lcJobNameHtml(v, name, false)}${co ? `<div class="lc-co">${esc(co)}</div>` : ''}`;
 }
 function lcWasteIn(e) {
@@ -37145,7 +37148,11 @@ function ptSlotsHtml(slots) {
       <input type="text" class="pt-in pt-slot-n" value="${esc(x.name || '')}" placeholder="colour" style="width:96px;">
     </div>`).join('');
 }
-function ptTile(i) { return document.querySelector(`[data-ptile="${i}"]`); }
+// At the Station only its own tiles (the Products tab's grid may still be in the page with the same numbers).
+function ptTile(i) {
+  const root = (typeof mode !== 'undefined' && mode === 'station' && document.getElementById('station-root')) || document.getElementById('products-grid') || document;
+  return root.querySelector(`[data-ptile="${i}"]`);
+}
 function ptSlotsNow(el) {
   return [...el.querySelectorAll('.pt-slot')].map(c => { const s = c.querySelector('.pt-slot-l'); return { slot: s ? (s.tagName === 'SELECT' ? s.value : s.dataset.slot) : '', name: String((c.querySelector('.pt-slot-n') || {}).value || '').trim() }; }).filter(x => x.slot);
 }
@@ -38414,11 +38421,17 @@ function printProductSheetForJob(id, only) {
   printProductSheetByKey(productOfName(j.name).key, only);
 }
 // Print a product's sheet by its key (from the Design window, a job ...).
+// Built fresh, without the Products date filter: the product as it is now (its details saved a moment ago), and a
+// product outside the Products tab's date range is still found.
 function printProductSheetByKey(key, only) {
-  if (!(__productGroupsAll || []).length) __productGroupsAll = buildProductGroups();
-  const i = productGroupIndex(key);
-  if (i < 0) { notify('That product is not found'); return; }
-  printProductSheet(i, only);
+  const dr = productsFilter.dateRange;
+  let all;
+  productsFilter.dateRange = '';
+  try { all = buildProductGroups(); } finally { productsFilter.dateRange = dr; }
+  const g = all.find(x => x.key === key);
+  if (!g) { notify('That product is not found'); return; }
+  __productGroupsCache.push(g);   // printed from the end - the tiles' own places stay as they are
+  printProductSheet(__productGroupsCache.length - 1, only);
 }
 // Product sheet (owner, 2026-12-03): every detail of the product on one page - attached to the job card of a new
 // product, and again whenever the product changes; the designer signs it. A product with no job is ticked New.
