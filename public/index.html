@@ -37184,10 +37184,14 @@ async function saveProductTile(i) {
   const f = k => String((el.querySelector(`[data-f="${k}"]`) || {}).value || '').trim();
   const leaflet = !!(el.querySelector('[data-f="leaflet"]') || {}).checked;
   const plate = await ptPlateOf(el); if (!plate) return;
+  // Revision typed by hand (owner, 2026-12-04).
+  const revTxt = f('revision'), rev = Number(revTxt || '1');
+  if (!Number.isInteger(rev) || rev < 1 || rev > 999) { await alertDialog({ title: 'Revision is a number', message: 'Type how many times the artwork was revised - 1, 2, 3 ...', kind: 'warn' }); return; }
   showSaving(true);
   try {
     await api('PUT', `/api/products/${encodeURIComponent(g.key)}`, { name: g.name, company: f('company'), code: f('code'), colors: f('colors'), ups: f('ups'), leaflet });
     await api('PUT', `/api/products/${encodeURIComponent(g.key)}/plate-colors`, { name: g.name, colors: plate, count: f('colors') });
+    if (rev !== productRevisionOf(g.key)) await api('PUT', `/api/products/${encodeURIComponent(g.key)}/revision`, { name: g.name, revision: rev });
     await loadProductsMaster();
     _productPlatesCache.delete(g.key);
     notify(`"${g.name}" saved - a new job card of it starts with these`);
@@ -37230,7 +37234,7 @@ function productTileHtml(g, i) {
   const btn = (onclick, label, title, x) => `<button type="button" onclick="event.stopPropagation(); ${onclick}" title="${title}" style="border:1px solid var(--border);background:#fff;border-radius:6px;padding:2px 9px;font-size:11.5px;cursor:pointer;color:var(--text2);${x || ''}">${label}</button>`;
   return `<div class="${noJob ? 'pt-nojob' : ''}" style="${tileStyle}" onclick="openProductHistoryModal(${i})" title="${noJob ? 'No job card yet - a new job with this name joins this tile' : 'Click to view shipment history'}">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
-      <div style="font-weight:700;font-size:15px;color:var(--text);flex:1;min-width:0;word-break:break-word;">${esc(g.name)}${seeBtn('products_btn_name') ? ` <button type="button" onclick="event.stopPropagation(); openRenameProductModal(${i})" title="Rename this product - new and duplicated jobs take the new name" style="border:none;background:none;padding:0 2px;cursor:pointer;color:var(--text2);font-size:13px;vertical-align:middle;">&#9998;</button>` : ''}${g.type ? ` <span style="font-size:10px;font-weight:700;background:#eef2ff;color:#3730a3;padding:1px 6px;border-radius:999px;vertical-align:middle;white-space:nowrap;">${esc(g.type)}</span>` : ''} <span title="1 to start, +1 each artwork change" style="font-size:10px;font-weight:800;padding:1px 7px;border-radius:999px;vertical-align:middle;white-space:nowrap;background:${rev > 1 ? '#fdf2f8;color:#9d174d' : '#ecfeff;color:#155e75'};">Revision-${rev}</span>${noJob ? ` <span title="A new product - no job card yet. Its first job card will be a New product job." style="display:inline-block;font-size:10.5px;font-weight:800;color:#fff;background:#dc2626;border-radius:999px;padding:1px 8px;letter-spacing:.03em;vertical-align:middle;">NEW &middot; NO JOB YET</span>` : ''}</div>
+      <div style="font-weight:700;font-size:15px;color:var(--text);flex:1;min-width:0;word-break:break-word;">${esc(g.name)}${seeBtn('products_btn_name') ? ` <button type="button" onclick="event.stopPropagation(); openRenameProductModal(${i})" title="Rename this product - new and duplicated jobs take the new name" style="border:none;background:none;padding:0 2px;cursor:pointer;color:var(--text2);font-size:13px;vertical-align:middle;">&#9998;</button>` : ''}${g.type ? ` <span style="font-size:10px;font-weight:700;background:#eef2ff;color:#3730a3;padding:1px 6px;border-radius:999px;vertical-align:middle;white-space:nowrap;">${esc(g.type)}</span>` : ''} <span title="How many times the artwork was revised - typed on the product" style="font-size:10px;font-weight:800;padding:1px 7px;border-radius:999px;vertical-align:middle;white-space:nowrap;background:${rev > 1 ? '#fdf2f8;color:#9d174d' : '#ecfeff;color:#155e75'};">Revision-${rev}</span>${noJob ? ` <span title="A new product - no job card yet. Its first job card will be a New product job." style="display:inline-block;font-size:10.5px;font-weight:800;color:#fff;background:#dc2626;border-radius:999px;padding:1px 8px;letter-spacing:.03em;vertical-align:middle;">NEW &middot; NO JOB YET</span>` : ''}</div>
       ${canSeeRate ? `<span onclick="event.stopPropagation()" style="display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--text2);white-space:nowrap;">
         Rate
         <input type="number" min="0" step="any" value="${savedRate !== null ? esc(String(savedRate)) : ''}" placeholder="&mdash;" ${canEditRate ? '' : 'disabled'} onchange="saveProductRateInline(${i}, this.value)" style="width:70px;padding:3px 5px;border:1px solid var(--border);border-radius:5px;text-align:right;">
@@ -37241,6 +37245,7 @@ function productTileHtml(g, i) {
       <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px 14px;margin-top:8px;">
         ${cell('Item Code', ptIn('code', v.code, 'item code'), 'grid-column:span 2;')}
         ${cell('Company', ptIn('company', v.company || companies, 'company', 'list="company-names-dl" autocomplete="off"'), 'grid-column:span 2;')}
+        ${cell('Revision', ptIn('revision', String(rev), '1', 'inputmode="numeric" title="How many times the artwork was revised - typed by hand"'))}
         ${cell('No. of Colors', ptIn('colors', v.colors, 'e.g. 4 or 4+1', `oninput="ptRedrawSlots(${i})"`))}
         ${cell('Plate size', ptIn('size', productPlateSizeOf(g.key), 'pick or type', 'list="pt-size-dl" autocomplete="off"'))}
         ${cell('Inside Leaflet', `<label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" data-f="leaflet" ${v.leaflet ? 'checked' : ''} onchange="ptRedrawSlots(${i})" style="width:16px;height:16px;"> Yes</label>`)}
@@ -37633,7 +37638,7 @@ function stationCtpProductTileHtml(g, i) {
   const cell = (label, val, x) => `<div style="min-width:0;${x || ''}"><div style="color:var(--text3);font-size:10.5px;text-transform:uppercase;letter-spacing:.03em;">${label}</div><div style="font-weight:700;font-size:13.5px;word-break:break-word;">${val || dash}</div></div>`;
   const dies = productDiesOf(g.key).filter(d => d.link.status === 'current').map(d => esc(d.size)).join(', ');
   return `<div style="border:${noJob ? '2px solid #dc2626' : '1px solid var(--border)'};border-radius:10px;padding:12px 14px;background:${noJob ? '#fef2f2' : '#fff'};">
-    <div style="font-weight:800;font-size:16px;word-break:break-word;">${esc(g.name)} <span title="1 to start, +1 each artwork change" style="font-size:10.5px;font-weight:800;padding:1px 8px;border-radius:999px;vertical-align:middle;white-space:nowrap;background:${rev > 1 ? '#fdf2f8;color:#9d174d' : '#ecfeff;color:#155e75'};">Revision-${rev}</span>${noJob ? ' <span style="font-size:10.5px;font-weight:800;color:#fff;background:#dc2626;border-radius:999px;padding:1px 8px;vertical-align:middle;">NEW &middot; NO JOB YET</span>' : ''}</div>
+    <div style="font-weight:800;font-size:16px;word-break:break-word;">${esc(g.name)} <span title="How many times the artwork was revised - typed on the product" style="font-size:10.5px;font-weight:800;padding:1px 8px;border-radius:999px;vertical-align:middle;white-space:nowrap;background:${rev > 1 ? '#fdf2f8;color:#9d174d' : '#ecfeff;color:#155e75'};">Revision-${rev}</span>${noJob ? ' <span style="font-size:10.5px;font-weight:800;color:#fff;background:#dc2626;border-radius:999px;padding:1px 8px;vertical-align:middle;">NEW &middot; NO JOB YET</span>' : ''}</div>
     <div data-ptile="${i}" oninput="ptDirty(${i})" onchange="ptDirty(${i})">
       <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px 14px;margin-top:8px;">
         ${cell('Company', esc(v.company || [...g.companies].sort().join(', ')), 'grid-column:span 2;')}
@@ -38390,39 +38395,34 @@ function productDetailValues(g) {
   return { ...m, company: pick(m.company, fromJob.company), code: pick(m.code, fromJob.code), colors: pick(m.colors, fromJob.colors), ups: pick(m.ups, fromJob.ups),
     leaflet: leafSet ? m.plate_colors.__leaflet === true : fromJob.leaflet };
 }
-// The product's revision (owner, 2026-12-04): 1 to start, +1 each artwork change Design sends to CTP.
+// The product's revision (owner, 2026-12-04): typed by hand on the product tile (1 when never set).
 function productRevisionOf(key) { const pm = typeof productMasterOf === 'function' ? productMasterOf(key) : null; return Math.max(1, parseInt(pm && pm.revision, 10) || 1); }
 // The product sheet of a job's product (the Design window).
 function printProductSheetForJob(id, only) {
   const j = (jobs || []).find(x => x && x.id === id);
   if (!j) return;
   closeModal();
-  const key = productOfName(j.name).key;
-  // Still with Design (not sent to CTP yet): the forms are for the revision this job makes - one up from now.
-  const d = j.design || {};
-  const rev = j.job_type !== 'design_change' ? 0 : (d.revision || (d.status !== 'done' ? productRevisionOf(key) + 1 : 0));
-  printProductSheetByKey(key, only, rev);
+  printProductSheetByKey(productOfName(j.name).key, only);
 }
 // Print a product's sheet by its key (from the Design window, a job ...).
-function printProductSheetByKey(key, only, rev) {
+function printProductSheetByKey(key, only) {
   if (!(__productGroupsAll || []).length) __productGroupsAll = buildProductGroups();
   const i = productGroupIndex(key);
   if (i < 0) { notify('That product is not found'); return; }
-  printProductSheet(i, only, rev);
+  printProductSheet(i, only);
 }
 // Product sheet (owner, 2026-12-03): every detail of the product on one page - attached to the job card of a new
 // product, and again whenever the product changes; the designer signs it. A product with no job is ticked New.
 // Named the Artwork Change Form (owner, 2026-12-04). When the artwork changed (Revision-2 on) the Destruction Form
-// prints with it as page 2; only = 'destruction' prints that form alone. revOverride: the revision the job is making
-// (the Design window, before Send to CTP raises it).
-function printProductSheet(i, only, revOverride) {
+// prints with it as page 2; only = 'destruction' prints that form alone.
+function printProductSheet(i, only) {
   const g = __productGroupsCache[i];
   if (!g) return;
   const v = productDetailValues(g);
   const slots = productPlateSlots(g.key, g.jobs);
   const specials = productSpecialsFor(g.key);
   const nJobs = (g.jobs || []).filter(j => !j.is_shade_card).length;
-  const rev = revOverride || productRevisionOf(g.key);   // Revision-N (owner, 2026-12-04)
+  const rev = productRevisionOf(g.key);   // Revision-N, typed by hand (owner, 2026-12-04)
   const td = 'border:1px solid #000;padding:6px 8px;vertical-align:top;';
   const k = td + 'width:30%;font-weight:700;background:#f3eee4;';
   const box = on => `<span style="display:inline-block;width:13px;height:13px;border:1.5px solid #000;text-align:center;line-height:12px;font-size:11px;font-weight:800;vertical-align:-2px;margin-right:5px;">${on ? '&#10004;' : ''}</span>`;
@@ -38510,7 +38510,7 @@ function openProductDetailsModal(i) {
   const can = hasPerm('products_btn_new', 'yes');
   openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:560px;">
     <h2>Product details</h2>
-    <div style="font-size:13px;font-weight:700;margin-bottom:4px;">${esc(g.name)} <span title="1 to start, +1 each time Design sends an Artwork changed job to CTP" style="margin-left:6px;font-size:11px;font-weight:800;padding:1px 8px;border-radius:999px;background:${productRevisionOf(g.key) > 1 ? '#fdf2f8;color:#9d174d' : '#ecfeff;color:#155e75'};">Revision-${productRevisionOf(g.key)}</span></div>
+    <div style="font-size:13px;font-weight:700;margin-bottom:4px;">${esc(g.name)} <span title="How many times the artwork was revised - typed on the product" style="margin-left:6px;font-size:11px;font-weight:800;padding:1px 8px;border-radius:999px;background:${productRevisionOf(g.key) > 1 ? '#fdf2f8;color:#9d174d' : '#ecfeff;color:#155e75'};">Revision-${productRevisionOf(g.key)}</span></div>
     <div style="font-size:12px;color:var(--text2);margin-bottom:10px;">${g.master ? 'Empty boxes are filled from its newest job card. ' : 'Filled from its newest job - save to keep them. '}A new job card with this name fills these in.</div>
     ${productFormHtml(v, { withName: false, withRate: false })}
     ${productDieLineHtml(g, i)}
@@ -42877,6 +42877,9 @@ function openDesignModal(id) {
     <div style="font-size:12px;color:var(--text2);margin:4px 0 10px;">Artwork changed. Write what was changed - it prints on the job card in <b>Artwork changes</b>, before the CTP details, with your name. <b>Send to CTP</b> moves the job to CTP and the Store's Pending Stock.${d.sent_by ? ` Sent to Design by ${esc(d.sent_by)}${d.sent_at ? ' on ' + esc(fmtDMYT12(new Date(d.sent_at))) : ''}.` : ''}</div>
     <div class="form-group"><label class="form-label">Artwork changes *</label>
       <textarea id="dz-changes" rows="6" maxlength="4000" style="width:100%;box-sizing:border-box;" ${can ? '' : 'disabled'} placeholder="e.g. new barcode, MRP changed to Rs 450, logo moved, new colour Pantone 286 ...">${esc(d.changes || '')}</textarea></div>
+    <div class="form-group" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;"><label class="form-label" style="margin:0;">Product revision</label>
+      <input type="number" id="dz-rev" min="1" max="999" step="1" value="${productRevisionOf(productOfName(j.name).key)}" ${can && (isSuperAdmin() || hasPerm('products_btn_new', 'yes')) ? '' : 'disabled'} style="width:80px;">
+      <span style="font-size:11.5px;color:var(--text2);">How many times the artwork was revised - type it; it prints on the Artwork Change Form.</span></div>
     <div class="modal-actions">
       <button class="btn" onclick="closeModal()">${can ? 'Cancel' : 'Close'}</button>
       <button class="btn" onclick="printProductSheetForJob(${j.id})" title="The product's details - staple it with the job card">&#128424; Artwork change form</button>
@@ -42890,20 +42893,29 @@ function openDesignModal(id) {
 async function saveDesign(id, send) {
   const changes = String((document.getElementById('dz-changes') || {}).value || '').trim();
   if (send && !changes) { await alertDialog({ title: 'Write the artwork changes', message: 'They print on the job card before the CTP details.', kind: 'warn' }); return; }
+  // The product's revision, typed by hand (owner, 2026-12-04).
+  const job0 = jobs.find(x => x.id === id) || {};
+  const pKey = productOfName(job0.name).key;
+  const revEl = document.getElementById('dz-rev');
+  const rev = revEl && !revEl.disabled ? Number(revEl.value) : null;
+  if (rev !== null && (!Number.isInteger(rev) || rev < 1 || rev > 999)) { await alertDialog({ title: 'Revision is a number', message: 'Type how many times the artwork was revised - 1, 2, 3 ...', kind: 'warn' }); return; }
   if (send && !(await confirmDialog({ title: `Send E-${id} to CTP?`, message: 'Design is done. CTP gets the job, and the Store\'s Pending Stock too.', confirmText: 'Send to CTP' }))) return;
   showSaving(true);
   try {
+    if (rev !== null && pKey && rev !== productRevisionOf(pKey)) {
+      await api('PUT', `/api/products/${encodeURIComponent(pKey)}/revision`, { name: productOfName(job0.name).name || job0.name, revision: rev });
+      await loadProductsMaster();
+    }
     const updated = await api('POST', `/api/jobs/${id}/design`, { changes, send });
     const idx = jobs.findIndex(x => x.id === id);
     if (idx >= 0) jobs[idx] = updated;
     closeModal(); render();
     notify(send ? `E-${id} sent to CTP` : 'Artwork changes saved');
-    // Its new revision: print the product sheet to staple with the job card (owner, 2026-12-04).
-    const rev = updated && updated.design && updated.design.revision;
-    if (send && rev) {
-      try { await loadProductsMaster(); } catch (e) { /* prints with what is loaded */ }
+    // Sent: print the forms to staple with the job card (owner, 2026-12-04).
+    if (send && pKey) {
       showSaving(false);
-      if (await confirmDialog({ title: `Product now Revision-${rev}`, message: `The artwork changed, so "${updated.name || ''}" is now Revision-${rev}. Print its Artwork Change Form and Destruction Form to staple with the job card?`, confirmText: 'Print forms', cancelText: 'Later' })) printProductSheetByKey(productOfName(updated.name).key);
+      const r = productRevisionOf(pKey);
+      if (await confirmDialog({ title: `Print the forms?`, message: `"${updated.name || ''}" is Revision-${r}. Print its Artwork Change Form${r > 1 ? ' and Destruction Form' : ''} to staple with the job card?`, confirmText: 'Print forms', cancelText: 'Later' })) printProductSheetByKey(pKey);
     }
   } catch (e) { notify('Error: ' + e.message); }
   showSaving(false);

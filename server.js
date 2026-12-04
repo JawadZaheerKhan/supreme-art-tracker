@@ -2160,8 +2160,8 @@ async function initDb() {
     // A product's plate names (owner, 2026-11-24): { "C": "Cyan", "Y": "Pantone 123", "Spot 1": "Gold" } - the colour
     // each plate prints, when it is not the usual one.
     await sql`ALTER TABLE finance.products ADD COLUMN IF NOT EXISTS plate_colors JSONB`;
-    // The product's revision (owner, 2026-12-04): 1 to start, +1 each time Design sends an Artwork changed job to CTP -
-    // printed on the product sheet as Revision-N.
+    // The product's revision (owner, 2026-12-04): 1 to start, typed by hand on the product (no longer raised by Send to
+    // CTP) - printed on the Artwork Change Form as Revision-N.
     await sql`ALTER TABLE finance.products ADD COLUMN IF NOT EXISTS revision INTEGER NOT NULL DEFAULT 1`;
     // Plates in process (owner, 2026-11-24): a job's plates out on the floor; once it is Ready, CTP picks them up -
     // this row says when and who.
@@ -7067,20 +7067,8 @@ app.post('/api/jobs/:id/design', requirePermission('job_btn_design'), async (req
     if (send && !changes) return res.status(400).json({ error: 'Write the artwork changes first - they print on the job card.' });
     const now = new Date().toISOString();
     const design = { ...d, changes, edited_by: actorName(req), edited_at: now, ...(send ? { status: 'done', done_by: actorName(req), done_at: now } : {}) };
-    // The artwork changed: the product's next revision (owner, 2026-12-04 - "the print gets revision-2"). Once per job -
-    // a job sent back to Design and on again keeps its revision.
-    if (send && !(Number(d.revision) > 0)) {
-      try {
-        const key = await productKeyOf(sql, job.name);
-        if (key) {
-          const [p] = await sql`
-            INSERT INTO finance.products (key, name, revision, created_by, updated_by) VALUES (${key}, ${String(job.name || key).trim()}, 2, ${actorName(req)}, ${actorName(req)})
-            ON CONFLICT (key) DO UPDATE SET revision = COALESCE(finance.products.revision, 1) + 1, updated_at = NOW()
-            RETURNING revision`;
-          if (p) design.revision = p.revision;
-        }
-      } catch (e) { console.error('product revision:', e.message); }
-    }
+    // The product's revision is typed by hand (owner, 2026-12-04: "make the revision number manual" - Send to CTP no
+    // longer raises it; PUT /api/products/:key/revision sets it).
     const log = Array.isArray(job.log) ? [...job.log] : [];
     if (send) log.push({ stage: 'Design', status: 'done', notes: `Design done - sent to CTP${design.revision ? ` (product Revision-${design.revision})` : ''}`, by: actorName(req), time: businessStamp() });
     // Sent on: into the CTP queue (and so the Store's Pending Stock) like Process to CTP.
@@ -13048,6 +13036,27 @@ app.put('/api/products/:key', requirePermission('products_btn_new'), async (req,
     const leafBefore = !!(before && before.plate_colors && before.plate_colors.__leaflet === true);
     if (leaflet !== null && leaflet !== leafBefore) changes.push(`Inside Leaflet: ${leafBefore ? 'yes' : 'no'} -> ${leaflet ? 'yes' : 'no'}`);
     if (changes.length) await logAudit(sql, req, { action: 'product.update', entityType: 'product', entityId: key, summary: `Product details: "${row.name}" — ${changes.join('; ')}` });
+    res.json(row);
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+// The product's revision, typed by hand (owner, 2026-12-04: "make the revision number manual, we will choose how many
+// times it was revised"). A product from job cards with no row yet gets one.
+app.put('/api/products/:key/revision', requirePermission('products_btn_new'), async (req, res) => {
+  try {
+    await dbReady;
+    const sql = getDb();
+    const key = String(req.params.key || '').trim().toLowerCase();
+    if (!key) return res.status(400).json({ error: 'Which product?' });
+    const rev = Number(req.body && req.body.revision);
+    if (!Number.isInteger(rev) || rev < 1 || rev > 999) return res.status(400).json({ error: 'Revision is a whole number from 1.' });
+    const name = productText(req.body && req.body.name) || key;
+    const [before] = await sql`SELECT revision FROM finance.products WHERE key = ${key}`;
+    const [row] = await sql`
+      INSERT INTO finance.products (key, name, revision, created_by, updated_by) VALUES (${key}, ${name}, ${rev}, ${req.user.email}, ${req.user.email})
+      ON CONFLICT (key) DO UPDATE SET revision = EXCLUDED.revision, updated_by = EXCLUDED.updated_by, updated_at = NOW()
+      RETURNING key, name, revision`;
+    const was = (before && before.revision) || 1;
+    if (was !== rev) await logAudit(sql, req, { action: 'product.revision', entityType: 'product', entityId: key, summary: `Product revision: "${row.name}" — Revision-${was} -> Revision-${rev}` });
     res.json(row);
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
