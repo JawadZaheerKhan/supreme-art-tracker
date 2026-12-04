@@ -2678,6 +2678,11 @@
   #plate-store-body select.pr-in { padding: 1px 0; cursor: pointer; }
   #plate-store-body .pr-in:hover { border-color: var(--border); background: #fff; }
   #plate-store-body .pr-in:focus { outline: none; border-color: #2563eb; background: #fff; box-shadow: 0 0 0 2px rgba(37,99,235,.15); }
+  /* Product tiles: their boxes look like text until pointed at / typed in (2026-12-04). */
+  #products-grid .pt-in { width: 100%; min-width: 0; box-sizing: border-box; font: inherit; font-size: 12.5px; font-weight: 700; color: inherit; padding: 2px 4px; border: 1px solid #e5e7eb; border-radius: 5px; background: #fafafa; }
+  #products-grid .pt-in:hover { border-color: var(--border2); background: #fff; }
+  #products-grid .pt-in:focus { outline: none; border-color: #2563eb; background: #fff; box-shadow: 0 0 0 2px rgba(37,99,235,.15); }
+  #products-grid .pt-in::placeholder { font-weight: 400; color: var(--text3); }
   /* The job card's ticks (Shade Card, New product, Repeat, Artwork changed ...) each on one line; the row wraps. */
   .jc-head-opts > label { white-space: nowrap; }
   /* Which job card of its product (owner, 2026-12-03) - small, under the job number. */
@@ -37068,9 +37073,12 @@ function refilterProductsGrid() {
   filtered.sort((a, b) => b.revenue - a.revenue || b.cartons - a.cartons || a.name.localeCompare(b.name));
   __productGroupsCache = filtered;
   const grid = document.getElementById('products-grid');
-  if (grid) grid.innerHTML = filtered.length
+  // The lists the tiles' boxes offer (company names, plate sizes) - once for the whole grid.
+  if (productTileCanEdit() && !ptSizeNames) loadPtSizeNames();
+  const lists = productTileCanEdit() ? `${companyNamesDatalistHtml()}<datalist id="pt-size-dl">${(ptSizeNames || []).map(n => `<option value="${esc(n)}">`).join('')}</datalist>` : '';
+  if (grid) grid.innerHTML = lists + (filtered.length
     ? filtered.map((g, i) => productTileHtml(g, i)).join('')
-    : `<div style="grid-column:1/-1;text-align:center;color:var(--text3);font-style:italic;padding:30px;">No products match.</div>`;
+    : `<div style="grid-column:1/-1;text-align:center;color:var(--text3);font-style:italic;padding:30px;">No products match.</div>`);
   const countEl = document.getElementById('products-count');
   if (countEl) countEl.textContent = filtered.length + (filtered.length !== __productGroupsAll.length ? ' of ' + __productGroupsAll.length : '');
 }
@@ -37114,6 +37122,70 @@ function productCodesLine(g) {
   const more = codes.length > 3 ? ` <span style="color:var(--text3);">+${codes.length - 3} more</span>` : '';
   return `<div style="font-size:12px;color:var(--text);margin-top:3px;word-break:break-word;" title="${esc(codes.join(', '))}"><b>Code:</b> ${shown}${more}</div>`;
 }
+// ── Product tile: every detail edited on the tile itself (owner, 2026-12-04: "make it editable ... we don't need a
+// plate button or details ... when something changed a save button appears for confirmation") ──
+let ptSizeNames = null;
+function productTileCanEdit() { return isSuperAdmin() || hasPerm('products_btn_new', 'yes'); }
+async function loadPtSizeNames() {
+  ptSizeNames = [];
+  try { const list = await api('GET', '/api/plates/sizes'); ptSizeNames = [...new Set((Array.isArray(list) ? list : []).map(s => s.name).filter(Boolean))]; } catch (e) { /* typed by hand */ }
+  const dl = document.getElementById('pt-size-dl');
+  if (dl) dl.innerHTML = ptSizeNames.map(n => `<option value="${esc(n)}">`).join('');
+}
+function ptIn(field, val, ph, extra) { return `<input type="text" class="pt-in" data-f="${field}" value="${esc(val || '')}" placeholder="${esc(ph || '')}" ${extra || ''}>`; }
+// The plates: each one's letter (C, M, Y, K, Spot 1 ..., Leaflet) and the colour it prints.
+function ptSlotsHtml(slots) {
+  if (!slots.length) return '<span style="color:var(--text3);font-size:12px;">Type its No. of Colors - its plates show here.</span>';
+  const bg = { C: '#00aeef', M: '#ec008c', Y: '#ffe600', K: '#231f20' };
+  return slots.map(x => `<div class="pt-slot" style="display:inline-flex;align-items:center;gap:3px;border:1px solid var(--border);border-radius:8px;padding:2px 4px;background:#fff;">
+      ${/^Leaflet/.test(x.slot)
+        ? `<span class="pt-slot-l" data-slot="${esc(x.slot)}" style="font-weight:900;font-size:11px;padding:2px 6px;border-radius:5px;background:#e5e7eb;">${esc(x.slot)}</span>`
+        : `<select class="pt-slot-l" title="Which plate this is" style="font-weight:900;font-size:11px;padding:1px 2px;border:none;border-radius:5px;cursor:pointer;background:${bg[x.slot] || '#e5e7eb'};color:${x.slot === 'Y' || !bg[x.slot] ? '#111' : '#fff'};">${PLATE_SLOT_CHOICES.map(o => `<option value="${esc(o)}" ${o === x.slot ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`}
+      <input type="text" class="pt-in pt-slot-n" value="${esc(x.name || '')}" placeholder="colour" style="width:96px;">
+    </div>`).join('');
+}
+function ptTile(i) { return document.querySelector(`[data-ptile="${i}"]`); }
+function ptSlotsNow(el) {
+  return [...el.querySelectorAll('.pt-slot')].map(c => { const s = c.querySelector('.pt-slot-l'); return { slot: s ? (s.tagName === 'SELECT' ? s.value : s.dataset.slot) : '', name: String((c.querySelector('.pt-slot-n') || {}).value || '').trim() }; }).filter(x => x.slot);
+}
+// No. of Colors / Inside Leaflet typed: the plates again, the colours typed so far kept.
+function ptRedrawSlots(i) {
+  const el = ptTile(i); if (!el) return;
+  const count = String((el.querySelector('[data-f="colors"]') || {}).value || '').trim();
+  const leaflet = !!(el.querySelector('[data-f="leaflet"]') || {}).checked;
+  const now = ptSlotsNow(el), typed = {};
+  now.forEach(x => { typed[x.slot] = x.name; });
+  typed.__slots = now.map(x => x.slot).filter(s => !/^Leaflet/.test(s));
+  const box = el.querySelector('[data-pt-slots]');
+  if (box) box.innerHTML = ptSlotsHtml(plateSlotsOf(count, leaflet, typed));
+  ptDirty(i);
+}
+function ptDirty(i) { const el = ptTile(i); const bar = el && el.querySelector('[data-pt-save]'); if (bar) bar.style.display = 'flex'; }
+function ptCancel() { refilterProductsGrid(); }
+async function saveProductTile(i) {
+  const g = __productGroupsCache[i], el = ptTile(i);
+  if (!g || !el) return;
+  const f = k => String((el.querySelector(`[data-f="${k}"]`) || {}).value || '').trim();
+  const leaflet = !!(el.querySelector('[data-f="leaflet"]') || {}).checked;
+  const slots = ptSlotsNow(el);
+  const seen = new Set();
+  for (const x of slots) { if (seen.has(x.slot)) { await alertDialog({ title: `Two plates are ${x.slot}`, message: 'Pick another letter for one of them.', kind: 'warn' }); return; } seen.add(x.slot); }
+  const plate = {};
+  slots.forEach(x => { plate[x.slot] = x.name; });
+  plate.__slots = slots.map(x => x.slot).filter(s => !/^Leaflet/.test(s));
+  plate.__leaflet = leaflet;
+  if (f('size')) plate.__size = f('size');
+  showSaving(true);
+  try {
+    await api('PUT', `/api/products/${encodeURIComponent(g.key)}`, { name: g.name, company: f('company'), code: f('code'), colors: f('colors'), ups: f('ups'), leaflet });
+    await api('PUT', `/api/products/${encodeURIComponent(g.key)}/plate-colors`, { name: g.name, colors: plate, count: f('colors') });
+    await loadProductsMaster();
+    _productPlatesCache.delete(g.key);
+    notify(`"${g.name}" saved - a new job card of it starts with these`);
+    refilterProductsGrid();
+  } catch (e) { notify('Error: ' + e.message); }
+  showSaving(false);
+}
 function productTileHtml(g, i) {
   const rateRow = productRates.find(r => prodKey(r.product) === g.key);
   const savedRate = rateRow ? Number(rateRow.rate) : null;
@@ -37156,7 +37228,27 @@ function productTileHtml(g, i) {
         ${canEditRate ? `<button type="button" onclick="event.stopPropagation(); openAddToProductModal(${i})" title="Add another product's jobs (past and future) into this one" style="width:20px;height:20px;line-height:1;padding:0;border:1px solid var(--border);border-radius:5px;background:#fff;color:var(--text2);font-weight:700;cursor:pointer;">&plus;</button>` : ''}
       </span>` : ''}
     </div>
-    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px 14px;margin-top:8px;">
+    ${productTileCanEdit() ? `<div data-ptile="${i}" onclick="event.stopPropagation()" oninput="ptDirty(${i})" onchange="ptDirty(${i})" style="cursor:default;">
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px 14px;margin-top:8px;">
+        ${cell('Item Code', ptIn('code', v.code, 'item code'), 'grid-column:span 2;')}
+        ${cell('Company', ptIn('company', v.company || companies, 'company', 'list="company-names-dl" autocomplete="off"'), 'grid-column:span 2;')}
+        ${cell('No. of Colors', ptIn('colors', v.colors, 'e.g. 4 or 4+1', `oninput="ptRedrawSlots(${i})"`))}
+        ${cell('Plate size', ptIn('size', productPlateSizeOf(g.key), 'pick or type', 'list="pt-size-dl" autocomplete="off"'))}
+        ${cell('Inside Leaflet', `<label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" data-f="leaflet" ${v.leaflet ? 'checked' : ''} onchange="ptRedrawSlots(${i})" style="width:16px;height:16px;"> Yes</label>`)}
+        ${cell('UPS', ptIn('ups', v.ups, 'ups'))}
+        ${cell('Die', dieVal)}
+        ${cell('Jobs', String(g.jobs.length))}
+        ${cell('Cartons', g.cartons.toLocaleString())}
+        ${canSeeRevenue ? cell('Revenue', g.revenue > 0 ? fmtRate(g.revenue) : '') + cell('Avg Rate', avgRate ? fmtRate(avgRate) : '') : ''}
+      </div>
+      <div style="margin-top:8px;"><div style="color:var(--text3);font-size:10px;text-transform:uppercase;letter-spacing:.03em;">Plates <span style="text-transform:none;">- under each plate, the colour it prints</span></div>
+        <div data-pt-slots style="display:flex;flex-wrap:wrap;gap:6px;margin-top:3px;">${ptSlotsHtml(slots)}</div></div>
+      <div data-pt-save style="display:none;align-items:center;gap:8px;margin-top:10px;padding:8px 10px;background:#fef3c7;border:1px solid #fcd34d;border-radius:8px;">
+        <span style="font-size:12.5px;font-weight:700;color:#92400e;flex:1;">Changed - save it?</span>
+        <button type="button" class="btn btn-sm" onclick="ptCancel()">Cancel</button>
+        <button type="button" class="btn btn-sm btn-primary" onclick="saveProductTile(${i})">Save</button>
+      </div>
+    </div>` : `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px 14px;margin-top:8px;">
       ${cell('Item Code', productCodesLine(g) ? productCodesLine(g).replace(/^<div[^>]*>|<\/div>$/g, '').replace('<b>Code:</b> ', '') : esc(v.code || ''), 'grid-column:span 2;')}
       ${cell('Company', esc(v.company || companies || ''), 'grid-column:span 2;')}
       ${cell('No. of Colors', esc(v.colors || ''))}
@@ -37168,11 +37260,10 @@ function productTileHtml(g, i) {
       ${cell('Jobs', String(g.jobs.length))}
       ${cell('Cartons', g.cartons.toLocaleString())}
       ${canSeeRevenue ? cell('Revenue', g.revenue > 0 ? fmtRate(g.revenue) : '') + cell('Avg Rate', avgRate ? fmtRate(avgRate) : '') : ''}
-    </div>
+    </div>`}
     <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:10px;">
-      ${btn(`openProductPlates(${i})`, '&#129513; Plates', "This product's plates - which colours, made when, and every change", 'border-color:#c7d2fe;background:#eef2ff;color:#1e3a8a;')}
-      ${canDetails ? btn(`openProductDetailsModal(${i})`, '&#9998; Details', 'Company, item code, No. of Colors, UPS, Inside Leaflet - a new job card with this name fills them in') : ''}
       ${btn(`printProductSheet(${i})`, '&#128424; Product sheet', 'Every detail on one page (Revision-' + rev + ') - staple it with the job card')}
+      ${btn(`openProductPlates(${i})`, 'Plate history', "Plates made / used at CTP, and plates made before the app (+ Old plates)", 'border:none;background:none;text-decoration:underline;padding:2px 4px;')}
       ${noJob && canDetails ? btn(`deleteProductNoJobs(${i})`, 'Delete', 'Delete this product - it has no jobs', 'border-color:#fca5a5;color:#b91c1c;') : ''}
     </div>
     ${productSpecialsTileRow(g, i)}
