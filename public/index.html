@@ -2676,6 +2676,7 @@
   /* CTP Register: the columns typed in the table (2026-12-03) - look like text until pointed at / typed in. */
   #plate-store-body .pr-in { width: 100%; min-width: 0; box-sizing: border-box; font: inherit; font-size: 12px; color: inherit; padding: 2px 4px; border: 1px solid transparent; border-radius: 5px; background: transparent; }
   #plate-store-body select.pr-in { padding: 1px 0; cursor: pointer; }
+  #plate-store-body textarea.pr-ta { display: block; resize: none; overflow: hidden; white-space: pre-wrap; word-break: break-word; line-height: 1.3; min-height: 0; height: auto; }
   #plate-store-body .pr-in:hover { border-color: var(--border); background: #fff; }
   #plate-store-body .pr-in:focus { outline: none; border-color: #2563eb; background: #fff; box-shadow: 0 0 0 2px rgba(37,99,235,.15); }
   /* Product tiles: their boxes look like text until pointed at / typed in (2026-12-04). */
@@ -38183,7 +38184,9 @@ function renderPlateRegister() {
   // The Edit button is the Super Admin's: everything, the plate and the quantity too. The Store entry follows both.
   const canIn = plateCanEditTx();
   const editable = t => canIn && !t.from_store && t.reason !== 'plate-made';
-  const inp = (t, field, val, x) => `<input type="text" class="pr-in" value="${esc(val || '')}" placeholder="${field === 'job_no' ? 'job no.' : '—'}" title="Type to change - saved when you leave the box (the Store too)" onchange="plateTxInline(${t.id}, '${field}', this.value)" style="${x || ''}">`;
+  // The whole text shows, wrapped over more lines (owner, 2026-12-04: "he has to swipe left in a column ... text should
+  // be whole written in rows") - a box that grows with its text; Enter or leaving it saves.
+  const inp = (t, field, val, x) => `<textarea class="pr-in pr-ta" rows="1" placeholder="${field === 'job_no' ? 'job no.' : '—'}" title="Type to change - saved when you leave the box (the Store too)" oninput="prFit(this)" onkeydown="if (event.key === 'Enter') { event.preventDefault(); this.blur(); }" onchange="plateTxInline(${t.id}, '${field}', this.value.replace(/\\s*\\n\\s*/g, ' ').trim())" style="${x || ''}">${esc(val || '')}</textarea>`;
   const del = plateCanDelete() || isSuperAdmin();
   const delTd = t => del ? td(`<div style="display:flex;flex-direction:column;gap:4px;align-items:stretch;">${isSuperAdmin() && !t.from_store && t.reason !== 'plate-made' ? `<button class="btn btn-sm" onclick="openPlateTxEdit(${t.id})" title="Super Admin: change everything - the plate, the quantity, the date and the rest">&#9998; Edit</button>` : ''}${plateCanDelete() ? plateTxDelBtn(t, 'register') : ''}</div>`) : '';
   const qtyTh = '<th style="text-align:right;padding:6px 5px;vertical-align:bottom;">Qty</th>';
@@ -38216,7 +38219,10 @@ function renderPlateRegister() {
       <thead><tr style="background:var(--bg2);">${head}</tr></thead>
       <tbody>${body || `<tr><td colspan="11" style="padding:14px;text-align:center;color:var(--text3);">No ${isIn ? 'stock in' : 'usage'} in this period.</td></tr>`}</tbody>
     </table></div>`);
+  el.querySelectorAll('textarea.pr-ta').forEach(prFit);
 }
+// A register box as tall as its text (its lines wrapped).
+function prFit(ta) { ta.style.height = 'auto'; if (ta.scrollHeight) ta.style.height = (ta.scrollHeight + 2) + 'px'; }   // hidden: one line
 // A product's plates (its tile): the plates in use per size, and its register.
 async function openProductPlates(i) {
   const g = __productGroupsCache[i]; if (!g) return;
