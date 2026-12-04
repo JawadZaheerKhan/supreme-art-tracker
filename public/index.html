@@ -37162,6 +37162,12 @@ function ptRedrawSlots(i) {
   ptDirty(i);
 }
 function ptDirty(i) { const el = ptTile(i); const bar = el && el.querySelector('[data-pt-save]'); if (bar) bar.style.display = 'flex'; }
+// Revision - / + on the tile (owner, 2026-12-04: "how do i change it, there is no option").
+function ptRevStep(i, d) {
+  const el = ptTile(i); const inp = el && el.querySelector('[data-f="revision"]'); if (!inp) return;
+  inp.value = String(Math.max(1, (parseInt(inp.value, 10) || 1) + d));
+  ptDirty(i);
+}
 function ptCancel() { if (typeof mode !== 'undefined' && mode === 'station') stationRender(); else refilterProductsGrid(); }
 // A tile with a change not saved yet - a refresh would lose it.
 function ptAnyDirty() { return [...document.querySelectorAll('[data-pt-save]')].some(b => b.style.display === 'flex'); }
@@ -37245,7 +37251,10 @@ function productTileHtml(g, i) {
       <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px 14px;margin-top:8px;">
         ${cell('Item Code', ptIn('code', v.code, 'item code'), 'grid-column:span 2;')}
         ${cell('Company', ptIn('company', v.company || companies, 'company', 'list="company-names-dl" autocomplete="off"'), 'grid-column:span 2;')}
-        ${cell('Revision', ptIn('revision', String(rev), '1', 'inputmode="numeric" title="How many times the artwork was revised - typed by hand"'))}
+        ${cell('Revision', `<div style="display:flex;align-items:center;gap:4px;">
+          <button type="button" onclick="ptRevStep(${i}, -1)" title="One less" style="width:26px;height:26px;border:1px solid var(--border);border-radius:6px;background:#fff;font-weight:800;cursor:pointer;">&minus;</button>
+          ${ptIn('revision', String(rev), '1', 'inputmode="numeric" title="How many times the artwork was revised - type it or use - / +" style="width:46px;text-align:center;"')}
+          <button type="button" onclick="ptRevStep(${i}, 1)" title="One more" style="width:26px;height:26px;border:1px solid var(--border);border-radius:6px;background:#fff;font-weight:800;cursor:pointer;">+</button></div>`)}
         ${cell('No. of Colors', ptIn('colors', v.colors, 'e.g. 4 or 4+1', `oninput="ptRedrawSlots(${i})"`))}
         ${cell('Plate size', ptIn('size', productPlateSizeOf(g.key), 'pick or type', 'list="pt-size-dl" autocomplete="off"'))}
         ${cell('Inside Leaflet', `<label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" data-f="leaflet" ${v.leaflet ? 'checked' : ''} onchange="ptRedrawSlots(${i})" style="width:16px;height:16px;"> Yes</label>`)}
