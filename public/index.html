@@ -2679,10 +2679,11 @@
   #plate-store-body .pr-in:hover { border-color: var(--border); background: #fff; }
   #plate-store-body .pr-in:focus { outline: none; border-color: #2563eb; background: #fff; box-shadow: 0 0 0 2px rgba(37,99,235,.15); }
   /* Product tiles: their boxes look like text until pointed at / typed in (2026-12-04). */
-  #products-grid .pt-in { width: 100%; min-width: 0; box-sizing: border-box; font: inherit; font-size: 12.5px; font-weight: 700; color: inherit; padding: 2px 4px; border: 1px solid #e5e7eb; border-radius: 5px; background: #fafafa; }
-  #products-grid .pt-in:hover { border-color: var(--border2); background: #fff; }
-  #products-grid .pt-in:focus { outline: none; border-color: #2563eb; background: #fff; box-shadow: 0 0 0 2px rgba(37,99,235,.15); }
-  #products-grid .pt-in::placeholder { font-weight: 400; color: var(--text3); }
+  #products-grid .pt-in, .st-ctp-prods .pt-in { width: 100%; min-width: 0; box-sizing: border-box; font: inherit; font-size: 12.5px; font-weight: 700; color: inherit; padding: 2px 4px; border: 1px solid #e5e7eb; border-radius: 5px; background: #fafafa; }
+  #products-grid .pt-in:hover, .st-ctp-prods .pt-in:hover { border-color: var(--border2); background: #fff; }
+  #products-grid .pt-in:focus, .st-ctp-prods .pt-in:focus { outline: none; border-color: #2563eb; background: #fff; box-shadow: 0 0 0 2px rgba(37,99,235,.15); }
+  #products-grid .pt-in::placeholder, .st-ctp-prods .pt-in::placeholder { font-weight: 400; color: var(--text3); }
+  .st-ctp-prods .pt-in { font-size: 14px; padding: 5px 6px; }   /* CTP Station tablet: a bigger box to tap */
   /* The job card's ticks (Shade Card, New product, Repeat, Artwork changed ...) each on one line; the row wraps. */
   .jc-head-opts > label { white-space: nowrap; }
   /* Which job card of its product (owner, 2026-12-03) - small, under the job number. */
@@ -37161,20 +37162,28 @@ function ptRedrawSlots(i) {
   ptDirty(i);
 }
 function ptDirty(i) { const el = ptTile(i); const bar = el && el.querySelector('[data-pt-save]'); if (bar) bar.style.display = 'flex'; }
-function ptCancel() { refilterProductsGrid(); }
+function ptCancel() { if (typeof mode !== 'undefined' && mode === 'station') stationRender(); else refilterProductsGrid(); }
+// A tile with a change not saved yet - a refresh would lose it.
+function ptAnyDirty() { return [...document.querySelectorAll('[data-pt-save]')].some(b => b.style.display === 'flex'); }
+// The plates on a tile as the product keeps them (letters, colours, leaflet, size); null when two plates share a letter.
+async function ptPlateOf(el) {
+  const f = k => String((el.querySelector(`[data-f="${k}"]`) || {}).value || '').trim();
+  const slots = ptSlotsNow(el);
+  const seen = new Set();
+  for (const x of slots) { if (seen.has(x.slot)) { await alertDialog({ title: `Two plates are ${x.slot}`, message: 'Pick another letter for one of them.', kind: 'warn' }); return null; } seen.add(x.slot); }
+  const plate = {};
+  slots.forEach(x => { plate[x.slot] = x.name; });
+  plate.__slots = slots.map(x => x.slot).filter(s => !/^Leaflet/.test(s));
+  plate.__leaflet = !!(el.querySelector('[data-f="leaflet"]') || {}).checked;
+  if (f('size')) plate.__size = f('size');
+  return plate;
+}
 async function saveProductTile(i) {
   const g = __productGroupsCache[i], el = ptTile(i);
   if (!g || !el) return;
   const f = k => String((el.querySelector(`[data-f="${k}"]`) || {}).value || '').trim();
   const leaflet = !!(el.querySelector('[data-f="leaflet"]') || {}).checked;
-  const slots = ptSlotsNow(el);
-  const seen = new Set();
-  for (const x of slots) { if (seen.has(x.slot)) { await alertDialog({ title: `Two plates are ${x.slot}`, message: 'Pick another letter for one of them.', kind: 'warn' }); return; } seen.add(x.slot); }
-  const plate = {};
-  slots.forEach(x => { plate[x.slot] = x.name; });
-  plate.__slots = slots.map(x => x.slot).filter(s => !/^Leaflet/.test(s));
-  plate.__leaflet = leaflet;
-  if (f('size')) plate.__size = f('size');
+  const plate = await ptPlateOf(el); if (!plate) return;
   showSaving(true);
   try {
     await api('PUT', `/api/products/${encodeURIComponent(g.key)}`, { name: g.name, company: f('company'), code: f('code'), colors: f('colors'), ups: f('ups'), leaflet });
@@ -37602,15 +37611,66 @@ function stationCtpProductsHtml() {
   let groups = buildProductGroups();
   if (q) groups = groups.filter(g => searchMatch([g.name, ...g.companies, ...(g.jobs || []).map(j => j.jobcode || '')].join(' '), q));
   groups.sort((a, b) => a.name.localeCompare(b.name));
-  const shown = groups.slice(0, 150);
+  const shown = groups.slice(0, 80);
   __productGroupsCache = shown;
-  const chips = g => productPlateSlots(g.key, g.jobs).map(x => `<span style="display:inline-block;padding:1px 7px;margin:1px;border-radius:999px;background:#e0e7ff;color:#1e3a8a;font-size:11px;font-weight:800;">${esc(plateSlotText(x))}</span>`).join('');
+  // Dies and the Store's plate sizes come once; the tiles redraw with them unless a change is waiting to be saved.
+  if (!diesData) loadDies().then(() => { if (mode === 'station' && stationView === 'ctp-products' && !ptAnyDirty()) stationRender(); });
+  if (ptSizeNames === null) loadPtSizeNames();
   return stationPlatesHead('', null)
     + stationSearchBarHtml('station-ctpprod-search', stationCtpProductsQ, '\u{1F50D} Product name, company or item code…', "stationCtpProductsQ = this.value; stationRender(); refocusIfLost('station-ctpprod-search')", "stationCtpProductsQ = ''; stationRender()")
-    + `<div style="padding:0 16px 24px;">${shown.map((g, i) => `<button class="station-job" onclick="openProductPlates(${i})" style="text-align:left;">
-        <div class="sj-main"><div class="sj-name">${esc(g.name)}</div><div class="sj-sub">${esc([...g.companies].join(', '))} · ${g.jobs.length} job${g.jobs.length === 1 ? '' : 's'}</div><div style="margin-top:3px;">${chips(g)}</div></div>
-        <div class="sj-go">›</div></button>`).join('') || '<div class="empty">No product matches.</div>'}
+    + `<datalist id="pt-size-dl">${(ptSizeNames || []).map(n => `<option value="${esc(n)}">`).join('')}</datalist>
+      <div class="st-ctp-prods" style="padding:0 16px 24px;display:grid;grid-template-columns:minmax(0, 1fr);gap:10px;">${shown.map(stationCtpProductTileHtml).join('') || '<div class="empty">No product matches.</div>'}
       ${groups.length > shown.length ? `<div style="font-size:12px;color:var(--text2);text-align:center;">${groups.length - shown.length} more - type to narrow</div>` : ''}</div>`;
+}
+// A product at the CTP Station (owner, 2026-12-04: "same like the products tab, with the info he needs and can edit"):
+// the wide tile - name, revision, company, item code, UPS, die, jobs as text; what CTP sets - No. of Colors, plate size,
+// Inside Leaflet and each plate's letter and colour - edited on it, "Changed - save it?" before it is saved.
+function stationCtpProductTileHtml(g, i) {
+  const v = productDetailValues(g), rev = productRevisionOf(g.key), slots = productPlateSlots(g.key, g.jobs);
+  const noJob = !g.jobs.length;
+  const dash = '<span style="color:var(--text3);font-weight:400;">&mdash;</span>';
+  const cell = (label, val, x) => `<div style="min-width:0;${x || ''}"><div style="color:var(--text3);font-size:10.5px;text-transform:uppercase;letter-spacing:.03em;">${label}</div><div style="font-weight:700;font-size:13.5px;word-break:break-word;">${val || dash}</div></div>`;
+  const dies = productDiesOf(g.key).filter(d => d.link.status === 'current').map(d => esc(d.size)).join(', ');
+  return `<div style="border:${noJob ? '2px solid #dc2626' : '1px solid var(--border)'};border-radius:10px;padding:12px 14px;background:${noJob ? '#fef2f2' : '#fff'};">
+    <div style="font-weight:800;font-size:16px;word-break:break-word;">${esc(g.name)} <span title="1 to start, +1 each artwork change" style="font-size:10.5px;font-weight:800;padding:1px 8px;border-radius:999px;vertical-align:middle;white-space:nowrap;background:${rev > 1 ? '#fdf2f8;color:#9d174d' : '#ecfeff;color:#155e75'};">Revision-${rev}</span>${noJob ? ' <span style="font-size:10.5px;font-weight:800;color:#fff;background:#dc2626;border-radius:999px;padding:1px 8px;vertical-align:middle;">NEW &middot; NO JOB YET</span>' : ''}</div>
+    <div data-ptile="${i}" oninput="ptDirty(${i})" onchange="ptDirty(${i})">
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px 14px;margin-top:8px;">
+        ${cell('Company', esc(v.company || [...g.companies].sort().join(', ')), 'grid-column:span 2;')}
+        ${cell('Item Code', esc(v.code || ''))}
+        ${cell('No. of Colors', ptIn('colors', v.colors, 'e.g. 4 or 4+1', `inputmode="text" oninput="ptRedrawSlots(${i})"`))}
+        ${cell('Plate size', ptIn('size', productPlateSizeOf(g.key), 'pick or type', 'list="pt-size-dl" autocomplete="off"'))}
+        ${cell('Inside Leaflet', `<label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" data-f="leaflet" ${v.leaflet ? 'checked' : ''} onchange="ptRedrawSlots(${i})" style="width:20px;height:20px;"> Yes</label>`)}
+        ${cell('UPS', esc(v.ups || ''))}
+        ${cell('Die', dies)}
+        ${cell('Jobs', String(g.jobs.length))}
+      </div>
+      <div style="margin-top:8px;"><div style="color:var(--text3);font-size:10.5px;text-transform:uppercase;letter-spacing:.03em;">Plates <span style="text-transform:none;">- under each plate, the colour it prints</span></div>
+        <div data-pt-slots style="display:flex;flex-wrap:wrap;gap:6px;margin-top:3px;">${ptSlotsHtml(slots)}</div></div>
+      <div data-pt-save style="display:none;align-items:center;gap:8px;margin-top:10px;padding:8px 10px;background:#fef3c7;border:1px solid #fcd34d;border-radius:8px;">
+        <span style="font-size:13px;font-weight:700;color:#92400e;flex:1;">Changed - save it?</span>
+        <button type="button" class="btn" onclick="ptCancel()">Cancel</button>
+        <button type="button" class="btn btn-primary" onclick="stationSaveCtpProduct(${i})">Save</button>
+      </div>
+    </div>
+    <div style="margin-top:8px;"><button type="button" onclick="openProductPlates(${i})" title="Plates made / used at CTP" style="border:none;background:none;text-decoration:underline;padding:2px 0;font-size:12.5px;cursor:pointer;color:var(--text2);">Plate history</button></div>
+  </div>`;
+}
+// Saved through the PIN-checked Station route - the plates, No. of Colors, Inside Leaflet and plate size together.
+async function stationSaveCtpProduct(i) {
+  const g = __productGroupsCache[i], el = ptTile(i);
+  if (!g || !el) return;
+  if (!stationOperator) { notify('You were signed out at the Station - enter your PIN again and redo it.'); return; }
+  const plate = await ptPlateOf(el); if (!plate) return;
+  const count = String((el.querySelector('[data-f="colors"]') || {}).value || '').trim();
+  showSaving(true);
+  try {
+    await api('POST', `/api/station/products/${encodeURIComponent(g.key)}/plate-colors`, { name: g.name, colors: plate, count, pin: stationOperator.pin, person_name: (stationPerson && stationPerson.name) || '' });
+    await loadProductsMaster();
+    _productPlatesCache.delete(g.key);
+    notify(`"${g.name}" saved - a new job of it starts with these plates`);
+    stationRender();
+  } catch (e) { notify('Error: ' + e.message); }
+  showSaving(false);
 }
 // At the CTP Station the Plate Store's calls go through the PIN-checked station routes (owner, 2026-11-24).
 function plateAtStation() { return typeof mode !== 'undefined' && mode === 'station' && stationView === 'plate-store' && !!stationOperator; }
