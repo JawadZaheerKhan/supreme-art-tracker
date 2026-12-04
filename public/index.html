@@ -37271,7 +37271,8 @@ function productTileHtml(g, i) {
       ${canSeeRevenue ? cell('Revenue', g.revenue > 0 ? fmtRate(g.revenue) : '') + cell('Avg Rate', avgRate ? fmtRate(avgRate) : '') : ''}
     </div>`}
     <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:10px;">
-      ${btn(`printProductSheet(${i})`, '&#128424; Product sheet', 'Every detail on one page (Revision-' + rev + ') - staple it with the job card')}
+      ${btn(`printProductSheet(${i})`, '&#128424; Artwork change form', 'Every detail on one page (Revision-' + rev + ') - staple it with the job card' + (rev > 1 ? '; the Destruction Form prints with it as page 2' : ''))}
+      ${rev > 1 ? btn(`printProductSheet(${i}, 'destruction')`, '&#128424; Destruction form', 'Old artwork, plates and shade card of Revision-' + (rev - 1) + ' destroyed - signed by Design, CTP and the Production Manager') : ''}
       ${btn(`openProductPlates(${i})`, 'Plate history', "Plates made / used at CTP, and plates made before the app (+ Old plates)", 'border:none;background:none;text-decoration:underline;padding:2px 4px;')}
       ${noJob && canDetails ? btn(`deleteProductNoJobs(${i})`, 'Delete', 'Delete this product - it has no jobs', 'border-color:#fca5a5;color:#b91c1c;') : ''}
     </div>
@@ -38392,37 +38393,45 @@ function productDetailValues(g) {
 // The product's revision (owner, 2026-12-04): 1 to start, +1 each artwork change Design sends to CTP.
 function productRevisionOf(key) { const pm = typeof productMasterOf === 'function' ? productMasterOf(key) : null; return Math.max(1, parseInt(pm && pm.revision, 10) || 1); }
 // The product sheet of a job's product (the Design window).
-function printProductSheetForJob(id) {
+function printProductSheetForJob(id, only) {
   const j = (jobs || []).find(x => x && x.id === id);
   if (!j) return;
   closeModal();
-  printProductSheetByKey(productOfName(j.name).key);
+  const key = productOfName(j.name).key;
+  // Still with Design (not sent to CTP yet): the forms are for the revision this job makes - one up from now.
+  const d = j.design || {};
+  const rev = j.job_type !== 'design_change' ? 0 : (d.revision || (d.status !== 'done' ? productRevisionOf(key) + 1 : 0));
+  printProductSheetByKey(key, only, rev);
 }
 // Print a product's sheet by its key (from the Design window, a job ...).
-function printProductSheetByKey(key) {
+function printProductSheetByKey(key, only, rev) {
   if (!(__productGroupsAll || []).length) __productGroupsAll = buildProductGroups();
   const i = productGroupIndex(key);
   if (i < 0) { notify('That product is not found'); return; }
-  printProductSheet(i);
+  printProductSheet(i, only, rev);
 }
 // Product sheet (owner, 2026-12-03): every detail of the product on one page - attached to the job card of a new
 // product, and again whenever the product changes; the designer signs it. A product with no job is ticked New.
-function printProductSheet(i) {
+// Named the Artwork Change Form (owner, 2026-12-04). When the artwork changed (Revision-2 on) the Destruction Form
+// prints with it as page 2; only = 'destruction' prints that form alone. revOverride: the revision the job is making
+// (the Design window, before Send to CTP raises it).
+function printProductSheet(i, only, revOverride) {
   const g = __productGroupsCache[i];
   if (!g) return;
   const v = productDetailValues(g);
   const slots = productPlateSlots(g.key, g.jobs);
   const specials = productSpecialsFor(g.key);
   const nJobs = (g.jobs || []).filter(j => !j.is_shade_card).length;
-  const rev = productRevisionOf(g.key);   // Revision-N (owner, 2026-12-04)
+  const rev = revOverride || productRevisionOf(g.key);   // Revision-N (owner, 2026-12-04)
   const td = 'border:1px solid #000;padding:6px 8px;vertical-align:top;';
   const k = td + 'width:30%;font-weight:700;background:#f3eee4;';
   const box = on => `<span style="display:inline-block;width:13px;height:13px;border:1.5px solid #000;text-align:center;line-height:12px;font-size:11px;font-weight:800;vertical-align:-2px;margin-right:5px;">${on ? '&#10004;' : ''}</span>`;
   const row = (label, val) => `<tr><td style="${k}">${label}</td><td style="${td}">${val || '&mdash;'}</td></tr>`;
-  const html = `<div style="${REPORT_PRINT_WRAP}">
-    <div style="margin-bottom:8px;">${reportPrintHeading({ title: 'PRODUCT DETAILS', scope: g.name, tag: `REVISION-${rev}`, tagColor: rev > 1 ? '#9d174d' : '#155e75', dateText: `Printed: ${fmtDMYT12(new Date())}` })}</div>
+  const withDestruction = only === 'destruction' || rev > 1;
+  const sheetHtml = only === 'destruction' ? '' : `<div>
+    <div style="margin-bottom:8px;">${reportPrintHeading({ title: 'ARTWORK CHANGE FORM', scope: g.name, tag: `REVISION-${rev}`, tagColor: rev > 1 ? '#9d174d' : '#155e75', dateText: `Printed: ${fmtDMYT12(new Date())}` })}</div>
     <div style="font-size:11pt;margin:6px 0 10px;display:flex;gap:28px;align-items:center;">
-      <span>${box(!nJobs)}New product</span><span>${box(rev > 1)}Design / artwork changed</span>
+      <span>${box(!nJobs)}New product</span><span>${box(rev > 1)}Artwork changed</span>
       <span style="margin-left:auto;font-weight:800;font-size:12pt;">Revision-${rev}</span>
     </div>
     <table style="width:100%;font-size:10.5pt;border-collapse:collapse;">
@@ -38446,6 +38455,46 @@ function printProductSheet(i) {
       <div style="flex:1;border-top:1px solid #000;padding-top:4px;">Production Manager - received</div>
     </div>
   </div>`;
+  // Destruction Form (owner, 2026-12-04): the old revision's artwork, plates and shade card destroyed so they are never
+  // used again - each Yes / No signed by its department (artwork: Design; plates and shade card: CTP), and the
+  // Production Manager signs at the end to confirm it was all done.
+  const oldRev = Math.max(1, rev - 1);
+  const chg = [...(g.jobs || [])].filter(j => j && j.job_type === 'design_change').sort((a, b) => b.id - a.id)[0];
+  const yn = `<span style="white-space:nowrap;">${box(false)}Yes &nbsp; ${box(false)}No</span>`;
+  const dRow = (n, what, sub, dept) => `<tr>
+      <td style="${td}text-align:center;font-weight:700;height:44px;">${n}</td>
+      <td style="${td}"><b>${what}</b>${sub ? `<div style="font-size:9pt;color:#444;margin-top:2px;">${sub}</div>` : ''}</td>
+      <td style="${td}">${yn}</td>
+      <td style="${td}font-weight:700;">${dept}</td>
+      <td style="${td}width:16%;"></td><td style="${td}width:15%;"></td><td style="${td}width:11%;"></td></tr>`;
+  const th = l => `<th style="${td}background:#f3eee4;text-align:left;font-size:9.5pt;">${l}</th>`;
+  const plateText = slots.length ? `${slots.length} plates: ${slots.map(x => esc(x.slot)).join(', ')}${productPlateSizeOf(g.key) ? ' &middot; ' + esc(productPlateSizeOf(g.key)) : ''}` : '';
+  const destHtml = !withDestruction ? '' : `<div style="${sheetHtml ? 'break-before:page;page-break-before:always;' : ''}">
+    <div style="margin-bottom:8px;">${reportPrintHeading({ title: 'DESTRUCTION FORM', scope: g.name, tag: `REVISION-${oldRev} → ${rev}`, tagColor: '#b91c1c', dateText: `Printed: ${fmtDMYT12(new Date())}` })}</div>
+    <div style="font-size:10.5pt;margin:6px 0 10px;">The artwork of this product changed. Everything of the old revision (<b>Revision-${oldRev}</b>) must be destroyed so it is never used again. Tick Yes or No and sign.</div>
+    <table style="width:100%;font-size:10.5pt;border-collapse:collapse;margin-bottom:12px;">
+      ${row('Product name (Job Name)', `<b>${esc(g.name)}</b>`)}
+      ${row('Company', esc(v.company || ''))}
+      ${row('Item Code', esc(v.code || ''))}
+      ${row('Revision', `Old: <b>Revision-${oldRev}</b> &nbsp;&rarr;&nbsp; New: <b>Revision-${rev}</b>`)}
+      ${row('Job card', chg ? `E-${chg.id}` : '')}
+    </table>
+    <table style="width:100%;font-size:10.5pt;border-collapse:collapse;">
+      <thead><tr>${th('#')}${th('To destroy')}${th('Destroyed?')}${th('Department')}${th('Name')}${th('Sign')}${th('Date')}</tr></thead>
+      <tbody>
+        ${dRow(1, 'Old artwork / design file deleted', `Revision-${oldRev} files removed from the computer, so the old design is never sent again`, 'Design')}
+        ${dRow(2, 'Old plates destroyed', plateText, 'CTP')}
+        ${dRow(3, 'Old shade card destroyed', '', 'CTP')}
+      </tbody>
+    </table>
+    <div style="margin-top:14px;font-weight:700;font-size:10.5pt;">Remarks</div>
+    <div style="border:1px solid #000;height:90px;margin-top:4px;background:repeating-linear-gradient(#fff 0 29px,#999 29px 30px);"></div>
+    <div style="margin-top:20px;font-size:10.5pt;">I confirm the old artwork, plates and shade card above were destroyed.</div>
+    <div style="display:flex;justify-content:flex-end;margin-top:40px;font-size:10.5pt;">
+      <div style="width:48%;border-top:1px solid #000;padding-top:4px;">Production Manager - confirmed, sign &amp; date</div>
+    </div>
+  </div>`;
+  const html = `<div style="${REPORT_PRINT_WRAP}">${sheetHtml}${destHtml}</div>`;
   const area = document.getElementById('print-area');
   area.innerHTML = `<style>@media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }</style>${html}`;
   reportPrintPrepare(area, 'portrait');
@@ -42830,7 +42879,8 @@ function openDesignModal(id) {
       <textarea id="dz-changes" rows="6" maxlength="4000" style="width:100%;box-sizing:border-box;" ${can ? '' : 'disabled'} placeholder="e.g. new barcode, MRP changed to Rs 450, logo moved, new colour Pantone 286 ...">${esc(d.changes || '')}</textarea></div>
     <div class="modal-actions">
       <button class="btn" onclick="closeModal()">${can ? 'Cancel' : 'Close'}</button>
-      <button class="btn" onclick="printProductSheetForJob(${j.id})" title="The product's details sheet - staple it with the job card">&#128424; Product sheet</button>
+      <button class="btn" onclick="printProductSheetForJob(${j.id})" title="The product's details - staple it with the job card">&#128424; Artwork change form</button>
+      <button class="btn" onclick="printProductSheetForJob(${j.id}, 'destruction')" title="The old revision's artwork, plates and shade card destroyed - signed by Design, CTP and the Production Manager">&#128424; Destruction form</button>
       ${can ? `<button class="btn" onclick="saveDesign(${j.id}, false)">Save</button>
       <button class="btn btn-primary" style="background:#be185d;border-color:#be185d;" onclick="saveDesign(${j.id}, true)">Send to CTP &rarr;</button>` : ''}
     </div>
@@ -42853,7 +42903,7 @@ async function saveDesign(id, send) {
     if (send && rev) {
       try { await loadProductsMaster(); } catch (e) { /* prints with what is loaded */ }
       showSaving(false);
-      if (await confirmDialog({ title: `Product now Revision-${rev}`, message: `The artwork changed, so "${updated.name || ''}" is now Revision-${rev}. Print its product sheet to staple with the job card?`, confirmText: 'Print sheet', cancelText: 'Later' })) printProductSheetByKey(productOfName(updated.name).key);
+      if (await confirmDialog({ title: `Product now Revision-${rev}`, message: `The artwork changed, so "${updated.name || ''}" is now Revision-${rev}. Print its Artwork Change Form and Destruction Form to staple with the job card?`, confirmText: 'Print forms', cancelText: 'Later' })) printProductSheetByKey(productOfName(updated.name).key);
     }
   } catch (e) { notify('Error: ' + e.message); }
   showSaving(false);
