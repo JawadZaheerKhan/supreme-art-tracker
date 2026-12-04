@@ -38203,11 +38203,34 @@ async function saveNewProduct() {
   showSaving(false);
 }
 // A product's details: what is saved on it, else (nothing saved yet) its newest job's.
+// Each detail left empty on the product comes from its newest job card (owner, 2026-12-04: "fill these details from its
+// latest job card") - company, item code, No. of Colors (else Plates), UPS, Inside Leaflet.
 function productDetailValues(g) {
-  if (g.master) return { ...g.master, leaflet: !!(g.master.plate_colors && g.master.plate_colors.__leaflet === true) };
-  const j = [...(g.jobs || [])].sort((a, b) => b.id - a.id)[0] || {};
-  return { company: j.client || '', code: j.jobcode || '', colors: String((((j.particulars || {}).no_of_colors) || {}).quantity || ''), ups: j.ups || '',
-           leaflet: String((((j.particulars || {}).inside_leaflet) || {}).quantity || '').trim().toLowerCase() === 'yes' };
+  const j = [...(g.jobs || [])].filter(x => x && !x.is_shade_card).sort((a, b) => b.id - a.id)[0] || [...(g.jobs || [])].sort((a, b) => b.id - a.id)[0] || {};
+  const p = j.particulars || {};
+  const fromJob = { company: j.client || '', code: j.jobcode || '', colors: String(((p.no_of_colors || {}).quantity) || ((p.plates || {}).quantity) || ''), ups: j.ups || '',
+    leaflet: String(((p.inside_leaflet || {}).quantity) || '').trim().toLowerCase() === 'yes' };
+  if (!g.master) return fromJob;
+  const m = g.master, pick = (a, b) => String(a == null ? '' : a).trim() ? a : b;
+  const leafSet = !!(m.plate_colors && Object.prototype.hasOwnProperty.call(m.plate_colors, '__leaflet'));
+  return { ...m, company: pick(m.company, fromJob.company), code: pick(m.code, fromJob.code), colors: pick(m.colors, fromJob.colors), ups: pick(m.ups, fromJob.ups),
+    leaflet: leafSet ? m.plate_colors.__leaflet === true : fromJob.leaflet };
+}
+// The product's revision (owner, 2026-12-04): 1 to start, +1 each artwork change Design sends to CTP.
+function productRevisionOf(key) { const pm = typeof productMasterOf === 'function' ? productMasterOf(key) : null; return Math.max(1, parseInt(pm && pm.revision, 10) || 1); }
+// The product sheet of a job's product (the Design window).
+function printProductSheetForJob(id) {
+  const j = (jobs || []).find(x => x && x.id === id);
+  if (!j) return;
+  closeModal();
+  printProductSheetByKey(productOfName(j.name).key);
+}
+// Print a product's sheet by its key (from the Design window, a job ...).
+function printProductSheetByKey(key) {
+  if (!(__productGroupsAll || []).length) __productGroupsAll = buildProductGroups();
+  const i = productGroupIndex(key);
+  if (i < 0) { notify('That product is not found'); return; }
+  printProductSheet(i);
 }
 // Product sheet (owner, 2026-12-03): every detail of the product on one page - attached to the job card of a new
 // product, and again whenever the product changes; the designer signs it. A product with no job is ticked New.
@@ -38218,14 +38241,16 @@ function printProductSheet(i) {
   const slots = productPlateSlots(g.key, g.jobs);
   const specials = productSpecialsFor(g.key);
   const nJobs = (g.jobs || []).filter(j => !j.is_shade_card).length;
+  const rev = productRevisionOf(g.key);   // Revision-N (owner, 2026-12-04)
   const td = 'border:1px solid #000;padding:6px 8px;vertical-align:top;';
   const k = td + 'width:30%;font-weight:700;background:#f3eee4;';
   const box = on => `<span style="display:inline-block;width:13px;height:13px;border:1.5px solid #000;text-align:center;line-height:12px;font-size:11px;font-weight:800;vertical-align:-2px;margin-right:5px;">${on ? '&#10004;' : ''}</span>`;
   const row = (label, val) => `<tr><td style="${k}">${label}</td><td style="${td}">${val || '&mdash;'}</td></tr>`;
   const html = `<div style="${REPORT_PRINT_WRAP}">
-    <div style="margin-bottom:8px;">${reportPrintHeading({ title: 'PRODUCT DETAILS', scope: g.name, dateText: `Printed: ${fmtDMYT12(new Date())}` })}</div>
-    <div style="font-size:11pt;margin:6px 0 10px;display:flex;gap:28px;">
-      <span>${box(!nJobs)}New product</span><span>${box(false)}Design / artwork changed</span>
+    <div style="margin-bottom:8px;">${reportPrintHeading({ title: 'PRODUCT DETAILS', scope: g.name, tag: `REVISION-${rev}`, tagColor: rev > 1 ? '#9d174d' : '#155e75', dateText: `Printed: ${fmtDMYT12(new Date())}` })}</div>
+    <div style="font-size:11pt;margin:6px 0 10px;display:flex;gap:28px;align-items:center;">
+      <span>${box(!nJobs)}New product</span><span>${box(rev > 1)}Design / artwork changed</span>
+      <span style="margin-left:auto;font-weight:800;font-size:12pt;">Revision-${rev}</span>
     </div>
     <table style="width:100%;font-size:10.5pt;border-collapse:collapse;">
       ${row('Product name (Job Name)', `<b>${esc(g.name)}</b>`)}
@@ -38263,8 +38288,8 @@ function openProductDetailsModal(i) {
   const can = hasPerm('products_btn_new', 'yes');
   openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:560px;">
     <h2>Product details</h2>
-    <div style="font-size:13px;font-weight:700;margin-bottom:4px;">${esc(g.name)}</div>
-    <div style="font-size:12px;color:var(--text2);margin-bottom:10px;">${g.master ? '' : 'Filled from its newest job - save to keep them. '}A new job card with this name fills these in.</div>
+    <div style="font-size:13px;font-weight:700;margin-bottom:4px;">${esc(g.name)} <span title="1 to start, +1 each time Design sends an Artwork changed job to CTP" style="margin-left:6px;font-size:11px;font-weight:800;padding:1px 8px;border-radius:999px;background:${productRevisionOf(g.key) > 1 ? '#fdf2f8;color:#9d174d' : '#ecfeff;color:#155e75'};">Revision-${productRevisionOf(g.key)}</span></div>
+    <div style="font-size:12px;color:var(--text2);margin-bottom:10px;">${g.master ? 'Empty boxes are filled from its newest job card. ' : 'Filled from its newest job - save to keep them. '}A new job card with this name fills these in.</div>
     ${productFormHtml(v, { withName: false, withRate: false })}
     ${productDieLineHtml(g, i)}
     <div class="modal-actions">
@@ -42632,6 +42657,7 @@ function openDesignModal(id) {
       <textarea id="dz-changes" rows="6" maxlength="4000" style="width:100%;box-sizing:border-box;" ${can ? '' : 'disabled'} placeholder="e.g. new barcode, MRP changed to Rs 450, logo moved, new colour Pantone 286 ...">${esc(d.changes || '')}</textarea></div>
     <div class="modal-actions">
       <button class="btn" onclick="closeModal()">${can ? 'Cancel' : 'Close'}</button>
+      <button class="btn" onclick="printProductSheetForJob(${j.id})" title="The product's details sheet - staple it with the job card">&#128424; Product sheet</button>
       ${can ? `<button class="btn" onclick="saveDesign(${j.id}, false)">Save</button>
       <button class="btn btn-primary" style="background:#be185d;border-color:#be185d;" onclick="saveDesign(${j.id}, true)">Send to CTP &rarr;</button>` : ''}
     </div>
@@ -42649,6 +42675,13 @@ async function saveDesign(id, send) {
     if (idx >= 0) jobs[idx] = updated;
     closeModal(); render();
     notify(send ? `E-${id} sent to CTP` : 'Artwork changes saved');
+    // Its new revision: print the product sheet to staple with the job card (owner, 2026-12-04).
+    const rev = updated && updated.design && updated.design.revision;
+    if (send && rev) {
+      try { await loadProductsMaster(); } catch (e) { /* prints with what is loaded */ }
+      showSaving(false);
+      if (await confirmDialog({ title: `Product now Revision-${rev}`, message: `The artwork changed, so "${updated.name || ''}" is now Revision-${rev}. Print its product sheet to staple with the job card?`, confirmText: 'Print sheet', cancelText: 'Later' })) printProductSheetByKey(productOfName(updated.name).key);
+    }
   } catch (e) { notify('Error: ' + e.message); }
   showSaving(false);
 }

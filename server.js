@@ -481,7 +481,7 @@ function getDb() {
 // Bumped again for stock_groups.old_shipped (MIL Products report: shipped before the app, 2026-11-17).
 // Bumped again for stock_groups.remarks (MIL Products report Remarks column, 2026-11-17).
 // Bumped again for stock_groups.old_shipments (more than one old shipment per MIL product, 2026-11-17).
-const SCHEMA_VERSION = 'v2026-12-03-dies';   // + dies, die_products, + die_btn_edit row   // was v2026-12-03-design-step   // + jobs.job_type, jobs.design, + job_btn_design row, Design on the Jobs tab   // was v2026-12-03-product-seq   // + jobs.product_seq (numbered once), jobs trigger skips it   // was v2026-12-03-design-role   // + 'design' in users_role_check, its Product Rate rows   // was v2026-12-02-push   // + push_subs, push_sent   // was v2026-12-01-lc-warn-ignore   // + line_clearance.warn_ignored, + rpt_line_clearance_warn_ignore row   // was v2026-12-01-lc-start-date   // + line_clearance.start_date   // was v2026-11-28-lc-start-time: + line_clearance.start_time   // was v2026-11-26-topups-in-packets   // Store / carton / plate-from-Store rows: Procurement only   // was v2026-11-24-cartons-in-store   // plate_btn_use / _stock_in -> Procurement   // was v2026-11-24-plates-from-store   // + plate_sizes_store_part_uq   // was v2026-11-24-store-procurement   // Store rows -> Procurement   // was v2026-11-24-plates-in-store   // + plate_sizes.store_part_id, plate_stock_tx.store_tx_ids   // + store_* Access Register rows (the Store's tables are made by store-routes.js)   // + plate_btn_add/_stock_in/_use/_pickup/_delete rows   // + plate_pickups   // + finance.products.plate_colors   // + plate_stock_tx.plate_names   // + plate_stock_tx.job_no   // + plate_sizes.brand/.supplier, plate_stock_tx.job_name/.damaged_by/.recorded_at   // + plate_sizes, plate_stock_tx, plates, plate_events tables (v2026-11-23-plates)   // + plate_sizes, plate_stock_tx, plates, plate_events tables, + inv_btn_plate_store row   // + finance.products table, + products_btn_new row   // + inv_btn_rename_paper row   // + inv_btn_edit_paper row   // + job_btn_low_issue_ignore row   // + qa_waiting_ignore table, + qa_btn_waiting_ignore row   // + jobs.pm_check, + rpt_pm_checked row, + jobs.warn_ignored, + job_btn_warning_ignore row   // + operators.machine_code, line_clearance.machine_code   // + line_clearance.qc_cleared, .waste, .prev_company, .new_company
+const SCHEMA_VERSION = 'v2026-12-04-product-revision';   // + finance.products.revision   // was v2026-12-03-dies   // + dies, die_products, + die_btn_edit row   // was v2026-12-03-design-step   // + jobs.job_type, jobs.design, + job_btn_design row, Design on the Jobs tab   // was v2026-12-03-product-seq   // + jobs.product_seq (numbered once), jobs trigger skips it   // was v2026-12-03-design-role   // + 'design' in users_role_check, its Product Rate rows   // was v2026-12-02-push   // + push_subs, push_sent   // was v2026-12-01-lc-warn-ignore   // + line_clearance.warn_ignored, + rpt_line_clearance_warn_ignore row   // was v2026-12-01-lc-start-date   // + line_clearance.start_date   // was v2026-11-28-lc-start-time: + line_clearance.start_time   // was v2026-11-26-topups-in-packets   // Store / carton / plate-from-Store rows: Procurement only   // was v2026-11-24-cartons-in-store   // plate_btn_use / _stock_in -> Procurement   // was v2026-11-24-plates-from-store   // + plate_sizes_store_part_uq   // was v2026-11-24-store-procurement   // Store rows -> Procurement   // was v2026-11-24-plates-in-store   // + plate_sizes.store_part_id, plate_stock_tx.store_tx_ids   // + store_* Access Register rows (the Store's tables are made by store-routes.js)   // + plate_btn_add/_stock_in/_use/_pickup/_delete rows   // + plate_pickups   // + finance.products.plate_colors   // + plate_stock_tx.plate_names   // + plate_stock_tx.job_no   // + plate_sizes.brand/.supplier, plate_stock_tx.job_name/.damaged_by/.recorded_at   // + plate_sizes, plate_stock_tx, plates, plate_events tables (v2026-11-23-plates)   // + plate_sizes, plate_stock_tx, plates, plate_events tables, + inv_btn_plate_store row   // + finance.products table, + products_btn_new row   // + inv_btn_rename_paper row   // + inv_btn_edit_paper row   // + job_btn_low_issue_ignore row   // + qa_waiting_ignore table, + qa_btn_waiting_ignore row   // + jobs.pm_check, + rpt_pm_checked row, + jobs.warn_ignored, + job_btn_warning_ignore row   // + operators.machine_code, line_clearance.machine_code   // + line_clearance.qc_cleared, .waste, .prev_company, .new_company
 
 // Extra papers on a job card beside the main one: the 2nd paper and the 3rd
 // paper (owner, 2026-10-21). Each lives in particulars[key] =
@@ -2160,6 +2160,9 @@ async function initDb() {
     // A product's plate names (owner, 2026-11-24): { "C": "Cyan", "Y": "Pantone 123", "Spot 1": "Gold" } - the colour
     // each plate prints, when it is not the usual one.
     await sql`ALTER TABLE finance.products ADD COLUMN IF NOT EXISTS plate_colors JSONB`;
+    // The product's revision (owner, 2026-12-04): 1 to start, +1 each time Design sends an Artwork changed job to CTP -
+    // printed on the product sheet as Revision-N.
+    await sql`ALTER TABLE finance.products ADD COLUMN IF NOT EXISTS revision INTEGER NOT NULL DEFAULT 1`;
     // Plates in process (owner, 2026-11-24): a job's plates out on the floor; once it is Ready, CTP picks them up -
     // this row says when and who.
     await sql`CREATE TABLE IF NOT EXISTS plate_pickups (job_id INTEGER PRIMARY KEY, picked_at TIMESTAMPTZ DEFAULT NOW(), by_name TEXT)`;
@@ -7064,15 +7067,29 @@ app.post('/api/jobs/:id/design', requirePermission('job_btn_design'), async (req
     if (send && !changes) return res.status(400).json({ error: 'Write the artwork changes first - they print on the job card.' });
     const now = new Date().toISOString();
     const design = { ...d, changes, edited_by: actorName(req), edited_at: now, ...(send ? { status: 'done', done_by: actorName(req), done_at: now } : {}) };
+    // The artwork changed: the product's next revision (owner, 2026-12-04 - "the print gets revision-2"). Once per job -
+    // a job sent back to Design and on again keeps its revision.
+    if (send && !(Number(d.revision) > 0)) {
+      try {
+        const key = await productKeyOf(sql, job.name);
+        if (key) {
+          const [p] = await sql`
+            INSERT INTO finance.products (key, name, revision, created_by, updated_by) VALUES (${key}, ${String(job.name || key).trim()}, 2, ${actorName(req)}, ${actorName(req)})
+            ON CONFLICT (key) DO UPDATE SET revision = COALESCE(finance.products.revision, 1) + 1, updated_at = NOW()
+            RETURNING revision`;
+          if (p) design.revision = p.revision;
+        }
+      } catch (e) { console.error('product revision:', e.message); }
+    }
     const log = Array.isArray(job.log) ? [...job.log] : [];
-    if (send) log.push({ stage: 'Design', status: 'done', notes: 'Design done - sent to CTP', by: actorName(req), time: businessStamp() });
+    if (send) log.push({ stage: 'Design', status: 'done', notes: `Design done - sent to CTP${design.revision ? ` (product Revision-${design.revision})` : ''}`, by: actorName(req), time: businessStamp() });
     // Sent on: into the CTP queue (and so the Store's Pending Stock) like Process to CTP.
     const [row] = send && job.issuance_status === 'new'
       ? await sql`UPDATE jobs SET design = ${JSON.stringify(design)}::jsonb, log = ${JSON.stringify(log)}::jsonb, issuance_status = 'ctp' WHERE id = ${id} RETURNING *`
       : await sql`UPDATE jobs SET design = ${JSON.stringify(design)}::jsonb, log = ${JSON.stringify(log)}::jsonb WHERE id = ${id} RETURNING *`;
     if (send || String(d.changes || '') !== changes) {
       await logAudit(sql, req, { action: send ? 'job.design_done' : 'job.design_changes', entityType: 'job', entityId: id,
-        summary: send ? `Job E-${id}: ${job.name} — Design done, sent to CTP. Changes: ${changes}` : `Job E-${id}: artwork changes written: ${changes || '—'}` });
+        summary: send ? `Job E-${id}: ${job.name} — Design done, sent to CTP${design.revision ? ` · product now Revision-${design.revision}` : ''}. Changes: ${changes}` : `Job E-${id}: artwork changes written: ${changes || '—'}` });
     }
     res.json(row);
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
@@ -12981,7 +12998,7 @@ app.get('/api/products', requireAuth, async (req, res) => {
   try {
     await dbReady;
     const sql = getDb();
-    res.json(await sql`SELECT key, name, company, code, colors, ups, plate_colors, created_at, updated_at FROM finance.products ORDER BY name ASC`);
+    res.json(await sql`SELECT key, name, company, code, colors, ups, plate_colors, revision, created_at, updated_at FROM finance.products ORDER BY name ASC`);
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
 app.post('/api/products', requirePermission('products_btn_new'), async (req, res) => {
