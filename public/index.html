@@ -3023,7 +3023,7 @@
      All tab, styling and animating them all was the app's biggest slowdown
      (owner, 2026-10-31). */
   .jobs-list > .job-card { content-visibility: auto; contain-intrinsic-size: auto 190px; }
-  #products-grid > * { content-visibility: auto; contain-intrinsic-size: auto 170px; }
+  #products-grid > * { content-visibility: auto; contain-intrinsic-size: auto 190px; }
   .acc-sa-only, .acc-view { transition: none !important; }
   .stage-machine.sm-off *, .stage-machine.sm-off *::before, .stage-machine.sm-off *::after { animation-play-state: paused !important; }
   /* Back bar of a jump into Jobs (e.g. Product Rate -> a job): while a window
@@ -4310,7 +4310,7 @@ td.jc-details-cell > input[type="text"] { padding-right: 20px; }
     <button type="button" id="products-norate-btn" onclick="toggleProductsNoRate()" title="Show only the products with no Rate saved - click again for all">&#9888; No rate <span id="products-norate-n"></span></button>
     <span id="products-count" style="margin-left:auto;font-size:12px;color:var(--text2);align-self:center;"></span>
   </div>
-  <div id="products-grid" style="display:grid;grid-template-columns:repeat(auto-fill, minmax(260px, 1fr));gap:14px;padding:4px 2px;"></div>
+  <div id="products-grid" style="display:grid;grid-template-columns:minmax(0, 1fr);gap:10px;padding:4px 2px;"></div>
   <div id="products-sub-panel" style="display:none;"></div>
 </div>
 
@@ -37135,25 +37135,45 @@ function productTileHtml(g, i) {
   const tileStyle = noJob
     ? 'border:2px solid #dc2626;border-radius:10px;padding:13px;background:#fef2f2;cursor:pointer;box-shadow:0 0 0 3px rgba(220,38,38,.10);'
     : 'border:1px solid var(--border);border-radius:10px;padding:14px;background:#fff;cursor:pointer;';
+  // Wide row with everything (owner, 2026-12-04: "all its info should show up on it"): the details - filled from the
+  // newest job card where the product has none - across the width: code, company, colours and plates, plate size,
+  // inside leaflet, UPS, die, revision, jobs / cartons / revenue.
+  const v = productDetailValues(g);
+  const rev = productRevisionOf(g.key);
+  const slots = productPlateSlots(g.key, g.jobs);
+  const dash = '<span style="color:var(--text3);font-weight:400;">&mdash;</span>';
+  const cell = (label, val, x) => `<div style="min-width:0;${x || ''}"><div style="color:var(--text3);font-size:10px;text-transform:uppercase;letter-spacing:.03em;">${label}</div><div style="font-weight:700;font-size:12.5px;word-break:break-word;">${val || dash}</div></div>`;
+  const plateChips = slots.map(x => `<span style="display:inline-block;padding:0 6px;margin:1px 2px 1px 0;border-radius:999px;background:#e0e7ff;color:#1e3a8a;font-size:11px;font-weight:800;">${esc(plateSlotText(x))}</span>`).join('');
+  const curDies = productDiesOf(g.key).filter(d => d.link.status === 'current');
+  const dieVal = (curDies.length ? curDies.map(d => esc(d.size)).join(', ') : '') + (seeBtn('die_btn_edit') ? ` <button type="button" onclick="event.stopPropagation(); openProductDiePicker(${i})" style="border:1px solid var(--border);background:#fff;border-radius:5px;padding:0 5px;font-size:10.5px;font-weight:600;cursor:pointer;color:var(--text2);">${curDies.length ? 'Change' : '+ Die'}</button>` : '');
+  const btn = (onclick, label, title, x) => `<button type="button" onclick="event.stopPropagation(); ${onclick}" title="${title}" style="border:1px solid var(--border);background:#fff;border-radius:6px;padding:2px 9px;font-size:11.5px;cursor:pointer;color:var(--text2);${x || ''}">${label}</button>`;
   return `<div class="${noJob ? 'pt-nojob' : ''}" style="${tileStyle}" onclick="openProductHistoryModal(${i})" title="${noJob ? 'No job card yet - a new job with this name joins this tile' : 'Click to view shipment history'}">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
-      <div style="font-weight:700;font-size:14px;color:var(--text);flex:1;min-width:0;word-break:break-word;">${esc(g.name)}${seeBtn('products_btn_name') ? ` <button type="button" onclick="event.stopPropagation(); openRenameProductModal(${i})" title="Rename this product - new and duplicated jobs take the new name" style="border:none;background:none;padding:0 2px;cursor:pointer;color:var(--text2);font-size:13px;vertical-align:middle;">&#9998;</button>` : ''}${g.type ? ` <span style="font-size:10px;font-weight:700;background:#eef2ff;color:#3730a3;padding:1px 6px;border-radius:999px;vertical-align:middle;white-space:nowrap;">${esc(g.type)}</span>` : ''}</div>
+      <div style="font-weight:700;font-size:15px;color:var(--text);flex:1;min-width:0;word-break:break-word;">${esc(g.name)}${seeBtn('products_btn_name') ? ` <button type="button" onclick="event.stopPropagation(); openRenameProductModal(${i})" title="Rename this product - new and duplicated jobs take the new name" style="border:none;background:none;padding:0 2px;cursor:pointer;color:var(--text2);font-size:13px;vertical-align:middle;">&#9998;</button>` : ''}${g.type ? ` <span style="font-size:10px;font-weight:700;background:#eef2ff;color:#3730a3;padding:1px 6px;border-radius:999px;vertical-align:middle;white-space:nowrap;">${esc(g.type)}</span>` : ''} <span title="1 to start, +1 each artwork change" style="font-size:10px;font-weight:800;padding:1px 7px;border-radius:999px;vertical-align:middle;white-space:nowrap;background:${rev > 1 ? '#fdf2f8;color:#9d174d' : '#ecfeff;color:#155e75'};">Revision-${rev}</span>${noJob ? ` <span title="A new product - no job card yet. Its first job card will be a New product job." style="display:inline-block;font-size:10.5px;font-weight:800;color:#fff;background:#dc2626;border-radius:999px;padding:1px 8px;letter-spacing:.03em;vertical-align:middle;">NEW &middot; NO JOB YET</span>` : ''}</div>
       ${canSeeRate ? `<span onclick="event.stopPropagation()" style="display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--text2);white-space:nowrap;">
         Rate
         <input type="number" min="0" step="any" value="${savedRate !== null ? esc(String(savedRate)) : ''}" placeholder="&mdash;" ${canEditRate ? '' : 'disabled'} onchange="saveProductRateInline(${i}, this.value)" style="width:70px;padding:3px 5px;border:1px solid var(--border);border-radius:5px;text-align:right;">
         ${canEditRate ? `<button type="button" onclick="event.stopPropagation(); openAddToProductModal(${i})" title="Add another product's jobs (past and future) into this one" style="width:20px;height:20px;line-height:1;padding:0;border:1px solid var(--border);border-radius:5px;background:#fff;color:var(--text2);font-weight:700;cursor:pointer;">&plus;</button>` : ''}
       </span>` : ''}
     </div>
-    ${noJob ? `<div style="margin-top:4px;"><span title="A new product - no job card yet. Its first job card will be a New product job." style="display:inline-block;font-size:10.5px;font-weight:800;color:#fff;background:#dc2626;border-radius:999px;padding:1px 8px;letter-spacing:.03em;">NEW &middot; NO JOB YET</span></div>` : ''}
-    ${productCodesLine(g)}
-    <div style="font-size:12px;color:var(--text2);margin-top:4px;">${esc(companies) || '&mdash;'}</div>
-    ${productDieLineHtml(g, i)}
-    ${true ? `<div style="font-size:12px;color:var(--text);margin-top:3px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">${detailBits}<button type="button" onclick="event.stopPropagation(); openProductPlates(${i})" title="This product's plates - which colours, made when, and every change" style="border:1px solid #c7d2fe;background:#eef2ff;border-radius:5px;padding:0 6px;font-size:11px;cursor:pointer;color:#1e3a8a;">&#129513; Plates</button>${canDetails ? `<button type="button" data-acc="products_btn_new" onclick="event.stopPropagation(); openProductDetailsModal(${i})" title="Company, item code, No. of Colors, UPS - a new job card with this name fills them in" style="border:1px solid var(--border);background:#fff;border-radius:5px;padding:0 6px;font-size:11px;cursor:pointer;color:var(--text2);">&#9998; Details</button>` : ''}${noJob && canDetails ? `<button type="button" data-acc="products_btn_new" onclick="event.stopPropagation(); deleteProductNoJobs(${i})" title="Delete this product - it has no jobs" style="border:1px solid #fca5a5;background:#fff;border-radius:5px;padding:0 6px;font-size:11px;cursor:pointer;color:#b91c1c;">Delete</button>` : ''}</div>` : ''}
-    <div style="display:grid;grid-template-columns:repeat(${statCols},1fr);gap:8px;margin-top:10px;font-size:12px;">
-      <div><div style="color:var(--text3);font-size:10px;text-transform:uppercase;">Jobs</div><div style="font-weight:700;">${g.jobs.length}</div></div>
-      <div><div style="color:var(--text3);font-size:10px;text-transform:uppercase;">Cartons</div><div style="font-weight:700;">${g.cartons.toLocaleString()}</div></div>
-      ${canSeeRevenue ? `<div><div style="color:var(--text3);font-size:10px;text-transform:uppercase;">Revenue</div><div style="font-weight:700;">${g.revenue > 0 ? fmtRate(g.revenue) : '&mdash;'}</div></div>
-      <div><div style="color:var(--text3);font-size:10px;text-transform:uppercase;">Avg Rate</div><div style="font-weight:700;">${avgRate ? fmtRate(avgRate) : '&mdash;'}</div></div>` : ''}
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px 14px;margin-top:8px;">
+      ${cell('Item Code', productCodesLine(g) ? productCodesLine(g).replace(/^<div[^>]*>|<\/div>$/g, '').replace('<b>Code:</b> ', '') : esc(v.code || ''), 'grid-column:span 2;')}
+      ${cell('Company', esc(v.company || companies || ''), 'grid-column:span 2;')}
+      ${cell('No. of Colors', esc(v.colors || ''))}
+      ${cell('Plates', plateChips ? `${slots.length} &middot; ${plateChips}` : '', 'grid-column:span 3;')}
+      ${cell('Plate size', esc(productPlateSizeOf(g.key)))}
+      ${cell('Inside Leaflet', v.leaflet ? '&#10004; Yes' : 'No')}
+      ${cell('UPS', esc(v.ups || ''))}
+      ${cell('Die', dieVal)}
+      ${cell('Jobs', String(g.jobs.length))}
+      ${cell('Cartons', g.cartons.toLocaleString())}
+      ${canSeeRevenue ? cell('Revenue', g.revenue > 0 ? fmtRate(g.revenue) : '') + cell('Avg Rate', avgRate ? fmtRate(avgRate) : '') : ''}
+    </div>
+    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:10px;">
+      ${btn(`openProductPlates(${i})`, '&#129513; Plates', "This product's plates - which colours, made when, and every change", 'border-color:#c7d2fe;background:#eef2ff;color:#1e3a8a;')}
+      ${canDetails ? btn(`openProductDetailsModal(${i})`, '&#9998; Details', 'Company, item code, No. of Colors, UPS, Inside Leaflet - a new job card with this name fills them in') : ''}
+      ${btn(`printProductSheet(${i})`, '&#128424; Product sheet', 'Every detail on one page (Revision-' + rev + ') - staple it with the job card')}
+      ${noJob && canDetails ? btn(`deleteProductNoJobs(${i})`, 'Delete', 'Delete this product - it has no jobs', 'border-color:#fca5a5;color:#b91c1c;') : ''}
     </div>
     ${productSpecialsTileRow(g, i)}
   </div>`;
