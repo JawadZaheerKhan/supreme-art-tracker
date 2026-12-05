@@ -6557,10 +6557,11 @@ function designBadgeHtml(j) { return `<span class="badge" style="background:#fdf
 function newJobActionBtnHtml(j, cls) {
   const blue = 'background:#2563eb;border-color:#2563eb;color:#fff;font-weight:700;';
   const pink = 'background:#be185d;border-color:#be185d;color:#fff;font-weight:700;';
-  if (isInDesign(j)) return canDesign() ? `<button class="${cls}" style="${pink}" onclick="event.stopPropagation(); openDesignModal(${j.id})" title="Write the design changes, sign, and send it to CTP">&#9998; Design</button>` : '';
+  if (isInDesign(j)) return canDesign() ? `<button class="${cls}" style="${pink}" onclick="event.stopPropagation(); openDesignModal(${j.id})" title="${j.job_type === 'new_product' ? 'Check the new product, tick it verified' : 'Write the artwork changes, sign'}, and send it to CTP">&#9998; Design</button>` : '';
   if (!isNewJob(j) || !seeBtn('job_btn_stage_moves')) return '';
-  return j.job_type === 'design_change'
-    ? `<button class="${cls}" style="${pink}" onclick="event.stopPropagation(); processJobToCtp(${j.id})" title="Artwork changed: the job goes to Design first; Design sends it to CTP.">&rarr; Process to Design</button>`
+  // A New product goes to Design too, to be verified (owner, 2026-12-05).
+  return jobTypeGoesToDesign(j.job_type)
+    ? `<button class="${cls}" style="${pink}" onclick="event.stopPropagation(); processJobToCtp(${j.id})" title="${j.job_type === 'new_product' ? 'New product: the job goes to Design first to be verified' : 'Artwork changed: the job goes to Design first'}; Design sends it to CTP.">&rarr; Process to Design</button>`
     : `<button class="${cls}" style="${blue}" onclick="event.stopPropagation(); processJobToCtp(${j.id})" title="Move this job into the CTP queue. The CTP operator will pick it up and make plates.">&rarr; Process to CTP</button>`;
 }
 // A CTP-queue job whose MAIN paper has not been issued yet. It shows in
@@ -14335,7 +14336,7 @@ function invLookupJobs() {
 // Where the job is, in words, for the lookup card.
 function invJobWhere(j) {
   const si = j.stage_index || 0;
-  if (isInDesign(j)) return { text: 'With Design - artwork changes', color: '#be185d' };
+  if (isInDesign(j)) return { text: j.job_type === 'new_product' ? 'With Design - new product, to be verified' : 'With Design - artwork changes', color: '#be185d' };
   if (isNewJob(j)) return { text: 'New Job - not sent to the store yet (still with the Production Manager)', color: '#7c3aed' };
   if (isCtpQueue(j)) return { text: 'At CTP - plates being made' + (issuedPrimarySheets(j) > 0 ? ' (paper already issued)' : ''), color: '#2563eb' };
   if (isDone(j)) return { text: 'Delivered', color: '#a16207' };
@@ -34867,15 +34868,24 @@ function ctpPersonName(p) {
 // type is Design changed (hidden with the type changed on the card).
 function designChangesBoxHtml(j) {
   const d = (j && j.design && typeof j.design === 'object') ? j.design : {};
-  const show = j && (j.job_type === 'design_change' || d.status);
+  // A New product shows Design's check (owner, 2026-12-05: "the design column should appear here too asking for
+  // verification"); a new card starts New product.
+  const type = (j && j.job_type) || (j && j.id ? '' : 'new_product');
+  const verify = type === 'new_product' && d.kind !== 'artwork';
+  const show = j && (jobTypeGoesToDesign(type) || d.status);
   const signed = d.status === 'done' && d.done_by ? `Signed: <b>${esc(d.done_by)}</b>${d.done_at ? ' &middot; ' + esc(fmtDMYT12(new Date(d.done_at))) : ''}` : (d.status === 'in' ? '<span style="color:#be185d;font-weight:700;">With Design now</span>' : '');
   const canWrite = j && j.id && isInDesign(j) && canDesign();
+  const verifyLine = d.verified
+    ? `<span style="color:#166534;font-weight:800;">&#10004; Verified by Design</span>${d.verified_by ? ` &middot; ${esc(d.verified_by)}` : ''}${d.verified_at ? ' &middot; ' + esc(fmtDMYT12(new Date(d.verified_at))) : ''}`
+    : `<span style="color:#be185d;font-weight:700;">&#9744; Not verified yet</span> <span style="color:var(--text3);font-style:italic;">- ${j && j.id ? 'Design checks the artwork and ticks it verified before CTP.' : 'save the job, then Process to Design - Design checks it and verifies.'}</span>`;
   return `<div id="f-design-box" data-always="${d.status ? '1' : ''}" style="${show ? '' : 'display:none;'}margin:8px 0;border:1.5px solid #f9a8d4;border-radius:8px;background:#fdf2f8;padding:8px 10px;">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-      <span style="font-weight:800;color:#9d174d;font-size:12px;letter-spacing:.04em;text-transform:uppercase;">&#9998; Artwork changes</span>
-      <span style="font-size:11.5px;color:var(--text2);">${signed}${canWrite ? ` <button type="button" class="btn btn-sm" onclick="openDesignModal(${j.id})" style="margin-left:6px;padding:1px 8px;">Write / Send to CTP</button>` : ''}</span>
+      <span id="f-design-title" style="font-weight:800;color:#9d174d;font-size:12px;letter-spacing:.04em;text-transform:uppercase;">${verify ? '&#9998; Design check - new product' : '&#9998; Artwork changes'}</span>
+      <span style="font-size:11.5px;color:var(--text2);">${signed}${canWrite ? ` <button type="button" class="btn btn-sm" onclick="openDesignModal(${j.id})" style="margin-left:6px;padding:1px 8px;">${verify ? 'Verify' : 'Write'} / Send to CTP</button>` : ''}</span>
     </div>
-    <div style="margin-top:4px;font-size:13px;white-space:pre-wrap;min-height:18px;">${d.changes ? esc(d.changes) : `<span style="color:var(--text3);font-style:italic;">${j && j.id ? 'The designers write the artwork changes here when the job is with Design.' : 'Save the job, then Process to Design - the designers write the artwork changes.'}</span>`}</div>
+    ${verify
+      ? `<div id="f-design-body" style="margin-top:4px;font-size:13px;">${verifyLine}${d.changes ? `<div style="white-space:pre-wrap;margin-top:3px;">${esc(d.changes)}</div>` : ''}</div>`
+      : `<div id="f-design-body" style="margin-top:4px;font-size:13px;white-space:pre-wrap;min-height:18px;">${d.changes ? esc(d.changes) : `<span style="color:var(--text3);font-style:italic;">${j && j.id ? 'The designers write the artwork changes here when the job is with Design.' : 'Save the job, then Process to Design - the designers write the artwork changes.'}</span>`}</div>`}
   </div>`;
 }
 function ctpSetupRow(p) {
@@ -35808,10 +35818,11 @@ function jobForm(j={}, opts) {
           <!-- As ticks like Shade Card (owner, 2026-12-03): New product / Repeat (one of them), Artwork changed on top
                (opens the Artwork changes box; the job goes to Design before CTP). A new card starts New product. -->
           ${(() => {
-            const t = j.is_shade_card ? '' : (j.job_type || (j.id ? '' : 'new_product'));
+            // A Shade Card can be a New product or Artwork changed too (owner, 2026-12-05).
+            const t = j.job_type || (j.id ? '' : 'new_product');
             const box = (id, on, label, color, title) => `<label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;" title="${title}"><input type="checkbox" id="${id}" ${on ? 'checked' : ''} onchange="jobTypeTicked('${id}')" style="width:14px;height:14px;margin:0;accent-color:${color};cursor:pointer;"><span style="font-weight:600;">${label}</span></label>`;
-            return box('f-jt-new', t === 'new_product', 'New product', '#7c3aed', 'First printing of a new product')
-              + box('f-jt-repeat', t === 'repeat' || t === 'design_change', 'Repeat', '#2563eb', 'An old job printed again')
+            return box('f-jt-new', t === 'new_product', 'New product', '#7c3aed', 'First printing of a new product - Design verifies it before CTP')
+              + box('f-jt-repeat', t === 'repeat' || (t === 'design_change' && !j.is_shade_card), 'Repeat', '#2563eb', 'An old job printed again')
               + box('f-jt-artwork', t === 'design_change', 'Artwork changed', '#be185d', 'The artwork changed - the job goes to Design before CTP; the designers write the changes below');
           })()}
           <!-- Client portal opt-in: tick to expose this job to a matching
@@ -37201,11 +37212,13 @@ async function saveProductTile(i) {
   // Revision typed by hand (owner, 2026-12-04).
   const revTxt = f('revision'), rev = Number(revTxt || '1');
   if (!Number.isInteger(rev) || rev < 1 || rev > 999) { await alertDialog({ title: 'Revision is a number', message: 'Type how many times the artwork was revised - 1, 2, 3 ...', kind: 'warn' }); return; }
+  // The form as it is before this save goes into the history under the old number (owner, 2026-12-05).
+  const snapshot = productSnapshot(g), nextJob = productNextRevisionJob(g);
   showSaving(true);
   try {
     await api('PUT', `/api/products/${encodeURIComponent(g.key)}`, { name: g.name, company: f('company'), code: f('code'), colors: f('colors'), ups: f('ups'), leaflet });
     await api('PUT', `/api/products/${encodeURIComponent(g.key)}/plate-colors`, { name: g.name, colors: plate, count: f('colors') });
-    if (rev !== productRevisionOf(g.key)) await api('PUT', `/api/products/${encodeURIComponent(g.key)}/revision`, { name: g.name, revision: rev });
+    if (rev !== productRevisionOf(g.key)) await api('PUT', `/api/products/${encodeURIComponent(g.key)}/revision`, { name: g.name, revision: rev, snapshot, job_id: nextJob });
     await loadProductsMaster();
     _productPlatesCache.delete(g.key);
     notify(`"${g.name}" saved - a new job card of it starts with these`);
@@ -37295,6 +37308,7 @@ function productTileHtml(g, i) {
     <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:10px;">
       ${btn(`printProductSheet(${i})`, '&#128424; Artwork change form', 'Every detail on one page (Revision-' + rev + ') - staple it with the job card' + (rev > 1 ? '; the Destruction Form prints with it as page 2' : ''))}
       ${rev > 1 ? btn(`printProductSheet(${i}, 'destruction')`, '&#128424; Destruction form', 'Old artwork, plates and shade card of Revision-' + (rev - 1) + ' destroyed - signed by Design, CTP and the Production Manager') : ''}
+      ${rev > 1 ? btn(`openRevisionHistory(${i})`, '&#128366; Revision history', 'Its earlier revisions, each as its Artwork Change Form was') : ''}
       ${btn(`openProductPlates(${i})`, 'Plate history', "Plates made / used at CTP, and plates made before the app (+ Old plates)", 'border:none;background:none;text-decoration:underline;padding:2px 4px;')}
       ${noJob && canDetails ? btn(`deleteProductNoJobs(${i})`, 'Delete', 'Delete this product - it has no jobs', 'border-color:#fca5a5;color:#b91c1c;') : ''}
     </div>
@@ -38430,22 +38444,99 @@ function printProductSheetForJob(id, only) {
 // Built fresh, without the Products date filter: the product as it is now (its details saved a moment ago), and a
 // product outside the Products tab's date range is still found.
 function printProductSheetByKey(key, only) {
+  const g = productGroupFresh(key);
+  if (!g) { notify('That product is not found'); return; }
+  __productGroupsCache.push(g);   // printed from the end - the tiles' own places stay as they are
+  printProductSheet(__productGroupsCache.length - 1, only);
+}
+// A product as it is now, without the Products date filter.
+function productGroupFresh(key) {
   const dr = productsFilter.dateRange;
   let all;
   productsFilter.dateRange = '';
   try { all = buildProductGroups(); } finally { productsFilter.dateRange = dr; }
-  const g = all.find(x => x.key === key);
-  if (!g) { notify('That product is not found'); return; }
-  __productGroupsCache.push(g);   // printed from the end - the tiles' own places stay as they are
-  printProductSheet(__productGroupsCache.length - 1, only);
+  return all.find(x => x.key === key) || null;
+}
+// ── Revision history (owner, 2026-12-05: "the artwork form should have a history ... if the revision number is 3 the
+// last 2 should be there too") ──
+// The Artwork changed job that made the product's current revision: the one saved on the product when the revision
+// went up; else (from before) its newest Artwork changed job Design has finished - only from Revision-2.
+function productArtworkJobOf(g) {
+  const pm = g && g.master, rj = pm && parseInt(pm.revision_job, 10);
+  const all = (g && g.jobs) || [];
+  if (rj) return all.find(j => j && j.id === rj) || (jobs || []).find(j => j && j.id === rj) || null;
+  if (productRevisionOf(g.key) < 2) return null;
+  return all.filter(j => j && j.job_type === 'design_change' && j.design && j.design.status === 'done').sort((a, b) => b.id - a.id)[0] || null;
+}
+// What the Artwork Change Form shows now - kept in the history when the revision goes up (the server adds the artwork
+// changes from the job that made that revision).
+function productSnapshot(g) {
+  const v = productDetailValues(g), slots = productPlateSlots(g.key, g.jobs), specials = productSpecialsFor(g.key);
+  return {
+    name: g.name || '', company: String(v.company || ''), code: String(v.code || ''), type: g.type || '', colors: String(v.colors || ''),
+    plates: slots.map(x => plateSlotText(x)).join(' | '), plate_size: productPlateSizeOf(g.key), leaflet: !!v.leaflet, ups: String(v.ups || ''),
+    special_colors: specials.length ? specialColorsText(specials) : '',
+    die: productDiesOf(g.key).filter(d => d.link.status === 'current').map(d => dieLabel(d)).join(', '),
+  };
+}
+// The job that is making the next revision, for the tile's Save: the product's newest Artwork changed job, when it is
+// not the one that made the current revision.
+function productNextRevisionJob(g) {
+  const cur = productArtworkJobOf(g);
+  const newest = ((g && g.jobs) || []).filter(j => j && j.job_type === 'design_change').sort((a, b) => b.id - a.id)[0];
+  return newest && (!cur || newest.id !== cur.id) ? newest.id : null;
+}
+async function loadProductRevisions(key) {
+  try { const list = await api('GET', `/api/products/${encodeURIComponent(key)}/revisions`); return Array.isArray(list) ? list : []; } catch (e) { return []; }
+}
+// One earlier revision as a small form - for the print (print = true) and the History window.
+function revisionFormHtml(r, row, print) {
+  const s = (row && row.snapshot) || {};
+  const td = print ? 'border:1px solid #000;padding:4px 6px;vertical-align:top;font-size:9.5pt;' : 'border:1px solid var(--border);padding:5px 8px;vertical-align:top;font-size:12.5px;';
+  const k = td + (print ? 'background:#f3eee4;font-weight:700;width:17%;' : 'background:var(--bg2);font-weight:700;width:17%;');
+  const dash = '&mdash;';
+  const cell = (label, val) => `<td style="${k}">${label}</td><td style="${td}">${val ? esc(String(val)) : dash}</td>`;
+  const head = `<div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin:${print ? '10px 0 3px' : '0 0 6px'};">
+      <span style="font-weight:800;font-size:${print ? '11pt' : '15px'};color:#9d174d;">Revision-${r}</span>
+      <span style="font-size:${print ? '8.5pt' : '12px'};color:${print ? '#444' : 'var(--text2)'};">${row ? `Kept ${esc(fmtDMYT12(new Date(row.saved_at)))}${row.saved_by ? ' by ' + esc(row.saved_by) : ''}${s.job ? ' &middot; job ' + esc(s.job) : ''}` : 'Not recorded - before the history started'}</span></div>`;
+  if (!row) return `<div style="break-inside:avoid;">${head}</div>`;
+  return `<div style="break-inside:avoid;">${head}
+    <table style="width:100%;border-collapse:collapse;">
+      <tr>${cell('Company', s.company)}${cell('Item Code', s.code)}</tr>
+      <tr>${cell('No. of Colors', s.colors)}${cell('Plate size', s.plate_size)}</tr>
+      <tr><td style="${k}">Plates</td><td style="${td}" colspan="3">${s.plates ? esc(s.plates) : dash}</td></tr>
+      <tr>${cell('Inside Leaflet', s.leaflet ? 'Yes' : 'No')}${cell('UPS', s.ups)}</tr>
+      <tr>${cell('Special Colors', s.special_colors)}${cell('Die', s.die)}</tr>
+      <tr><td style="${k}">Artwork changes</td><td style="${td}white-space:pre-wrap;" colspan="3">${s.changes ? esc(s.changes) + (s.changed_by ? ` <span style="color:${print ? '#444' : 'var(--text2)'};">- ${esc(s.changed_by)}</span>` : '') : (r === 1 ? 'The first artwork' : dash)}</td></tr>
+    </table></div>`;
+}
+// The History window: every earlier revision, newest first, each as its form.
+async function openRevisionHistory(i) {
+  const g = __productGroupsCache[i]; if (!g) return;
+  const rev = productRevisionOf(g.key);
+  openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:820px;">
+    <h2 style="margin:0 0 4px;">&#128366; Revision history &middot; ${esc(g.name)}</h2>
+    <div style="font-size:12px;color:var(--text2);margin-bottom:10px;">Now <b>Revision-${rev}</b>. Each earlier revision as its Artwork Change Form was when the revision went up. They print with the Artwork Change Form too.</div>
+    <div id="rev-hist-body">Loading…</div>
+    <div class="modal-actions"><button class="btn" onclick="closeModal(); printProductSheet(${i})">&#128424; Print with the form</button><button class="btn btn-primary" onclick="closeModal()">Close</button></div></div>`);
+  const list = await loadProductRevisions(g.key);
+  const el = document.getElementById('rev-hist-body'); if (!el) return;
+  const byRev = new Map(list.map(x => [x.revision, x]));
+  const parts = [];
+  for (let r = rev - 1; r >= 1; r--) parts.push(`<div style="margin-bottom:14px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:#fff;">${revisionFormHtml(r, byRev.get(r), false)}</div>`);
+  el.innerHTML = parts.join('') || '<div class="empty">Revision-1 - no earlier revisions.</div>';
 }
 // Product sheet (owner, 2026-12-03): every detail of the product on one page - attached to the job card of a new
 // product, and again whenever the product changes; the designer signs it. A product with no job is ticked New.
 // Named the Artwork Change Form (owner, 2026-12-04). When the artwork changed (Revision-2 on) the Destruction Form
 // prints with it as page 2; only = 'destruction' prints that form alone.
-function printProductSheet(i, only) {
+async function printProductSheet(i, only) {
   const g = __productGroupsCache[i];
   if (!g) return;
+  // Its earlier revisions print after the form (owner, 2026-12-05).
+  const history = only !== 'destruction' && productRevisionOf(g.key) > 1 ? await loadProductRevisions(g.key) : [];
+  const artJob = productArtworkJobOf(g);
+  const artDz = (artJob && artJob.design && typeof artJob.design === 'object') ? artJob.design : {};
   const v = productDetailValues(g);
   const slots = productPlateSlots(g.key, g.jobs);
   const specials = productSpecialsFor(g.key);
@@ -38476,18 +38567,25 @@ function printProductSheet(i, only) {
       ${row('Die', (() => { const ds = productDiesOf(g.key); const cur = ds.filter(d => d.link.status === 'current'), old = ds.filter(d => d.link.status === 'old'); return cur.map(d => '<b>' + esc(dieLabel(d)) + '</b>').join('<br>') + (old.length ? `<br><span style="color:#555;">Old: ${old.map(d => esc(d.size)).join(', ')}</span>` : ''); })())}
       ${row('Job cards so far', nJobs ? `${nJobs} - the next one is the ${ordinalOf(nJobs + 1)}` : 'None yet - the first job card is the 1st')}
     </table>
-    <div style="margin-top:14px;font-weight:700;font-size:10.5pt;">Changes / Remarks</div>
-    <div style="border:1px solid #000;height:150px;margin-top:4px;background:repeating-linear-gradient(#fff 0 29px,#999 29px 30px);"></div>
+    <div style="margin-top:14px;font-weight:700;font-size:10.5pt;">Changes / Remarks${artJob && rev > 1 ? ` <span style="font-weight:400;">- the artwork changes of this revision (job E-${artJob.id}${artDz.done_by ? ', ' + esc(artDz.done_by) : ''})</span>` : ''}</div>
+    <div style="border:1px solid #000;min-height:150px;margin-top:4px;padding:3px 6px;box-sizing:border-box;font-size:10.5pt;line-height:30px;white-space:pre-wrap;background:repeating-linear-gradient(#fff 0 29px,#999 29px 30px);">${rev > 1 && artDz.changes ? esc(artDz.changes) : ''}</div>
     <div style="display:flex;justify-content:space-between;gap:30px;margin-top:46px;font-size:10.5pt;">
       <div style="flex:1;border-top:1px solid #000;padding-top:4px;">Designer - sign &amp; date</div>
       <div style="flex:1;border-top:1px solid #000;padding-top:4px;">Production Manager - received</div>
     </div>
   </div>`;
+  // Revision history: every earlier revision, newest first, as its form was (owner, 2026-12-05).
+  const byRev = new Map(history.map(x => [x.revision, x]));
+  const histParts = [];
+  if (sheetHtml && rev > 1) for (let r = rev - 1; r >= 1; r--) histParts.push(revisionFormHtml(r, byRev.get(r), true));
+  const histHtml = histParts.length ? `<div style="break-before:page;page-break-before:always;">
+    <div style="margin-bottom:6px;">${reportPrintHeading({ title: 'ARTWORK CHANGE FORM - REVISION HISTORY', scope: g.name, tag: `NOW REVISION-${rev}`, tagColor: '#9d174d', dateText: `Printed: ${fmtDMYT12(new Date())}` })}</div>
+    ${histParts.join('')}</div>` : '';
   // Destruction Form (owner, 2026-12-04): the old revision's artwork, plates and shade card destroyed so they are never
   // used again - each Yes / No signed by its department (artwork: Design; plates and shade card: CTP), and the
   // Production Manager signs at the end to confirm it was all done.
   const oldRev = Math.max(1, rev - 1);
-  const chg = [...(g.jobs || [])].filter(j => j && j.job_type === 'design_change').sort((a, b) => b.id - a.id)[0];
+  const chg = artJob || [...(g.jobs || [])].filter(j => j && j.job_type === 'design_change').sort((a, b) => b.id - a.id)[0];
   const yn = `<span style="white-space:nowrap;">${box(false)}Yes &nbsp; ${box(false)}No</span>`;
   const dRow = (n, what, sub, dept) => `<tr>
       <td style="${td}text-align:center;font-weight:700;height:44px;">${n}</td>
@@ -38522,7 +38620,7 @@ function printProductSheet(i, only) {
       <div style="width:48%;border-top:1px solid #000;padding-top:4px;">Production Manager - confirmed, sign &amp; date</div>
     </div>
   </div>`;
-  const html = `<div style="${REPORT_PRINT_WRAP}">${sheetHtml}${destHtml}</div>`;
+  const html = `<div style="${REPORT_PRINT_WRAP}">${sheetHtml}${histHtml}${destHtml}</div>`;
   const area = document.getElementById('print-area');
   area.innerHTML = `<style>@media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }</style>${html}`;
   reportPrintPrepare(area, 'portrait');
@@ -38596,10 +38694,10 @@ function productAutofillJob() {
   const p = productOfName(nameEl.value);
   const pm = p.key ? productMasterOf(p.key) : null;
   // Job type (owner, 2026-12-03): a new card starts New product; the name of a product that already has a job makes it
-  // Repeat (back to New product for a name with none). Only on a new card, never a Shade Card, and Artwork changed
+  // Repeat (back to New product for a name with none). Only on a new card (a Shade Card too), and Artwork changed
   // stays as the PM ticked it.
   const editingId = String((document.getElementById('f-editing-id') || {}).value || '');
-  if (jobTypeTicksOnCard() && !editingId && !(document.getElementById('f-is-shade-card') || {}).checked && p.key) {
+  if (jobTypeTicksOnCard() && !editingId && p.key) {   // a Shade Card too - it can be a New product (owner, 2026-12-05)
     const had = (jobs || []).some(j => j && !j.is_shade_card && productOfName(j.name).key === p.key);
     const now = jobTypeFromForm();
     if (had && now === 'new_product') jobTypeSetTicks('repeat');
@@ -42304,7 +42402,7 @@ function openEdit(id, opts) {
   const processBtn = (adjustMode || managerMode) ? '' : isInDesign(j)
     ? (canDesign() ? `<button class="btn" style="background:#be185d;border-color:#be185d;color:#fff;font-weight:700;" onclick="openDesignModal(${j.id})">&#9998; Design</button>` : '')
     : (isNewJob(j) && seeBtn('job_btn_stage_moves'))
-    ? `<button id="jc-process-btn" class="btn ceo-hide" style="background:${j.job_type === 'design_change' ? '#be185d' : '#2563eb'};border-color:${j.job_type === 'design_change' ? '#be185d' : '#2563eb'};color:#fff;font-weight:700;" onclick="processJobToCtp(${j.id})">&rarr; Process to ${j.job_type === 'design_change' ? 'Design' : 'CTP'}</button>`
+    ? `<button id="jc-process-btn" class="btn ceo-hide" style="background:${jobTypeGoesToDesign(j.job_type) ? '#be185d' : '#2563eb'};border-color:${jobTypeGoesToDesign(j.job_type) ? '#be185d' : '#2563eb'};color:#fff;font-weight:700;" onclick="processJobToCtp(${j.id})">&rarr; Process to ${jobTypeGoesToDesign(j.job_type) ? 'Design' : 'CTP'}</button>`
     : (isCtpQueue(j) && seeBtn('job_btn_stage_moves'))
       ? `<button class="btn ceo-hide" style="background:#2563eb;border-color:#2563eb;color:#fff;font-weight:700;" onclick="processJobFromCtp(${j.id})">&rarr; Process to Printing</button>`
       : (isPartialDelivery(j) && seeBtn('job_btn_stage_moves'))
@@ -42822,11 +42920,13 @@ async function processJobToCtp(id) {
   // The job card open on the screen may have a type not saved yet (owner, 2026-12-03).
   const openHere = jobTypeTicksOnCard() && String((document.getElementById('f-editing-id') || {}).value || '') === String(id);
   const type = openHere ? jobTypeFromForm() : (j.job_type || '');
-  const toDesign = type === 'design_change';
+  const toDesign = jobTypeGoesToDesign(type);
   const ok = await confirmDialog({
     title: toDesign ? `Process Job E-${id} to Design?` : `Process Job E-${id} to CTP?`,
     message: toDesign
-      ? `"${j.name}" - artwork changed. It goes to Design first: the designers write the changes on the job card, sign, and send it to CTP. The Store's Pending Stock gets it then too.`
+      ? (type === 'new_product'
+        ? `"${j.name}" - new product. It goes to Design first: the designers check the artwork, tick it verified, and send it to CTP. The Store's Pending Stock gets it then too.`
+        : `"${j.name}" - artwork changed. It goes to Design first: the designers write the changes on the job card, sign, and send it to CTP. The Store's Pending Stock gets it then too.`)
       : `"${j.name}" will move into the CTP queue. The CTP operator can then pick it up and start making plates.`,
     confirmText: toDesign ? 'Process to Design' : 'Process to CTP',
   });
@@ -42845,38 +42945,50 @@ async function processJobToCtp(id) {
   } catch (e) { notify('Error: ' + e.message); }
   showSaving(false);
 }
-// The job type on the open job card: the select, or Shade card (its own tick) - '' if none picked.
-// The ticks (owner, 2026-12-03): Artwork changed wins (design_change - goes to Design), else New product / Repeat;
-// a Shade Card has none of them.
+// The job type on the open job card - '' if none picked.
+// The ticks (owner, 2026-12-03): Artwork changed wins (design_change - goes to Design), else New product / Repeat.
+// A Shade Card can also be a New product or Artwork changed (owner, 2026-12-05) - its own tick stays beside them.
 function jobTypeFromForm() {
   const on = id => !!(document.getElementById(id) || {}).checked;
-  if ((document.getElementById('f-is-shade-card') || {}).checked) return '';
   if (on('f-jt-artwork')) return 'design_change';
   if (on('f-jt-new')) return 'new_product';
   if (on('f-jt-repeat')) return 'repeat';
   return '';
 }
+// Design before CTP (owner, 2026-12-05): an Artwork changed job (Design writes the changes) and a New product (Design
+// verifies it).
+function jobTypeGoesToDesign(type) { return type === 'design_change' || type === 'new_product'; }
 function jobTypeTicksOnCard() { return !!document.getElementById('f-jt-new'); }
-// New product and Repeat are one or the other; Artwork changed is an old job whose artwork changed, so it ticks Repeat;
-// Shade Card is its own kind - ticking it clears the others, ticking one of them clears it.
+// New product and Repeat are one or the other; Artwork changed is an old job whose artwork changed, so it ticks Repeat
+// (not on a Shade Card - a Shade Card + Artwork changed is fine on its own). Shade Card goes with any of them.
 function jobTypeTicked(id) {
   const g = x => document.getElementById(x);
   const nw = g('f-jt-new'), rp = g('f-jt-repeat'), aw = g('f-jt-artwork'), sc = g('f-is-shade-card');
+  const shade = !!(sc && sc.checked);
   const el = g(id);
   if (el && el.checked) {
     if (id === 'f-jt-new' && rp) { rp.checked = false; if (aw) aw.checked = false; }
     if (id === 'f-jt-repeat' && nw) nw.checked = false;
-    if (id === 'f-jt-artwork') { if (rp) rp.checked = true; if (nw) nw.checked = false; }
-    if (id !== 'f-is-shade-card' && sc) sc.checked = false;
-    if (id === 'f-is-shade-card') [nw, rp, aw].forEach(x => { if (x) x.checked = false; });
-  } else if (id === 'f-jt-repeat' && aw) aw.checked = false;
+    if (id === 'f-jt-artwork') { if (rp && !shade) rp.checked = true; if (nw) nw.checked = false; }
+  } else if (id === 'f-jt-repeat' && aw && !shade) aw.checked = false;
   jobTypeApply();
 }
-// What the ticks open: the Artwork changes box, and the job card's button (Process to Design / CTP).
+// What the ticks open: the Design box (Artwork changes, or the new product's verification), and the job card's button
+// (Process to Design / CTP).
 function jobTypeApply() {
-  const toDesign = jobTypeFromForm() === 'design_change';
+  const type = jobTypeFromForm();
+  const toDesign = jobTypeGoesToDesign(type);
   const box = document.getElementById('f-design-box');
-  if (box) box.style.display = toDesign || box.dataset.always === '1' ? '' : 'none';
+  if (box) {
+    box.style.display = toDesign || box.dataset.always === '1' ? '' : 'none';
+    const tl = document.getElementById('f-design-title'), bd = document.getElementById('f-design-body');
+    if (box.dataset.always !== '1') {   // not with Design yet - nothing written in it
+      if (tl) tl.innerHTML = type === 'new_product' ? '&#9998; Design check - new product' : '&#9998; Artwork changes';
+      if (bd) bd.innerHTML = type === 'new_product'
+        ? '<span style="color:#be185d;font-weight:700;">&#9744; Not verified yet</span> <span style="color:var(--text3);font-style:italic;">- Process to Design: Design checks the artwork and ticks it verified before CTP.</span>'
+        : '<span style="color:var(--text3);font-style:italic;">Process to Design - the designers write the artwork changes here.</span>';
+    }
+  }
   const btn = document.getElementById('jc-process-btn');
   if (btn) {
     btn.innerHTML = toDesign ? '&rarr; Process to Design' : '&rarr; Process to CTP';
@@ -42887,8 +42999,9 @@ function jobTypeApply() {
 function jobTypeSetTicks(type) {
   const g = x => document.getElementById(x);
   if (!g('f-jt-new')) return;
+  const shade = !!(g('f-is-shade-card') || {}).checked;
   g('f-jt-new').checked = type === 'new_product';
-  g('f-jt-repeat').checked = type === 'repeat' || type === 'design_change';
+  g('f-jt-repeat').checked = type === 'repeat' || (type === 'design_change' && !shade);
   g('f-jt-artwork').checked = type === 'design_change';
   jobTypeApply();
 }
@@ -42899,19 +43012,28 @@ function openDesignModal(id) {
   if (!j || !isInDesign(j)) return;
   const d = j.design || {};
   const can = canDesign();
+  // A New product (owner, 2026-12-05): Design checks the artwork and ticks it verified; notes are optional.
+  const verify = j.job_type === 'new_product';
+  const sentLine = d.sent_by ? ` Sent to Design by ${esc(d.sent_by)}${d.sent_at ? ' on ' + esc(fmtDMYT12(new Date(d.sent_at))) : ''}.` : '';
   openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:620px;">
-    <h2 style="margin:0 0 4px;">&#9998; Design &middot; E-${j.id}</h2>
+    <h2 style="margin:0 0 4px;">&#9998; Design &middot; E-${j.id}${verify ? ' <span style="font-size:13px;font-weight:700;color:#7c3aed;">&middot; New product</span>' : ''}</h2>
     <div style="font-size:13px;font-weight:700;">${esc(j.name || '')}${j.client ? ` <span style="font-weight:500;color:var(--text2);">&middot; ${esc(j.client)}</span>` : ''}</div>
-    <div style="font-size:12px;color:var(--text2);margin:4px 0 10px;">Artwork changed. Write what was changed - it prints on the job card in <b>Artwork changes</b>, before the CTP details, with your name. <b>Send to CTP</b> moves the job to CTP and the Store's Pending Stock.${d.sent_by ? ` Sent to Design by ${esc(d.sent_by)}${d.sent_at ? ' on ' + esc(fmtDMYT12(new Date(d.sent_at))) : ''}.` : ''}</div>
+    ${verify
+      ? `<div style="font-size:12px;color:var(--text2);margin:4px 0 10px;">A new product. Check its artwork and tick that it is verified - it prints on the job card with your name. <b>Send to CTP</b> moves the job to CTP and the Store's Pending Stock.${sentLine}</div>
+    <label style="display:flex;align-items:center;gap:10px;padding:10px 12px;margin-bottom:12px;border:1.5px solid ${d.verified ? '#16a34a' : '#f9a8d4'};border-radius:8px;background:${d.verified ? '#f0fdf4' : '#fdf2f8'};font-weight:700;cursor:pointer;">
+      <input type="checkbox" id="dz-verified" ${d.verified ? 'checked' : ''} ${can ? '' : 'disabled'} style="width:20px;height:20px;"> I have checked the artwork - verified</label>
+    <div class="form-group"><label class="form-label">Notes <span style="font-weight:400;color:var(--text2);">(optional)</span></label>
+      <textarea id="dz-changes" rows="3" maxlength="4000" style="width:100%;box-sizing:border-box;" ${can ? '' : 'disabled'} placeholder="anything CTP should know ...">${esc(d.changes || '')}</textarea></div>`
+      : `<div style="font-size:12px;color:var(--text2);margin:4px 0 10px;">Artwork changed. Write what was changed - it prints on the job card in <b>Artwork changes</b>, before the CTP details, with your name. <b>Send to CTP</b> moves the job to CTP and the Store's Pending Stock.${sentLine}</div>
     <div class="form-group"><label class="form-label">Artwork changes *</label>
       <textarea id="dz-changes" rows="6" maxlength="4000" style="width:100%;box-sizing:border-box;" ${can ? '' : 'disabled'} placeholder="e.g. new barcode, MRP changed to Rs 450, logo moved, new colour Pantone 286 ...">${esc(d.changes || '')}</textarea></div>
     <div class="form-group" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;"><label class="form-label" style="margin:0;">Product revision</label>
       <input type="number" id="dz-rev" min="1" max="999" step="1" value="${productRevisionOf(productOfName(j.name).key)}" ${can && (isSuperAdmin() || hasPerm('products_btn_new', 'yes')) ? '' : 'disabled'} style="width:80px;">
-      <span style="font-size:11.5px;color:var(--text2);">How many times the artwork was revised - type it; it prints on the Artwork Change Form.</span></div>
+      <span style="font-size:11.5px;color:var(--text2);">How many times the artwork was revised - type it; it prints on the Artwork Change Form, the old one goes into its history.</span></div>`}
     <div class="modal-actions">
       <button class="btn" onclick="closeModal()">${can ? 'Cancel' : 'Close'}</button>
       <button class="btn" onclick="printProductSheetForJob(${j.id})" title="The product's details - staple it with the job card">&#128424; Artwork change form</button>
-      <button class="btn" onclick="printProductSheetForJob(${j.id}, 'destruction')" title="The old revision's artwork, plates and shade card destroyed - signed by Design, CTP and the Production Manager">&#128424; Destruction form</button>
+      ${verify ? '' : `<button class="btn" onclick="printProductSheetForJob(${j.id}, 'destruction')" title="The old revision's artwork, plates and shade card destroyed - signed by Design, CTP and the Production Manager">&#128424; Destruction form</button>`}
       ${can ? `<button class="btn" onclick="saveDesign(${j.id}, false)">Save</button>
       <button class="btn btn-primary" style="background:#be185d;border-color:#be185d;" onclick="saveDesign(${j.id}, true)">Send to CTP &rarr;</button>` : ''}
     </div>
@@ -42920,9 +43042,12 @@ function openDesignModal(id) {
 }
 async function saveDesign(id, send) {
   const changes = String((document.getElementById('dz-changes') || {}).value || '').trim();
-  if (send && !changes) { await alertDialog({ title: 'Write the artwork changes', message: 'They print on the job card before the CTP details.', kind: 'warn' }); return; }
-  // The product's revision, typed by hand (owner, 2026-12-04).
   const job0 = jobs.find(x => x.id === id) || {};
+  const verify = job0.job_type === 'new_product';
+  const verified = !!(document.getElementById('dz-verified') || {}).checked;
+  if (send && !verify && !changes) { await alertDialog({ title: 'Write the artwork changes', message: 'They print on the job card before the CTP details.', kind: 'warn' }); return; }
+  if (send && verify && !verified) { await alertDialog({ title: 'Tick that it is verified', message: 'A new product is checked by Design before CTP - tick "I have checked the artwork - verified".', kind: 'warn' }); return; }
+  // The product's revision, typed by hand (owner, 2026-12-04).
   const pKey = productOfName(job0.name).key;
   const revEl = document.getElementById('dz-rev');
   const rev = revEl && !revEl.disabled ? Number(revEl.value) : null;
@@ -42931,14 +43056,16 @@ async function saveDesign(id, send) {
   showSaving(true);
   try {
     if (rev !== null && pKey && rev !== productRevisionOf(pKey)) {
-      await api('PUT', `/api/products/${encodeURIComponent(pKey)}/revision`, { name: productOfName(job0.name).name || job0.name, revision: rev });
+      // The form as it is now goes into the history under the old number (owner, 2026-12-05).
+      const g0 = productGroupFresh(pKey);
+      await api('PUT', `/api/products/${encodeURIComponent(pKey)}/revision`, { name: productOfName(job0.name).name || job0.name, revision: rev, snapshot: g0 ? productSnapshot(g0) : {}, job_id: job0.job_type === 'design_change' ? id : null });
       await loadProductsMaster();
     }
-    const updated = await api('POST', `/api/jobs/${id}/design`, { changes, send });
+    const updated = await api('POST', `/api/jobs/${id}/design`, { changes, send, verified });
     const idx = jobs.findIndex(x => x.id === id);
     if (idx >= 0) jobs[idx] = updated;
     closeModal(); render();
-    notify(send ? `E-${id} sent to CTP` : 'Artwork changes saved');
+    notify(send ? `E-${id} sent to CTP` : (verify ? 'Design check saved' : 'Artwork changes saved'));
     // Sent: print the forms to staple with the job card (owner, 2026-12-04).
     if (send && pKey) {
       showSaving(false);
@@ -43763,9 +43890,13 @@ function buildPrintCard(j) {
   // Design changes (owner, 2026-12-03): a Design changed job prints what the designers changed, and who signed,
   // before the CTP row. Kept to one short row so the card still fits its page.
   const dz = (j.design && typeof j.design === 'object') ? j.design : {};
-  const designRow = (j.job_type === 'design_change' || dz.status) ? `
+  // A New product prints Design's check instead (owner, 2026-12-05): verified or not, and any notes.
+  const dzVerify = j.job_type === 'new_product' && dz.kind !== 'artwork';
+  const designRow = (jobTypeGoesToDesign(j.job_type) || dz.status) ? `
     <tr class="pc-design-row">
-      <td colspan="5"><div class="pc-label">Artwork changes</div><div class="pc-value" style="font-size:9.5pt;line-height:1.2;white-space:pre-wrap;max-height:2.5em;overflow:hidden;">${dz.changes ? esc(dz.changes) : '&nbsp;'}</div></td>
+      ${dzVerify
+        ? `<td colspan="5"><div class="pc-label">Design check - new product</div><div class="pc-value" style="font-size:9.5pt;line-height:1.2;white-space:pre-wrap;max-height:2.5em;overflow:hidden;">${tickBox(!!dz.verified)} Verified by Design${dz.changes ? ' &middot; ' + esc(dz.changes) : ''}</div></td>`
+        : `<td colspan="5"><div class="pc-label">Artwork changes</div><div class="pc-value" style="font-size:9.5pt;line-height:1.2;white-space:pre-wrap;max-height:2.5em;overflow:hidden;">${dz.changes ? esc(dz.changes) : '&nbsp;'}</div></td>`}
       <td colspan="2"><div class="pc-label">Designer - sign</div><div class="pc-value" style="font-size:10pt;text-transform:uppercase;">${dz.done_by ? esc(dz.done_by) : '&nbsp;'}</div></td>
     </tr>` : '';
   const ctpRow = designRow + `
