@@ -22504,7 +22504,7 @@ async function jrDeleteMilOldShipment(ix) {
 const OLD_SHIP_DEL_BTN = (k) => `<button type="button" class="btn btn-sm" style="padding:1px 8px;font-size:11px;font-weight:700;background:#fff;border-color:#dc2626;color:#dc2626;margin-left:8px;" onclick="event.stopPropagation(); jrDeleteMilOldShipment(${k})" title="Delete this old shipment">&#10006; Delete</button>`;
 // PM Checked report (owner, 2026-11-18): every job the PM checked (PM Check tick, by hand or from the station),
 // newest check first; the row turns green once the job is delivered after the check (partly or fully).
-const pmcState = { q: '', show: 'all' };
+const pmcState = { q: '', show: 'all', sel: new Set() };   // sel: the jobs ticked for a Delivery Form (2026-12-07)
 function pmcSet(k, v) { pmcState[k] = v; renderPmCheckedReport(); }
 // Every job the PM checked, and every job delivered (owner, 2026-11-19: delivered jobs belong here too, in green).
 // Green = delivered: a checked job once a delivery came after its check; any other job once it shipped anything.
@@ -22540,6 +22540,11 @@ function renderPmCheckedReport() {
   if (!pane) return;
   const all = pmcRows();
   const rows = pmcFiltered();
+  // Ticks for the Delivery Form: only jobs the PM checked that are not delivered (a ticked one that got delivered, or
+  // unchecked, drops out).
+  for (const id of [...pmcState.sel]) if (!all.some(r => r.j.id === id && pmcCanOrder(r))) pmcState.sel.delete(id);
+  const openRows = rows.filter(pmcCanOrder);
+  const tickCol = pmcOrderCanEdit() && all.some(pmcCanOrder);
   const fmt = n => n ? (+n).toLocaleString() : '';
   const nDel = all.filter(r => r.delivered).length, nChk = all.filter(r => r.c).length;
   const btn = (k, l) => `<button type="button" class="${pmcState.show === k ? 'is-on' : ''}" onclick="pmcSet('show', '${k}')">${l}</button>`;
@@ -22552,13 +22557,15 @@ function renderPmCheckedReport() {
       <div style="flex:1;min-width:220px;max-width:380px;"><div class="dash-flbl">Search</div><input class="filter" type="search" style="width:100%;" placeholder="Job no., name, company..." value="${esc(pmcState.q)}" oninput="pmcState.q = this.value; clearTimeout(window._pmcT); window._pmcT = setTimeout(renderPmCheckedReport, 250);"></div>
       <div style="margin-left:auto;display:flex;align-items:center;gap:12px;">
         <span style="font-size:12px;color:var(--text2);"><span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:#bbf7d0;border:1px solid #22c55e;vertical-align:-2px;"></span> Green = delivered</span>
+        ${pmcOrderCanEdit() ? `<button class="btn btn-sm" id="pmc-df-btn" onclick="openDeliveryForm()" ${pmcSelected().length ? '' : 'disabled'} title="One form for the Delivery Incharge with the jobs ticked - deliver by date and time, vehicle and driver" style="font-weight:700;border-color:#1e40af;color:#1e40af;">&#128666; Delivery Form (${pmcSelected().length})</button>` : ''}
         <button class="btn btn-sm" onclick="printPmRegister()" title="Print - oldest first">&#128424; Print</button>
       </div>
     </div>
     <div style="font-size:12px;color:var(--text2);margin-bottom:6px;">${all.length} job${all.length === 1 ? '' : 's'} &middot; ${nChk} checked by the PM &middot; <b style="color:#166534;">${nDel} delivered</b> &middot; <b style="color:#e10600;">${all.length - nDel} not delivered yet</b> &middot; newest first</div>
     ${rows.length ? `<div class="report-scroll-wrap"><table class="ss-table" style="width:100%;border-collapse:collapse;font-size:13.5px;">
-      <thead><tr><th style="${th}">Job No.</th><th style="${th}">Job Name</th><th style="${th}">Company</th><th style="${th}text-align:right;">PO Qty</th><th style="${th}text-align:right;">Printed UC Qty</th><th style="${th}text-align:right;">Delivered UC Qty</th><th style="${th}text-align:right;">Wastage</th></tr></thead>
-      <tbody>${rows.map(r => `<tr style="${r.delivered ? 'background:#dcfce7;' : ''}cursor:pointer;" onclick="openEdit(${r.j.id})" title="${r.c ? 'Checked ' + esc(fmtDMYT12(r.c.at)) + (r.c.by ? ' by ' + esc(r.c.by) : '') + (r.c.via === 'station' ? ' (Ready qty saved at the station)' : '') + ' - ' : ''}click to open the job card">
+      <thead><tr>${tickCol ? `<th style="${th}width:30px;" onclick="event.stopPropagation()"><input type="checkbox" title="Tick every checked job not delivered yet (shown here)" ${openRows.length && openRows.every(r => pmcState.sel.has(r.j.id)) ? 'checked' : ''} onchange="pmcTickAll(this.checked)" style="width:17px;height:17px;cursor:pointer;"></th>` : ''}<th style="${th}">Job No.</th><th style="${th}">Job Name</th><th style="${th}">Company</th><th style="${th}text-align:right;">PO Qty</th><th style="${th}text-align:right;">Printed UC Qty</th><th style="${th}text-align:right;">Delivered UC Qty</th><th style="${th}text-align:right;">Wastage</th></tr></thead>
+      <tbody>${rows.map(r => `<tr style="${r.delivered ? 'background:#dcfce7;' : (pmcState.sel.has(r.j.id) ? 'background:#eff6ff;' : '')}cursor:pointer;" onclick="openEdit(${r.j.id})" title="${r.c ? 'Checked ' + esc(fmtDMYT12(r.c.at)) + (r.c.by ? ' by ' + esc(r.c.by) : '') + (r.c.via === 'station' ? ' (Ready qty saved at the station)' : '') + ' - ' : ''}click to open the job card">
+        ${tickCol ? `<td style="${td}" onclick="event.stopPropagation()">${pmcCanOrder(r) ? `<input type="checkbox" ${pmcState.sel.has(r.j.id) ? 'checked' : ''} onchange="pmcTick(${r.j.id}, this.checked)" title="In the Delivery Form" style="width:17px;height:17px;cursor:pointer;">` : ''}</td>` : ''}
         <td style="${td}white-space:nowrap;"><b style="color:${r.delivered ? '#166534' : '#e10600'};">${r.c ? '&#10004; ' : ''}E-${r.j.id}</b>${pmcDatesHtml(r)}</td>
         <td style="${td}font-weight:600;">${esc(r.j.name || '')}${pmcOrderCellHtml(r)}</td>
         <td style="${td}">${esc(r.j.client || '')}</td>
@@ -22566,24 +22573,26 @@ function renderPmCheckedReport() {
         <td style="${tdR}">${fmt(r.uc)}</td>
         <td style="${tdR}font-weight:${r.del ? 700 : 400};">${fmt(r.del)}</td>
         <td style="${tdR}">${fmt(r.wastage)}</td></tr>`).join('')}</tbody>
-      <tfoot><tr style="font-weight:700;background:var(--bg2);"><td style="${td}" colspan="3">${rows.length} job${rows.length === 1 ? '' : 's'}</td><td style="${tdR}">${fmt(tot.po)}</td><td style="${tdR}">${fmt(tot.uc)}</td><td style="${tdR}">${fmt(tot.del)}</td><td style="${tdR}">${fmt(tot.w)}</td></tr></tfoot>
+      <tfoot><tr style="font-weight:700;background:var(--bg2);"><td style="${td}" colspan="${tickCol ? 4 : 3}">${rows.length} job${rows.length === 1 ? '' : 's'}</td><td style="${tdR}">${fmt(tot.po)}</td><td style="${tdR}">${fmt(tot.uc)}</td><td style="${tdR}">${fmt(tot.del)}</td><td style="${tdR}">${fmt(tot.w)}</td></tr></tfoot>
     </table></div>` : `<div class="empty" style="padding:28px;text-align:center;">${all.length ? 'No jobs match these filters.' : 'No job has been checked by the PM or delivered yet.'}</div>`}`;
 }
-// ── Delivery Form (owner, 2026-12-07): for a job the PM checked and not delivered yet - its sticker's details (Despatch
-// To, P.O. #, Description, quantity, cases) and the PM's order to the Delivery Incharge: deliver by this date and time,
-// with this vehicle and driver. Saved on the job (jobs.delivery_order), printed for the Delivery Incharge. ──
+// ── Delivery Form (owner, 2026-12-07: "not per job - the whole list of the undelivered jobs ... with a check mark to
+// pick which jobs go in it"). The PM ticks jobs he checked that are not delivered yet; one form (DF-n) lists them with
+// their sticker details (Despatch To, P.O. #, Description, Item Code) and quantities, and the order to the Delivery
+// Incharge: deliver by this date and time, with this vehicle and driver. Kept as made; each job shows its form. ──
 function pmcCanOrder(r) { return !!(r && r.c && !r.delivered); }
 function pmcOrderCanEdit() { return isSuperAdmin() || hasPerm('job_btn_pm_check', 'yes'); }
 function pmcOrderWhen(o) { return o && o.by_date ? `${fmtDMY(o.by_date)}${o.by_time ? ' ' + hm12(o.by_time) : ''}` : ''; }
-// Under the job name in the register: the saved order, and the button (a checked job not delivered yet).
+function pmcSelected() { return [...pmcState.sel]; }
+function pmcTick(id, on) { if (on) pmcState.sel.add(id); else pmcState.sel.delete(id); renderPmCheckedReport(); }
+// The header tick: every checked, not delivered job shown (the filter and search applied).
+function pmcTickAll(on) { for (const r of pmcFiltered().filter(pmcCanOrder)) { if (on) pmcState.sel.add(r.j.id); else pmcState.sel.delete(r.j.id); } renderPmCheckedReport(); }
+// Under the job name: the Delivery Form it is on (click to print that form again).
 function pmcOrderCellHtml(r) {
   if (!pmcCanOrder(r)) return '';
   const o = r.j.delivery_order;
-  const line = o && o.by_date ? `<div style="font-size:11.5px;font-weight:600;color:#1e40af;margin-top:2px;">&#128666; By ${esc(pmcOrderWhen(o))}${o.vehicle ? ' &middot; ' + esc(o.vehicle) : ''}${o.driver ? ' &middot; ' + esc(o.driver) : ''}</div>` : '';
-  const btn = pmcOrderCanEdit()
-    ? `<button type="button" class="btn btn-sm" style="margin-top:4px;padding:2px 9px;font-size:11.5px;font-weight:700;border-color:#1e40af;color:#1e40af;" onclick="event.stopPropagation(); openDeliveryOrder(${r.j.id})" title="The form for the Delivery Incharge - deliver by date and time, vehicle and driver">&#128666; Delivery Form${o && o.by_date ? '' : ' +'}</button>`
-    : (o && o.by_date ? `<button type="button" class="btn btn-sm" style="margin-top:4px;padding:2px 9px;font-size:11.5px;" onclick="event.stopPropagation(); printDeliveryOrder(${r.j.id})">&#128424; Delivery Form</button>` : '');
-  return line + btn;
+  if (!(o && o.by_date)) return '';
+  return `<div style="font-size:11.5px;font-weight:600;color:#1e40af;margin-top:2px;">&#128666; ${o.form_id ? `<a href="#" onclick="event.preventDefault(); event.stopPropagation(); reprintDeliveryForm(${o.form_id})" title="Print this Delivery Form again" style="color:#1e40af;font-weight:800;">DF-${o.form_id}</a> &middot; ` : ''}By ${esc(pmcOrderWhen(o))}${o.vehicle ? ' &middot; ' + esc(o.vehicle) : ''}${o.driver ? ' &middot; ' + esc(o.driver) : ''}</div>`;
 }
 // The job's details as its carton sticker has them, and its quantities.
 function deliveryOrderFacts(j) {
@@ -22592,92 +22601,92 @@ function deliveryOrderFacts(j) {
   const mf = j.stock_group_name ? milTileShipmentFacts(j) : null;
   return { despatch: j.client || '', po: j.ref || '', desc: j.name || '', code: j.jobcode || '', poQty: mf ? mf.qtyLine : (j.qty || ''), printed, delivered, left: Math.max(0, printed - delivered) };
 }
-function openDeliveryOrder(id) {
-  const j = (jobs || []).find(x => x && x.id === id);
-  if (!j) return;
-  if (!pmcOrderCanEdit()) { printDeliveryOrder(id); return; }
-  const f = deliveryOrderFacts(j);
-  const o = j.delivery_order || {};
+// The jobs ticked: one form. Deliver by date / time, vehicle and driver once; each job its quantity and cases.
+function openDeliveryForm() {
+  if (!pmcOrderCanEdit()) return;
+  const list = pmcSelected().map(id => (jobs || []).find(x => x && x.id === id)).filter(Boolean).sort((a, b) => a.id - b.id);
+  if (!list.length) { notify('Tick the jobs that go in the Delivery Form'); return; }
   // Vehicles and drivers used before - picked again quickly.
   const used = k => [...new Set((jobs || []).map(x => x && x.delivery_order && x.delivery_order[k]).filter(Boolean))].sort();
-  const dl = (id2, list) => `<datalist id="${id2}">${list.map(v => `<option value="${esc(v)}">`).join('')}</datalist>`;
-  const fact = (l, v) => `<div style="min-width:0;"><div style="font-size:10.5px;color:var(--text3);text-transform:uppercase;letter-spacing:.03em;">${l}</div><div style="font-weight:700;font-size:13px;word-break:break-word;">${v || '&mdash;'}</div></div>`;
+  const dl = (id2, vals) => `<datalist id="${id2}">${vals.map(v => `<option value="${esc(v)}">`).join('')}</datalist>`;
   const inp = (id2, label, val, extra) => `<div class="form-group" style="flex:1 1 160px;min-width:0;margin:0;"><label class="form-label">${label}</label><input id="${id2}" value="${esc(val || '')}" ${extra || ''} style="width:100%;box-sizing:border-box;"></div>`;
-  openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:640px;">
-    <h2 style="margin:0 0 4px;">&#128666; Delivery Form &middot; E-${j.id}</h2>
-    <div style="font-size:12px;color:var(--text2);margin-bottom:10px;">For the Delivery Incharge: deliver this job by the date and time, with the vehicle and driver below. It prints with the job's sticker details.</div>
-    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px 14px;padding:10px 12px;background:var(--bg2);border-radius:8px;margin-bottom:12px;">
-      ${fact('Despatch To', esc(f.despatch))}${fact('P.O. #', esc(f.po))}${fact('Item Code', esc(f.code))}
-      <div style="grid-column:1/-1;">${fact('Description', esc(f.desc))}</div>
-      ${fact('PO Qty', esc(String(f.poQty || '')))}${fact('Printed UC Qty', f.printed ? f.printed.toLocaleString() : '')}${fact('Delivered so far', f.delivered ? f.delivered.toLocaleString() : '0')}
-    </div>
+  const th = 'padding:6px 8px;text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.03em;background:var(--bg2);white-space:nowrap;';
+  const td = 'padding:5px 8px;border-bottom:1px solid var(--border);vertical-align:top;font-size:12.5px;';
+  const cellIn = (cls, id, val, ph) => `<input class="${cls}" data-id="${id}" value="${esc(val || '')}" placeholder="${ph}" inputmode="numeric" style="width:84px;padding:4px 6px;border:1px solid var(--border);border-radius:5px;text-align:right;">`;
+  openModal(`<div class="modal modal-wide" onclick="event.stopPropagation()" style="max-width:980px !important;">
+    <h2 style="margin:0 0 4px;">&#128666; Delivery Form &middot; ${list.length} job${list.length === 1 ? '' : 's'}</h2>
+    <div style="font-size:12px;color:var(--text2);margin-bottom:10px;">One form for the Delivery Incharge: these jobs, delivered by the date and time, with the vehicle and driver below. Each job prints with its sticker details.</div>
     <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
-      ${inp('do-date', 'Deliver by - date *', o.by_date || '', 'type="date"')}
-      ${inp('do-time', 'Time', o.by_time || '', 'type="time"')}
+      ${inp('do-date', 'Deliver by - date *', '', 'type="date"')}
+      ${inp('do-time', 'Time', '', 'type="time"')}
+      ${inp('do-vehicle', 'Vehicle (car)', '', 'list="do-vehicles" autocomplete="off" placeholder="e.g. LES-1234 / Suzuki"')}${dl('do-vehicles', used('vehicle'))}
+      ${inp('do-driver', 'Driver', '', 'list="do-drivers" autocomplete="off" placeholder="driver name"')}${dl('do-drivers', used('driver'))}
     </div>
-    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
-      ${inp('do-vehicle', 'Vehicle (car)', o.vehicle, 'list="do-vehicles" autocomplete="off" placeholder="e.g. LES-1234 / Suzuki"')}${dl('do-vehicles', used('vehicle'))}
-      ${inp('do-driver', 'Driver', o.driver, 'list="do-drivers" autocomplete="off" placeholder="driver name"')}${dl('do-drivers', used('driver'))}
-    </div>
-    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
-      ${inp('do-qty', 'Quantity to deliver (UC)', o.qty || (f.left ? String(f.left) : ''), 'inputmode="numeric"')}
-      ${inp('do-cases', 'Cases', o.cases, 'inputmode="numeric" placeholder="as on the stickers"')}
-    </div>
-    <div class="form-group" style="margin:0;"><label class="form-label">Notes</label><textarea id="do-notes" rows="2" maxlength="1000" style="width:100%;box-sizing:border-box;">${esc(o.notes || '')}</textarea></div>
-    ${o.at ? `<div style="font-size:11.5px;color:var(--text2);margin-top:6px;">Last saved ${esc(fmtDMYT12(o.at))}${o.by ? ' by ' + esc(o.by) : ''}.</div>` : ''}
+    <div class="report-scroll-wrap" style="min-height:0;margin-bottom:10px;"><table style="width:100%;border-collapse:collapse;">
+      <thead><tr><th style="${th}">Job No.</th><th style="${th}">Despatch To</th><th style="${th}">P.O. #</th><th style="${th}">Description</th><th style="${th}text-align:right;">Printed UC</th><th style="${th}text-align:right;">Delivered</th><th style="${th}text-align:right;">Qty to deliver</th><th style="${th}text-align:right;">Cases</th><th style="${th}"></th></tr></thead>
+      <tbody>${list.map(j => { const f = deliveryOrderFacts(j); return `<tr data-do-row="${j.id}">
+        <td style="${td}white-space:nowrap;font-weight:800;">E-${j.id}</td><td style="${td}">${esc(f.despatch)}</td><td style="${td}">${esc(f.po)}</td><td style="${td}font-weight:600;">${esc(f.desc)}</td>
+        <td style="${td}text-align:right;">${f.printed ? f.printed.toLocaleString() : ''}</td><td style="${td}text-align:right;">${f.delivered ? f.delivered.toLocaleString() : '0'}</td>
+        <td style="${td}text-align:right;">${cellIn('do-qty', j.id, f.left ? String(f.left) : '', 'qty')}</td><td style="${td}text-align:right;">${cellIn('do-cases', j.id, '', 'cases')}</td>
+        <td style="${td}"><button type="button" class="btn btn-sm" title="Leave this job out" onclick="pmcState.sel.delete(${j.id}); this.closest('tr').remove(); renderPmCheckedReport();" style="padding:1px 7px;">&#10005;</button></td></tr>`; }).join('')}</tbody>
+    </table></div>
+    <div class="form-group" style="margin:0;"><label class="form-label">Notes</label><textarea id="do-notes" rows="2" maxlength="1000" style="width:100%;box-sizing:border-box;"></textarea></div>
     <div class="modal-actions">
       <button class="btn" onclick="closeModal()">Cancel</button>
-      <button class="btn" onclick="saveDeliveryOrder(${j.id}, false)">Save</button>
-      <button class="btn btn-primary" onclick="saveDeliveryOrder(${j.id}, true)">&#128424; Save &amp; Print</button>
+      <button class="btn btn-primary" onclick="saveDeliveryForm()">&#128424; Save &amp; Print</button>
     </div></div>`);
 }
-async function saveDeliveryOrder(id, print) {
+async function saveDeliveryForm() {
   const g = k => String((document.getElementById(k) || {}).value || '').trim();
-  const body = { by_date: g('do-date'), by_time: g('do-time'), vehicle: g('do-vehicle'), driver: g('do-driver'), qty: g('do-qty'), cases: g('do-cases'), notes: g('do-notes') };
-  if (!body.by_date) { await alertDialog({ title: 'Pick the date', message: 'The date the Delivery Incharge must deliver it by.', kind: 'warn' }); return; }
+  const items = [...document.querySelectorAll('[data-do-row]')].map(tr => ({ id: +tr.dataset.doRow, qty: String((tr.querySelector('.do-qty') || {}).value || '').trim(), cases: String((tr.querySelector('.do-cases') || {}).value || '').trim() }));
+  if (!items.length) { notify('No job left in the form'); return; }
+  const body = { by_date: g('do-date'), by_time: g('do-time'), vehicle: g('do-vehicle'), driver: g('do-driver'), notes: g('do-notes'), items };
+  if (!body.by_date) { await alertDialog({ title: 'Pick the date', message: 'The date the Delivery Incharge must deliver them by.', kind: 'warn' }); return; }
   showSaving(true);
   try {
-    const updated = await api('POST', `/api/jobs/${id}/delivery-order`, body);
-    const idx = (jobs || []).findIndex(x => x && x.id === id);
-    if (idx >= 0) jobs[idx] = { ...jobs[idx], ...updated };
+    const form = await api('POST', '/api/delivery-forms', body);
+    // Each job shows the form it is on.
+    for (const it of form.items || []) {
+      const idx = (jobs || []).findIndex(x => x && x.id === it.id);
+      if (idx >= 0) jobs[idx] = { ...jobs[idx], delivery_order: { form_id: form.id, by_date: form.by_date, by_time: form.by_time, vehicle: form.vehicle, driver: form.driver, qty: it.qty, cases: it.cases, at: form.at, by: form.by } };
+    }
+    pmcState.sel.clear();
     closeModal();
     renderPmCheckedReport();
-    notify(`Delivery Form saved for E-${id}`);
-    if (print) printDeliveryOrder(id);
+    notify(`Delivery Form DF-${form.id} saved - ${(form.items || []).length} job${(form.items || []).length === 1 ? '' : 's'}`);
+    printDeliveryForm(form);
   } catch (e) { notify('Error: ' + e.message); }
   showSaving(false);
 }
-function printDeliveryOrder(id) {
-  const j = (jobs || []).find(x => x && x.id === id);
-  if (!j || !j.delivery_order) { notify('Save the Delivery Form first'); return; }
-  const o = j.delivery_order, f = deliveryOrderFacts(j);
-  const td = 'border:1px solid #000;padding:7px 9px;vertical-align:top;';
-  const k = td + 'width:28%;font-weight:700;background:#f3eee4;';
-  const row = (label, val, big) => `<tr><td style="${k}">${label}</td><td style="${td}${big ? 'font-size:13pt;font-weight:800;' : ''}">${val || '&mdash;'}</td></tr>`;
+async function reprintDeliveryForm(id) {
+  try { printDeliveryForm(await api('GET', `/api/delivery-forms/${id}`)); } catch (e) { notify('Error: ' + e.message); }
+}
+// The form: the order on top (deliver by, vehicle, driver), then every job with its sticker details and quantities, a
+// Delivered tick for the Delivery Incharge, and the signatures.
+function printDeliveryForm(form) {
+  if (!form || !Array.isArray(form.items)) return;
+  const td = 'border:1px solid #000;padding:5px 6px;vertical-align:top;';
+  const tdR = td + 'text-align:right;white-space:nowrap;';
+  const th = td + 'background:#f3eee4;text-align:left;font-size:8.5pt;';
+  const k = td + 'width:16%;font-weight:700;background:#f3eee4;';
+  const fmt = n => n ? (+n).toLocaleString() : '';
   const html = `<div style="${REPORT_PRINT_WRAP}">
-    <div style="margin-bottom:8px;">${reportPrintHeading({ title: 'DELIVERY FORM', scope: `Job E-${j.id} · ${j.name || ''}`, tag: 'FOR THE DELIVERY INCHARGE', tagColor: '#1e40af', dateText: `Printed: ${fmtDMYT12(new Date())}` })}</div>
-    <div style="font-weight:800;font-size:11pt;margin:10px 0 4px;">The job (as on its sticker)</div>
-    <table style="width:100%;font-size:10.5pt;border-collapse:collapse;">
-      ${row('Job No.', `<b>E-${j.id}</b>`)}
-      ${row('Despatch To', esc(f.despatch), true)}
-      ${row('P.O. #', esc(f.po), true)}
-      ${row('Description', esc(f.desc))}
-      ${row('Item Code', esc(f.code))}
-      ${row('PO Qty', esc(String(f.poQty || '')))}
-      ${row('Printed UC Qty', f.printed ? f.printed.toLocaleString() : '')}
-      ${row('Delivered so far', f.delivered ? f.delivered.toLocaleString() : '0')}
+    <div style="margin-bottom:8px;">${reportPrintHeading({ title: 'DELIVERY FORM', scope: `${form.items.length} job${form.items.length === 1 ? '' : 's'} · for the Delivery Incharge`, tag: `DF-${form.id}`, tagColor: '#1e40af', dateText: `Printed: ${fmtDMYT12(new Date())}` })}</div>
+    <table style="width:100%;font-size:10.5pt;border-collapse:collapse;margin-bottom:10px;">
+      <tr><td style="${k}">Deliver by</td><td style="${td}font-size:13pt;font-weight:800;">${esc(pmcOrderWhen(form)) || '&mdash;'}</td>
+          <td style="${k}">Vehicle (car)</td><td style="${td}font-size:13pt;font-weight:800;">${esc(form.vehicle || '') || '&mdash;'}</td>
+          <td style="${k}">Driver</td><td style="${td}font-size:13pt;font-weight:800;">${esc(form.driver || '') || '&mdash;'}</td></tr>
+      ${form.notes ? `<tr><td style="${k}">Notes</td><td style="${td}white-space:pre-wrap;" colspan="5">${esc(form.notes)}</td></tr>` : ''}
     </table>
-    <div style="font-weight:800;font-size:11pt;margin:14px 0 4px;">Deliver</div>
-    <table style="width:100%;font-size:10.5pt;border-collapse:collapse;">
-      ${row('Quantity to deliver (UC)', esc(o.qty || ''), true)}
-      ${row('Cases', esc(o.cases || ''))}
-      ${row('Deliver by', esc(pmcOrderWhen(o)), true)}
-      ${row('Vehicle (car)', esc(o.vehicle || ''), true)}
-      ${row('Driver', esc(o.driver || ''), true)}
-      ${row('Notes', o.notes ? `<span style="white-space:pre-wrap;">${esc(o.notes)}</span>` : '')}
+    <table style="width:100%;font-size:9.5pt;border-collapse:collapse;">
+      <thead><tr><th style="${th}">#</th><th style="${th}">Job No.</th><th style="${th}">Despatch To</th><th style="${th}">P.O. #</th><th style="${th}">Description</th><th style="${th}">Item Code</th><th style="${th}">PO Qty</th><th style="${th}">Printed UC</th><th style="${th}">Delivered so far</th><th style="${th}">Qty to deliver</th><th style="${th}">Cases</th><th style="${th}">Delivered &#10003;</th></tr></thead>
+      <tbody>${form.items.map((it, i) => `<tr>
+        <td style="${td}text-align:center;">${i + 1}</td><td style="${td}white-space:nowrap;font-weight:800;">E-${it.id}</td><td style="${td}font-weight:700;">${esc(it.client || '')}</td><td style="${td}font-weight:700;">${esc(it.ref || '')}</td>
+        <td style="${td}">${esc(it.name || '')}</td><td style="${td}">${esc(it.code || '')}</td><td style="${tdR}">${esc(it.po_qty || '')}</td><td style="${tdR}">${fmt(it.printed)}</td><td style="${tdR}">${fmt(it.delivered) || '0'}</td>
+        <td style="${tdR}font-weight:800;font-size:10.5pt;">${esc(it.qty || '')}</td><td style="${tdR}">${esc(it.cases || '')}</td><td style="${td}min-width:60px;"></td></tr>`).join('')}</tbody>
     </table>
-    <div style="font-size:10pt;margin-top:10px;">Checked by the PM${j.pm_check && j.pm_check.at ? ` on ${esc(fmtDMYT12(j.pm_check.at))}${j.pm_check.by ? ' (' + esc(j.pm_check.by) + ')' : ''}` : ''}. Form made ${esc(fmtDMYT12(o.at))}${o.by ? ' by ' + esc(o.by) : ''}.</div>
-    <div style="display:flex;justify-content:space-between;gap:24px;margin-top:56px;font-size:10.5pt;">
+    <div style="font-size:9.5pt;margin-top:8px;">Form DF-${form.id} made ${esc(fmtDMYT12(form.at))}${form.by ? ' by ' + esc(form.by) : ''}. Every job on it was checked by the PM.</div>
+    <div style="display:flex;justify-content:space-between;gap:24px;margin-top:50px;font-size:10.5pt;">
       <div style="flex:1;border-top:1px solid #000;padding-top:4px;">Production Manager - sign</div>
       <div style="flex:1;border-top:1px solid #000;padding-top:4px;">Delivery Incharge - received, sign &amp; date</div>
       <div style="flex:1;border-top:1px solid #000;padding-top:4px;">Driver - sign</div>
@@ -22685,7 +22694,7 @@ function printDeliveryOrder(id) {
   </div>`;
   const area = document.getElementById('print-area');
   area.innerHTML = `<style>@media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }</style>${html}`;
-  reportPrintPrepare(area, 'portrait');
+  reportPrintPrepare(area, 'landscape');
   const imgs = Array.from(area.querySelectorAll('img'));
   const waits = imgs.map(img => img.complete ? Promise.resolve() : new Promise(res => { img.onload = img.onerror = () => res(); }));
   Promise.race([Promise.all(waits), new Promise(res => setTimeout(res, 1500))]).then(() => { window.print(); setTimeout(() => { area.innerHTML = ''; }, 500); });

@@ -481,7 +481,7 @@ function getDb() {
 // Bumped again for stock_groups.old_shipped (MIL Products report: shipped before the app, 2026-11-17).
 // Bumped again for stock_groups.remarks (MIL Products report Remarks column, 2026-11-17).
 // Bumped again for stock_groups.old_shipments (more than one old shipment per MIL product, 2026-11-17).
-const SCHEMA_VERSION = 'v2026-12-07-delivery-order';   // + jobs.delivery_order (the PM's Delivery Form)   // was v2026-12-05-product-revisions   // + finance.product_revisions (the revision history)   // was v2026-12-04-product-revision   // + finance.products.revision   // was v2026-12-03-dies   // + dies, die_products, + die_btn_edit row   // was v2026-12-03-design-step   // + jobs.job_type, jobs.design, + job_btn_design row, Design on the Jobs tab   // was v2026-12-03-product-seq   // + jobs.product_seq (numbered once), jobs trigger skips it   // was v2026-12-03-design-role   // + 'design' in users_role_check, its Product Rate rows   // was v2026-12-02-push   // + push_subs, push_sent   // was v2026-12-01-lc-warn-ignore   // + line_clearance.warn_ignored, + rpt_line_clearance_warn_ignore row   // was v2026-12-01-lc-start-date   // + line_clearance.start_date   // was v2026-11-28-lc-start-time: + line_clearance.start_time   // was v2026-11-26-topups-in-packets   // Store / carton / plate-from-Store rows: Procurement only   // was v2026-11-24-cartons-in-store   // plate_btn_use / _stock_in -> Procurement   // was v2026-11-24-plates-from-store   // + plate_sizes_store_part_uq   // was v2026-11-24-store-procurement   // Store rows -> Procurement   // was v2026-11-24-plates-in-store   // + plate_sizes.store_part_id, plate_stock_tx.store_tx_ids   // + store_* Access Register rows (the Store's tables are made by store-routes.js)   // + plate_btn_add/_stock_in/_use/_pickup/_delete rows   // + plate_pickups   // + finance.products.plate_colors   // + plate_stock_tx.plate_names   // + plate_stock_tx.job_no   // + plate_sizes.brand/.supplier, plate_stock_tx.job_name/.damaged_by/.recorded_at   // + plate_sizes, plate_stock_tx, plates, plate_events tables (v2026-11-23-plates)   // + plate_sizes, plate_stock_tx, plates, plate_events tables, + inv_btn_plate_store row   // + finance.products table, + products_btn_new row   // + inv_btn_rename_paper row   // + inv_btn_edit_paper row   // + job_btn_low_issue_ignore row   // + qa_waiting_ignore table, + qa_btn_waiting_ignore row   // + jobs.pm_check, + rpt_pm_checked row, + jobs.warn_ignored, + job_btn_warning_ignore row   // + operators.machine_code, line_clearance.machine_code   // + line_clearance.qc_cleared, .waste, .prev_company, .new_company
+const SCHEMA_VERSION = 'v2026-12-07-delivery-forms';   // + delivery_forms (one form, many jobs)   // was v2026-12-07-delivery-order   // + jobs.delivery_order (the PM's Delivery Form)   // was v2026-12-05-product-revisions   // + finance.product_revisions (the revision history)   // was v2026-12-04-product-revision   // + finance.products.revision   // was v2026-12-03-dies   // + dies, die_products, + die_btn_edit row   // was v2026-12-03-design-step   // + jobs.job_type, jobs.design, + job_btn_design row, Design on the Jobs tab   // was v2026-12-03-product-seq   // + jobs.product_seq (numbered once), jobs trigger skips it   // was v2026-12-03-design-role   // + 'design' in users_role_check, its Product Rate rows   // was v2026-12-02-push   // + push_subs, push_sent   // was v2026-12-01-lc-warn-ignore   // + line_clearance.warn_ignored, + rpt_line_clearance_warn_ignore row   // was v2026-12-01-lc-start-date   // + line_clearance.start_date   // was v2026-11-28-lc-start-time: + line_clearance.start_time   // was v2026-11-26-topups-in-packets   // Store / carton / plate-from-Store rows: Procurement only   // was v2026-11-24-cartons-in-store   // plate_btn_use / _stock_in -> Procurement   // was v2026-11-24-plates-from-store   // + plate_sizes_store_part_uq   // was v2026-11-24-store-procurement   // Store rows -> Procurement   // was v2026-11-24-plates-in-store   // + plate_sizes.store_part_id, plate_stock_tx.store_tx_ids   // + store_* Access Register rows (the Store's tables are made by store-routes.js)   // + plate_btn_add/_stock_in/_use/_pickup/_delete rows   // + plate_pickups   // + finance.products.plate_colors   // + plate_stock_tx.plate_names   // + plate_stock_tx.job_no   // + plate_sizes.brand/.supplier, plate_stock_tx.job_name/.damaged_by/.recorded_at   // + plate_sizes, plate_stock_tx, plates, plate_events tables (v2026-11-23-plates)   // + plate_sizes, plate_stock_tx, plates, plate_events tables, + inv_btn_plate_store row   // + finance.products table, + products_btn_new row   // + inv_btn_rename_paper row   // + inv_btn_edit_paper row   // + job_btn_low_issue_ignore row   // + qa_waiting_ignore table, + qa_btn_waiting_ignore row   // + jobs.pm_check, + rpt_pm_checked row, + jobs.warn_ignored, + job_btn_warning_ignore row   // + operators.machine_code, line_clearance.machine_code   // + line_clearance.qc_cleared, .waste, .prev_company, .new_company
 
 // Extra papers on a job card beside the main one: the 2nd paper and the 3rd
 // paper (owner, 2026-10-21). Each lives in particulars[key] =
@@ -1155,6 +1155,13 @@ async function initDb() {
     // Delivery Form (owner, 2026-12-07): the PM's order to the Delivery Incharge for a checked job - deliver by this
     // date and time, with this vehicle and driver. { by_date, by_time, vehicle, driver, qty, cases, notes, at, by }.
     await sql`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS delivery_order JSONB`;
+    // One Delivery Form for many jobs (owner, 2026-12-07): numbered DF-<id>, kept as made so it prints again the same.
+    await sql`CREATE TABLE IF NOT EXISTS delivery_forms (
+        id         SERIAL PRIMARY KEY,
+        data       JSONB NOT NULL,
+        created_by TEXT,
+        created_at TIMESTAMPTZ DEFAULT NOW()
+      )`;
     // The Production Office checked a Ready / Partial Ready job's Ready qty at its station (owner, 2026-11-25) - its
     // own mark (the Ready tab there); the PM check is the PM's alone.
     await sql`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS office_check JSONB`;
@@ -18025,30 +18032,57 @@ app.post('/api/jobs/:id/pm-check', requirePermission('job_btn_pm_check'), async 
     res.json(updated[0]);
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
-// Delivery Form (owner, 2026-12-07: "when the PM checks a job ... a form with the job's sticker details, printed for
-// the delivery incharge: deliver it by this date and time, this car and driver"). Only a checked job not delivered
-// yet; saved on the job so the PM Register shows it and it prints again the same.
-app.post('/api/jobs/:id/delivery-order', requirePermission('job_btn_pm_check'), async (req, res) => {
+// Delivery Form (owner, 2026-12-07: "not per job - the whole list of the undelivered jobs ... with a check mark to
+// pick which jobs go in it"). The PM ticks jobs he checked that are not delivered yet; one form for all of them: deliver
+// by this date and time, this vehicle and driver; per job its quantity and cases. Kept as a numbered form (DF-n, its
+// own number - never from the date) and on each job (jobs.delivery_order) so the PM Register shows it.
+app.post('/api/delivery-forms', requirePermission('job_btn_pm_check'), async (req, res) => {
   try {
     await dbReady;
     const sql = getDb();
-    const id = parseInt(req.params.id, 10);
-    const [job] = await sql`SELECT id, name, stage_index, pm_check, delivery_order FROM jobs WHERE id = ${id} AND deleted_at IS NULL`;
-    if (!job) return res.status(404).json({ error: 'Job not found' });
-    if (!(job.pm_check && job.pm_check.at)) return res.status(400).json({ error: `Job E-${id} is not checked by the PM - the Delivery Form is for a checked job.` });
-    if ((job.stage_index || 0) >= STAGES.length - 1) return res.status(400).json({ error: `Job E-${id} is already delivered.` });
     const b = req.body || {};
     const txt = (v, n) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n || 120);
     const byDate = txt(b.by_date, 10), byTime = txt(b.by_time, 5);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(byDate)) return res.status(400).json({ error: 'Pick the date it must be delivered by.' });
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(byDate)) return res.status(400).json({ error: 'Pick the date they must be delivered by.' });
     if (byTime && !/^\d{2}:\d{2}$/.test(byTime)) return res.status(400).json({ error: 'The time is not right.' });
-    const order = { by_date: byDate, by_time: byTime, vehicle: txt(b.vehicle), driver: txt(b.driver), qty: txt(b.qty, 40), cases: txt(b.cases, 40),
-      notes: String(b.notes == null ? '' : b.notes).trim().slice(0, 1000), at: new Date().toISOString(), by: actorName(req) };
-    const [row] = await sql`UPDATE jobs SET delivery_order = ${JSON.stringify(order)}::jsonb WHERE id = ${id} RETURNING *`;
-    const was = job.delivery_order;
-    await logAudit(sql, req, { action: 'job.delivery_order', entityType: 'job', entityId: id,
-      summary: `Job E-${id}: ${job.name} — Delivery Form ${was ? 'changed' : 'made'}: deliver by ${byDate}${byTime ? ' ' + byTime : ''}${order.vehicle ? ' · vehicle ' + order.vehicle : ''}${order.driver ? ' · driver ' + order.driver : ''}${order.qty ? ' · qty ' + order.qty : ''}` });
-    res.json(row);
+    const items = (Array.isArray(b.items) ? b.items : []).slice(0, 300).map(x => ({ id: parseInt(x && x.id, 10), qty: txt(x && x.qty, 40), cases: txt(x && x.cases, 40) })).filter(x => x.id > 0);
+    const ids = [...new Set(items.map(x => x.id))];
+    if (!ids.length) return res.status(400).json({ error: 'Tick the jobs that go in the Delivery Form.' });
+    const rows = await sql`SELECT id, name, client, ref, jobcode, qty, cartonqty, stage_index, pm_check, deliveries FROM jobs WHERE id = ANY(${ids}) AND deleted_at IS NULL`;
+    const byId = new Map(rows.map(r => [r.id, r]));
+    for (const id of ids) {
+      const j = byId.get(id);
+      if (!j) return res.status(404).json({ error: `Job E-${id} is not there any more.` });
+      if (!(j.pm_check && j.pm_check.at)) return res.status(400).json({ error: `Job E-${id} is not checked by the PM - only checked jobs go in the Delivery Form.` });
+      if ((j.stage_index || 0) >= STAGES.length - 1) return res.status(400).json({ error: `Job E-${id} is already delivered.` });
+    }
+    const num = v => parseFloat(String(v == null ? '' : v).replace(/[^0-9.\-]/g, '')) || 0;
+    const seen = new Set();
+    const list = items.filter(x => !seen.has(x.id) && seen.add(x.id)).map(x => {
+      const j = byId.get(x.id);
+      return { id: j.id, name: j.name || '', client: j.client || '', ref: j.ref || '', code: j.jobcode || '', po_qty: String(j.qty || ''),
+        printed: num(j.cartonqty), delivered: sumDeliveryCartons(Array.isArray(j.deliveries) ? j.deliveries : []), qty: x.qty, cases: x.cases };
+    });
+    const at = new Date().toISOString(), by = actorName(req);
+    const data = { by_date: byDate, by_time: byTime, vehicle: txt(b.vehicle), driver: txt(b.driver), notes: String(b.notes == null ? '' : b.notes).trim().slice(0, 1000), items: list, at, by };
+    const [form] = await sql`INSERT INTO delivery_forms (data, created_by) VALUES (${JSON.stringify(data)}::jsonb, ${by}) RETURNING id`;
+    for (const it of list) {
+      const order = { form_id: form.id, by_date: byDate, by_time: byTime, vehicle: data.vehicle, driver: data.driver, qty: it.qty, cases: it.cases, at, by };
+      await sql`UPDATE jobs SET delivery_order = ${JSON.stringify(order)}::jsonb WHERE id = ${it.id}`;
+    }
+    await logAudit(sql, req, { action: 'delivery_form.create', entityType: 'delivery_form', entityId: form.id,
+      summary: `Delivery Form DF-${form.id}: ${list.length} job${list.length === 1 ? '' : 's'} (${list.map(x => 'E-' + x.id).join(', ')}) — deliver by ${byDate}${byTime ? ' ' + byTime : ''}${data.vehicle ? ' · vehicle ' + data.vehicle : ''}${data.driver ? ' · driver ' + data.driver : ''}` });
+    res.json({ id: form.id, ...data });
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+// A Delivery Form again (to print it again), as it was made.
+app.get('/api/delivery-forms/:id', requireAnyBtn(['job_btn_pm_check', 'rpt_pm_checked'], 'view'), async (req, res) => {
+  try {
+    await dbReady;
+    const sql = getDb();
+    const [f] = await sql`SELECT id, data, created_at FROM delivery_forms WHERE id = ${parseInt(req.params.id, 10) || 0}`;
+    if (!f) return res.status(404).json({ error: 'That Delivery Form is not there.' });
+    res.json({ id: f.id, ...f.data });
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
 
