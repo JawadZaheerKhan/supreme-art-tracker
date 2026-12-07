@@ -4170,7 +4170,7 @@ td.jc-details-cell > input[type="text"] { padding-right: 20px; }
     <div class="stats-row" id="stats-row"></div>
     <div class="jobs-hero-actions">
       <span class="mil-split"><button id="mil-filter-toggle" onclick="toggleMilFilter()" title="Show only MIL jobs - click again to show all"><span>&#128230; MIL</span> <span id="mil-filter-n" class="mil-filter-n"></span></button><button id="create-group-btn" class="ceo-hide" onclick="openCreateGroupPicker()" title="Create Mil Job — pick the seed job and the group inherits every field from it. Sub jobs are duplicated from the group tile.">+ Create</button></span>
-      <button class="btn" id="jobs-dc-btn" style="display:none;font-weight:700;border-color:#1e40af;color:#1e40af;background:#fff;" onclick="openDcPicker()" title="DC - tick the jobs you checked that are not delivered yet, and make one DC for the Delivery Incharge">&#128666; DC</button>
+      <button class="btn" id="jobs-dc-btn" style="display:none;font-weight:700;border-color:#1e40af;color:#1e40af;background:#fff;" onclick="openDcPicker()" title="Transfer Note - tick the jobs you checked that are not delivered yet, and make one Transfer Note for the Delivery Incharge">&#128666; Transfer Note</button>
       <button class="btn btn-primary" id="jobs-new-btn" style="display:none;" onclick="openAdd()">+ New Job</button>
     </div>
   </div>
@@ -22605,7 +22605,7 @@ function renderPmCheckedReport() {
       <div style="flex:1;min-width:220px;max-width:380px;"><div class="dash-flbl">Search</div><input class="filter" type="search" style="width:100%;" placeholder="Job no., name, company..." value="${esc(pmcState.q)}" oninput="pmcState.q = this.value; clearTimeout(window._pmcT); window._pmcT = setTimeout(renderPmCheckedReport, 250);"></div>
       <div style="margin-left:auto;display:flex;align-items:center;gap:12px;">
         <span style="font-size:12px;color:var(--text2);"><span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:#bbf7d0;border:1px solid #22c55e;vertical-align:-2px;"></span> Delivered &nbsp;<span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:rgba(245,158,11,0.3);border:1px solid #f59e0b;vertical-align:-2px;"></span> Partial delivery</span>
-        ${pmcOrderCanEdit() ? `<button class="btn btn-sm" id="pmc-df-btn" onclick="openDeliveryForm()" ${pmcSelected().length ? '' : 'disabled'} title="One form for the Delivery Incharge with the jobs ticked - deliver by date and time, vehicle and driver" style="font-weight:700;border-color:#1e40af;color:#1e40af;">&#128666; DC (${pmcSelected().length})</button>` : ''}
+        ${pmcOrderCanEdit() ? `<button class="btn btn-sm" id="pmc-df-btn" onclick="openDeliveryForm()" ${pmcSelected().length ? '' : 'disabled'} title="One form for the Delivery Incharge with the jobs ticked - deliver by date and time, vehicle and driver" style="font-weight:700;border-color:#1e40af;color:#1e40af;">&#128666; Transfer Note (${pmcSelected().length})</button>` : ''}
         <button class="btn btn-sm" onclick="printPmRegister()" title="Print - oldest first">&#128424; Print</button>
       </div>
     </div>
@@ -22613,7 +22613,7 @@ function renderPmCheckedReport() {
     ${lines.length ? `<div class="report-scroll-wrap"><table class="ss-table" style="width:100%;border-collapse:collapse;font-size:13.5px;">
       <thead><tr>${tickCol ? `<th style="${th}width:30px;" onclick="event.stopPropagation()"><input type="checkbox" title="Tick every checked job not delivered yet (shown here)" ${openLines.length && openLines.every(l => pmcState.sel.has(l.j.id)) ? 'checked' : ''} onchange="pmcTickAll(this.checked)" style="width:17px;height:17px;cursor:pointer;"></th>` : ''}<th style="${th}">Job No.</th><th style="${th}">Job Name</th><th style="${th}">Company</th><th style="${th}text-align:right;">PO Qty</th><th style="${th}text-align:right;">Printed UC Qty</th><th style="${th}text-align:right;">Delivered UC Qty</th><th style="${th}text-align:right;">Wastage</th></tr></thead>
       <tbody>${lines.map(l => { const r = l.r; return `<tr style="${pmcLineBg(l)}cursor:pointer;" onclick="openEdit(${r.j.id})" title="${r.c ? 'Checked ' + esc(fmtDMYT12(r.c.at)) + (r.c.by ? ' by ' + esc(r.c.by) : '') + (r.c.via === 'station' ? ' (Ready qty saved at the station)' : '') + ' - ' : ''}click to open the job card">
-        ${tickCol ? `<td style="${td}" onclick="event.stopPropagation()">${l.kind === 'open' ? `<input type="checkbox" ${pmcState.sel.has(r.j.id) ? 'checked' : ''} onchange="pmcTick(${r.j.id}, this.checked)" title="In the DC" style="width:17px;height:17px;cursor:pointer;">` : ''}</td>` : ''}
+        ${tickCol ? `<td style="${td}" onclick="event.stopPropagation()">${l.kind === 'open' ? `<input type="checkbox" ${pmcState.sel.has(r.j.id) ? 'checked' : ''} onchange="pmcTick(${r.j.id}, this.checked)" title="In the Transfer Note" style="width:17px;height:17px;cursor:pointer;">` : ''}</td>` : ''}
         <td style="${td}white-space:nowrap;"><b style="color:${l.kind === 'open' ? '#e10600' : (l.partial ? '#92400e' : '#166534')};">${l.kind === 'open' ? '&#10004; ' : ''}E-${r.j.id}</b>${pmcLineDateHtml(l)}</td>
         <td style="${td}font-weight:600;">${esc(r.j.name || '')}${pmcLineTag(l)}${l.kind === 'open' ? pmcOrderCellHtml(r) : ''}</td>
         <td style="${td}">${esc(r.j.client || '')}</td>
@@ -22625,13 +22625,13 @@ function renderPmCheckedReport() {
     </table></div>` : `<div class="empty" style="padding:28px;text-align:center;">${all.length ? 'No jobs match these filters.' : 'No job has been checked by the PM or delivered yet.'}</div>`}`;
 }
 // ── Delivery Form (owner, 2026-12-07: "not per job - the whole list of the undelivered jobs ... with a check mark to
-// pick which jobs go in it"). The PM ticks jobs he checked that are not delivered yet; one form (a DC, DC#01, DC#02 ...) lists them with
+// pick which jobs go in it"). The PM ticks jobs he checked that are not delivered yet; one form (a Transfer Note, TN#01, TN#02 ... - first called DC) lists them with
 // their sticker details (Despatch To, P.O. #, Description, Item Code) and quantities, and the order to the Delivery
 // Incharge: deliver by this date and time, with this vehicle and driver. Kept as made; each job shows its form. ──
 function pmcCanOrder(r) { return !!(r && r.c && !r.delivered); }
 function pmcOrderCanEdit() { return isSuperAdmin() || hasPerm('job_btn_pm_check', 'yes'); }
-// The DC number (owner, 2026-12-07: "name it DC, its number DC#01 02 03 ..."): its own running number, two digits.
-function dcNo(id) { return 'DC#' + String(parseInt(id, 10) || 0).padStart(2, '0'); }
+// The Transfer Note number (owner, 2026-12-07: "name it transfer note and TN#01" - first DC#01): its own running number, two digits.
+function dcNo(id) { return 'TN#' + String(parseInt(id, 10) || 0).padStart(2, '0'); }   // Transfer Note TN#01 (owner, 2026-12-07 - was DC)
 function pmcOrderWhen(o) { return o && o.by_date ? `${fmtDMY(o.by_date)}${o.by_time ? ' ' + hm12(o.by_time) : ''}` : ''; }
 function pmcSelected() { return [...pmcState.sel]; }
 function pmcTick(id, on) { if (on) pmcState.sel.add(id); else pmcState.sel.delete(id); renderPmCheckedReport(); }
@@ -22642,7 +22642,7 @@ function pmcOrderCellHtml(r) {
   if (!pmcCanOrder(r)) return '';
   const o = r.j.delivery_order;
   if (!(o && o.by_date)) return '';
-  return `<div style="font-size:11.5px;font-weight:600;color:#1e40af;margin-top:2px;">&#128666; ${o.form_id ? `<a href="#" onclick="event.preventDefault(); event.stopPropagation(); reprintDeliveryForm(${o.form_id})" title="Print this DC again" style="color:#1e40af;font-weight:800;">${dcNo(o.form_id)}</a> &middot; ` : ''}By ${esc(pmcOrderWhen(o))}${o.vehicle ? ' &middot; ' + esc(o.vehicle) : ''}${o.driver ? ' &middot; ' + esc(o.driver) : ''}</div>`;
+  return `<div style="font-size:11.5px;font-weight:600;color:#1e40af;margin-top:2px;">&#128666; ${o.form_id ? `<a href="#" onclick="event.preventDefault(); event.stopPropagation(); reprintDeliveryForm(${o.form_id})" title="Print this Transfer Note again" style="color:#1e40af;font-weight:800;">${dcNo(o.form_id)}</a> &middot; ` : ''}By ${esc(pmcOrderWhen(o))}${o.vehicle ? ' &middot; ' + esc(o.vehicle) : ''}${o.driver ? ' &middot; ' + esc(o.driver) : ''}</div>`;
 }
 // The job's details as its carton sticker has them, and its quantities.
 // What the PM saved in the job card's delivery details (owner, 2026-12-07: "it should pick the data I saved for
@@ -22684,8 +22684,8 @@ function openDcPicker() {
   const th = 'padding:6px 8px;text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.03em;background:var(--bg2);white-space:nowrap;';
   const td = 'padding:6px 8px;border-bottom:1px solid var(--border);vertical-align:top;font-size:13px;';
   openModal(`<div class="modal modal-wide" onclick="event.stopPropagation()" style="max-width:860px !important;">
-    <h2 style="margin:0 0 4px;">&#128666; DC &middot; pick the jobs</h2>
-    <div style="font-size:12px;color:var(--text2);margin-bottom:10px;">Jobs you checked that are not delivered yet. Tick the ones going on this DC.</div>
+    <h2 style="margin:0 0 4px;">&#128666; Transfer Note &middot; pick the jobs</h2>
+    <div style="font-size:12px;color:var(--text2);margin-bottom:10px;">Jobs you checked that are not delivered yet. Tick the ones going on this Transfer Note.</div>
     <div class="report-scroll-wrap" style="min-height:0;"><table style="width:100%;border-collapse:collapse;">
       <thead><tr><th style="${th}width:30px;"><input type="checkbox" onchange="document.querySelectorAll('.dcp-tick').forEach(x => { x.checked = this.checked; }); dcPickCount()" style="width:17px;height:17px;cursor:pointer;"></th><th style="${th}">Job No.</th><th style="${th}">Job Name</th><th style="${th}">Company</th><th style="${th}">On a DC</th></tr></thead>
       <tbody>${open.map(r => { const o = r.j.delivery_order; return `<tr style="cursor:pointer;" onclick="if (event.target.tagName !== 'INPUT') { const c = this.querySelector('.dcp-tick'); c.checked = !c.checked; dcPickCount(); }">
@@ -22695,17 +22695,17 @@ function openDcPicker() {
     </table></div>
     <div class="modal-actions">
       <button class="btn" onclick="closeModal()">Cancel</button>
-      <button class="btn btn-primary" id="dcp-go" onclick="dcPickGo()">Next &rarr; DC</button>
+      <button class="btn btn-primary" id="dcp-go" onclick="dcPickGo()">Next &rarr; Transfer Note</button>
     </div></div>`);
   dcPickCount();
 }
 function dcPickCount() {
   const n = document.querySelectorAll('.dcp-tick:checked').length, b = document.getElementById('dcp-go');
-  if (b) { b.disabled = !n; b.innerHTML = `Next &rarr; DC (${n})`; }
+  if (b) { b.disabled = !n; b.innerHTML = `Next &rarr; Transfer Note (${n})`; }
 }
 function dcPickGo() {
   const ids = [...document.querySelectorAll('.dcp-tick:checked')].map(x => +x.value);
-  if (!ids.length) { notify('Tick the jobs that go in the DC'); return; }
+  if (!ids.length) { notify('Tick the jobs that go in the Transfer Note'); return; }
   pmcState.sel = new Set(ids);
   openDeliveryForm();
 }
@@ -22713,7 +22713,7 @@ function dcPickGo() {
 function openDeliveryForm() {
   if (!pmcOrderCanEdit()) return;
   const list = pmcSelected().map(id => (jobs || []).find(x => x && x.id === id)).filter(Boolean).sort((a, b) => a.id - b.id);
-  if (!list.length) { notify('Tick the jobs that go in the DC'); return; }
+  if (!list.length) { notify('Tick the jobs that go in the Transfer Note'); return; }
   // Vehicles and drivers used before - picked again quickly.
   const used = k => [...new Set((jobs || []).map(x => x && x.delivery_order && x.delivery_order[k]).filter(Boolean))].sort();
   const dl = (id2, vals) => `<datalist id="${id2}">${vals.map(v => `<option value="${esc(v)}">`).join('')}</datalist>`;
@@ -22722,7 +22722,7 @@ function openDeliveryForm() {
   const td = 'padding:5px 8px;border-bottom:1px solid var(--border);vertical-align:top;font-size:12.5px;';
   const cellIn = (cls, id, val, ph, w) => `<input class="${cls}" data-id="${id}" value="${esc(val || '')}" placeholder="${ph}" style="width:${w || 90}px;padding:4px 6px;border:1px solid var(--border);border-radius:5px;text-align:right;">`;
   openModal(`<div class="modal modal-wide" onclick="event.stopPropagation()" style="max-width:980px !important;">
-    <h2 style="margin:0 0 4px;">&#128666; DC &middot; ${list.length} job${list.length === 1 ? '' : 's'}</h2>
+    <h2 style="margin:0 0 4px;">&#128666; Transfer Note &middot; ${list.length} job${list.length === 1 ? '' : 's'}</h2>
     <div style="font-size:12px;color:var(--text2);margin-bottom:10px;">One form for the Delivery Incharge: these jobs, delivered by the date and time, with the vehicle and driver below. Qty to deliver, Cases and P.O. # come from the delivery details the PM saved on each job card.</div>
     <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
       ${inp('do-date', 'Deliver by - date *', '', 'type="date"')}
@@ -22779,8 +22779,9 @@ function printDeliveryForm(form) {
   const th = td + 'background:#f3eee4;text-align:left;font-size:8.5pt;';
   const k = td + 'width:16%;font-weight:700;background:#f3eee4;';
   const fmt = n => n ? (+n).toLocaleString() : '';
-  const html = `<div style="${REPORT_PRINT_WRAP}">
-    <div style="margin-bottom:8px;">${reportPrintHeading({ title: 'DC', scope: `${form.items.length} job${form.items.length === 1 ? '' : 's'} · for the Delivery Incharge`, tag: dcNo(form.id), tagColor: '#1e40af', dateText: `Printed: ${fmtDMYT12(new Date())}` })}</div>
+  // The page's own width (long notes / descriptions wrap - not the whole note shrunk to fit one long line).
+  const html = `<div style="font-family:Arial,sans-serif;color:#000;width:100%;">
+    <div style="margin-bottom:8px;">${reportPrintHeading({ title: 'TRANSFER NOTE', scope: `${form.items.length} job${form.items.length === 1 ? '' : 's'} · for the Delivery Incharge`, tag: dcNo(form.id), tagColor: '#1e40af', dateText: `Printed: ${fmtDMYT12(new Date())}` })}</div>
     <table style="width:100%;font-size:10.5pt;border-collapse:collapse;margin-bottom:10px;">
       <tr><td style="${k}">Deliver by</td><td style="${td}font-size:13pt;font-weight:800;">${esc(pmcOrderWhen(form)) || '&mdash;'}</td>
           <td style="${k}">Vehicle (car)</td><td style="${td}font-size:13pt;font-weight:800;">${esc(form.vehicle || '') || '&mdash;'}</td>
@@ -38765,9 +38766,9 @@ async function openRevisionHistory(i) {
   const rev = productRevisionOf(g.key);
   openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:820px;">
     <h2 style="margin:0 0 4px;">&#128366; Revision history &middot; ${esc(g.name)}</h2>
-    <div style="font-size:12px;color:var(--text2);margin-bottom:10px;">Now <b>Revision-${rev}</b> - on top, as saved on the product (what you write in Design (reason) and Save is this revision's). Below, each earlier revision as it was when the revision went up; they print with the Artwork Change Form too.</div>
+    <div style="font-size:12px;color:var(--text2);margin-bottom:10px;">Now <b>Revision-${rev}</b> - on top, as saved on the product (what you write in Design (reason) and Save is this revision's). Below, each earlier revision as it was when the revision went up - print them with Print old revisions.</div>
     <div id="rev-hist-body">Loading…</div>
-    <div class="modal-actions"><button class="btn" onclick="closeModal(); printProductSheet(${i})">&#128424; Print with the form</button><button class="btn btn-primary" onclick="closeModal()">Close</button></div></div>`);
+    <div class="modal-actions">${rev > 1 ? `<button class="btn" onclick="closeModal(); printProductSheet(${i}, 'history')" title="The earlier revisions, each as its form was">&#128424; Print old revisions</button>` : ''}<button class="btn" onclick="closeModal(); printProductSheet(${i})" title="The current Artwork Change Form">&#128424; Print current form</button><button class="btn btn-primary" onclick="closeModal()">Close</button></div></div>`);
   const list = await loadProductRevisions(g.key);
   const el = document.getElementById('rev-hist-body'); if (!el) return;
   const byRev = new Map(list.map(x => [x.revision, x]));
@@ -38787,8 +38788,9 @@ async function openRevisionHistory(i) {
 async function printProductSheet(i, only) {
   const g = __productGroupsCache[i];
   if (!g) return;
-  // Its earlier revisions print after the form (owner, 2026-12-05).
-  const history = only !== 'destruction' && productRevisionOf(g.key) > 1 ? await loadProductRevisions(g.key) : [];
+  // The Artwork change form prints the current form only (owner, 2026-12-07: "it prints every old artwork - I want the
+  // latest only; the old ones from the Revision history"). only = 'history': the earlier revisions alone (that window).
+  const history = only === 'history' && productRevisionOf(g.key) > 1 ? await loadProductRevisions(g.key) : [];
   const artJob = productArtworkJobOf(g);
   const artDz = (artJob && artJob.design && typeof artJob.design === 'object') ? artJob.design : {};
   const v = productDetailValues(g);
@@ -38796,18 +38798,22 @@ async function printProductSheet(i, only) {
   const specials = productSpecialsFor(g.key);
   const nJobs = (g.jobs || []).filter(j => !j.is_shade_card).length;
   const rev = productRevisionOf(g.key);   // Revision-N, typed by hand (owner, 2026-12-04)
-  const td = 'border:1px solid #000;padding:6px 8px;vertical-align:top;';
+  // Large on A4 (owner, 2026-12-07: "the format of the destruction form and the artwork form is too small - adjust it to
+  // an A4 page in large sizes"): bigger text, roomier rows and boxes, the heading scaled up.
+  const FS = '12.5pt', FS_SM = '10.5pt';
+  const td = 'border:1.5px solid #000;padding:9px 12px;vertical-align:top;';
   const k = td + 'width:30%;font-weight:700;background:#f3eee4;';
-  const box = on => `<span style="display:inline-block;width:13px;height:13px;border:1.5px solid #000;text-align:center;line-height:12px;font-size:11px;font-weight:800;vertical-align:-2px;margin-right:5px;">${on ? '&#10004;' : ''}</span>`;
+  const box = on => `<span style="display:inline-block;width:18px;height:18px;border:2px solid #000;text-align:center;line-height:17px;font-size:14px;font-weight:800;vertical-align:-3px;margin-right:7px;">${on ? '&#10004;' : ''}</span>`;
   const row = (label, val) => `<tr><td style="${k}">${label}</td><td style="${td}">${val || '&mdash;'}</td></tr>`;
-  const withDestruction = only === 'destruction' || rev > 1;
-  const sheetHtml = only === 'destruction' ? '' : `<div>
-    <div style="margin-bottom:8px;">${reportPrintHeading({ title: 'ARTWORK CHANGE FORM', scope: g.name, tag: `REVISION-${rev}`, tagColor: rev > 1 ? '#9d174d' : '#155e75', dateText: `Printed: ${fmtDMYT12(new Date())}` })}</div>
-    <div style="font-size:11pt;margin:6px 0 10px;display:flex;gap:28px;align-items:center;">
+  const bigHead = h => `<div style="margin-bottom:14px;zoom:1.2;">${h}</div>`;
+  const withDestruction = only !== 'history' && (only === 'destruction' || rev > 1);
+  const sheetHtml = only === 'destruction' || only === 'history' ? '' : `<div>
+    ${bigHead(reportPrintHeading({ title: 'ARTWORK CHANGE FORM', scope: g.name, tag: `REVISION-${rev}`, tagColor: rev > 1 ? '#9d174d' : '#155e75', dateText: `Printed: ${fmtDMYT12(new Date())}` }))}
+    <div style="font-size:13.5pt;margin:8px 0 14px;display:flex;gap:34px;align-items:center;">
       <span>${box(!nJobs)}New product</span><span>${box(rev > 1)}Artwork changed</span>
-      <span style="margin-left:auto;font-weight:800;font-size:12pt;">Revision-${rev}</span>
+      <span style="margin-left:auto;font-weight:800;font-size:16pt;">Revision-${rev}</span>
     </div>
-    <table style="width:100%;font-size:10.5pt;border-collapse:collapse;">
+    <table style="width:100%;font-size:${FS};border-collapse:collapse;">
       ${row('Product name (Job Name)', `<b>${esc(g.name)}</b>`)}
       ${row('Company', esc(v.company || ''))}
       ${row('Item Code', esc(v.code || ''))}
@@ -38822,20 +38828,21 @@ async function printProductSheet(i, only) {
       ${row('Job cards so far', nJobs ? `${nJobs} - the next one is the ${ordinalOf(nJobs + 1)}` : 'None yet - the first job card is the 1st')}
       ${row('Design (reason)', g.master && g.master.design ? `<b style="white-space:pre-wrap;">${esc(g.master.design)}</b>` : '')}
     </table>
-    <div style="margin-top:14px;font-weight:700;font-size:10.5pt;">Changes / Remarks${artJob && rev > 1 ? ` <span style="font-weight:400;">- the artwork changes of this revision (job E-${artJob.id}${artDz.done_by ? ', ' + esc(artDz.done_by) : ''})</span>` : ''}</div>
-    <div style="border:1px solid #000;min-height:150px;margin-top:4px;padding:3px 6px;box-sizing:border-box;font-size:10.5pt;line-height:30px;white-space:pre-wrap;background:repeating-linear-gradient(#fff 0 29px,#999 29px 30px);">${rev > 1 && artDz.changes ? esc(artDz.changes) : ''}</div>
-    <div style="display:flex;justify-content:space-between;gap:30px;margin-top:46px;font-size:10.5pt;">
-      <div style="flex:1;border-top:1px solid #000;padding-top:4px;">Designer - sign &amp; date</div>
-      <div style="flex:1;border-top:1px solid #000;padding-top:4px;">Production Manager - received</div>
+    <div style="margin-top:18px;font-weight:700;font-size:${FS};">Changes / Remarks${artJob && rev > 1 ? ` <span style="font-weight:400;font-size:${FS_SM};">- the artwork changes of this revision (job E-${artJob.id}${artDz.done_by ? ', ' + esc(artDz.done_by) : ''})</span>` : ''}</div>
+    <div style="border:1.5px solid #000;min-height:160px;margin-top:6px;padding:4px 10px;box-sizing:border-box;font-size:${FS};line-height:40px;white-space:pre-wrap;background:repeating-linear-gradient(#fff 0 39px,#999 39px 40px);">${rev > 1 && artDz.changes ? esc(artDz.changes) : ''}</div>
+    <div style="display:flex;justify-content:space-between;gap:40px;margin-top:64px;font-size:${FS};">
+      <div style="flex:1;border-top:1.5px solid #000;padding-top:6px;">Designer - sign &amp; date</div>
+      <div style="flex:1;border-top:1.5px solid #000;padding-top:6px;">Production Manager - received</div>
     </div>
   </div>`;
   // Revision history: every earlier revision, newest first, as its form was (owner, 2026-12-05).
   const byRev = new Map(history.map(x => [x.revision, x]));
   const histParts = [];
-  if (sheetHtml && rev > 1) for (let r = rev - 1; r >= 1; r--) histParts.push(revisionFormHtml(r, byRev.get(r), true));
-  const histHtml = histParts.length ? `<div style="break-before:page;page-break-before:always;">
-    <div style="margin-bottom:6px;">${reportPrintHeading({ title: 'ARTWORK CHANGE FORM - REVISION HISTORY', scope: g.name, tag: `NOW REVISION-${rev}`, tagColor: '#9d174d', dateText: `Printed: ${fmtDMYT12(new Date())}` })}</div>
-    ${histParts.join('')}</div>` : '';
+  if (only === 'history' && rev > 1) for (let r = rev - 1; r >= 1; r--) histParts.push(revisionFormHtml(r, byRev.get(r), true));
+  if (only === 'history' && !histParts.length) { notify('Revision-1 - no earlier revisions to print'); return; }
+  const histHtml = histParts.length ? `<div>
+    ${bigHead(reportPrintHeading({ title: 'ARTWORK CHANGE FORM - REVISION HISTORY', scope: g.name, tag: `NOW REVISION-${rev}`, tagColor: '#9d174d', dateText: `Printed: ${fmtDMYT12(new Date())}` }))}
+    <div style="zoom:1.2;">${histParts.join('')}</div></div>` : '';
   // Destruction Form (owner, 2026-12-04): the old revision's artwork, plates and shade card destroyed so they are never
   // used again - each Yes / No signed by its department (artwork: Design; plates and shade card: CTP), and the
   // Production Manager signs at the end to confirm it was all done.
@@ -38843,24 +38850,24 @@ async function printProductSheet(i, only) {
   const chg = artJob || [...(g.jobs || [])].filter(j => j && j.job_type === 'design_change').sort((a, b) => b.id - a.id)[0];
   const yn = `<span style="white-space:nowrap;">${box(false)}Yes &nbsp; ${box(false)}No</span>`;
   const dRow = (n, what, sub, dept) => `<tr>
-      <td style="${td}text-align:center;font-weight:700;height:44px;">${n}</td>
-      <td style="${td}"><b>${what}</b>${sub ? `<div style="font-size:9pt;color:#444;margin-top:2px;">${sub}</div>` : ''}</td>
+      <td style="${td}text-align:center;font-weight:700;height:62px;">${n}</td>
+      <td style="${td}"><b>${what}</b>${sub ? `<div style="font-size:${FS_SM};color:#444;margin-top:4px;">${sub}</div>` : ''}</td>
       <td style="${td}">${yn}</td>
       <td style="${td}font-weight:700;">${dept}</td>
       <td style="${td}width:16%;"></td><td style="${td}width:15%;"></td><td style="${td}width:11%;"></td></tr>`;
-  const th = l => `<th style="${td}background:#f3eee4;text-align:left;font-size:9.5pt;">${l}</th>`;
+  const th = l => `<th style="${td}background:#f3eee4;text-align:left;font-size:11pt;">${l}</th>`;
   const plateText = slots.length ? `${slots.length} plates: ${slots.map(x => esc(x.slot)).join(', ')}${productPlateSizeOf(g.key) ? ' &middot; ' + esc(productPlateSizeOf(g.key)) : ''}` : '';
   const destHtml = !withDestruction ? '' : `<div style="${sheetHtml ? 'break-before:page;page-break-before:always;' : ''}">
-    <div style="margin-bottom:8px;">${reportPrintHeading({ title: 'DESTRUCTION FORM', scope: g.name, tag: `REVISION-${oldRev} → ${rev}`, tagColor: '#b91c1c', dateText: `Printed: ${fmtDMYT12(new Date())}` })}</div>
-    <div style="font-size:10.5pt;margin:6px 0 10px;">The artwork of this product changed. Everything of the old revision (<b>Revision-${oldRev}</b>) must be destroyed so it is never used again. Tick Yes or No and sign.</div>
-    <table style="width:100%;font-size:10.5pt;border-collapse:collapse;margin-bottom:12px;">
+    ${bigHead(reportPrintHeading({ title: 'DESTRUCTION FORM', scope: g.name, tag: `REVISION-${oldRev} → ${rev}`, tagColor: '#b91c1c', dateText: `Printed: ${fmtDMYT12(new Date())}` }))}
+    <div style="font-size:${FS};margin:8px 0 14px;">The artwork of this product changed. Everything of the old revision (<b>Revision-${oldRev}</b>) must be destroyed so it is never used again. Tick Yes or No and sign.</div>
+    <table style="width:100%;font-size:${FS};border-collapse:collapse;margin-bottom:18px;">
       ${row('Product name (Job Name)', `<b>${esc(g.name)}</b>`)}
       ${row('Company', esc(v.company || ''))}
       ${row('Item Code', esc(v.code || ''))}
       ${row('Revision', `Old: <b>Revision-${oldRev}</b> &nbsp;&rarr;&nbsp; New: <b>Revision-${rev}</b>`)}
       ${row('Job card', chg ? `E-${chg.id}` : '')}
     </table>
-    <table style="width:100%;font-size:10.5pt;border-collapse:collapse;">
+    <table style="width:100%;font-size:${FS};border-collapse:collapse;">
       <thead><tr>${th('#')}${th('To destroy')}${th('Destroyed?')}${th('Department')}${th('Name')}${th('Sign')}${th('Date')}</tr></thead>
       <tbody>
         ${dRow(1, 'Old artwork / design file deleted', `Revision-${oldRev} files removed from the computer, so the old design is never sent again`, 'Design')}
@@ -38868,14 +38875,16 @@ async function printProductSheet(i, only) {
         ${dRow(3, 'Old shade card destroyed', '', 'CTP')}
       </tbody>
     </table>
-    <div style="margin-top:14px;font-weight:700;font-size:10.5pt;">Remarks</div>
-    <div style="border:1px solid #000;height:90px;margin-top:4px;background:repeating-linear-gradient(#fff 0 29px,#999 29px 30px);"></div>
-    <div style="margin-top:20px;font-size:10.5pt;">I confirm the old artwork, plates and shade card above were destroyed.</div>
-    <div style="display:flex;justify-content:flex-end;margin-top:40px;font-size:10.5pt;">
-      <div style="width:48%;border-top:1px solid #000;padding-top:4px;">Production Manager - confirmed, sign &amp; date</div>
+    <div style="margin-top:18px;font-weight:700;font-size:${FS};">Remarks</div>
+    <div style="border:1.5px solid #000;height:120px;margin-top:6px;background:repeating-linear-gradient(#fff 0 39px,#999 39px 40px);"></div>
+    <div style="margin-top:24px;font-size:${FS};">I confirm the old artwork, plates and shade card above were destroyed.</div>
+    <div style="display:flex;justify-content:flex-end;margin-top:60px;font-size:${FS};">
+      <div style="width:50%;border-top:1.5px solid #000;padding-top:6px;">Production Manager - confirmed, sign &amp; date</div>
     </div>
   </div>`;
-  const html = `<div style="${REPORT_PRINT_WRAP}">${sheetHtml}${histHtml}${destHtml}</div>`;
+  // The page's own width, not the widest line (2026-12-07): a long Changes / Design line wrapped instead of the whole
+  // page shrunk to fit it - it printed at about half size.
+  const html = `<div style="font-family:Arial,sans-serif;color:#000;width:100%;">${sheetHtml}${histHtml}${destHtml}</div>`;
   const area = document.getElementById('print-area');
   area.innerHTML = `<style>@media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }</style>${html}`;
   reportPrintPrepare(area, 'portrait');
