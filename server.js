@@ -18080,7 +18080,9 @@ app.post('/api/delivery-forms', requirePermission('job_btn_pm_check'), async (re
       // The P.O. # the PM saved in the job card's delivery details (owner, 2026-12-07), else the job's own.
       const dd = (j.delivery_draft && typeof j.delivery_draft === 'object') ? j.delivery_draft : {};
       return { id: j.id, name: j.name || '', client: j.client || '', ref: String(dd.po_no || '').trim() || j.ref || '', code: j.jobcode || '', po_qty: String(j.qty || ''),
-        printed: num(j.cartonqty), delivered: sumDeliveryCartons(Array.isArray(j.deliveries) ? j.deliveries : []), qty: x.qty, cases: x.cases };
+        printed: num(j.cartonqty), delivered: sumDeliveryCartons(Array.isArray(j.deliveries) ? j.deliveries : []), qty: x.qty, cases: x.cases,
+        // Which delivery of the job this is (owner, 2026-12-07: the DC says when it goes partial) - 1st, 2nd ...
+        ship_no: (Array.isArray(j.deliveries) ? j.deliveries.length : 0) + 1 };
     });
     const at = new Date().toISOString(), by = actorName(req);
     const data = { by_date: byDate, by_time: byTime, vehicle: txt(b.vehicle), driver: txt(b.driver), notes: String(b.notes == null ? '' : b.notes).trim().slice(0, 1000), items: list, at, by };
