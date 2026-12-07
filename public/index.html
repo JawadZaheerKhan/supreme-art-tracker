@@ -37359,11 +37359,19 @@ async function saveProductTile(i) {
   if (!Number.isInteger(rev) || rev < 1 || rev > 999) { await alertDialog({ title: 'Revision is a number', message: 'Type how many times the artwork was revised - 1, 2, 3 ...', kind: 'warn' }); return; }
   // The form as it is before this save goes into the history under the old number (owner, 2026-12-05).
   const snapshot = productSnapshot(g), nextJob = productNextRevisionJob(g);
+  // Up a revision: why (owner, 2026-12-07) - kept with it; the design and the rest may be the same.
+  let reason = '';
+  if (rev > productRevisionOf(g.key)) {
+    const v = await promptDialog({ title: `Why Revision-${rev}?`, message: `Revision-${productRevisionOf(g.key)} goes into the history. Write the reason for Revision-${rev} (e.g. design changed, new barcode) - it prints on the Artwork Change Form.`, placeholder: 'reason', confirmText: 'Save' });
+    if (v === null) return;
+    reason = String(v || '').trim();
+    if (!reason) { await alertDialog({ title: 'Write the reason', message: 'A new revision needs its reason.', kind: 'warn' }); return; }
+  }
   showSaving(true);
   try {
-    await api('PUT', `/api/products/${encodeURIComponent(g.key)}`, { name: g.name, company: f('company'), code: f('code'), colors: f('colors'), ups: f('ups'), leaflet });
+    await api('PUT', `/api/products/${encodeURIComponent(g.key)}`, { name: g.name, company: f('company'), code: f('code'), colors: f('colors'), ups: f('ups'), leaflet, design: f('design') });
     await api('PUT', `/api/products/${encodeURIComponent(g.key)}/plate-colors`, { name: g.name, colors: plate, count: f('colors') });
-    if (rev !== productRevisionOf(g.key)) await api('PUT', `/api/products/${encodeURIComponent(g.key)}/revision`, { name: g.name, revision: rev, snapshot, job_id: nextJob });
+    if (rev !== productRevisionOf(g.key)) await api('PUT', `/api/products/${encodeURIComponent(g.key)}/revision`, { name: g.name, revision: rev, snapshot, job_id: nextJob, reason });
     await loadProductsMaster();
     _productPlatesCache.delete(g.key);
     notify(`"${g.name}" saved - a new job card of it starts with these`);
@@ -37429,6 +37437,8 @@ function productTileHtml(g, i) {
         ${cell('Jobs', String(g.jobs.length))}
         ${cell('Cartons', g.cartons.toLocaleString())}
         ${canSeeRevenue ? cell('Revenue', g.revenue > 0 ? fmtRate(g.revenue) : '') + cell('Avg Rate', avgRate ? fmtRate(avgRate) : '') : ''}
+        ${cell('Design', `<textarea class="pt-in" data-f="design" rows="2" placeholder="the design in words - kept with each revision" style="resize:vertical;font-weight:600;">${esc(m.design || '')}</textarea>`, 'grid-column:1/-1;')}
+        ${rev > 1 && m.revision_reason ? cell(`Why Revision-${rev}`, esc(m.revision_reason), 'grid-column:1/-1;') : ''}
       </div>
       <div style="margin-top:8px;"><div style="color:var(--text3);font-size:10px;text-transform:uppercase;letter-spacing:.03em;">Plates <span style="text-transform:none;">- under each plate, the colour it prints</span></div>
         <div data-pt-slots style="display:flex;flex-wrap:wrap;gap:6px;margin-top:3px;">${ptSlotsHtml(slots)}</div></div>
@@ -37449,6 +37459,8 @@ function productTileHtml(g, i) {
       ${cell('Jobs', String(g.jobs.length))}
       ${cell('Cartons', g.cartons.toLocaleString())}
       ${canSeeRevenue ? cell('Revenue', g.revenue > 0 ? fmtRate(g.revenue) : '') + cell('Avg Rate', avgRate ? fmtRate(avgRate) : '') : ''}
+      ${cell('Design', m.design ? `<span style="white-space:pre-wrap;">${esc(m.design)}</span>` : '', 'grid-column:1/-1;')}
+      ${rev > 1 && m.revision_reason ? cell(`Why Revision-${rev}`, esc(m.revision_reason), 'grid-column:1/-1;') : ''}
     </div>`}
     <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:10px;">
       ${btn(`printProductSheet(${i})`, '&#128424; Artwork change form', 'Every detail on one page (Revision-' + rev + ') - staple it with the job card' + (rev > 1 ? '; the Destruction Form prints with it as page 2' : ''))}
@@ -37825,6 +37837,7 @@ function stationCtpProductTileHtml(g, i) {
         ${cell('UPS', esc(v.ups || ''))}
         ${cell('Die', dies)}
         ${cell('Jobs', String(g.jobs.length))}
+        ${g.master && g.master.design ? cell('Design', `<span style="white-space:pre-wrap;">${esc(g.master.design)}</span>`, 'grid-column:1/-1;') : ''}
       </div>
       <div style="margin-top:8px;"><div style="color:var(--text3);font-size:10.5px;text-transform:uppercase;letter-spacing:.03em;">Plates <span style="text-transform:none;">- under each plate, the colour it prints</span></div>
         <div data-pt-slots style="display:flex;flex-wrap:wrap;gap:6px;margin-top:3px;">${ptSlotsHtml(slots)}</div></div>
@@ -38622,6 +38635,7 @@ function productSnapshot(g) {
     plates: slots.map(x => plateSlotText(x)).join(' | '), plate_size: productPlateSizeOf(g.key), leaflet: !!v.leaflet, ups: String(v.ups || ''),
     special_colors: specials.length ? specialColorsText(specials) : '',
     die: productDiesOf(g.key).filter(d => d.link.status === 'current').map(d => dieLabel(d)).join(', '),
+    design: String((g.master && g.master.design) || ''),   // the Design as it was (owner, 2026-12-07)
   };
 }
 // The job that is making the next revision, for the tile's Save: the product's newest Artwork changed job, when it is
@@ -38652,6 +38666,8 @@ function revisionFormHtml(r, row, print) {
       <tr><td style="${k}">Plates</td><td style="${td}" colspan="3">${s.plates ? esc(s.plates) : dash}</td></tr>
       <tr>${cell('Inside Leaflet', s.leaflet ? 'Yes' : 'No')}${cell('UPS', s.ups)}</tr>
       <tr>${cell('Special Colors', s.special_colors)}${cell('Die', s.die)}</tr>
+      <tr><td style="${k}">Design</td><td style="${td}white-space:pre-wrap;" colspan="3">${s.design ? esc(s.design) : dash}</td></tr>
+      ${r > 1 ? `<tr><td style="${k}">Reason</td><td style="${td}white-space:pre-wrap;font-weight:700;" colspan="3">${s.reason ? esc(s.reason) : dash}</td></tr>` : ''}
       <tr><td style="${k}">Artwork changes</td><td style="${td}white-space:pre-wrap;" colspan="3">${s.changes ? esc(s.changes) + (s.changed_by ? ` <span style="color:${print ? '#444' : 'var(--text2)'};">- ${esc(s.changed_by)}</span>` : '') : (r === 1 ? 'The first artwork' : dash)}</td></tr>
     </table></div>`;
 }
@@ -38711,6 +38727,8 @@ async function printProductSheet(i, only) {
       ${row('Special Colors', specials.length ? esc(specialColorsText(specials)) : '')}
       ${row('Die', (() => { const ds = productDiesOf(g.key); const cur = ds.filter(d => d.link.status === 'current'), old = ds.filter(d => d.link.status === 'old'); return cur.map(d => '<b>' + esc(dieLabel(d)) + '</b>').join('<br>') + (old.length ? `<br><span style="color:#555;">Old: ${old.map(d => esc(d.size)).join(', ')}</span>` : ''); })())}
       ${row('Job cards so far', nJobs ? `${nJobs} - the next one is the ${ordinalOf(nJobs + 1)}` : 'None yet - the first job card is the 1st')}
+      ${row('Design', g.master && g.master.design ? `<span style="white-space:pre-wrap;">${esc(g.master.design)}</span>` : '')}
+      ${rev > 1 ? row(`Reason for Revision-${rev}`, g.master && g.master.revision_reason ? `<b style="white-space:pre-wrap;">${esc(g.master.revision_reason)}</b>` : '') : ''}
     </table>
     <div style="margin-top:14px;font-weight:700;font-size:10.5pt;">Changes / Remarks${artJob && rev > 1 ? ` <span style="font-weight:400;">- the artwork changes of this revision (job E-${artJob.id}${artDz.done_by ? ', ' + esc(artDz.done_by) : ''})</span>` : ''}</div>
     <div style="border:1px solid #000;min-height:150px;margin-top:4px;padding:3px 6px;box-sizing:border-box;font-size:10.5pt;line-height:30px;white-space:pre-wrap;background:repeating-linear-gradient(#fff 0 29px,#999 29px 30px);">${rev > 1 && artDz.changes ? esc(artDz.changes) : ''}</div>
@@ -43201,9 +43219,18 @@ async function saveDesign(id, send) {
   showSaving(true);
   try {
     if (rev !== null && pKey && rev !== productRevisionOf(pKey)) {
-      // The form as it is now goes into the history under the old number (owner, 2026-12-05).
+      // The form as it is now goes into the history under the old number (owner, 2026-12-05). Up a revision: its reason
+      // is the artwork changes written here (owner, 2026-12-07); none written yet - asked.
+      let reason = changes;
+      if (rev > productRevisionOf(pKey) && !reason) {
+        showSaving(false);
+        const v = await promptDialog({ title: `Why Revision-${rev}?`, message: 'Write the reason for the new revision - it prints on the Artwork Change Form.', placeholder: 'reason', confirmText: 'Save' });
+        reason = String(v || '').trim();
+        if (!reason) { notify('Not saved - a new revision needs its reason'); return; }
+        showSaving(true);
+      }
       const g0 = productGroupFresh(pKey);
-      await api('PUT', `/api/products/${encodeURIComponent(pKey)}/revision`, { name: productOfName(job0.name).name || job0.name, revision: rev, snapshot: g0 ? productSnapshot(g0) : {}, job_id: job0.job_type === 'design_change' ? id : null });
+      await api('PUT', `/api/products/${encodeURIComponent(pKey)}/revision`, { name: productOfName(job0.name).name || job0.name, revision: rev, snapshot: g0 ? productSnapshot(g0) : {}, job_id: job0.job_type === 'design_change' ? id : null, reason });
       await loadProductsMaster();
     }
     const updated = await api('POST', `/api/jobs/${id}/design`, { changes, send, verified });

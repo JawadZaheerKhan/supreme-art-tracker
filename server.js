@@ -481,7 +481,7 @@ function getDb() {
 // Bumped again for stock_groups.old_shipped (MIL Products report: shipped before the app, 2026-11-17).
 // Bumped again for stock_groups.remarks (MIL Products report Remarks column, 2026-11-17).
 // Bumped again for stock_groups.old_shipments (more than one old shipment per MIL product, 2026-11-17).
-const SCHEMA_VERSION = 'v2026-12-07-delivery-forms';   // + delivery_forms (one form, many jobs)   // was v2026-12-07-delivery-order   // + jobs.delivery_order (the PM's Delivery Form)   // was v2026-12-05-product-revisions   // + finance.product_revisions (the revision history)   // was v2026-12-04-product-revision   // + finance.products.revision   // was v2026-12-03-dies   // + dies, die_products, + die_btn_edit row   // was v2026-12-03-design-step   // + jobs.job_type, jobs.design, + job_btn_design row, Design on the Jobs tab   // was v2026-12-03-product-seq   // + jobs.product_seq (numbered once), jobs trigger skips it   // was v2026-12-03-design-role   // + 'design' in users_role_check, its Product Rate rows   // was v2026-12-02-push   // + push_subs, push_sent   // was v2026-12-01-lc-warn-ignore   // + line_clearance.warn_ignored, + rpt_line_clearance_warn_ignore row   // was v2026-12-01-lc-start-date   // + line_clearance.start_date   // was v2026-11-28-lc-start-time: + line_clearance.start_time   // was v2026-11-26-topups-in-packets   // Store / carton / plate-from-Store rows: Procurement only   // was v2026-11-24-cartons-in-store   // plate_btn_use / _stock_in -> Procurement   // was v2026-11-24-plates-from-store   // + plate_sizes_store_part_uq   // was v2026-11-24-store-procurement   // Store rows -> Procurement   // was v2026-11-24-plates-in-store   // + plate_sizes.store_part_id, plate_stock_tx.store_tx_ids   // + store_* Access Register rows (the Store's tables are made by store-routes.js)   // + plate_btn_add/_stock_in/_use/_pickup/_delete rows   // + plate_pickups   // + finance.products.plate_colors   // + plate_stock_tx.plate_names   // + plate_stock_tx.job_no   // + plate_sizes.brand/.supplier, plate_stock_tx.job_name/.damaged_by/.recorded_at   // + plate_sizes, plate_stock_tx, plates, plate_events tables (v2026-11-23-plates)   // + plate_sizes, plate_stock_tx, plates, plate_events tables, + inv_btn_plate_store row   // + finance.products table, + products_btn_new row   // + inv_btn_rename_paper row   // + inv_btn_edit_paper row   // + job_btn_low_issue_ignore row   // + qa_waiting_ignore table, + qa_btn_waiting_ignore row   // + jobs.pm_check, + rpt_pm_checked row, + jobs.warn_ignored, + job_btn_warning_ignore row   // + operators.machine_code, line_clearance.machine_code   // + line_clearance.qc_cleared, .waste, .prev_company, .new_company
+const SCHEMA_VERSION = 'v2026-12-07-product-design';   // + finance.products.design, .revision_reason   // was v2026-12-07-delivery-forms   // + delivery_forms (one form, many jobs)   // was v2026-12-07-delivery-order   // + jobs.delivery_order (the PM's Delivery Form)   // was v2026-12-05-product-revisions   // + finance.product_revisions (the revision history)   // was v2026-12-04-product-revision   // + finance.products.revision   // was v2026-12-03-dies   // + dies, die_products, + die_btn_edit row   // was v2026-12-03-design-step   // + jobs.job_type, jobs.design, + job_btn_design row, Design on the Jobs tab   // was v2026-12-03-product-seq   // + jobs.product_seq (numbered once), jobs trigger skips it   // was v2026-12-03-design-role   // + 'design' in users_role_check, its Product Rate rows   // was v2026-12-02-push   // + push_subs, push_sent   // was v2026-12-01-lc-warn-ignore   // + line_clearance.warn_ignored, + rpt_line_clearance_warn_ignore row   // was v2026-12-01-lc-start-date   // + line_clearance.start_date   // was v2026-11-28-lc-start-time: + line_clearance.start_time   // was v2026-11-26-topups-in-packets   // Store / carton / plate-from-Store rows: Procurement only   // was v2026-11-24-cartons-in-store   // plate_btn_use / _stock_in -> Procurement   // was v2026-11-24-plates-from-store   // + plate_sizes_store_part_uq   // was v2026-11-24-store-procurement   // Store rows -> Procurement   // was v2026-11-24-plates-in-store   // + plate_sizes.store_part_id, plate_stock_tx.store_tx_ids   // + store_* Access Register rows (the Store's tables are made by store-routes.js)   // + plate_btn_add/_stock_in/_use/_pickup/_delete rows   // + plate_pickups   // + finance.products.plate_colors   // + plate_stock_tx.plate_names   // + plate_stock_tx.job_no   // + plate_sizes.brand/.supplier, plate_stock_tx.job_name/.damaged_by/.recorded_at   // + plate_sizes, plate_stock_tx, plates, plate_events tables (v2026-11-23-plates)   // + plate_sizes, plate_stock_tx, plates, plate_events tables, + inv_btn_plate_store row   // + finance.products table, + products_btn_new row   // + inv_btn_rename_paper row   // + inv_btn_edit_paper row   // + job_btn_low_issue_ignore row   // + qa_waiting_ignore table, + qa_btn_waiting_ignore row   // + jobs.pm_check, + rpt_pm_checked row, + jobs.warn_ignored, + job_btn_warning_ignore row   // + operators.machine_code, line_clearance.machine_code   // + line_clearance.qc_cleared, .waste, .prev_company, .new_company
 
 // Extra papers on a job card beside the main one: the 2nd paper and the 3rd
 // paper (owner, 2026-10-21). Each lives in particulars[key] =
@@ -2176,6 +2176,10 @@ async function initDb() {
     // The Artwork changed job that made the product's current revision (set when the revision goes up) - its changes
     // print on the Artwork Change Form, and go into the history with it.
     await sql`ALTER TABLE finance.products ADD COLUMN IF NOT EXISTS revision_job INTEGER`;
+    // Design (owner, 2026-12-07: "a Design column in the products, saved with the revisions - other things may be the
+    // same but the design changed") and why the product went to its current revision.
+    await sql`ALTER TABLE finance.products ADD COLUMN IF NOT EXISTS design TEXT`;
+    await sql`ALTER TABLE finance.products ADD COLUMN IF NOT EXISTS revision_reason TEXT`;
     // A product's earlier revisions (owner, 2026-12-05: "the artwork form should have a history ... if the revision
     // number is 3 the last 2 should be there"): when the revision goes up, the form as it was is kept here.
     await sql`CREATE TABLE IF NOT EXISTS finance.product_revisions (
@@ -13024,7 +13028,7 @@ app.get('/api/products', requireAuth, async (req, res) => {
   try {
     await dbReady;
     const sql = getDb();
-    res.json(await sql`SELECT key, name, company, code, colors, ups, plate_colors, revision, revision_job, created_at, updated_at FROM finance.products ORDER BY name ASC`);
+    res.json(await sql`SELECT key, name, company, code, colors, ups, plate_colors, revision, revision_job, design, revision_reason, created_at, updated_at FROM finance.products ORDER BY name ASC`);
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
 app.post('/api/products', requirePermission('products_btn_new'), async (req, res) => {
@@ -13060,17 +13064,21 @@ app.put('/api/products/:key', requirePermission('products_btn_new'), async (req,
     const v = Object.fromEntries(PRODUCT_FIELDS.map(f => [f, productText(req.body && req.body[f])]));
     // Inside Leaflet (owner, 2026-12-03): changed only when sent; the plate names beside it stay.
     const leaflet = (req.body && typeof req.body.leaflet === 'boolean') ? req.body.leaflet : null;
+    // Design (owner, 2026-12-07): the product's design in words - changed only when sent; kept with each revision.
+    const design = (req.body && req.body.design !== undefined) ? String(req.body.design == null ? '' : req.body.design).replace(/\r\n/g, '\n').trim().slice(0, 2000) : null;
     const [before] = await sql`SELECT * FROM finance.products WHERE key = ${key}`;
     const [row] = await sql`
-      INSERT INTO finance.products (key, name, company, code, colors, ups, plate_colors, created_by, updated_by)
-      VALUES (${key}, ${name}, ${v.company}, ${v.code}, ${v.colors}, ${v.ups}, ${leaflet ? JSON.stringify({ __leaflet: true }) : null}::jsonb, ${req.user.email}, ${req.user.email})
+      INSERT INTO finance.products (key, name, company, code, colors, ups, plate_colors, design, created_by, updated_by)
+      VALUES (${key}, ${name}, ${v.company}, ${v.code}, ${v.colors}, ${v.ups}, ${leaflet ? JSON.stringify({ __leaflet: true }) : null}::jsonb, ${design}, ${req.user.email}, ${req.user.email})
       ON CONFLICT (key) DO UPDATE SET company = EXCLUDED.company, code = EXCLUDED.code, colors = EXCLUDED.colors, ups = EXCLUDED.ups,
                                       plate_colors = CASE WHEN ${leaflet}::boolean IS NULL THEN finance.products.plate_colors
                                                           ELSE COALESCE(finance.products.plate_colors, '{}'::jsonb) || jsonb_build_object('__leaflet', ${leaflet}::boolean) END,
+                                      design = CASE WHEN ${design}::text IS NULL THEN finance.products.design ELSE ${design}::text END,
                                       updated_by = EXCLUDED.updated_by, updated_at = NOW()
       RETURNING *`;
     const label = { company: 'Company', code: 'Code', colors: 'No. of Colors', ups: 'UPS' };
     const changes = PRODUCT_FIELDS.filter(f => String((before && before[f]) || '') !== String(v[f] || '')).map(f => `${label[f]}: "${(before && before[f]) || '—'}" -> "${v[f] || '—'}"`);
+    if (design !== null && String((before && before.design) || '') !== design) changes.push(`Design: "${(before && before.design) || '—'}" -> "${design || '—'}"`);
     const leafBefore = !!(before && before.plate_colors && before.plate_colors.__leaflet === true);
     if (leaflet !== null && leaflet !== leafBefore) changes.push(`Inside Leaflet: ${leafBefore ? 'yes' : 'no'} -> ${leaflet ? 'yes' : 'no'}`);
     if (changes.length) await logAudit(sql, req, { action: 'product.update', entityType: 'product', entityId: key, summary: `Product details: "${row.name}" — ${changes.join('; ')}` });
@@ -13088,16 +13096,23 @@ app.put('/api/products/:key/revision', requirePermission('products_btn_new'), as
     const rev = Number(req.body && req.body.revision);
     if (!Number.isInteger(rev) || rev < 1 || rev > 999) return res.status(400).json({ error: 'Revision is a whole number from 1.' });
     const name = productText(req.body && req.body.name) || key;
-    const [before] = await sql`SELECT revision, revision_job FROM finance.products WHERE key = ${key}`;
+    const [before] = await sql`SELECT revision, revision_job, revision_reason FROM finance.products WHERE key = ${key}`;
     const was = (before && before.revision) || 1;
+    // Why the revision changed (owner, 2026-12-07: "maybe all other things are the same but the design changed - we can
+    // still change the revision and add a reason") - needed when it goes up; kept with that revision.
+    const reason = String((req.body && req.body.reason) || '').replace(/\r\n/g, '\n').trim().slice(0, 2000);
+    if (rev > was && !reason) return res.status(400).json({ error: 'Write why the revision changed (the reason) - it is kept with the revision.' });
+    let revReason = before ? (before.revision_reason || null) : null;
     // The history (owner, 2026-12-05): going up keeps the form as it was under the old number (the page sends what its
-    // Artwork Change Form shows now; the artwork changes come from the job that made that revision); going down (a
-    // number typed wrong) drops the history from the new number up.
+    // Artwork Change Form shows now - its design too; the artwork changes come from the job that made that revision);
+    // going down (a number typed wrong) drops the history from the new number up.
     let revJob = before ? (before.revision_job || null) : null;
     if (rev > was) {
       const raw = (req.body && req.body.snapshot && typeof req.body.snapshot === 'object' && !Array.isArray(req.body.snapshot)) ? req.body.snapshot : {};
       const snap = {};
-      for (const [k, v] of Object.entries(raw).slice(0, 30)) if (/^[a-z_]{1,30}$/.test(k) && !['changes', 'job', 'changed_by'].includes(k) && (v == null || ['string', 'number', 'boolean'].includes(typeof v))) snap[k] = typeof v === 'string' ? v.slice(0, 4000) : v;
+      for (const [k, v] of Object.entries(raw).slice(0, 30)) if (/^[a-z_]{1,30}$/.test(k) && !['changes', 'job', 'changed_by', 'reason'].includes(k) && (v == null || ['string', 'number', 'boolean'].includes(typeof v))) snap[k] = typeof v === 'string' ? v.slice(0, 4000) : v;
+      if (before && before.revision_reason) snap.reason = String(before.revision_reason).slice(0, 2000);   // why the old revision was made
+      revReason = reason;
       if (revJob) {
         const [jj] = await sql`SELECT id, design FROM jobs WHERE id = ${revJob}`;
         const dz = (jj && jj.design && typeof jj.design === 'object') ? jj.design : {};
@@ -13115,13 +13130,14 @@ app.put('/api/products/:key/revision', requirePermission('products_btn_new'), as
       const [back] = await sql`SELECT snapshot FROM finance.product_revisions WHERE product_key = ${key} AND revision = ${rev}`;
       const m = back && back.snapshot && /^E-(\d+)$/.exec(String(back.snapshot.job || ''));
       revJob = m ? parseInt(m[1], 10) : null;
+      revReason = (back && back.snapshot && back.snapshot.reason) || null;
       await sql`DELETE FROM finance.product_revisions WHERE product_key = ${key} AND revision >= ${rev}`;
     }
     const [row] = await sql`
-      INSERT INTO finance.products (key, name, revision, revision_job, created_by, updated_by) VALUES (${key}, ${name}, ${rev}, ${revJob}, ${req.user.email}, ${req.user.email})
-      ON CONFLICT (key) DO UPDATE SET revision = EXCLUDED.revision, revision_job = EXCLUDED.revision_job, updated_by = EXCLUDED.updated_by, updated_at = NOW()
-      RETURNING key, name, revision, revision_job`;
-    if (was !== rev) await logAudit(sql, req, { action: 'product.revision', entityType: 'product', entityId: key, summary: `Product revision: "${row.name}" — Revision-${was} -> Revision-${rev}${rev > was ? ` (Revision-${was} kept in its history)` : ''}` });
+      INSERT INTO finance.products (key, name, revision, revision_job, revision_reason, created_by, updated_by) VALUES (${key}, ${name}, ${rev}, ${revJob}, ${revReason}, ${req.user.email}, ${req.user.email})
+      ON CONFLICT (key) DO UPDATE SET revision = EXCLUDED.revision, revision_job = EXCLUDED.revision_job, revision_reason = EXCLUDED.revision_reason, updated_by = EXCLUDED.updated_by, updated_at = NOW()
+      RETURNING key, name, revision, revision_job, revision_reason`;
+    if (was !== rev) await logAudit(sql, req, { action: 'product.revision', entityType: 'product', entityId: key, summary: `Product revision: "${row.name}" — Revision-${was} -> Revision-${rev}${rev > was ? ` (Revision-${was} kept in its history) · reason: ${reason}` : ''}` });
     res.json(row);
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
