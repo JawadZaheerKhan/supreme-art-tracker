@@ -22595,11 +22595,25 @@ function pmcOrderCellHtml(r) {
   return `<div style="font-size:11.5px;font-weight:600;color:#1e40af;margin-top:2px;">&#128666; ${o.form_id ? `<a href="#" onclick="event.preventDefault(); event.stopPropagation(); reprintDeliveryForm(${o.form_id})" title="Print this Delivery Form again" style="color:#1e40af;font-weight:800;">DF-${o.form_id}</a> &middot; ` : ''}By ${esc(pmcOrderWhen(o))}${o.vehicle ? ' &middot; ' + esc(o.vehicle) : ''}${o.driver ? ' &middot; ' + esc(o.driver) : ''}</div>`;
 }
 // The job's details as its carton sticker has them, and its quantities.
+// What the PM saved in the job card's delivery details (owner, 2026-12-07: "it should pick the data I saved for
+// delivery in the job card") - Delivered UC Qty, Carton Shipper, Loose Carton Shipper, PO No. - comes first.
 function deliveryOrderFacts(j) {
   const num = v => parseFloat(String(v == null ? '' : v).replace(/[^0-9.\-]/g, '')) || 0;
   const printed = num(j.cartonqty), delivered = totalDeliveredCartons(j) || 0;
   const mf = j.stock_group_name ? milTileShipmentFacts(j) : null;
-  return { despatch: j.client || '', po: j.ref || '', desc: j.name || '', code: j.jobcode || '', poQty: mf ? mf.qtyLine : (j.qty || ''), printed, delivered, left: Math.max(0, printed - delivered) };
+  const dd = (j.delivery_draft && typeof j.delivery_draft === 'object') ? j.delivery_draft : {};
+  const savedQty = String(dd.cartons == null ? '' : dd.cartons).trim();
+  const shippers = [dd.cartons_packets, dd.loose_packets].map(s => String(s || '').trim()).filter(Boolean).join(' + ');
+  return { despatch: j.client || '', po: String(dd.po_no || '').trim() || j.ref || '', desc: j.name || '', code: j.jobcode || '', poQty: mf ? mf.qtyLine : (j.qty || ''), printed, delivered,
+    left: Math.max(0, printed - delivered), qty: savedQty || (printed - delivered > 0 ? String(printed - delivered) : ''), shippers, cases: deliveryCasesText(shippers) };
+}
+// Cases from the shippers: "1200x85 + 750x1" -> "86 (1200x85 + 750x1)" - the cartons after each x added up.
+function deliveryCasesText(shippers) {
+  const s = String(shippers || '').trim();
+  if (!s) return '';
+  let n = 0;
+  for (const m of s.matchAll(/(\d+(?:\.\d+)?)\s*[x×*]\s*(\d+)/gi)) n += parseInt(m[2], 10) || 0;
+  return n ? `${n} (${s})` : s;
 }
 // The jobs ticked: one form. Deliver by date / time, vehicle and driver once; each job its quantity and cases.
 function openDeliveryForm() {
@@ -22612,10 +22626,10 @@ function openDeliveryForm() {
   const inp = (id2, label, val, extra) => `<div class="form-group" style="flex:1 1 160px;min-width:0;margin:0;"><label class="form-label">${label}</label><input id="${id2}" value="${esc(val || '')}" ${extra || ''} style="width:100%;box-sizing:border-box;"></div>`;
   const th = 'padding:6px 8px;text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.03em;background:var(--bg2);white-space:nowrap;';
   const td = 'padding:5px 8px;border-bottom:1px solid var(--border);vertical-align:top;font-size:12.5px;';
-  const cellIn = (cls, id, val, ph) => `<input class="${cls}" data-id="${id}" value="${esc(val || '')}" placeholder="${ph}" inputmode="numeric" style="width:84px;padding:4px 6px;border:1px solid var(--border);border-radius:5px;text-align:right;">`;
+  const cellIn = (cls, id, val, ph, w) => `<input class="${cls}" data-id="${id}" value="${esc(val || '')}" placeholder="${ph}" style="width:${w || 90}px;padding:4px 6px;border:1px solid var(--border);border-radius:5px;text-align:right;">`;
   openModal(`<div class="modal modal-wide" onclick="event.stopPropagation()" style="max-width:980px !important;">
     <h2 style="margin:0 0 4px;">&#128666; Delivery Form &middot; ${list.length} job${list.length === 1 ? '' : 's'}</h2>
-    <div style="font-size:12px;color:var(--text2);margin-bottom:10px;">One form for the Delivery Incharge: these jobs, delivered by the date and time, with the vehicle and driver below. Each job prints with its sticker details.</div>
+    <div style="font-size:12px;color:var(--text2);margin-bottom:10px;">One form for the Delivery Incharge: these jobs, delivered by the date and time, with the vehicle and driver below. Qty to deliver, Cases and P.O. # come from the delivery details the PM saved on each job card.</div>
     <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
       ${inp('do-date', 'Deliver by - date *', '', 'type="date"')}
       ${inp('do-time', 'Time', '', 'type="time"')}
@@ -22623,11 +22637,10 @@ function openDeliveryForm() {
       ${inp('do-driver', 'Driver', '', 'list="do-drivers" autocomplete="off" placeholder="driver name"')}${dl('do-drivers', used('driver'))}
     </div>
     <div class="report-scroll-wrap" style="min-height:0;margin-bottom:10px;"><table style="width:100%;border-collapse:collapse;">
-      <thead><tr><th style="${th}">Job No.</th><th style="${th}">Despatch To</th><th style="${th}">P.O. #</th><th style="${th}">Description</th><th style="${th}text-align:right;">Printed UC</th><th style="${th}text-align:right;">Delivered</th><th style="${th}text-align:right;">Qty to deliver</th><th style="${th}text-align:right;">Cases</th><th style="${th}"></th></tr></thead>
+      <thead><tr><th style="${th}">Job No.</th><th style="${th}">Despatch To</th><th style="${th}">P.O. #</th><th style="${th}">Description</th><th style="${th}text-align:right;">Qty to deliver</th><th style="${th}text-align:right;">Cases</th><th style="${th}"></th></tr></thead>
       <tbody>${list.map(j => { const f = deliveryOrderFacts(j); return `<tr data-do-row="${j.id}">
         <td style="${td}white-space:nowrap;font-weight:800;">E-${j.id}</td><td style="${td}">${esc(f.despatch)}</td><td style="${td}">${esc(f.po)}</td><td style="${td}font-weight:600;">${esc(f.desc)}</td>
-        <td style="${td}text-align:right;">${f.printed ? f.printed.toLocaleString() : ''}</td><td style="${td}text-align:right;">${f.delivered ? f.delivered.toLocaleString() : '0'}</td>
-        <td style="${td}text-align:right;">${cellIn('do-qty', j.id, f.left ? String(f.left) : '', 'qty')}</td><td style="${td}text-align:right;">${cellIn('do-cases', j.id, '', 'cases')}</td>
+        <td style="${td}text-align:right;" title="The Delivered UC Qty the PM saved on the job card">${cellIn('do-qty', j.id, f.qty, 'qty', 96)}</td><td style="${td}text-align:right;" title="From the Carton Shipper and Loose Carton Shipper saved on the job card">${cellIn('do-cases', j.id, f.cases, 'cases', 170)}</td>
         <td style="${td}"><button type="button" class="btn btn-sm" title="Leave this job out" onclick="pmcState.sel.delete(${j.id}); this.closest('tr').remove(); renderPmCheckedReport();" style="padding:1px 7px;">&#10005;</button></td></tr>`; }).join('')}</tbody>
     </table></div>
     <div class="form-group" style="margin:0;"><label class="form-label">Notes</label><textarea id="do-notes" rows="2" maxlength="1000" style="width:100%;box-sizing:border-box;"></textarea></div>
@@ -22663,6 +22676,8 @@ async function reprintDeliveryForm(id) {
 }
 // The form: the order on top (deliver by, vehicle, driver), then every job with its sticker details and quantities, a
 // Delivered tick for the Delivery Incharge, and the signatures.
+// A typed quantity with thousands commas when it is a plain number ("102000" -> "102,000"); anything else as typed.
+function fmtQtyText(v) { const s = String(v == null ? '' : v).trim(); return /^\d+(\.\d+)?$/.test(s) ? (+s).toLocaleString() : s; }
 function printDeliveryForm(form) {
   if (!form || !Array.isArray(form.items)) return;
   const td = 'border:1px solid #000;padding:5px 6px;vertical-align:top;';
@@ -22679,17 +22694,17 @@ function printDeliveryForm(form) {
       ${form.notes ? `<tr><td style="${k}">Notes</td><td style="${td}white-space:pre-wrap;" colspan="5">${esc(form.notes)}</td></tr>` : ''}
     </table>
     <table style="width:100%;font-size:9.5pt;border-collapse:collapse;">
-      <thead><tr><th style="${th}">#</th><th style="${th}">Job No.</th><th style="${th}">Despatch To</th><th style="${th}">P.O. #</th><th style="${th}">Description</th><th style="${th}">Item Code</th><th style="${th}">PO Qty</th><th style="${th}">Printed UC</th><th style="${th}">Delivered so far</th><th style="${th}">Qty to deliver</th><th style="${th}">Cases</th><th style="${th}">Delivered &#10003;</th></tr></thead>
+      <thead><tr><th style="${th}">#</th><th style="${th}">Job No.</th><th style="${th}">Despatch To</th><th style="${th}">P.O. #</th><th style="${th}">Description</th><th style="${th}">Item Code</th><th style="${th}">Qty to deliver</th><th style="${th}">Cases</th><th style="${th}">Delivered &#10003;</th><th style="${th}">Bill</th></tr></thead>
       <tbody>${form.items.map((it, i) => `<tr>
         <td style="${td}text-align:center;">${i + 1}</td><td style="${td}white-space:nowrap;font-weight:800;">E-${it.id}</td><td style="${td}font-weight:700;">${esc(it.client || '')}</td><td style="${td}font-weight:700;">${esc(it.ref || '')}</td>
-        <td style="${td}">${esc(it.name || '')}</td><td style="${td}">${esc(it.code || '')}</td><td style="${tdR}">${esc(it.po_qty || '')}</td><td style="${tdR}">${fmt(it.printed)}</td><td style="${tdR}">${fmt(it.delivered) || '0'}</td>
-        <td style="${tdR}font-weight:800;font-size:10.5pt;">${esc(it.qty || '')}</td><td style="${tdR}">${esc(it.cases || '')}</td><td style="${td}min-width:60px;"></td></tr>`).join('')}</tbody>
+        <td style="${td}">${esc(it.name || '')}</td><td style="${td}">${esc(it.code || '')}</td>
+        <td style="${tdR}font-weight:800;font-size:10.5pt;">${esc(fmtQtyText(it.qty))}</td><td style="${td}">${esc(it.cases || '')}</td><td style="${td}min-width:60px;"></td><td style="${td}min-width:70px;"></td></tr>`).join('')}</tbody>
     </table>
-    <div style="font-size:9.5pt;margin-top:8px;">Form DF-${form.id} made ${esc(fmtDMYT12(form.at))}${form.by ? ' by ' + esc(form.by) : ''}. Every job on it was checked by the PM.</div>
+    <div style="font-size:9.5pt;margin-top:8px;">Form DF-${form.id} made ${esc(fmtDMYT12(form.at))}${form.by ? ' by ' + esc(form.by) : ''}. Every job on it was checked by the PM. <b>Bill</b>: Finance writes it when the bill is made.</div>
     <div style="display:flex;justify-content:space-between;gap:24px;margin-top:50px;font-size:10.5pt;">
       <div style="flex:1;border-top:1px solid #000;padding-top:4px;">Production Manager - sign</div>
-      <div style="flex:1;border-top:1px solid #000;padding-top:4px;">Delivery Incharge - received, sign &amp; date</div>
-      <div style="flex:1;border-top:1px solid #000;padding-top:4px;">Driver - sign</div>
+      <div style="flex:1;border-top:1px solid #000;padding-top:4px;">Finance - bill made, sign &amp; date</div>
+      <div style="flex:1;border-top:1px solid #000;padding-top:4px;">Delivery Incharge - delivered, sign &amp; date</div>
     </div>
   </div>`;
   const area = document.getElementById('print-area');

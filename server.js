@@ -18048,7 +18048,7 @@ app.post('/api/delivery-forms', requirePermission('job_btn_pm_check'), async (re
     const items = (Array.isArray(b.items) ? b.items : []).slice(0, 300).map(x => ({ id: parseInt(x && x.id, 10), qty: txt(x && x.qty, 40), cases: txt(x && x.cases, 40) })).filter(x => x.id > 0);
     const ids = [...new Set(items.map(x => x.id))];
     if (!ids.length) return res.status(400).json({ error: 'Tick the jobs that go in the Delivery Form.' });
-    const rows = await sql`SELECT id, name, client, ref, jobcode, qty, cartonqty, stage_index, pm_check, deliveries FROM jobs WHERE id = ANY(${ids}) AND deleted_at IS NULL`;
+    const rows = await sql`SELECT id, name, client, ref, jobcode, qty, cartonqty, stage_index, pm_check, deliveries, delivery_draft FROM jobs WHERE id = ANY(${ids}) AND deleted_at IS NULL`;
     const byId = new Map(rows.map(r => [r.id, r]));
     for (const id of ids) {
       const j = byId.get(id);
@@ -18060,7 +18060,9 @@ app.post('/api/delivery-forms', requirePermission('job_btn_pm_check'), async (re
     const seen = new Set();
     const list = items.filter(x => !seen.has(x.id) && seen.add(x.id)).map(x => {
       const j = byId.get(x.id);
-      return { id: j.id, name: j.name || '', client: j.client || '', ref: j.ref || '', code: j.jobcode || '', po_qty: String(j.qty || ''),
+      // The P.O. # the PM saved in the job card's delivery details (owner, 2026-12-07), else the job's own.
+      const dd = (j.delivery_draft && typeof j.delivery_draft === 'object') ? j.delivery_draft : {};
+      return { id: j.id, name: j.name || '', client: j.client || '', ref: String(dd.po_no || '').trim() || j.ref || '', code: j.jobcode || '', po_qty: String(j.qty || ''),
         printed: num(j.cartonqty), delivered: sumDeliveryCartons(Array.isArray(j.deliveries) ? j.deliveries : []), qty: x.qty, cases: x.cases };
     });
     const at = new Date().toISOString(), by = actorName(req);
