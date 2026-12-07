@@ -4170,6 +4170,7 @@ td.jc-details-cell > input[type="text"] { padding-right: 20px; }
     <div class="stats-row" id="stats-row"></div>
     <div class="jobs-hero-actions">
       <span class="mil-split"><button id="mil-filter-toggle" onclick="toggleMilFilter()" title="Show only MIL jobs - click again to show all"><span>&#128230; MIL</span> <span id="mil-filter-n" class="mil-filter-n"></span></button><button id="create-group-btn" class="ceo-hide" onclick="openCreateGroupPicker()" title="Create Mil Job — pick the seed job and the group inherits every field from it. Sub jobs are duplicated from the group tile.">+ Create</button></span>
+      <button class="btn" id="jobs-dc-btn" style="display:none;font-weight:700;border-color:#1e40af;color:#1e40af;background:#fff;" onclick="openDcPicker()" title="DC - tick the jobs you checked that are not delivered yet, and make one DC for the Delivery Incharge">&#128666; DC</button>
       <button class="btn btn-primary" id="jobs-new-btn" style="display:none;" onclick="openAdd()">+ New Job</button>
     </div>
   </div>
@@ -9387,6 +9388,9 @@ function syncReportsFlowIndicators() {
 function syncJobsNewBtn(m = mode) {
   const b = document.getElementById('jobs-new-btn');
   if (b) b.style.display = (m === 'jobs' && seeBtn('job_btn_new_job')) ? '' : 'none';
+  // DC shortcut for the PM (owner, 2026-12-07) - whoever may PM-check.
+  const dc = document.getElementById('jobs-dc-btn');
+  if (dc) dc.style.display = (m === 'jobs' && typeof pmcOrderCanEdit === 'function' && pmcOrderCanEdit()) ? '' : 'none';
 }
 function setMode(m) {
   // Role gates — collapse any disallowed tab to the user's home tab so
@@ -22557,7 +22561,7 @@ function renderPmCheckedReport() {
       <div style="flex:1;min-width:220px;max-width:380px;"><div class="dash-flbl">Search</div><input class="filter" type="search" style="width:100%;" placeholder="Job no., name, company..." value="${esc(pmcState.q)}" oninput="pmcState.q = this.value; clearTimeout(window._pmcT); window._pmcT = setTimeout(renderPmCheckedReport, 250);"></div>
       <div style="margin-left:auto;display:flex;align-items:center;gap:12px;">
         <span style="font-size:12px;color:var(--text2);"><span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:#bbf7d0;border:1px solid #22c55e;vertical-align:-2px;"></span> Green = delivered</span>
-        ${pmcOrderCanEdit() ? `<button class="btn btn-sm" id="pmc-df-btn" onclick="openDeliveryForm()" ${pmcSelected().length ? '' : 'disabled'} title="One form for the Delivery Incharge with the jobs ticked - deliver by date and time, vehicle and driver" style="font-weight:700;border-color:#1e40af;color:#1e40af;">&#128666; Delivery Form (${pmcSelected().length})</button>` : ''}
+        ${pmcOrderCanEdit() ? `<button class="btn btn-sm" id="pmc-df-btn" onclick="openDeliveryForm()" ${pmcSelected().length ? '' : 'disabled'} title="One form for the Delivery Incharge with the jobs ticked - deliver by date and time, vehicle and driver" style="font-weight:700;border-color:#1e40af;color:#1e40af;">&#128666; DC (${pmcSelected().length})</button>` : ''}
         <button class="btn btn-sm" onclick="printPmRegister()" title="Print - oldest first">&#128424; Print</button>
       </div>
     </div>
@@ -22565,7 +22569,7 @@ function renderPmCheckedReport() {
     ${rows.length ? `<div class="report-scroll-wrap"><table class="ss-table" style="width:100%;border-collapse:collapse;font-size:13.5px;">
       <thead><tr>${tickCol ? `<th style="${th}width:30px;" onclick="event.stopPropagation()"><input type="checkbox" title="Tick every checked job not delivered yet (shown here)" ${openRows.length && openRows.every(r => pmcState.sel.has(r.j.id)) ? 'checked' : ''} onchange="pmcTickAll(this.checked)" style="width:17px;height:17px;cursor:pointer;"></th>` : ''}<th style="${th}">Job No.</th><th style="${th}">Job Name</th><th style="${th}">Company</th><th style="${th}text-align:right;">PO Qty</th><th style="${th}text-align:right;">Printed UC Qty</th><th style="${th}text-align:right;">Delivered UC Qty</th><th style="${th}text-align:right;">Wastage</th></tr></thead>
       <tbody>${rows.map(r => `<tr style="${r.delivered ? 'background:#dcfce7;' : (pmcState.sel.has(r.j.id) ? 'background:#eff6ff;' : '')}cursor:pointer;" onclick="openEdit(${r.j.id})" title="${r.c ? 'Checked ' + esc(fmtDMYT12(r.c.at)) + (r.c.by ? ' by ' + esc(r.c.by) : '') + (r.c.via === 'station' ? ' (Ready qty saved at the station)' : '') + ' - ' : ''}click to open the job card">
-        ${tickCol ? `<td style="${td}" onclick="event.stopPropagation()">${pmcCanOrder(r) ? `<input type="checkbox" ${pmcState.sel.has(r.j.id) ? 'checked' : ''} onchange="pmcTick(${r.j.id}, this.checked)" title="In the Delivery Form" style="width:17px;height:17px;cursor:pointer;">` : ''}</td>` : ''}
+        ${tickCol ? `<td style="${td}" onclick="event.stopPropagation()">${pmcCanOrder(r) ? `<input type="checkbox" ${pmcState.sel.has(r.j.id) ? 'checked' : ''} onchange="pmcTick(${r.j.id}, this.checked)" title="In the DC" style="width:17px;height:17px;cursor:pointer;">` : ''}</td>` : ''}
         <td style="${td}white-space:nowrap;"><b style="color:${r.delivered ? '#166534' : '#e10600'};">${r.c ? '&#10004; ' : ''}E-${r.j.id}</b>${pmcDatesHtml(r)}</td>
         <td style="${td}font-weight:600;">${esc(r.j.name || '')}${pmcOrderCellHtml(r)}</td>
         <td style="${td}">${esc(r.j.client || '')}</td>
@@ -22577,11 +22581,13 @@ function renderPmCheckedReport() {
     </table></div>` : `<div class="empty" style="padding:28px;text-align:center;">${all.length ? 'No jobs match these filters.' : 'No job has been checked by the PM or delivered yet.'}</div>`}`;
 }
 // ── Delivery Form (owner, 2026-12-07: "not per job - the whole list of the undelivered jobs ... with a check mark to
-// pick which jobs go in it"). The PM ticks jobs he checked that are not delivered yet; one form (DF-n) lists them with
+// pick which jobs go in it"). The PM ticks jobs he checked that are not delivered yet; one form (a DC, DC#01, DC#02 ...) lists them with
 // their sticker details (Despatch To, P.O. #, Description, Item Code) and quantities, and the order to the Delivery
 // Incharge: deliver by this date and time, with this vehicle and driver. Kept as made; each job shows its form. ──
 function pmcCanOrder(r) { return !!(r && r.c && !r.delivered); }
 function pmcOrderCanEdit() { return isSuperAdmin() || hasPerm('job_btn_pm_check', 'yes'); }
+// The DC number (owner, 2026-12-07: "name it DC, its number DC#01 02 03 ..."): its own running number, two digits.
+function dcNo(id) { return 'DC#' + String(parseInt(id, 10) || 0).padStart(2, '0'); }
 function pmcOrderWhen(o) { return o && o.by_date ? `${fmtDMY(o.by_date)}${o.by_time ? ' ' + hm12(o.by_time) : ''}` : ''; }
 function pmcSelected() { return [...pmcState.sel]; }
 function pmcTick(id, on) { if (on) pmcState.sel.add(id); else pmcState.sel.delete(id); renderPmCheckedReport(); }
@@ -22592,7 +22598,7 @@ function pmcOrderCellHtml(r) {
   if (!pmcCanOrder(r)) return '';
   const o = r.j.delivery_order;
   if (!(o && o.by_date)) return '';
-  return `<div style="font-size:11.5px;font-weight:600;color:#1e40af;margin-top:2px;">&#128666; ${o.form_id ? `<a href="#" onclick="event.preventDefault(); event.stopPropagation(); reprintDeliveryForm(${o.form_id})" title="Print this Delivery Form again" style="color:#1e40af;font-weight:800;">DF-${o.form_id}</a> &middot; ` : ''}By ${esc(pmcOrderWhen(o))}${o.vehicle ? ' &middot; ' + esc(o.vehicle) : ''}${o.driver ? ' &middot; ' + esc(o.driver) : ''}</div>`;
+  return `<div style="font-size:11.5px;font-weight:600;color:#1e40af;margin-top:2px;">&#128666; ${o.form_id ? `<a href="#" onclick="event.preventDefault(); event.stopPropagation(); reprintDeliveryForm(${o.form_id})" title="Print this DC again" style="color:#1e40af;font-weight:800;">${dcNo(o.form_id)}</a> &middot; ` : ''}By ${esc(pmcOrderWhen(o))}${o.vehicle ? ' &middot; ' + esc(o.vehicle) : ''}${o.driver ? ' &middot; ' + esc(o.driver) : ''}</div>`;
 }
 // The job's details as its carton sticker has them, and its quantities.
 // What the PM saved in the job card's delivery details (owner, 2026-12-07: "it should pick the data I saved for
@@ -22615,11 +22621,45 @@ function deliveryCasesText(shippers) {
   for (const m of s.matchAll(/(\d+(?:\.\d+)?)\s*[x×*]\s*(\d+)/gi)) n += parseInt(m[2], 10) || 0;
   return n ? `${n} (${s})` : s;
 }
+// DC from the Jobs tab (owner, 2026-12-07: "a shortcut of DC in the jobs tab for the PM"): the jobs he checked that are
+// not delivered yet, ticked here; then the same DC window as the PM Register.
+function openDcPicker() {
+  if (!pmcOrderCanEdit()) return;
+  const open = pmcRows().filter(pmcCanOrder).sort((a, b) => (b.checkMs - a.checkMs) || (b.j.id - a.j.id));
+  if (!open.length) { notify('No job checked by the PM is waiting for delivery'); return; }
+  const th = 'padding:6px 8px;text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.03em;background:var(--bg2);white-space:nowrap;';
+  const td = 'padding:6px 8px;border-bottom:1px solid var(--border);vertical-align:top;font-size:13px;';
+  openModal(`<div class="modal modal-wide" onclick="event.stopPropagation()" style="max-width:860px !important;">
+    <h2 style="margin:0 0 4px;">&#128666; DC &middot; pick the jobs</h2>
+    <div style="font-size:12px;color:var(--text2);margin-bottom:10px;">Jobs you checked that are not delivered yet. Tick the ones going on this DC.</div>
+    <div class="report-scroll-wrap" style="min-height:0;"><table style="width:100%;border-collapse:collapse;">
+      <thead><tr><th style="${th}width:30px;"><input type="checkbox" onchange="document.querySelectorAll('.dcp-tick').forEach(x => { x.checked = this.checked; }); dcPickCount()" style="width:17px;height:17px;cursor:pointer;"></th><th style="${th}">Job No.</th><th style="${th}">Job Name</th><th style="${th}">Company</th><th style="${th}">On a DC</th></tr></thead>
+      <tbody>${open.map(r => { const o = r.j.delivery_order; return `<tr style="cursor:pointer;" onclick="if (event.target.tagName !== 'INPUT') { const c = this.querySelector('.dcp-tick'); c.checked = !c.checked; dcPickCount(); }">
+        <td style="${td}"><input type="checkbox" class="dcp-tick" value="${r.j.id}" ${pmcState.sel.has(r.j.id) ? 'checked' : ''} onchange="dcPickCount()" style="width:17px;height:17px;cursor:pointer;"></td>
+        <td style="${td}white-space:nowrap;font-weight:800;color:#e10600;">&#10004; E-${r.j.id}</td><td style="${td}font-weight:600;">${esc(r.j.name || '')}</td><td style="${td}">${esc(r.j.client || '')}</td>
+        <td style="${td}font-size:12px;color:#1e40af;">${o && o.form_id ? esc(dcNo(o.form_id)) + (o.by_date ? ' &middot; by ' + esc(pmcOrderWhen(o)) : '') : ''}</td></tr>`; }).join('')}</tbody>
+    </table></div>
+    <div class="modal-actions">
+      <button class="btn" onclick="closeModal()">Cancel</button>
+      <button class="btn btn-primary" id="dcp-go" onclick="dcPickGo()">Next &rarr; DC</button>
+    </div></div>`);
+  dcPickCount();
+}
+function dcPickCount() {
+  const n = document.querySelectorAll('.dcp-tick:checked').length, b = document.getElementById('dcp-go');
+  if (b) { b.disabled = !n; b.innerHTML = `Next &rarr; DC (${n})`; }
+}
+function dcPickGo() {
+  const ids = [...document.querySelectorAll('.dcp-tick:checked')].map(x => +x.value);
+  if (!ids.length) { notify('Tick the jobs that go in the DC'); return; }
+  pmcState.sel = new Set(ids);
+  openDeliveryForm();
+}
 // The jobs ticked: one form. Deliver by date / time, vehicle and driver once; each job its quantity and cases.
 function openDeliveryForm() {
   if (!pmcOrderCanEdit()) return;
   const list = pmcSelected().map(id => (jobs || []).find(x => x && x.id === id)).filter(Boolean).sort((a, b) => a.id - b.id);
-  if (!list.length) { notify('Tick the jobs that go in the Delivery Form'); return; }
+  if (!list.length) { notify('Tick the jobs that go in the DC'); return; }
   // Vehicles and drivers used before - picked again quickly.
   const used = k => [...new Set((jobs || []).map(x => x && x.delivery_order && x.delivery_order[k]).filter(Boolean))].sort();
   const dl = (id2, vals) => `<datalist id="${id2}">${vals.map(v => `<option value="${esc(v)}">`).join('')}</datalist>`;
@@ -22628,7 +22668,7 @@ function openDeliveryForm() {
   const td = 'padding:5px 8px;border-bottom:1px solid var(--border);vertical-align:top;font-size:12.5px;';
   const cellIn = (cls, id, val, ph, w) => `<input class="${cls}" data-id="${id}" value="${esc(val || '')}" placeholder="${ph}" style="width:${w || 90}px;padding:4px 6px;border:1px solid var(--border);border-radius:5px;text-align:right;">`;
   openModal(`<div class="modal modal-wide" onclick="event.stopPropagation()" style="max-width:980px !important;">
-    <h2 style="margin:0 0 4px;">&#128666; Delivery Form &middot; ${list.length} job${list.length === 1 ? '' : 's'}</h2>
+    <h2 style="margin:0 0 4px;">&#128666; DC &middot; ${list.length} job${list.length === 1 ? '' : 's'}</h2>
     <div style="font-size:12px;color:var(--text2);margin-bottom:10px;">One form for the Delivery Incharge: these jobs, delivered by the date and time, with the vehicle and driver below. Qty to deliver, Cases and P.O. # come from the delivery details the PM saved on each job card.</div>
     <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
       ${inp('do-date', 'Deliver by - date *', '', 'type="date"')}
@@ -22666,7 +22706,7 @@ async function saveDeliveryForm() {
     pmcState.sel.clear();
     closeModal();
     renderPmCheckedReport();
-    notify(`Delivery Form DF-${form.id} saved - ${(form.items || []).length} job${(form.items || []).length === 1 ? '' : 's'}`);
+    notify(`${dcNo(form.id)} saved - ${(form.items || []).length} job${(form.items || []).length === 1 ? '' : 's'}`);
     printDeliveryForm(form);
   } catch (e) { notify('Error: ' + e.message); }
   showSaving(false);
@@ -22686,7 +22726,7 @@ function printDeliveryForm(form) {
   const k = td + 'width:16%;font-weight:700;background:#f3eee4;';
   const fmt = n => n ? (+n).toLocaleString() : '';
   const html = `<div style="${REPORT_PRINT_WRAP}">
-    <div style="margin-bottom:8px;">${reportPrintHeading({ title: 'DELIVERY FORM', scope: `${form.items.length} job${form.items.length === 1 ? '' : 's'} · for the Delivery Incharge`, tag: `DF-${form.id}`, tagColor: '#1e40af', dateText: `Printed: ${fmtDMYT12(new Date())}` })}</div>
+    <div style="margin-bottom:8px;">${reportPrintHeading({ title: 'DC', scope: `${form.items.length} job${form.items.length === 1 ? '' : 's'} · for the Delivery Incharge`, tag: dcNo(form.id), tagColor: '#1e40af', dateText: `Printed: ${fmtDMYT12(new Date())}` })}</div>
     <table style="width:100%;font-size:10.5pt;border-collapse:collapse;margin-bottom:10px;">
       <tr><td style="${k}">Deliver by</td><td style="${td}font-size:13pt;font-weight:800;">${esc(pmcOrderWhen(form)) || '&mdash;'}</td>
           <td style="${k}">Vehicle (car)</td><td style="${td}font-size:13pt;font-weight:800;">${esc(form.vehicle || '') || '&mdash;'}</td>
@@ -22700,7 +22740,7 @@ function printDeliveryForm(form) {
         <td style="${td}">${esc(it.name || '')}</td><td style="${td}">${esc(it.code || '')}</td>
         <td style="${tdR}font-weight:800;font-size:10.5pt;">${esc(fmtQtyText(it.qty))}</td><td style="${td}">${esc(it.cases || '')}</td><td style="${td}min-width:60px;"></td><td style="${td}min-width:70px;"></td></tr>`).join('')}</tbody>
     </table>
-    <div style="font-size:9.5pt;margin-top:8px;">Form DF-${form.id} made ${esc(fmtDMYT12(form.at))}${form.by ? ' by ' + esc(form.by) : ''}. Every job on it was checked by the PM. <b>Bill</b>: Finance writes it when the bill is made.</div>
+    <div style="font-size:9.5pt;margin-top:8px;">${dcNo(form.id)} made ${esc(fmtDMYT12(form.at))}${form.by ? ' by ' + esc(form.by) : ''}. Every job on it was checked by the PM. <b>Bill</b>: Finance writes it when the bill is made.</div>
     <div style="display:flex;justify-content:space-between;gap:24px;margin-top:50px;font-size:10.5pt;">
       <div style="flex:1;border-top:1px solid #000;padding-top:4px;">Production Manager - sign</div>
       <div style="flex:1;border-top:1px solid #000;padding-top:4px;">Finance - bill made, sign &amp; date</div>
@@ -37359,14 +37399,9 @@ async function saveProductTile(i) {
   if (!Number.isInteger(rev) || rev < 1 || rev > 999) { await alertDialog({ title: 'Revision is a number', message: 'Type how many times the artwork was revised - 1, 2, 3 ...', kind: 'warn' }); return; }
   // The form as it is before this save goes into the history under the old number (owner, 2026-12-05).
   const snapshot = productSnapshot(g), nextJob = productNextRevisionJob(g);
-  // Up a revision: why (owner, 2026-12-07) - kept with it; the design and the rest may be the same.
-  let reason = '';
-  if (rev > productRevisionOf(g.key)) {
-    const v = await promptDialog({ title: `Why Revision-${rev}?`, message: `Revision-${productRevisionOf(g.key)} goes into the history. Write the reason for Revision-${rev} (e.g. design changed, new barcode) - it prints on the Artwork Change Form.`, placeholder: 'reason', confirmText: 'Save' });
-    if (v === null) return;
-    reason = String(v || '').trim();
-    if (!reason) { await alertDialog({ title: 'Write the reason', message: 'A new revision needs its reason.', kind: 'warn' }); return; }
-  }
+  // Up a revision: its Design (reason) - one box (owner, 2026-12-07: "the reason and design column is the same thing").
+  const reason = f('design');
+  if (rev > productRevisionOf(g.key) && !reason) { await alertDialog({ title: `Write the Design (reason) for Revision-${rev}`, message: 'A new revision needs its Design (reason) - what changed in the design and why. It is kept with the revision.', kind: 'warn' }); return; }
   showSaving(true);
   try {
     await api('PUT', `/api/products/${encodeURIComponent(g.key)}`, { name: g.name, company: f('company'), code: f('code'), colors: f('colors'), ups: f('ups'), leaflet, design: f('design') });
@@ -37437,8 +37472,7 @@ function productTileHtml(g, i) {
         ${cell('Jobs', String(g.jobs.length))}
         ${cell('Cartons', g.cartons.toLocaleString())}
         ${canSeeRevenue ? cell('Revenue', g.revenue > 0 ? fmtRate(g.revenue) : '') + cell('Avg Rate', avgRate ? fmtRate(avgRate) : '') : ''}
-        ${cell('Design', `<textarea class="pt-in" data-f="design" rows="2" placeholder="the design in words - kept with each revision" style="resize:vertical;font-weight:600;">${esc(m.design || '')}</textarea>`, 'grid-column:1/-1;')}
-        ${rev > 1 && m.revision_reason ? cell(`Why Revision-${rev}`, esc(m.revision_reason), 'grid-column:1/-1;') : ''}
+        ${cell('Design (reason)', `<textarea class="pt-in" data-f="design" rows="2" placeholder="the design, and why it changed - kept with each revision" style="resize:vertical;font-weight:600;">${esc(m.design || '')}</textarea>`, 'grid-column:1/-1;')}
       </div>
       <div style="margin-top:8px;"><div style="color:var(--text3);font-size:10px;text-transform:uppercase;letter-spacing:.03em;">Plates <span style="text-transform:none;">- under each plate, the colour it prints</span></div>
         <div data-pt-slots style="display:flex;flex-wrap:wrap;gap:6px;margin-top:3px;">${ptSlotsHtml(slots)}</div></div>
@@ -37459,8 +37493,7 @@ function productTileHtml(g, i) {
       ${cell('Jobs', String(g.jobs.length))}
       ${cell('Cartons', g.cartons.toLocaleString())}
       ${canSeeRevenue ? cell('Revenue', g.revenue > 0 ? fmtRate(g.revenue) : '') + cell('Avg Rate', avgRate ? fmtRate(avgRate) : '') : ''}
-      ${cell('Design', m.design ? `<span style="white-space:pre-wrap;">${esc(m.design)}</span>` : '', 'grid-column:1/-1;')}
-      ${rev > 1 && m.revision_reason ? cell(`Why Revision-${rev}`, esc(m.revision_reason), 'grid-column:1/-1;') : ''}
+      ${cell('Design (reason)', m.design ? `<span style="white-space:pre-wrap;">${esc(m.design)}</span>` : '', 'grid-column:1/-1;')}
     </div>`}
     <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:10px;">
       ${btn(`printProductSheet(${i})`, '&#128424; Artwork change form', 'Every detail on one page (Revision-' + rev + ') - staple it with the job card' + (rev > 1 ? '; the Destruction Form prints with it as page 2' : ''))}
@@ -37837,7 +37870,7 @@ function stationCtpProductTileHtml(g, i) {
         ${cell('UPS', esc(v.ups || ''))}
         ${cell('Die', dies)}
         ${cell('Jobs', String(g.jobs.length))}
-        ${g.master && g.master.design ? cell('Design', `<span style="white-space:pre-wrap;">${esc(g.master.design)}</span>`, 'grid-column:1/-1;') : ''}
+        ${g.master && g.master.design ? cell('Design (reason)', `<span style="white-space:pre-wrap;">${esc(g.master.design)}</span>`, 'grid-column:1/-1;') : ''}
       </div>
       <div style="margin-top:8px;"><div style="color:var(--text3);font-size:10.5px;text-transform:uppercase;letter-spacing:.03em;">Plates <span style="text-transform:none;">- under each plate, the colour it prints</span></div>
         <div data-pt-slots style="display:flex;flex-wrap:wrap;gap:6px;margin-top:3px;">${ptSlotsHtml(slots)}</div></div>
@@ -38666,8 +38699,7 @@ function revisionFormHtml(r, row, print) {
       <tr><td style="${k}">Plates</td><td style="${td}" colspan="3">${s.plates ? esc(s.plates) : dash}</td></tr>
       <tr>${cell('Inside Leaflet', s.leaflet ? 'Yes' : 'No')}${cell('UPS', s.ups)}</tr>
       <tr>${cell('Special Colors', s.special_colors)}${cell('Die', s.die)}</tr>
-      <tr><td style="${k}">Design</td><td style="${td}white-space:pre-wrap;" colspan="3">${s.design ? esc(s.design) : dash}</td></tr>
-      ${r > 1 ? `<tr><td style="${k}">Reason</td><td style="${td}white-space:pre-wrap;font-weight:700;" colspan="3">${s.reason ? esc(s.reason) : dash}</td></tr>` : ''}
+      <tr><td style="${k}">Design (reason)</td><td style="${td}white-space:pre-wrap;font-weight:700;" colspan="3">${(s.design || s.reason) ? esc(s.design || s.reason) : dash}</td></tr>
       <tr><td style="${k}">Artwork changes</td><td style="${td}white-space:pre-wrap;" colspan="3">${s.changes ? esc(s.changes) + (s.changed_by ? ` <span style="color:${print ? '#444' : 'var(--text2)'};">- ${esc(s.changed_by)}</span>` : '') : (r === 1 ? 'The first artwork' : dash)}</td></tr>
     </table></div>`;
 }
@@ -38727,8 +38759,7 @@ async function printProductSheet(i, only) {
       ${row('Special Colors', specials.length ? esc(specialColorsText(specials)) : '')}
       ${row('Die', (() => { const ds = productDiesOf(g.key); const cur = ds.filter(d => d.link.status === 'current'), old = ds.filter(d => d.link.status === 'old'); return cur.map(d => '<b>' + esc(dieLabel(d)) + '</b>').join('<br>') + (old.length ? `<br><span style="color:#555;">Old: ${old.map(d => esc(d.size)).join(', ')}</span>` : ''); })())}
       ${row('Job cards so far', nJobs ? `${nJobs} - the next one is the ${ordinalOf(nJobs + 1)}` : 'None yet - the first job card is the 1st')}
-      ${row('Design', g.master && g.master.design ? `<span style="white-space:pre-wrap;">${esc(g.master.design)}</span>` : '')}
-      ${rev > 1 ? row(`Reason for Revision-${rev}`, g.master && g.master.revision_reason ? `<b style="white-space:pre-wrap;">${esc(g.master.revision_reason)}</b>` : '') : ''}
+      ${row('Design (reason)', g.master && g.master.design ? `<b style="white-space:pre-wrap;">${esc(g.master.design)}</b>` : '')}
     </table>
     <div style="margin-top:14px;font-weight:700;font-size:10.5pt;">Changes / Remarks${artJob && rev > 1 ? ` <span style="font-weight:400;">- the artwork changes of this revision (job E-${artJob.id}${artDz.done_by ? ', ' + esc(artDz.done_by) : ''})</span>` : ''}</div>
     <div style="border:1px solid #000;min-height:150px;margin-top:4px;padding:3px 6px;box-sizing:border-box;font-size:10.5pt;line-height:30px;white-space:pre-wrap;background:repeating-linear-gradient(#fff 0 29px,#999 29px 30px);">${rev > 1 && artDz.changes ? esc(artDz.changes) : ''}</div>
@@ -43224,7 +43255,7 @@ async function saveDesign(id, send) {
       let reason = changes;
       if (rev > productRevisionOf(pKey) && !reason) {
         showSaving(false);
-        const v = await promptDialog({ title: `Why Revision-${rev}?`, message: 'Write the reason for the new revision - it prints on the Artwork Change Form.', placeholder: 'reason', confirmText: 'Save' });
+        const v = await promptDialog({ title: `Design (reason) for Revision-${rev}`, message: 'What changed in the design and why - it is kept with the revision.', placeholder: 'design (reason)', confirmText: 'Save' });
         reason = String(v || '').trim();
         if (!reason) { notify('Not saved - a new revision needs its reason'); return; }
         showSaving(true);

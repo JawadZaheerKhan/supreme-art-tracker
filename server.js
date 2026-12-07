@@ -1155,7 +1155,8 @@ async function initDb() {
     // Delivery Form (owner, 2026-12-07): the PM's order to the Delivery Incharge for a checked job - deliver by this
     // date and time, with this vehicle and driver. { by_date, by_time, vehicle, driver, qty, cases, notes, at, by }.
     await sql`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS delivery_order JSONB`;
-    // One Delivery Form for many jobs (owner, 2026-12-07): numbered DF-<id>, kept as made so it prints again the same.
+    // One DC (delivery form) for many jobs (owner, 2026-12-07): numbered DC#01, DC#02 ... from its id, kept as made so it
+    // prints again the same.
     await sql`CREATE TABLE IF NOT EXISTS delivery_forms (
         id         SERIAL PRIMARY KEY,
         data       JSONB NOT NULL,
@@ -18063,13 +18064,13 @@ app.post('/api/delivery-forms', requirePermission('job_btn_pm_check'), async (re
     if (byTime && !/^\d{2}:\d{2}$/.test(byTime)) return res.status(400).json({ error: 'The time is not right.' });
     const items = (Array.isArray(b.items) ? b.items : []).slice(0, 300).map(x => ({ id: parseInt(x && x.id, 10), qty: txt(x && x.qty, 40), cases: txt(x && x.cases, 40) })).filter(x => x.id > 0);
     const ids = [...new Set(items.map(x => x.id))];
-    if (!ids.length) return res.status(400).json({ error: 'Tick the jobs that go in the Delivery Form.' });
+    if (!ids.length) return res.status(400).json({ error: 'Tick the jobs that go in the DC.' });
     const rows = await sql`SELECT id, name, client, ref, jobcode, qty, cartonqty, stage_index, pm_check, deliveries, delivery_draft FROM jobs WHERE id = ANY(${ids}) AND deleted_at IS NULL`;
     const byId = new Map(rows.map(r => [r.id, r]));
     for (const id of ids) {
       const j = byId.get(id);
       if (!j) return res.status(404).json({ error: `Job E-${id} is not there any more.` });
-      if (!(j.pm_check && j.pm_check.at)) return res.status(400).json({ error: `Job E-${id} is not checked by the PM - only checked jobs go in the Delivery Form.` });
+      if (!(j.pm_check && j.pm_check.at)) return res.status(400).json({ error: `Job E-${id} is not checked by the PM - only checked jobs go in the DC.` });
       if ((j.stage_index || 0) >= STAGES.length - 1) return res.status(400).json({ error: `Job E-${id} is already delivered.` });
     }
     const num = v => parseFloat(String(v == null ? '' : v).replace(/[^0-9.\-]/g, '')) || 0;
@@ -18089,7 +18090,7 @@ app.post('/api/delivery-forms', requirePermission('job_btn_pm_check'), async (re
       await sql`UPDATE jobs SET delivery_order = ${JSON.stringify(order)}::jsonb WHERE id = ${it.id}`;
     }
     await logAudit(sql, req, { action: 'delivery_form.create', entityType: 'delivery_form', entityId: form.id,
-      summary: `Delivery Form DF-${form.id}: ${list.length} job${list.length === 1 ? '' : 's'} (${list.map(x => 'E-' + x.id).join(', ')}) — deliver by ${byDate}${byTime ? ' ' + byTime : ''}${data.vehicle ? ' · vehicle ' + data.vehicle : ''}${data.driver ? ' · driver ' + data.driver : ''}` });
+      summary: `DC#${String(form.id).padStart(2, '0')}: ${list.length} job${list.length === 1 ? '' : 's'} (${list.map(x => 'E-' + x.id).join(', ')}) — deliver by ${byDate}${byTime ? ' ' + byTime : ''}${data.vehicle ? ' · vehicle ' + data.vehicle : ''}${data.driver ? ' · driver ' + data.driver : ''}` });
     res.json({ id: form.id, ...data });
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
