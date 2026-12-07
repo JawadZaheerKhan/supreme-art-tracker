@@ -13100,9 +13100,9 @@ app.put('/api/products/:key/revision', requirePermission('products_btn_new'), as
     const [before] = await sql`SELECT revision, revision_job, revision_reason FROM finance.products WHERE key = ${key}`;
     const was = (before && before.revision) || 1;
     // Why the revision changed (owner, 2026-12-07: "maybe all other things are the same but the design changed - we can
-    // still change the revision and add a reason") - needed when it goes up; kept with that revision.
+    // still change the revision and add a reason") - kept with that revision; optional ("when I click save it should not
+    // ask for the reason or design").
     const reason = String((req.body && req.body.reason) || '').replace(/\r\n/g, '\n').trim().slice(0, 2000);
-    if (rev > was && !reason) return res.status(400).json({ error: 'Write why the revision changed (the reason) - it is kept with the revision.' });
     let revReason = before ? (before.revision_reason || null) : null;
     // The history (owner, 2026-12-05): going up keeps the form as it was under the old number (the page sends what its
     // Artwork Change Form shows now - its design too; the artwork changes come from the job that made that revision);
@@ -13113,7 +13113,7 @@ app.put('/api/products/:key/revision', requirePermission('products_btn_new'), as
       const snap = {};
       for (const [k, v] of Object.entries(raw).slice(0, 30)) if (/^[a-z_]{1,30}$/.test(k) && !['changes', 'job', 'changed_by', 'reason'].includes(k) && (v == null || ['string', 'number', 'boolean'].includes(typeof v))) snap[k] = typeof v === 'string' ? v.slice(0, 4000) : v;
       if (before && before.revision_reason) snap.reason = String(before.revision_reason).slice(0, 2000);   // why the old revision was made
-      revReason = reason;
+      revReason = reason || null;
       if (revJob) {
         const [jj] = await sql`SELECT id, design FROM jobs WHERE id = ${revJob}`;
         const dz = (jj && jj.design && typeof jj.design === 'object') ? jj.design : {};
@@ -13138,7 +13138,7 @@ app.put('/api/products/:key/revision', requirePermission('products_btn_new'), as
       INSERT INTO finance.products (key, name, revision, revision_job, revision_reason, created_by, updated_by) VALUES (${key}, ${name}, ${rev}, ${revJob}, ${revReason}, ${req.user.email}, ${req.user.email})
       ON CONFLICT (key) DO UPDATE SET revision = EXCLUDED.revision, revision_job = EXCLUDED.revision_job, revision_reason = EXCLUDED.revision_reason, updated_by = EXCLUDED.updated_by, updated_at = NOW()
       RETURNING key, name, revision, revision_job, revision_reason`;
-    if (was !== rev) await logAudit(sql, req, { action: 'product.revision', entityType: 'product', entityId: key, summary: `Product revision: "${row.name}" — Revision-${was} -> Revision-${rev}${rev > was ? ` (Revision-${was} kept in its history) · reason: ${reason}` : ''}` });
+    if (was !== rev) await logAudit(sql, req, { action: 'product.revision', entityType: 'product', entityId: key, summary: `Product revision: "${row.name}" — Revision-${was} -> Revision-${rev}${rev > was ? ` (Revision-${was} kept in its history)${reason ? ' · reason: ' + reason : ''}` : ''}` });
     res.json(row);
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });

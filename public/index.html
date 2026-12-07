@@ -37399,9 +37399,9 @@ async function saveProductTile(i) {
   if (!Number.isInteger(rev) || rev < 1 || rev > 999) { await alertDialog({ title: 'Revision is a number', message: 'Type how many times the artwork was revised - 1, 2, 3 ...', kind: 'warn' }); return; }
   // The form as it is before this save goes into the history under the old number (owner, 2026-12-05).
   const snapshot = productSnapshot(g), nextJob = productNextRevisionJob(g);
-  // Up a revision: its Design (reason) - one box (owner, 2026-12-07: "the reason and design column is the same thing").
+  // Up a revision: its Design (reason) - one box (owner, 2026-12-07: "the reason and design column is the same thing"),
+  // never asked for on Save ("when I click save it should not ask for the reason or design") - empty is fine.
   const reason = f('design');
-  if (rev > productRevisionOf(g.key) && !reason) { await alertDialog({ title: `Write the Design (reason) for Revision-${rev}`, message: 'A new revision needs its Design (reason) - what changed in the design and why. It is kept with the revision.', kind: 'warn' }); return; }
   showSaving(true);
   try {
     await api('PUT', `/api/products/${encodeURIComponent(g.key)}`, { name: g.name, company: f('company'), code: f('code'), colors: f('colors'), ups: f('ups'), leaflet, design: f('design') });
@@ -37498,7 +37498,7 @@ function productTileHtml(g, i) {
     <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:10px;">
       ${btn(`printProductSheet(${i})`, '&#128424; Artwork change form', 'Every detail on one page (Revision-' + rev + ') - staple it with the job card' + (rev > 1 ? '; the Destruction Form prints with it as page 2' : ''))}
       ${rev > 1 ? btn(`printProductSheet(${i}, 'destruction')`, '&#128424; Destruction form', 'Old artwork, plates and shade card of Revision-' + (rev - 1) + ' destroyed - signed by Design, CTP and the Production Manager') : ''}
-      ${rev > 1 ? btn(`openRevisionHistory(${i})`, '&#128366; Revision history', 'Its earlier revisions, each as its Artwork Change Form was') : ''}
+      ${btn(`openRevisionHistory(${i})`, '&#128366; Revision history', 'The current revision (as saved now) and every earlier one as its Artwork Change Form was')}
       ${btn(`openProductPlates(${i})`, 'Plate history', "Plates made / used at CTP, and plates made before the app (+ Old plates)", 'border:none;background:none;text-decoration:underline;padding:2px 4px;')}
       ${noJob && canDetails ? btn(`deleteProductNoJobs(${i})`, 'Delete', 'Delete this product - it has no jobs', 'border-color:#fca5a5;color:#b91c1c;') : ''}
     </div>
@@ -38689,8 +38689,8 @@ function revisionFormHtml(r, row, print) {
   const dash = '&mdash;';
   const cell = (label, val) => `<td style="${k}">${label}</td><td style="${td}">${val ? esc(String(val)) : dash}</td>`;
   const head = `<div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin:${print ? '10px 0 3px' : '0 0 6px'};">
-      <span style="font-weight:800;font-size:${print ? '11pt' : '15px'};color:#9d174d;">Revision-${r}</span>
-      <span style="font-size:${print ? '8.5pt' : '12px'};color:${print ? '#444' : 'var(--text2)'};">${row ? `Kept ${esc(fmtDMYT12(new Date(row.saved_at)))}${row.saved_by ? ' by ' + esc(row.saved_by) : ''}${s.job ? ' &middot; job ' + esc(s.job) : ''}` : 'Not recorded - before the history started'}</span></div>`;
+      <span style="font-weight:800;font-size:${print ? '11pt' : '15px'};color:#9d174d;">Revision-${r}${row && row.now ? ' <span style="font-size:11px;font-weight:800;color:#fff;background:#16a34a;border-radius:999px;padding:1px 8px;vertical-align:middle;">NOW</span>' : ''}</span>
+      <span style="font-size:${print ? '8.5pt' : '12px'};color:${print ? '#444' : 'var(--text2)'};">${row && row.now ? `The current revision - as saved on the product now${s.job ? ' &middot; job ' + esc(s.job) : ''}` : row ? `Kept ${esc(fmtDMYT12(new Date(row.saved_at)))}${row.saved_by ? ' by ' + esc(row.saved_by) : ''}${s.job ? ' &middot; job ' + esc(s.job) : ''}` : 'Not recorded - before the history started'}</span></div>`;
   if (!row) return `<div style="break-inside:avoid;">${head}</div>`;
   return `<div style="break-inside:avoid;">${head}
     <table style="width:100%;border-collapse:collapse;">
@@ -38709,15 +38709,20 @@ async function openRevisionHistory(i) {
   const rev = productRevisionOf(g.key);
   openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:820px;">
     <h2 style="margin:0 0 4px;">&#128366; Revision history &middot; ${esc(g.name)}</h2>
-    <div style="font-size:12px;color:var(--text2);margin-bottom:10px;">Now <b>Revision-${rev}</b>. Each earlier revision as its Artwork Change Form was when the revision went up. They print with the Artwork Change Form too.</div>
+    <div style="font-size:12px;color:var(--text2);margin-bottom:10px;">Now <b>Revision-${rev}</b> - on top, as saved on the product (what you write in Design (reason) and Save is this revision's). Below, each earlier revision as it was when the revision went up; they print with the Artwork Change Form too.</div>
     <div id="rev-hist-body">Loading…</div>
     <div class="modal-actions"><button class="btn" onclick="closeModal(); printProductSheet(${i})">&#128424; Print with the form</button><button class="btn btn-primary" onclick="closeModal()">Close</button></div></div>`);
   const list = await loadProductRevisions(g.key);
   const el = document.getElementById('rev-hist-body'); if (!el) return;
   const byRev = new Map(list.map(x => [x.revision, x]));
-  const parts = [];
-  for (let r = rev - 1; r >= 1; r--) parts.push(`<div style="margin-bottom:14px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:#fff;">${revisionFormHtml(r, byRev.get(r), false)}</div>`);
-  el.innerHTML = parts.join('') || '<div class="empty">Revision-1 - no earlier revisions.</div>';
+  // The current revision on top (owner, 2026-12-07: "when I write in the design column it should be saved in that
+  // revision") - what is saved on the product now, its Design (reason) included; the earlier ones below as kept.
+  const aj = productArtworkJobOf(g), ad = (aj && aj.design && typeof aj.design === 'object') ? aj.design : {};
+  const nowRow = { now: true, snapshot: { ...productSnapshot(g), ...(aj && rev > 1 ? { job: `E-${aj.id}`, changes: ad.changes || '', changed_by: ad.done_by || '' } : {}) } };
+  const card = (r, row, cur) => `<div style="margin-bottom:14px;padding:10px 12px;border:${cur ? '2px solid #16a34a' : '1px solid var(--border)'};border-radius:10px;background:${cur ? '#f0fdf4' : '#fff'};">${revisionFormHtml(r, row, false)}</div>`;
+  const parts = [card(rev, nowRow, true)];
+  for (let r = rev - 1; r >= 1; r--) parts.push(card(r, byRev.get(r), false));
+  el.innerHTML = parts.join('');
 }
 // Product sheet (owner, 2026-12-03): every detail of the product on one page - attached to the job card of a new
 // product, and again whenever the product changes; the designer signs it. A product with no job is ticked New.
@@ -43251,15 +43256,8 @@ async function saveDesign(id, send) {
   try {
     if (rev !== null && pKey && rev !== productRevisionOf(pKey)) {
       // The form as it is now goes into the history under the old number (owner, 2026-12-05). Up a revision: its reason
-      // is the artwork changes written here (owner, 2026-12-07); none written yet - asked.
-      let reason = changes;
-      if (rev > productRevisionOf(pKey) && !reason) {
-        showSaving(false);
-        const v = await promptDialog({ title: `Design (reason) for Revision-${rev}`, message: 'What changed in the design and why - it is kept with the revision.', placeholder: 'design (reason)', confirmText: 'Save' });
-        reason = String(v || '').trim();
-        if (!reason) { notify('Not saved - a new revision needs its reason'); return; }
-        showSaving(true);
-      }
+      // is the artwork changes written here (owner, 2026-12-07) - never asked for; none written is fine.
+      const reason = changes;
       const g0 = productGroupFresh(pKey);
       await api('PUT', `/api/products/${encodeURIComponent(pKey)}/revision`, { name: productOfName(job0.name).name || job0.name, revision: rev, snapshot: g0 ? productSnapshot(g0) : {}, job_id: job0.job_type === 'design_change' ? id : null, reason });
       await loadProductsMaster();
