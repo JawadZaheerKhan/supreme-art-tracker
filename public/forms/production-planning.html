@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Production Planning Forms — Supreme Art</title>
+<style>
+  @page { size: A4 landscape; margin: 8mm; }
+  @media print { .no-print { display: none !important; } .page-break { break-before: page; page-break-before: always; } body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: Arial, sans-serif; color: #000; background: #f5f0e8; }
+  .form-page { width: 277mm; min-height: 190mm; padding: 6mm 8mm; background: #fff; margin: 10px auto; box-shadow: 0 1px 6px rgba(0,0,0,.15); }
+  @media print { .form-page { width: auto; min-height: 0; padding: 0; margin: 0; box-shadow: none; } }
+
+  /* Header */
+  .header { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; border-bottom: 2.5px solid #000; padding-bottom: 6px; }
+  .header img { height: 40px; }
+  .header .title { flex: 1; }
+  .header .title h1 { font-size: 16pt; letter-spacing: .02em; }
+  .header .title h1 span { color: #8b0000; }
+  .header .title .sub { font-size: 9pt; color: #444; margin-top: 1px; }
+  .header .stage-label { font-size: 18pt; font-weight: 800; color: #fff; background: #8b0000; padding: 6px 18px; border-radius: 6px; white-space: nowrap; }
+
+  /* Meta row */
+  .meta { display: flex; gap: 10px; margin: 8px 0 6px; font-size: 10pt; }
+  .meta .field { display: flex; align-items: center; gap: 4px; }
+  .meta .field b { white-space: nowrap; }
+  .meta .field .line { border-bottom: 1.5px solid #000; min-width: 140px; height: 18px; }
+  .meta .field.wide .line { min-width: 240px; }
+
+  /* Table */
+  table { width: 100%; border-collapse: collapse; font-size: 9pt; }
+  th, td { border: 1.5px solid #000; padding: 5px 6px; vertical-align: middle; }
+  th { background: #f3eee4; text-align: left; font-size: 8pt; text-transform: uppercase; letter-spacing: .03em; white-space: nowrap; }
+  th.machine { text-align: center; min-width: 60px; background: #e8e0d0; }
+  td { height: 28px; }
+  td.center { text-align: center; }
+  .row-num { text-align: center; width: 22px; font-weight: 700; }
+  .col-job { width: 60px; white-space: nowrap; font-weight: 800; }
+  .col-name { min-width: 120px; }
+  .col-company { min-width: 90px; }
+  .col-po { width: 70px; }
+  .col-qty { width: 65px; text-align: right; }
+  .col-date { width: 72px; text-align: center; }
+  .col-machine { width: 70px; text-align: center; }
+  .col-remarks { min-width: 80px; }
+
+  /* Footer */
+  .signatures { display: flex; justify-content: space-between; gap: 24px; margin-top: 20px; font-size: 10pt; }
+  .signatures div { flex: 1; border-top: 1.5px solid #000; padding-top: 4px; }
+
+  /* Print button */
+  .print-bar { text-align: center; padding: 16px; }
+  .print-bar button { font-size: 13pt; padding: 10px 32px; background: #8b0000; color: #fff; border: none; border-radius: 8px; cursor: pointer; font-weight: 700; }
+  .print-bar button:hover { background: #a00; }
+</style>
+</head>
+<body>
+
+<div class="print-bar no-print">
+  <button onclick="window.print()">🖨️ Print All Forms</button>
+  <div style="font-size:11px;color:#666;margin-top:6px;">6 forms · one per production stage · A4 Landscape</div>
+</div>
+
+<script>
+const STAGES = [
+  { name: 'Printing',    short: 'PRINTING',    machines: ['CD-102', 'GTOZ-52', 'SM74-1', 'SM74-2', 'SM_52', 'SORM-1', 'SORMZ-1'] },
+  { name: 'Coating',     short: 'COATING',     machines: ['COATER-2UV', 'COATER-3SPOT UV', 'MAN-LAMINATION', 'SORM-2', 'SORMZ-2', 'THERM-LAMINATION'] },
+  { name: 'Die Cutting', short: 'DIE CUTTING', machines: ['1060 CHINA', 'BOBST102', 'CYLINDERDIE-4', 'KIRMADIE-5', 'KIRMADIE-6', 'KIRMADIE-7'] },
+  { name: 'Breaking',    short: 'BREAKING',    machines: ['Breaking'] },
+  { name: 'Sorting',     short: 'SORTING',     machines: ['SORTING'] },
+  { name: 'Pasting',     short: 'PASTING',     machines: ['BOBST', 'BOBST MEDIA', 'FOLDING', 'JAGENBERG'] },
+];
+const ROWS = 18;  // blank rows per form
+
+function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+
+function renderForm(stage, isFirst) {
+  const machCols = stage.machines.map(m => `<th class="machine">${esc(m)}</th>`).join('');
+  const machTds = stage.machines.map(() => `<td class="col-machine"></td>`).join('');
+  const rows = Array.from({ length: ROWS }, (_, i) =>
+    `<tr><td class="row-num">${i + 1}</td><td class="col-job"></td><td class="col-name"></td><td class="col-company"></td><td class="col-po"></td><td class="col-qty"></td><td class="col-date"></td>${machTds}<td class="col-remarks"></td></tr>`
+  ).join('');
+
+  return `<div class="form-page${isFirst ? '' : ' page-break'}">
+    <div class="header">
+      <div class="title">
+        <h1>SUPREME ART <span>PRIVATE LIMITED</span></h1>
+        <div class="sub">Production Planning Form &mdash; PRD/QR/009</div>
+      </div>
+      <div class="stage-label">${esc(stage.name)}</div>
+    </div>
+    <div class="meta">
+      <div class="field"><b>Date:</b><div class="line"></div></div>
+      <div class="field"><b>Week:</b><div class="line" style="min-width:80px;"></div></div>
+      <div class="field"><b>Shift:</b><div class="line" style="min-width:100px;"></div></div>
+      <div class="field wide"><b>Prepared by:</b><div class="line"></div></div>
+    </div>
+    <table>
+      <thead><tr>
+        <th>#</th><th>Job No.</th><th>Job Name</th><th>Company</th><th>P.O. #</th><th style="text-align:right;">Qty</th><th style="text-align:center;">Delivery Date</th>${machCols}<th>Remarks</th>
+      </tr></thead>
+      <tbody>${rows}</tbody>
+    </table>
+    <div class="signatures">
+      <div>Production Manager &mdash; sign &amp; date</div>
+      <div>Line Manager &mdash; sign &amp; date</div>
+      <div>Approved by &mdash; sign &amp; date</div>
+    </div>
+  </div>`;
+}
+
+document.body.insertAdjacentHTML('beforeend', STAGES.map((s, i) => renderForm(s, i === 0)).join(''));
+</script>
+
+</body>
+</html>
