@@ -4171,6 +4171,7 @@ td.jc-details-cell > input[type="text"] { padding-right: 20px; }
     <div class="jobs-hero-actions">
       <span class="mil-split"><button id="mil-filter-toggle" onclick="toggleMilFilter()" title="Show only MIL jobs - click again to show all"><span>&#128230; MIL</span> <span id="mil-filter-n" class="mil-filter-n"></span></button><button id="create-group-btn" class="ceo-hide" onclick="openCreateGroupPicker()" title="Create Mil Job — pick the seed job and the group inherits every field from it. Sub jobs are duplicated from the group tile.">+ Create</button></span>
       <button class="btn" id="jobs-dc-btn" style="display:none;font-weight:700;border-color:#1e40af;color:#1e40af;background:#fff;" onclick="openDcPicker()" title="Transfer/Dispatch Note - tick the jobs you checked that are not delivered yet, and make one Transfer/Dispatch Note for the Delivery Incharge">&#128666; Transfer/Dispatch Note</button>
+      <button class="btn" id="jobs-design-form-btn" style="display:none;font-weight:700;border-color:#9b2743;color:#9b2743;background:#fff;" onclick="printDesignForm(true)" title="Design Task Assignment form - filled with every job in Design (15 to a page), or the blank form when none">&#128424; Design Form</button>
       <button class="btn btn-primary" id="jobs-new-btn" style="display:none;" onclick="openAdd()">+ New Job</button>
     </div>
   </div>
@@ -9391,6 +9392,9 @@ function syncJobsNewBtn(m = mode) {
   // DC shortcut for the PM (owner, 2026-12-07) - whoever may PM-check.
   const dc = document.getElementById('jobs-dc-btn');
   if (dc) dc.style.display = (m === 'jobs' && typeof pmcOrderCanEdit === 'function' && pmcOrderCanEdit()) ? '' : 'none';
+  // Design Form from any Jobs tab (owner, 2026-12-10).
+  const df = document.getElementById('jobs-design-form-btn');
+  if (df) df.style.display = (m === 'jobs' && typeof canPrintDesignForm === 'function' && canPrintDesignForm()) ? '' : 'none';
 }
 function setMode(m) {
   // Role gates — collapse any disallowed tab to the user's home tab so
@@ -11447,8 +11451,8 @@ function renderNewJobsBulkBar() {
 // Assigned By / writes Priority and dates by hand.
 const DESIGN_FORM_PDF = '/forms/design-task-assignment-form.pdf?v=1';
 function canPrintDesignForm() { return canPrintJobCard() || canDesign(); }
-function designFormJobs() {
-  return getFiltered().filter(isInDesign).slice().sort((a, b) => {
+function designFormJobs(all) {
+  return (all ? jobs : getFiltered()).filter(isInDesign).slice().sort((a, b) => {
     const ta = String((a.design && a.design.sent_at) || ''), tb = String((b.design && b.design.sent_at) || '');
     return ta === tb ? a.id - b.id : (ta < tb ? -1 : 1);
   });
@@ -11469,9 +11473,9 @@ function printDesignFormBlank() {
   fr.src = DESIGN_FORM_PDF;
   document.body.appendChild(fr);
 }
-function printDesignForm() {
+function printDesignForm(all) {
   if (!canPrintDesignForm()) { notify('You do not have access to print this form.'); return; }
-  const list = designFormJobs();
+  const list = designFormJobs(all);
   if (!list.length) { printDesignFormBlank(); return; }
   const RED = '#9b2743', B = '1px solid #555';
   const now = new Date();
