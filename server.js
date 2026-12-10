@@ -10003,7 +10003,7 @@ app.post('/api/station/line-clearance-report', requireStationUser, async (req, r
 // The machines (not QC / QA / manager entries) with their ID and people.
 // Printing and die cutting / embellishment machines (owner, 2026-11-16): the ones QA follows - Running now keeps
 // their job, and QA's Pending lists only jobs that came off them.
-const QA_MACHINE_ROLES = ['print', 'diecut', 'embellish'];
+const QA_MACHINE_ROLES = ['print', 'diecut', 'embellish', 'break'];
 const isQaMachine = m => !!m && Array.isArray(m.roles) && m.roles.some(r => QA_MACHINE_ROLES.includes(r));
 async function stationMachineList(sql) {
   return sql`SELECT name, machine_code, persons, roles FROM operators
@@ -18095,15 +18095,17 @@ app.post('/api/delivery-forms', requirePermission('job_btn_pm_check'), async (re
     const byDate = txt(b.by_date, 10), byTime = txt(b.by_time, 5);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(byDate)) return res.status(400).json({ error: 'Pick the date they must be delivered by.' });
     if (byTime && !/^\d{2}:\d{2}$/.test(byTime)) return res.status(400).json({ error: 'The time is not right.' });
-    const items = (Array.isArray(b.items) ? b.items : []).slice(0, 300).map(x => ({ id: parseInt(x && x.id, 10), qty: txt(x && x.qty, 40), cases: txt(x && x.cases, 40) })).filter(x => x.id > 0);
+    // to: where the job goes (owner, 2026-12-08) - 'dispatch' (to the customer), 'store', or '' (not ticked).
+    const toOf = v => (v === 'dispatch' || v === 'store') ? v : '';
+    const items = (Array.isArray(b.items) ? b.items : []).slice(0, 300).map(x => ({ id: parseInt(x && x.id, 10), qty: txt(x && x.qty, 40), cases: txt(x && x.cases, 40), to: toOf(x && x.to) })).filter(x => x.id > 0);
     const ids = [...new Set(items.map(x => x.id))];
-    if (!ids.length) return res.status(400).json({ error: 'Tick the jobs that go in the Transfer Note.' });
+    if (!ids.length) return res.status(400).json({ error: 'Tick the jobs that go in the Transfer/Dispatch Note.' });
     const rows = await sql`SELECT id, name, client, ref, jobcode, qty, cartonqty, stage_index, pm_check, deliveries, delivery_draft FROM jobs WHERE id = ANY(${ids}) AND deleted_at IS NULL`;
     const byId = new Map(rows.map(r => [r.id, r]));
     for (const id of ids) {
       const j = byId.get(id);
       if (!j) return res.status(404).json({ error: `Job E-${id} is not there any more.` });
-      if (!(j.pm_check && j.pm_check.at)) return res.status(400).json({ error: `Job E-${id} is not checked by the PM - only checked jobs go in the Transfer Note.` });
+      if (!(j.pm_check && j.pm_check.at)) return res.status(400).json({ error: `Job E-${id} is not checked by the PM - only checked jobs go in the Transfer/Dispatch Note.` });
       if ((j.stage_index || 0) >= STAGES.length - 1) return res.status(400).json({ error: `Job E-${id} is already delivered.` });
     }
     const num = v => parseFloat(String(v == null ? '' : v).replace(/[^0-9.\-]/g, '')) || 0;
@@ -18113,7 +18115,7 @@ app.post('/api/delivery-forms', requirePermission('job_btn_pm_check'), async (re
       // The P.O. # the PM saved in the job card's delivery details (owner, 2026-12-07), else the job's own.
       const dd = (j.delivery_draft && typeof j.delivery_draft === 'object') ? j.delivery_draft : {};
       return { id: j.id, name: j.name || '', client: j.client || '', ref: String(dd.po_no || '').trim() || j.ref || '', code: j.jobcode || '', po_qty: String(j.qty || ''),
-        printed: num(j.cartonqty), delivered: sumDeliveryCartons(Array.isArray(j.deliveries) ? j.deliveries : []), qty: x.qty, cases: x.cases,
+        printed: num(j.cartonqty), delivered: sumDeliveryCartons(Array.isArray(j.deliveries) ? j.deliveries : []), qty: x.qty, cases: x.cases, to: x.to,
         // Which delivery of the job this is (owner, 2026-12-07: the DC says when it goes partial) - 1st, 2nd ...
         ship_no: (Array.isArray(j.deliveries) ? j.deliveries.length : 0) + 1 };
     });
@@ -18121,11 +18123,11 @@ app.post('/api/delivery-forms', requirePermission('job_btn_pm_check'), async (re
     const data = { by_date: byDate, by_time: byTime, vehicle: txt(b.vehicle), driver: txt(b.driver), notes: String(b.notes == null ? '' : b.notes).trim().slice(0, 1000), items: list, at, by };
     const [form] = await sql`INSERT INTO delivery_forms (data, created_by) VALUES (${JSON.stringify(data)}::jsonb, ${by}) RETURNING id`;
     for (const it of list) {
-      const order = { form_id: form.id, by_date: byDate, by_time: byTime, vehicle: data.vehicle, driver: data.driver, qty: it.qty, cases: it.cases, at, by };
+      const order = { form_id: form.id, by_date: byDate, by_time: byTime, vehicle: data.vehicle, driver: data.driver, qty: it.qty, cases: it.cases, to: it.to, at, by };
       await sql`UPDATE jobs SET delivery_order = ${JSON.stringify(order)}::jsonb WHERE id = ${it.id}`;
     }
     await logAudit(sql, req, { action: 'delivery_form.create', entityType: 'delivery_form', entityId: form.id,
-      summary: `Transfer Note TN#${String(form.id).padStart(2, '0')}: ${list.length} job${list.length === 1 ? '' : 's'} (${list.map(x => 'E-' + x.id).join(', ')}) — deliver by ${byDate}${byTime ? ' ' + byTime : ''}${data.vehicle ? ' · vehicle ' + data.vehicle : ''}${data.driver ? ' · driver ' + data.driver : ''}` });
+      summary: `Transfer/Dispatch Note TN#${String(form.id).padStart(2, '0')}: ${list.length} job${list.length === 1 ? '' : 's'} (${list.map(x => 'E-' + x.id + (x.to ? ' ' + (x.to === 'dispatch' ? 'dispatch' : 'store') : '')).join(', ')}) — deliver by ${byDate}${byTime ? ' ' + byTime : ''}${data.vehicle ? ' · vehicle ' + data.vehicle : ''}${data.driver ? ' · driver ' + data.driver : ''}` });
     res.json({ id: form.id, ...data });
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
