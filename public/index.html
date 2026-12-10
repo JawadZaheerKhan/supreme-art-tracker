@@ -11418,6 +11418,7 @@ function renderNewJobsBulkBar() {
   // Bulk Process to CTP (New Jobs only) for whoever may process jobs forward.
   const canBulkCtp = view === 'new' && canStageForward();
   const canPrint = canPrintJobCard();
+  if (view === 'design' && canPrintDesignForm() && !jobsMilFocus && !jobsJobFocus) { renderDesignFormBar(bar); return; }   // owner, 2026-12-10
   if ((view !== 'new' && view !== 'ctp') || (!canPrint && !canBulkCtp)) {
     bar.style.display = 'none';
     bar.innerHTML = '';
@@ -11437,6 +11438,102 @@ function renderNewJobsBulkBar() {
       <button class="btn btn-sm" onclick="${allSelected ? 'clearNewJobSelection()' : 'selectAllNewJobs()'}" ${total ? '' : 'disabled'}>${allSelected ? 'Clear' : 'Select All'}</button>
       ${canPrint ? `<button class="btn btn-sm btn-primary" onclick="printSelectedJobs()" ${n ? '' : 'disabled'} title="Print every ticked job card in one dialog">&#128424; Print Selected${n ? ' ('+n+')' : ''}</button>` : ''}
       ${canBulkCtp ? `<button class="btn btn-sm" style="background:#2563eb;border-color:#2563eb;color:#fff;font-weight:700;" onclick="processSelectedToCtp()" ${n ? '' : 'disabled'} title="Move every ticked job into the CTP queue">&rarr; Process Selected to CTP${n ? ' ('+n+')' : ''}</button>` : ''}
+    </div>`;
+}
+
+// ── Design Task Assignment form (owner, 2026-12-10) ── Doc No PRD/DS/001, A4 landscape, 15 rows a page. On the Jobs ->
+// Design tab: "Print Design Form" fills Job No., Job Name and Company from the jobs in the tab (as filtered, oldest sent
+// first, 15 to a page); "Blank Form" prints the paper form itself, the same way as the Line Clearance form. The PM ticks
+// Assigned By / writes Priority and dates by hand.
+const DESIGN_FORM_PDF = '/forms/design-task-assignment-form.pdf?v=1';
+function canPrintDesignForm() { return canPrintJobCard() || canDesign(); }
+function designFormJobs() {
+  return getFiltered().filter(isInDesign).slice().sort((a, b) => {
+    const ta = String((a.design && a.design.sent_at) || ''), tb = String((b.design && b.design.sent_at) || '');
+    return ta === tb ? a.id - b.id : (ta < tb ? -1 : 1);
+  });
+}
+function printDesignFormBlank() {
+  if (/Android|iPhone|iPad/i.test(navigator.userAgent || '')) { window.open(DESIGN_FORM_PDF, '_blank'); return; }
+  let fr = document.getElementById('design-form-print-frame');
+  if (fr) fr.remove();
+  fr = document.createElement('iframe');
+  fr.id = 'design-form-print-frame';
+  fr.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;';
+  fr.onload = () => {
+    setTimeout(() => {
+      try { fr.contentWindow.focus(); fr.contentWindow.print(); }
+      catch (e) { window.open(DESIGN_FORM_PDF, '_blank'); }
+    }, 300);
+  };
+  fr.src = DESIGN_FORM_PDF;
+  document.body.appendChild(fr);
+}
+function printDesignForm() {
+  if (!canPrintDesignForm()) { notify('You do not have access to print this form.'); return; }
+  const list = designFormJobs();
+  if (!list.length) { printDesignFormBlank(); return; }
+  const RED = '#9b2743', B = '1px solid #555';
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const box = '<span style="display:inline-block;width:3.2mm;height:3.2mm;border:1px solid #000;vertical-align:-0.5mm;margin-right:1mm;"></span>';
+  const th = `border:${B};padding:1mm;color:${RED};font-weight:bold;font-size:10.5pt;text-align:center;line-height:1.05;`;
+  const td = `border:${B};padding:0.5mm 1.5mm;font-size:9.5pt;height:9.4mm;`;
+  const line = (label, val, w) => `<div style="display:flex;align-items:flex-end;gap:2mm;"><b style="font-size:11pt;white-space:nowrap;">${label}</b>
+    <span style="display:inline-block;width:${w};border-bottom:1px solid #000;font-size:10.5pt;padding:0 1mm;min-height:4.5mm;">${val}</span></div>`;
+  const pages = [];
+  for (let i = 0; i < list.length; i += 15) pages.push(list.slice(i, i + 15));
+  const html = pages.map((chunk, pi) => {
+    const rows = Array.from({ length: 15 }, (_, r) => {
+      const j = chunk[r];
+      return `<tr>
+        <td style="${td}text-align:center;font-weight:bold;font-size:11pt;">${r + 1}</td>
+        <td style="${td}font-weight:bold;white-space:nowrap;">${j ? 'E-' + j.id : ''}</td>
+        <td style="${td}"><div style="max-height:8.4mm;overflow:hidden;line-height:1.2;">${j ? esc(j.name || '') : ''}</div></td>
+        <td style="${td}"><div style="max-height:8.4mm;overflow:hidden;line-height:1.2;">${j ? esc(j.client || '') : ''}</div></td>
+        <td style="${td}font-size:8.5pt;font-weight:bold;line-height:1.35;"><span style="display:inline-block;width:22mm;">${box}Client</span>${box}PM<br>${box}Director</td>
+        <td style="${td}"></td><td style="${td}"></td><td style="${td}"></td>
+        <td style="${td}text-align:center;"><span style="display:inline-block;width:4.5mm;height:4.5mm;border:1px solid #000;"></span></td>
+        <td style="${td}"></td></tr>`;
+    }).join('');
+    return `<div style="font-family:Arial,sans-serif;color:#000;width:283mm;box-sizing:border-box;${pi < pages.length - 1 ? 'page-break-after:always;break-after:page;' : ''}">
+      <div style="border:1.5px solid #000;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:2.5mm 4mm;">
+        <div style="font-weight:bold;font-size:10.5pt;">SUPREME ART PRIVATE LIMITED</div>
+        <div style="font-weight:bold;font-size:17pt;color:${RED};">Design Task Assignment</div>
+        <div style="font-weight:bold;font-size:9pt;text-align:right;">Doc No: PRD/DS/001${pages.length > 1 ? `<div style="font-weight:normal;">Page ${pi + 1} of ${pages.length}</div>` : ''}</div>
+      </div>
+      <div style="display:flex;justify-content:space-between;margin:3mm 1mm 2mm;">
+        ${line('Assigned Date', esc(fmtDMY(today)), '62mm')}${line('Designer Name', '', '62mm')}${line('Production Manager', '', '50mm')}
+      </div>
+      <table style="width:100%;border-collapse:collapse;table-layout:fixed;border:1.5px solid #000;">
+        <colgroup><col style="width:10mm"><col style="width:25mm"><col><col style="width:35mm"><col style="width:48mm"><col style="width:25mm"><col style="width:25mm"><col style="width:25mm"><col style="width:14mm"><col style="width:24mm"></colgroup>
+        <tr><th style="${th}">#</th><th style="${th}">Job No.</th><th style="${th}">Job Name</th><th style="${th}">Company</th><th style="${th}">Assigned By</th><th style="${th}">Priority</th>
+          <th style="${th}">Target<br>Date</th><th style="${th}">Completed<br>Date</th><th style="${th}">Done</th><th style="${th}">Remarks</th></tr>
+        ${rows}
+      </table>
+      <div style="display:grid;grid-template-columns:2fr 1fr 1.03fr;gap:3mm;margin-top:2.5mm;">
+        <div style="border:1px solid #000;padding:1.5mm 3mm;font-size:8.5pt;line-height:1.5;">
+          <b style="color:${RED};">Priority:</b> PM writes <b>URGENT</b> for urgent jobs; blank = normal.<br>
+          <b style="color:${RED};">Assigned By:</b> tick who gave the job. &nbsp; <b style="color:${RED};">Done:</b> tick &#9744; when completed.</div>
+        <div style="border:1px solid #000;padding:1.5mm 3mm;font-size:9pt;font-weight:bold;display:flex;align-items:flex-end;">Production Manager Sign&nbsp;<span style="flex:1;border-bottom:1px solid #000;"></span></div>
+        <div style="border:1px solid #000;padding:1.5mm 3mm;font-size:9pt;font-weight:bold;display:flex;align-items:flex-end;">Designer Sign&nbsp;<span style="flex:1;border-bottom:1px solid #000;"></span></div>
+      </div>
+    </div>`;
+  }).join('');
+  const area = document.getElementById('print-area');
+  area.innerHTML = `<style>@media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }</style><div>${html}</div>`;
+  reportPrintPrepare(area, 'landscape');
+  setTimeout(() => { window.print(); setTimeout(() => { area.innerHTML = ''; }, 500); }, 50);
+}
+// The Design tab's bar: the form, filled from the tab's jobs, or blank.
+function renderDesignFormBar(bar) {
+  const n = designFormJobs().length;
+  bar.style.display = '';
+  bar.innerHTML = `
+    <div class="njb-inner">
+      <span class="njb-count">Design Task Assignment form</span>
+      <button class="btn btn-sm btn-primary" onclick="printDesignForm()" ${n ? '' : 'disabled'} title="Print the Design Task Assignment form with Job No., Job Name and Company filled in from the jobs in this tab (15 to a page)">&#128424; Print Design Form${n ? ' (' + n + ' job' + (n === 1 ? '' : 's') + ')' : ''}</button>
+      <button class="btn btn-sm" onclick="printDesignFormBlank()" title="Print the blank paper form">&#128424; Blank Form</button>
     </div>`;
 }
 
