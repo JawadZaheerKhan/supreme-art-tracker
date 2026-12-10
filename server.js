@@ -9970,7 +9970,7 @@ app.post('/api/station/line-clearance-report', requireStationUser, async (req, r
 // The machines (not QC / QA / manager entries) with their ID and people.
 // Printing and die cutting / embellishment machines (owner, 2026-11-16): the ones QA follows - Running now keeps
 // their job, and QA's Pending lists only jobs that came off them.
-const QA_MACHINE_ROLES = ['print', 'diecut', 'embellish'];
+const QA_MACHINE_ROLES = ['print', 'diecut', 'embellish', 'break'];
 const isQaMachine = m => !!m && Array.isArray(m.roles) && m.roles.some(r => QA_MACHINE_ROLES.includes(r));
 async function stationMachineList(sql) {
   return sql`SELECT name, machine_code, persons, roles FROM operators
