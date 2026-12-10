@@ -4170,7 +4170,7 @@ td.jc-details-cell > input[type="text"] { padding-right: 20px; }
     <div class="stats-row" id="stats-row"></div>
     <div class="jobs-hero-actions">
       <span class="mil-split"><button id="mil-filter-toggle" onclick="toggleMilFilter()" title="Show only MIL jobs - click again to show all"><span>&#128230; MIL</span> <span id="mil-filter-n" class="mil-filter-n"></span></button><button id="create-group-btn" class="ceo-hide" onclick="openCreateGroupPicker()" title="Create Mil Job — pick the seed job and the group inherits every field from it. Sub jobs are duplicated from the group tile.">+ Create</button></span>
-      <button class="btn" id="jobs-dc-btn" style="display:none;font-weight:700;border-color:#1e40af;color:#1e40af;background:#fff;" onclick="openDcPicker()" title="Transfer/Dispatch Note - tick the jobs you checked that are not delivered yet, and make one Transfer/Dispatch Note for the Delivery Incharge">&#128666; Transfer/Dispatch Note</button>
+      <button class="btn" id="jobs-dc-btn" style="display:none;font-weight:700;border-color:#1e40af;color:#1e40af;background:#fff;" onclick="openDcPicker()" title="Transfer/Dispatch Note - tick the jobs you checked that are not delivered yet, and make one Transfer/Dispatch Note for the Delivery Incharge">&#128666; Dispatch Note</button>
       <button class="btn" id="jobs-design-form-btn" style="font-weight:700;border-color:#9b2743;color:#9b2743;background:#fff;" onclick="printDesignForm()" title="Print the blank Design Task Assignment form">&#128424; Design Form</button>
       <button class="btn btn-primary" id="jobs-new-btn" style="display:none;" onclick="openAdd()">+ New Job</button>
     </div>
@@ -37631,9 +37631,9 @@ function productTileHtml(g, i) {
       ${cell('Design (reason)', m.design ? `<span style="white-space:pre-wrap;">${esc(m.design)}</span>` : '', 'grid-column:1/-1;')}
     </div>`}
     <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:10px;">
-      ${btn(`printProductSheet(${i})`, '&#128424; Artwork change form', 'Every detail on one page (Revision-' + rev + ') - staple it with the job card' + (rev > 1 ? '; the Destruction Form prints with it as page 2' : ''))}
+      ${btn(`printProductSheet(${i})`, '&#128424; Artwork Specification Form', 'Every detail on one page (Revision-' + rev + ') - staple it with the job card' + (rev > 1 ? '; the Destruction Form prints with it as page 2' : ''))}
       ${rev > 1 ? btn(`printProductSheet(${i}, 'destruction')`, '&#128424; Destruction form', 'Old artwork, plates and shade card of Revision-' + (rev - 1) + ' destroyed - signed by Design, CTP and the Production Manager') : ''}
-      ${btn(`openRevisionHistory(${i})`, '&#128366; Revision history', 'The current revision (as saved now) and every earlier one as its Artwork Change Form was')}
+      ${btn(`openRevisionHistory(${i})`, '&#128366; Revision history', 'The current revision (as saved now) and every earlier one as its Artwork Specification Form was')}
       ${btn(`openProductPlates(${i})`, 'Plate history', "Plates made / used at CTP, and plates made before the app (+ Old plates)", 'border:none;background:none;text-decoration:underline;padding:2px 4px;')}
       ${noJob && canDetails ? btn(`deleteProductNoJobs(${i})`, 'Delete', 'Delete this product - it has no jobs', 'border-color:#fca5a5;color:#b91c1c;') : ''}
     </div>
@@ -38794,7 +38794,7 @@ function productArtworkJobOf(g) {
   if (productRevisionOf(g.key) < 2) return null;
   return all.filter(j => j && j.job_type === 'design_change' && j.design && j.design.status === 'done').sort((a, b) => b.id - a.id)[0] || null;
 }
-// What the Artwork Change Form shows now - kept in the history when the revision goes up (the server adds the artwork
+// What the Artwork Specification Form shows now - kept in the history when the revision goes up (the server adds the artwork
 // changes from the job that made that revision).
 function productSnapshot(g) {
   const v = productDetailValues(g), slots = productPlateSlots(g.key, g.jobs), specials = productSpecialsFor(g.key);
@@ -38846,7 +38846,7 @@ async function openRevisionHistory(i) {
     <h2 style="margin:0 0 4px;">&#128366; Revision history &middot; ${esc(g.name)}</h2>
     <div style="font-size:12px;color:var(--text2);margin-bottom:10px;">Now <b>Revision-${rev}</b> - on top, as saved on the product (what you write in Design (reason) and Save is this revision's). Below, each earlier revision as it was when the revision went up - print them with Print old revisions.</div>
     <div id="rev-hist-body">Loading…</div>
-    <div class="modal-actions">${rev > 1 ? `<button class="btn" onclick="closeModal(); printProductSheet(${i}, 'history')" title="The earlier revisions, each as its form was">&#128424; Print old revisions</button>` : ''}<button class="btn" onclick="closeModal(); printProductSheet(${i})" title="The current Artwork Change Form">&#128424; Print current form</button><button class="btn btn-primary" onclick="closeModal()">Close</button></div></div>`);
+    <div class="modal-actions">${rev > 1 ? `<button class="btn" onclick="closeModal(); printProductSheet(${i}, 'history')" title="The earlier revisions, each as its form was">&#128424; Print old revisions</button>` : ''}<button class="btn" onclick="closeModal(); printProductSheet(${i})" title="The current Artwork Specification Form">&#128424; Print current form</button><button class="btn btn-primary" onclick="closeModal()">Close</button></div></div>`);
   const list = await loadProductRevisions(g.key);
   const el = document.getElementById('rev-hist-body'); if (!el) return;
   const byRev = new Map(list.map(x => [x.revision, x]));
@@ -38861,12 +38861,12 @@ async function openRevisionHistory(i) {
 }
 // Product sheet (owner, 2026-12-03): every detail of the product on one page - attached to the job card of a new
 // product, and again whenever the product changes; the designer signs it. A product with no job is ticked New.
-// Named the Artwork Change Form (owner, 2026-12-04). When the artwork changed (Revision-2 on) the Destruction Form
+// Named the Artwork Change Form (owner, 2026-12-04), renamed Artwork Specification Form (owner, 2026-12-10). When the artwork changed (Revision-2 on) the Destruction Form
 // prints with it as page 2; only = 'destruction' prints that form alone.
 async function printProductSheet(i, only) {
   const g = __productGroupsCache[i];
   if (!g) return;
-  // The Artwork change form prints the current form only (owner, 2026-12-07: "it prints every old artwork - I want the
+  // The Artwork Specification Form prints the current form only (owner, 2026-12-07: "it prints every old artwork - I want the
   // latest only; the old ones from the Revision history"). only = 'history': the earlier revisions alone (that window).
   const history = only === 'history' && productRevisionOf(g.key) > 1 ? await loadProductRevisions(g.key) : [];
   const artJob = productArtworkJobOf(g);
@@ -38886,7 +38886,7 @@ async function printProductSheet(i, only) {
   const bigHead = h => `<div style="margin-bottom:14px;zoom:1.2;">${h}</div>`;
   const withDestruction = only !== 'history' && (only === 'destruction' || rev > 1);
   const sheetHtml = only === 'destruction' || only === 'history' ? '' : `<div>
-    ${bigHead(reportPrintHeading({ title: 'ARTWORK CHANGE FORM', scope: g.name, tag: `REVISION-${rev}`, tagColor: rev > 1 ? '#9d174d' : '#155e75', dateText: `Printed: ${fmtDMYT12(new Date())}` }))}
+    ${bigHead(reportPrintHeading({ title: 'ARTWORK SPECIFICATION FORM', scope: g.name, tag: `REVISION-${rev}`, tagColor: rev > 1 ? '#9d174d' : '#155e75', dateText: `Printed: ${fmtDMYT12(new Date())}` }))}
     <div style="font-size:13.5pt;margin:8px 0 14px;display:flex;gap:34px;align-items:center;">
       <span>${box(!nJobs)}New product</span><span>${box(rev > 1)}Artwork changed</span>
       <span style="margin-left:auto;font-weight:800;font-size:16pt;">Revision-${rev}</span>
@@ -38919,7 +38919,7 @@ async function printProductSheet(i, only) {
   if (only === 'history' && rev > 1) for (let r = rev - 1; r >= 1; r--) histParts.push(revisionFormHtml(r, byRev.get(r), true));
   if (only === 'history' && !histParts.length) { notify('Revision-1 - no earlier revisions to print'); return; }
   const histHtml = histParts.length ? `<div>
-    ${bigHead(reportPrintHeading({ title: 'ARTWORK CHANGE FORM - REVISION HISTORY', scope: g.name, tag: `NOW REVISION-${rev}`, tagColor: '#9d174d', dateText: `Printed: ${fmtDMYT12(new Date())}` }))}
+    ${bigHead(reportPrintHeading({ title: 'ARTWORK SPECIFICATION FORM - REVISION HISTORY', scope: g.name, tag: `NOW REVISION-${rev}`, tagColor: '#9d174d', dateText: `Printed: ${fmtDMYT12(new Date())}` }))}
     <div style="zoom:1.2;">${histParts.join('')}</div></div>` : '';
   // Destruction Form (owner, 2026-12-04): the old revision's artwork, plates and shade card destroyed so they are never
   // used again - each Yes / No signed by its department (artwork: Design; the CTP file, plates and shade card: CTP -
@@ -43373,10 +43373,10 @@ function openDesignModal(id) {
       <textarea id="dz-changes" rows="6" maxlength="4000" style="width:100%;box-sizing:border-box;" ${can ? '' : 'disabled'} placeholder="e.g. new barcode, MRP changed to Rs 450, logo moved, new colour Pantone 286 ...">${esc(d.changes || '')}</textarea></div>
     <div class="form-group" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;"><label class="form-label" style="margin:0;">Product revision</label>
       <input type="number" id="dz-rev" min="1" max="999" step="1" value="${productRevisionOf(productOfName(j.name).key)}" ${can && (isSuperAdmin() || hasPerm('products_btn_new', 'yes')) ? '' : 'disabled'} style="width:80px;">
-      <span style="font-size:11.5px;color:var(--text2);">How many times the artwork was revised - type it; it prints on the Artwork Change Form, the old one goes into its history.</span></div>`}
+      <span style="font-size:11.5px;color:var(--text2);">How many times the artwork was revised - type it; it prints on the Artwork Specification Form, the old one goes into its history.</span></div>`}
     <div class="modal-actions">
       <button class="btn" onclick="closeModal()">${can ? 'Cancel' : 'Close'}</button>
-      <button class="btn" onclick="printProductSheetForJob(${j.id})" title="The product's details - staple it with the job card">&#128424; Artwork change form</button>
+      <button class="btn" onclick="printProductSheetForJob(${j.id})" title="The product's details - staple it with the job card">&#128424; Artwork Specification Form</button>
       ${verify ? '' : `<button class="btn" onclick="printProductSheetForJob(${j.id}, 'destruction')" title="The old revision's artwork, plates and shade card destroyed - signed by Design, CTP and the Production Manager">&#128424; Destruction form</button>`}
       ${can ? `<button class="btn" onclick="saveDesign(${j.id}, false)">Save</button>
       <button class="btn btn-primary" style="background:#be185d;border-color:#be185d;" onclick="saveDesign(${j.id}, true)">Send to CTP &rarr;</button>` : ''}
@@ -43416,7 +43416,7 @@ async function saveDesign(id, send) {
     if (send && pKey) {
       showSaving(false);
       const r = productRevisionOf(pKey);
-      if (await confirmDialog({ title: `Print the forms?`, message: `"${updated.name || ''}" is Revision-${r}. Print its Artwork Change Form${r > 1 ? ' and Destruction Form' : ''} to staple with the job card?`, confirmText: 'Print forms', cancelText: 'Later' })) printProductSheetByKey(pKey);
+      if (await confirmDialog({ title: `Print the forms?`, message: `"${updated.name || ''}" is Revision-${r}. Print its Artwork Specification Form${r > 1 ? ' and Destruction Form' : ''} to staple with the job card?`, confirmText: 'Print forms', cancelText: 'Later' })) printProductSheetByKey(pKey);
     }
   } catch (e) { notify('Error: ' + e.message); }
   showSaving(false);
