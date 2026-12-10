@@ -36992,7 +36992,10 @@ function productDiesOf(key) {
 // The product's plate size, set in its Plates window (owner, 2026-12-03).
 function productPlateSizeOf(key) { const pm = typeof productMasterOf === 'function' ? productMasterOf(key) : null; return String((pm && pm.plate_colors && pm.plate_colors.__size) || ''); }
 function productCompanyOf(g) { if (!g) return ''; if (g.master && g.master.company) return String(g.master.company); for (const c of (g.companies || [])) if (c) return String(c); return ''; }
-function dieLabel(d) { return [d.size, d.supplier, d.brand].filter(Boolean).join(' · '); }
+// A die is its size and the products it cuts (owner, 2026-12-10: no supplier / brand).
+function dieLabel(d) { return String((d && d.size) || ''); }
+// Search text with spaces and x / × / * ignored, so "120x45" finds "120 x 45 mm".
+function dieSearchNorm(v) { return String(v || '').toLowerCase().replace(/[×*]/g, 'x').replace(/\s+/g, ''); }
 function renderProductsSubtabs() {
   const el = document.getElementById('products-subtabs');
   if (!el) return;
@@ -37097,55 +37100,85 @@ function diesPanelHtml() {
     const ls = linksOf(d.id);
     if (co && !ls.some(l => coOf(l.product_key) === co)) return false;
     if (!q) return true;
-    return dieLabel(d).toLowerCase().includes(q) || ls.some(l => String(l.product_name || l.product_key).toLowerCase().includes(q));
+    const nq = dieSearchNorm(q);
+    return dieSearchNorm(d.size).includes(nq) || ls.some(l => dieSearchNorm(l.product_name || l.product_key).includes(nq) || dieSearchNorm((groups.get(l.product_key) || {}).name).includes(nq));
   });
   const chip = (d, l) => `<span style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;margin:2px;border-radius:999px;font-size:12px;${l.status === 'current' ? 'background:#e0f2fe;color:#075985;font-weight:700;' : 'background:#f1f5f9;color:#64748b;text-decoration:line-through;'}" title="${l.status === 'current' ? 'In use' : 'Old - not used since ' + esc(fmtDMY(l.old_at || ''))}">${esc(l.product_name || l.product_key)}${l.status === 'old' ? ' (old)' : ''}${can ? ` <button type="button" onclick="openDieLinkMenu(${d.id}, '${esc(l.product_key).replace(/'/g, '&#39;')}')" title="Old / current / remove" style="border:none;background:none;padding:0 2px;cursor:pointer;color:inherit;">&#8942;</button>` : ''}</span>`;
   const newBtn = can ? `<button class="btn btn-primary" onclick="openDieModal()">+ New Die</button>` : '';
-  const head = `<div style="font-size:13px;margin:0 0 10px;"><b style="font-size:20px;">${diesData.dies.length}</b> dies <span style="color:var(--text2);font-size:12px;margin-left:10px;">One die can cut many products of the same size. A product whose design changed gets a new die - the old one is kept as old.</span></div>`;
-  return productsSubFilterBar('Search die size, supplier or product...', newBtn) + head + (list.length ? `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px;">${list.map(d => {
+  const head = `<div style="font-size:13px;margin:0 0 10px;"><b style="font-size:20px;">${diesData.dies.length}</b> dies <span style="color:var(--text2);font-size:12px;margin-left:10px;">One die can cut many products of the same size. An artwork change keeps the same die unless you change it.</span></div>`;
+  return productsSubFilterBar('Search die size or product...', newBtn) + head + (list.length ? `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px;">${list.map(d => {
     const ls = linksOf(d.id).sort((a, b) => (a.status === 'current' ? 0 : 1) - (b.status === 'current' ? 0 : 1));
     const cur = ls.filter(l => l.status === 'current').length;
     return `<div style="border:1px solid var(--border);border-radius:10px;padding:12px;background:#fff;">
       <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;">
         <div><div style="font-weight:800;font-size:15px;">&#9986; ${esc(d.size)}</div>
-          <div style="font-size:12px;color:var(--text2);margin-top:2px;">${d.supplier ? '<b>Supplier:</b> ' + esc(d.supplier) : ''}${d.supplier && d.brand ? ' &middot; ' : ''}${d.brand ? '<b>Brand:</b> ' + esc(d.brand) : ''}${!d.supplier && !d.brand ? '&mdash;' : ''}</div>
           ${d.notes ? `<div style="font-size:12px;margin-top:2px;">${esc(d.notes)}</div>` : ''}</div>
         ${can ? `<span style="white-space:nowrap;"><button class="btn btn-sm" onclick="openDieModal(${d.id})" title="Edit">&#9998;</button> <button class="btn btn-sm" onclick="deleteDie(${d.id})" title="Remove this die" style="color:#b91c1c;">&times;</button></span>` : ''}
       </div>
       <div style="margin-top:8px;font-size:11px;color:var(--text3);text-transform:uppercase;">${cur} product${cur === 1 ? '' : 's'}${ls.length > cur ? ` &middot; ${ls.length - cur} old` : ''}</div>
       <div style="margin-top:2px;">${ls.map(l => chip(d, l)).join('') || '<span style="color:var(--text3);font-size:12px;">No product linked yet</span>'}</div>
-      ${can ? `<button class="btn btn-sm" style="margin-top:8px;" onclick="openDieLinkModal(${d.id})">+ Link product</button>` : ''}
+      ${can ? `<button class="btn btn-sm" style="margin-top:8px;" onclick="openDieModal(${d.id})">Products&hellip;</button>` : ''}
     </div>`;
   }).join('')}</div>` : `<div class="empty" style="padding:30px;">${diesData.dies.length ? 'No die matches.' : (can ? 'No dies yet - + New Die adds one.' : 'No dies yet.')}</div>`);
 }
-function dieSuggestDatalists() {
-  const sup = [...new Set((diesData ? diesData.dies : []).map(d => d.supplier).filter(Boolean))];
-  const br = [...new Set((diesData ? diesData.dies : []).map(d => d.brand).filter(Boolean))];
-  return `<datalist id="die-sup-dl">${sup.map(s => `<option value="${esc(s)}">`).join('')}</datalist><datalist id="die-brand-dl">${br.map(s => `<option value="${esc(s)}">`).join('')}</datalist>`;
+// The New / Edit Die form: its size and the products it cuts, picked from the product list (owner, 2026-12-10).
+let dieEditSel = new Map();   // product key -> name, while the form is open
+function dieProductChoices() {
+  const seen = new Map();
+  for (const g of (__productGroupsAll || [])) if (g && g.key && !seen.has(g.key)) seen.set(g.key, { key: g.key, name: g.name || g.key, company: productCompanyOf(g) });
+  for (const [k, n] of dieEditSel) if (!seen.has(k)) seen.set(k, { key: k, name: n, company: '' });
+  return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+}
+function renderDieProductPicker() {
+  const chips = document.getElementById('die-prod-chips'), box = document.getElementById('die-prod-list');
+  if (!chips || !box) return;
+  const kq = v => esc(v).replace(/'/g, '&#39;');
+  chips.innerHTML = dieEditSel.size ? [...dieEditSel.entries()].map(([k, n]) => `<span style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;margin:2px;border-radius:999px;font-size:12px;background:#e0f2fe;color:#075985;font-weight:700;">${esc(n)} <button type="button" onclick="toggleDieProduct('${kq(k)}')" title="Take off" style="border:none;background:none;padding:0 2px;cursor:pointer;color:inherit;">&times;</button></span>`).join('')
+    : '<span style="color:var(--text3);font-size:12px;">No product picked yet</span>';
+  const q = dieSearchNorm((document.getElementById('die-prod-q') || {}).value);
+  const all = dieProductChoices().filter(p => !q || dieSearchNorm(p.name).includes(q) || dieSearchNorm(p.company).includes(q));
+  const shown = all.slice(0, 150);
+  box.innerHTML = shown.length ? shown.map(p => `<label style="display:flex;align-items:center;gap:8px;padding:5px 8px;border-bottom:1px solid var(--border);cursor:pointer;font-size:13px;">
+      <input type="checkbox" ${dieEditSel.has(p.key) ? 'checked' : ''} onchange="toggleDieProduct('${kq(p.key)}')">
+      <span style="flex:1;min-width:0;">${esc(p.name)}</span>${p.company ? `<span style="color:var(--text3);font-size:11px;">${esc(p.company)}</span>` : ''}</label>`).join('')
+      + (all.length > shown.length ? `<div style="padding:6px 8px;font-size:12px;color:var(--text3);">${all.length - shown.length} more - type to narrow it down</div>` : '')
+    : '<div style="padding:10px;font-size:12px;color:var(--text3);">No product matches.</div>';
+}
+function toggleDieProduct(key) {
+  if (dieEditSel.has(key)) dieEditSel.delete(key);
+  else { const p = dieProductChoices().find(x => x.key === key); dieEditSel.set(key, p ? p.name : key); }
+  renderDieProductPicker();
 }
 function openDieModal(id) {
   if (!seeBtn('die_btn_edit')) return;
   const d = id ? (diesData.dies.find(x => x.id === id) || {}) : {};
-  openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:520px;">
-    <h2>${id ? '&#9998; Edit die' : '+ New Die'}</h2>${dieSuggestDatalists()}
+  dieEditSel = new Map();
+  if (id) {
+    const groups = new Map((__productGroupsAll || []).map(g => [g.key, g]));
+    for (const l of diesData.links.filter(x => x.die_id === id)) dieEditSel.set(l.product_key, (groups.get(l.product_key) || {}).name || l.product_name || l.product_key);
+  }
+  openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:560px;">
+    <h2>${id ? '&#9998; Edit die' : '+ New Die'}</h2>
     <div class="form-group"><label class="form-label">Size *</label><input type="text" id="die-size" value="${esc(d.size || '')}" maxlength="80" placeholder="e.g. 120 x 45 x 160 mm"></div>
-    <div style="display:flex;gap:10px;flex-wrap:wrap;">
-      <div class="form-group" style="flex:1 1 180px;"><label class="form-label">Supplier</label><input type="text" id="die-supplier" value="${esc(d.supplier || '')}" list="die-sup-dl" autocomplete="off"></div>
-      <div class="form-group" style="flex:1 1 180px;"><label class="form-label">Brand</label><input type="text" id="die-brand" value="${esc(d.brand || '')}" list="die-brand-dl" autocomplete="off"></div>
+    <div class="form-group"><label class="form-label">Products this die cuts</label>
+      <div id="die-prod-chips" style="margin-bottom:6px;"></div>
+      <input type="text" id="die-prod-q" placeholder="Search product or company..." oninput="renderDieProductPicker()" autocomplete="off">
+      <div id="die-prod-list" style="max-height:240px;overflow:auto;border:1px solid var(--border);border-radius:8px;margin-top:6px;background:#fff;"></div>
+      <div style="font-size:11.5px;color:var(--text2);margin-top:4px;">A product can have more than one die. Adding it here leaves its other dies as they are.</div>
     </div>
-    <div class="form-group"><label class="form-label">Notes</label><input type="text" id="die-notes" value="${esc(d.notes || '')}" maxlength="400" placeholder="optional - rack, condition ..."></div>
     <div class="modal-actions"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn btn-primary" onclick="saveDie(${id || 0})">${id ? 'Save' : 'Add Die'}</button></div>
   </div>`);
+  renderDieProductPicker();
   setTimeout(() => { const el = document.getElementById('die-size'); if (el) el.focus(); }, 50);
 }
 async function saveDie(id) {
-  const g = k => String((document.getElementById(k) || {}).value || '').trim();
-  const body = { size: g('die-size'), supplier: g('die-supplier'), brand: g('die-brand'), notes: g('die-notes') };
-  if (!body.size) { await alertDialog({ title: 'Type the die size', kind: 'warn' }); return; }
+  const size = String((document.getElementById('die-size') || {}).value || '').trim();
+  if (!size) { await alertDialog({ title: 'Type the die size', kind: 'warn' }); return; }
+  const body = { size, products: [...dieEditSel.entries()].map(([key, name]) => ({ key, name })) };
   showSaving(true);
   try {
     await api(id ? 'PUT' : 'POST', id ? `/api/dies/${id}` : '/api/dies', body);
-    await loadDies(true); closeModal(); renderProductsSubPanel();
+    await loadDies(true); closeModal(); renderProductsSubPanel(); if (productsSub === 'products') refilterProductsGrid();
     notify(id ? 'Die saved' : 'Die added');
   } catch (e) { notify('Error: ' + e.message); }
   showSaving(false);
@@ -37157,14 +37190,15 @@ async function deleteDie(id) {
   try { await api('DELETE', `/api/dies/${id}`); await loadDies(true); renderProductsSubPanel(); notify('Die removed'); } catch (e) { notify('Error: ' + e.message); }
   showSaving(false);
 }
-// Link a product to a die (its current die; the product's earlier die becomes old).
+// Link a product to a die (owner, 2026-12-10: the product's other dies stay as they are - an artwork change does not
+// mean a new die).
 function openDieLinkModal(id, presetKey) {
   const d = diesData.dies.find(x => x.id === id); if (!d) return;
   const names = [...new Set((__productGroupsAll || []).map(g => g.name))].sort((a, b) => a.localeCompare(b));
   const preset = presetKey ? ((__productGroupsAll || []).find(g => g.key === presetKey) || {}).name || '' : '';
   openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:520px;">
     <h2>Link a product &middot; die ${esc(d.size)}</h2>
-    <div style="font-size:12.5px;color:var(--text2);margin-bottom:8px;">The product's current die becomes this one. If it had another die, that one is kept on it as <b>old</b> (its design changed).</div>
+    <div style="font-size:12.5px;color:var(--text2);margin-bottom:8px;">The product's other dies stay as they are. Use &#8942; on a product to mark a die old.</div>
     <div class="form-group"><label class="form-label">Product (Job Name)</label><input type="text" id="die-link-name" list="die-link-dl" autocomplete="off" value="${esc(preset)}" placeholder="type to search"><datalist id="die-link-dl">${names.map(n => `<option value="${esc(n)}">`).join('')}</datalist></div>
     <div class="modal-actions"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn btn-primary" onclick="saveDieLink(${id})">Link</button></div>
   </div>`);
@@ -37180,7 +37214,7 @@ async function saveDieLink(id) {
   try {
     const r = await api('POST', `/api/dies/${id}/link`, { product_key: key, product_name: g ? g.name : name });
     await loadDies(true); closeModal(); renderProductsSubPanel(); if (productsSub === 'products') refilterProductsGrid();
-    notify(r.made_old && r.made_old.length ? 'Linked - its earlier die is now old' : 'Linked');
+    notify('Linked');
   } catch (e) { notify('Error: ' + e.message); }
   showSaving(false);
 }
@@ -37211,7 +37245,7 @@ function productDieLineHtml(g, i) {
   return `<div onclick="event.stopPropagation()" style="font-size:12px;margin-top:3px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;cursor:default;">
     <span style="color:var(--text3);font-size:10px;text-transform:uppercase;">Die</span>
     ${ds.length ? ds.map(d => `<span style="font-weight:700;color:#075985;">&#9986; ${esc(d.size)}</span>`).join(' ') : '<span style="color:var(--text3);">&mdash;</span>'}
-    ${can ? `<button type="button" onclick="openProductDiePicker(${i})" style="border:1px solid var(--border);background:#fff;border-radius:5px;padding:0 6px;font-size:11px;cursor:pointer;color:var(--text2);" title="Pick this product's die (a new one makes the earlier one old)">${ds.length ? 'Change' : '+ Die'}</button>` : ''}
+    ${can ? `<button type="button" onclick="openProductDiePicker(${i})" style="border:1px solid var(--border);background:#fff;border-radius:5px;padding:0 6px;font-size:11px;cursor:pointer;color:var(--text2);" title="Add a die to this product (its other dies stay)">+ Die</button>` : ''}
   </div>`;
 }
 function openProductDiePicker(i) {
@@ -37221,7 +37255,7 @@ function openProductDiePicker(i) {
     <h2>&#9986; Die &middot; ${esc(g.name)}</h2>
     ${mine.length ? `<div style="font-size:12.5px;margin-bottom:8px;">${mine.map(d => `<div>${d.link.status === 'current' ? '<b>Now:</b>' : '<span style="color:var(--text3);">Old:</span>'} ${esc(dieLabel(d))}${d.link.status === 'old' && d.link.old_at ? ` <span style="color:var(--text3);">(until ${esc(fmtDMY(d.link.old_at))})</span>` : ''}</div>`).join('')}</div>` : ''}
     <div class="form-group"><label class="form-label">Die</label><select id="pdie-pick"><option value="">— pick a die —</option>${diesData.dies.map(d => `<option value="${d.id}">${esc(dieLabel(d))}</option>`).join('')}</select></div>
-    <div style="font-size:12px;color:var(--text2);">Not in the list? Add it in <b>Dies</b> (+ New Die) first. The product's earlier die is kept as old.</div>
+    <div style="font-size:12px;color:var(--text2);">Not in the list? Add it in <b>Dies</b> (+ New Die) first. The product's other dies stay as they are.</div>
     <div class="modal-actions"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn btn-primary" onclick="saveProductDiePick(${i})">Save</button></div>
   </div>`);
 }
@@ -37502,7 +37536,7 @@ function productTileHtml(g, i) {
   const cell = (label, val, x) => `<div style="min-width:0;${x || ''}"><div style="color:var(--text3);font-size:10px;text-transform:uppercase;letter-spacing:.03em;">${label}</div><div style="font-weight:700;font-size:12.5px;word-break:break-word;">${val || dash}</div></div>`;
   const plateChips = slots.map(x => `<span style="display:inline-block;padding:0 6px;margin:1px 2px 1px 0;border-radius:999px;background:#e0e7ff;color:#1e3a8a;font-size:11px;font-weight:800;">${esc(plateSlotText(x))}</span>`).join('');
   const curDies = productDiesOf(g.key).filter(d => d.link.status === 'current');
-  const dieVal = (curDies.length ? curDies.map(d => esc(d.size)).join(', ') : '') + (seeBtn('die_btn_edit') ? ` <button type="button" onclick="event.stopPropagation(); openProductDiePicker(${i})" style="border:1px solid var(--border);background:#fff;border-radius:5px;padding:0 5px;font-size:10.5px;font-weight:600;cursor:pointer;color:var(--text2);">${curDies.length ? 'Change' : '+ Die'}</button>` : '');
+  const dieVal = (curDies.length ? curDies.map(d => esc(d.size)).join(', ') : '') + (seeBtn('die_btn_edit') ? ` <button type="button" onclick="event.stopPropagation(); openProductDiePicker(${i})" style="border:1px solid var(--border);background:#fff;border-radius:5px;padding:0 5px;font-size:10.5px;font-weight:600;cursor:pointer;color:var(--text2);">+ Die</button>` : '');
   const btn = (onclick, label, title, x) => `<button type="button" onclick="event.stopPropagation(); ${onclick}" title="${title}" style="border:1px solid var(--border);background:#fff;border-radius:6px;padding:2px 9px;font-size:11.5px;cursor:pointer;color:var(--text2);${x || ''}">${label}</button>`;
   return `<div class="${noJob ? 'pt-nojob' : ''}" style="${tileStyle}" onclick="openProductHistoryModal(${i})" title="${noJob ? 'No job card yet - a new job with this name joins this tile' : 'Click to view shipment history'}">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">

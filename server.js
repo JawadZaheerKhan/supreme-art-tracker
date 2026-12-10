@@ -744,7 +744,7 @@ const ROLE_PERMISSION_DEFAULTS = {
   // app; all three are live gates (setMode / productTileHtml / the
   // /api/product-rates and /api/product-aliases routes read them directly).
   products_tab_access:  { label: 'Product Rate tab — view jobs grouped by product', levels: { ceo: 'view', finance: 'view', design: 'view' } },
-  die_btn_edit:         { label: 'Dies — + New Die, edit / remove a die (size, supplier, brand), link it to products, mark a product\'s die old', levels: { admin: 'yes', production_manager: 'yes', design: 'yes' } },
+  die_btn_edit:         { label: 'Dies — + New Die, edit / remove a die (size and the products it cuts), mark a product\'s die old', levels: { admin: 'yes', production_manager: 'yes', design: 'yes' } },
   products_btn_rate:    { label: 'Rate — edit a Product Rate tile\'s default Rate, and use its "+" (fold another product in)', levels: { finance: 'yes', ceo: 'view' } },
   products_btn_revenue: { label: 'Revenue / Avg Rate — see those two stats on a Product Rate tile', levels: { ceo: 'view', finance: 'view' } },
   dashboard_tab_access: { label: 'Dashboard tab — the CEO overview: jobs, deliveries, sales, wastage, production & MIL and stock tiles with date filters (view only)', levels: { ceo: 'view' } },
@@ -9554,6 +9554,33 @@ app.post('/api/plates/product/:key/old', requireAnyBtn(['products_btn_new', 'pla
 // Size, supplier, brand; linked to the products it cuts (current), and kept on a product as old when its design
 // changed and a new die took over. Deleting a die only hides it - its history stays.
 function dieText(v, n) { return String(v == null ? '' : v).trim().replace(/\s+/g, ' ').slice(0, n || 120); }
+// A die is just its size and the products it cuts (owner, 2026-12-10: "in dies we don't need supplier and brand").
+// The supplier / brand / notes columns stay in the table so old dies keep what they had; the form no longer sends them.
+// The products picked on the die: new ones are linked as current (a product's other dies are left as they are - an
+// artwork change does not mean a new die), ones taken off are unlinked. Links already there keep their status.
+async function syncDieProducts(sql, req, id, products) {
+  if (!Array.isArray(products)) return { added: 0, removed: 0 };
+  const want = new Map();
+  for (const p of products.slice(0, 500)) {
+    const key = String((p && p.key) || '').trim().toLowerCase();
+    if (key && !want.has(key)) want.set(key, productText(p && p.name) || key);
+  }
+  const have = await sql`SELECT product_key FROM die_products WHERE die_id = ${id}`;
+  const haveKeys = new Set(have.map(r => r.product_key));
+  let added = 0, removed = 0;
+  for (const [key, name] of want) {
+    if (haveKeys.has(key)) continue;
+    await sql`INSERT INTO die_products (die_id, product_key, product_name, status, linked_by) VALUES (${id}, ${key}, ${name}, 'current', ${actorName(req)})
+              ON CONFLICT (die_id, product_key) DO NOTHING`;
+    added++;
+  }
+  for (const key of haveKeys) {
+    if (want.has(key)) continue;
+    await sql`DELETE FROM die_products WHERE die_id = ${id} AND product_key = ${key}`;
+    removed++;
+  }
+  return { added, removed };
+}
 app.get('/api/dies', requireAuth, async (req, res) => {
   try {
     if (userHasRole(req.user, 'client')) return res.json({ dies: [], links: [] });
@@ -9573,7 +9600,8 @@ app.post('/api/dies', requirePermission('die_btn_edit'), async (req, res) => {
     const size = dieText(req.body && req.body.size, 80);
     if (!size) return res.status(400).json({ error: 'Type the die size.' });
     const [row] = await sql`INSERT INTO dies (size, supplier, brand, notes, created_by) VALUES (${size}, ${dieText(req.body.supplier)}, ${dieText(req.body.brand)}, ${dieText(req.body.notes, 400)}, ${actorName(req)}) RETURNING *`;
-    await logAudit(sql, req, { action: 'die.create', entityType: 'die', entityId: row.id, summary: `Die added: ${row.size}${row.supplier ? ' · ' + row.supplier : ''}${row.brand ? ' · ' + row.brand : ''}` });
+    const sync = await syncDieProducts(sql, req, row.id, req.body.products);
+    await logAudit(sql, req, { action: 'die.create', entityType: 'die', entityId: row.id, summary: `Die added: ${row.size}${sync.added ? ` · ${sync.added} product${sync.added === 1 ? '' : 's'}` : ''}` });
     res.json(row);
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
@@ -9586,9 +9614,14 @@ app.put('/api/dies/:id', requirePermission('die_btn_edit'), async (req, res) => 
     if (!size) return res.status(400).json({ error: 'Type the die size.' });
     const [before] = await sql`SELECT * FROM dies WHERE id = ${id} AND deleted_at IS NULL`;
     if (!before) return res.status(404).json({ error: 'Die not found' });
-    const v = { size, supplier: dieText(req.body.supplier), brand: dieText(req.body.brand), notes: dieText(req.body.notes, 400) };
+    // Supplier / brand / notes are kept as they were unless sent (the form now sends only the size and products).
+    const b = req.body;
+    const v = { size, supplier: 'supplier' in b ? dieText(b.supplier) : (before.supplier || ''), brand: 'brand' in b ? dieText(b.brand) : (before.brand || ''), notes: 'notes' in b ? dieText(b.notes, 400) : (before.notes || '') };
     const [row] = await sql`UPDATE dies SET size = ${v.size}, supplier = ${v.supplier}, brand = ${v.brand}, notes = ${v.notes}, updated_at = NOW() WHERE id = ${id} RETURNING *`;
     const changes = ['size', 'supplier', 'brand', 'notes'].filter(k => String(before[k] || '') !== v[k]).map(k => `${k}: "${before[k] || '—'}" -> "${v[k] || '—'}"`);
+    const sync = await syncDieProducts(sql, req, id, b.products);
+    if (sync.added) changes.push(`${sync.added} product${sync.added === 1 ? '' : 's'} added`);
+    if (sync.removed) changes.push(`${sync.removed} product${sync.removed === 1 ? '' : 's'} taken off`);
     if (changes.length) await logAudit(sql, req, { action: 'die.update', entityType: 'die', entityId: id, summary: `Die ${before.size}: ${changes.join('; ')}` });
     res.json(row);
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
@@ -9600,12 +9633,12 @@ app.delete('/api/dies/:id', requirePermission('die_btn_edit'), async (req, res) 
     const id = parseInt(req.params.id, 10);
     const [row] = await sql`UPDATE dies SET deleted_at = NOW(), deleted_by = ${actorName(req)} WHERE id = ${id} AND deleted_at IS NULL RETURNING *`;
     if (!row) return res.status(404).json({ error: 'Die not found' });
-    await logAudit(sql, req, { action: 'die.delete', entityType: 'die', entityId: id, summary: `Die removed: ${row.size}${row.supplier ? ' · ' + row.supplier : ''} (its links kept in the history)` });
+    await logAudit(sql, req, { action: 'die.delete', entityType: 'die', entityId: id, summary: `Die removed: ${row.size} (its links kept in the history)` });
     res.json({ ok: true });
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
-// Link a die to a product as its current die. The product's other current dies become old (its design changed -
-// owner: "the older die is not used then") unless keep_others is sent.
+// Link a die to a product as a current die. The product's other dies are left as they are (owner, 2026-12-10: "if an
+// artwork is changed it's not a must that the die will change") - make_others_old marks them old on purpose.
 app.post('/api/dies/:id/link', requirePermission('die_btn_edit'), async (req, res) => {
   try {
     await dbReady;
@@ -9616,7 +9649,7 @@ app.post('/api/dies/:id/link', requirePermission('die_btn_edit'), async (req, re
     if (!key) return res.status(400).json({ error: 'Which product?' });
     const [die] = await sql`SELECT * FROM dies WHERE id = ${id} AND deleted_at IS NULL`;
     if (!die) return res.status(404).json({ error: 'Die not found' });
-    const madeOld = req.body && req.body.keep_others ? [] : await sql`
+    const madeOld = !(req.body && req.body.make_others_old) ? [] : await sql`
       UPDATE die_products SET status = 'old', old_at = NOW(), old_by = ${actorName(req)}
        WHERE product_key = ${key} AND die_id <> ${id} AND status = 'current' RETURNING die_id`;
     const [row] = await sql`
