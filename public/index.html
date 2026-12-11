@@ -6636,7 +6636,11 @@ function secondaryInPreConsumed(j, key = 'secondary_paper') {
 function secondaryPendingSheets(j, key = 'secondary_paper') {
   const sec = j && j.particulars && j.particulars[key];
   if (!sec || !sec.inventory_item_id) return 0;
-  if (j.issuance_status !== 'pending' && j.issuance_status !== 'issued') return 0;
+  // A job in the CTP queue is issuable early - its 1st paper already is
+  // (ctpAwaitingStock), so its 2nd / 3rd paper must be too, or only the 1st
+  // shows in Stock Out and Pending Stock (E-1847, 2026-12-11). The server
+  // keeps the job at CTP when a 2nd / 3rd paper is issued there.
+  if (j.issuance_status !== 'pending' && j.issuance_status !== 'issued' && !isCtpQueue(j)) return 0;
   if (secondaryInPreConsumed(j, key)) return 0;
   const packets = parseFloat(sec.packets);
   if (!Number.isFinite(packets) || packets <= 0) return 0;
