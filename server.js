@@ -11895,6 +11895,18 @@ app.post('/api/offcut-queue/:id/accept', requirePermission('inv_btn_offcut_queue
     } finally { await releaseOpLocks(sql, held); }
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
+// The paper a queued row goes into, made when there is none (owner, 2026-12-11) - so the job card's paper picker can
+// put a 20x10 offcut that has no paper item yet on a job. Nothing moves: it is made with no stock.
+app.post('/api/offcut-queue/:id/item', requireAnyBtn(['job_btn_offcut_queue_issue', 'inv_btn_offcut_queue_accept']), async (req, res) => {
+  try {
+    await dbReady;
+    const sql = getDb();
+    const [q] = await sql`SELECT * FROM offcut_queue WHERE id = ${parseInt(req.params.id, 10)}`;
+    if (!q || q.status !== 'pending') return res.status(400).json({ error: 'Nothing waits in this row any more - refresh.' });
+    const it = await offcutQueueTarget(sql, q);
+    res.json({ item_id: it.id });
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
 // Issue Offcut Stock (owner, 2026-12-11): the PM gives what waits to another job whose paper is this paper and size.
 // It goes in (Stock In, OFFCUT - or a return) and straight out to that job through the normal issue (Stock Out), so the
 // job's issued list, Pending Stock and over-issue checks all follow.
@@ -11919,7 +11931,8 @@ app.post('/api/offcut-queue/:id/issue', requirePermission('job_btn_offcut_queue_
         .filter(c => c.item_id);
       const items = cands.length ? await sql`SELECT * FROM inventory_items WHERE id = ANY(${cands.map(c => Number(c.item_id))})` : [];
       const byId = new Map(items.map(i => [Number(i.id), i]));
-      const same = it => !!it && !it.is_offcut && (it.paper_type || '') === (q.paper_type || '') && (it.size || '') === (q.size || '') && String(it.gsm || '') === String(q.gsm || '');
+      const nrm = v => String(v == null ? '' : v).trim().toLowerCase().replace(/\s+/g, '');
+      const same = it => !!it && !it.is_offcut && nrm(it.paper_type) === nrm(q.paper_type) && nrm(it.size) === nrm(q.size) && nrm(it.gsm) === nrm(q.gsm);
       const want = req.body && req.body.source ? String(req.body.source) : '';
       const hit = cands.find(c => same(byId.get(Number(c.item_id))) && (!want || c.source === want));
       if (!hit) return res.status(400).json({ error: `Job E-${jobId}'s paper is not ${[q.paper_type, q.size, q.gsm ? q.gsm + 'gsm' : ''].filter(Boolean).join(' ')} - set it on the job card first.` });

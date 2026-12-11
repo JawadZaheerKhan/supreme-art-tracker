@@ -12144,7 +12144,7 @@ function offcutQueueMatches(j) {
     const it = inventoryAll.find(i => i.id === Number(pp.id));
     if (!it || it.is_offcut) continue;
     for (const q of offcutQueuePending()) {
-      if ((q.paper_type || '') === (it.paper_type || '') && (q.size || '') === (it.size || '') && String(q.gsm || '') === String(it.gsm || '')) out.push({ q, source: pp.source, need: pp.need });
+      if (oqNorm(q.paper_type) === oqNorm(it.paper_type) && oqNorm(q.size) === oqNorm(it.size) && oqNorm(q.gsm) === oqNorm(it.gsm)) out.push({ q, source: pp.source, need: pp.need });
     }
   }
   return out;
@@ -41675,6 +41675,42 @@ function jobDisplayBrands(j) {
 // Job card paper pickers: every word typed must appear, in any order, and
 // "offcut" / "fresh" find those papers (owner, 2026-10-13 - typing
 // "offcut" used to match only papers whose brand/supplier said so).
+// Offcut waiting in the Offcut / Returns queue, in the job card's paper pickers (owner, 2026-12-11: it is not a paper
+// item any more, so it never showed there). One row per paper / size / gsm, on top; picking it puts that paper on the
+// job (made with no stock when there is none, e.g. a 20x10 offcut) - the job tile then offers Issue Offcut Stock.
+function oqNorm(v) { return String(v == null ? '' : v).trim().toLowerCase().replace(/\s+/g, ''); }
+function oqPickerRowsHtml(q, selectFn) {
+  const rows = offcutQueuePending().filter(r => paperPickerHit({ ...r, is_offcut: true }, q));
+  if (!rows.length) return '';
+  const groups = new Map();
+  for (const r of rows) {
+    const k = [oqNorm(r.paper_type), oqNorm(r.size), oqNorm(r.gsm)].join('|');
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(r);
+  }
+  return [...groups.values()].map(g => {
+    const r = g[0], sheets = g.reduce((a, x) => a + x.remaining, 0);
+    const from = [...new Set(g.map(x => 'E-' + x.job_id))].join(', ');
+    return `<div class="combo-item" style="background:#ecfeff;" onclick="oqPickPaper(${r.id}, '${selectFn}')" title="Waiting in the Offcut / Returns queue - pick it to put this paper on the job, then Issue Offcut Stock on the job tile">
+      <span>${esc([r.paper_type, r.size, r.gsm ? r.gsm + 'gsm' : ''].filter(Boolean).join(' · '))}<span style="display:inline-block;background:#cffafe;color:#155e75;box-shadow:inset 0 0 0 1px #67e8f9;font-size:9px;padding:1px 5px;border-radius:6px;margin-left:6px;font-weight:700;">&#9986; IN OFFCUT QUEUE</span><span class="combo-group-tag" style="margin-left:6px;">from ${esc(from)}</span></span>
+      <span class="combo-bal">${oqPkts(r, sheets)} waiting</span>
+    </div>`;
+  }).join('');
+}
+async function oqPickPaper(qid, selectFn) {
+  const r = oqFind(qid);
+  if (!r) return;
+  const same = it => it && !it.is_offcut && !it.deleted_at && oqNorm(it.paper_type) === oqNorm(r.paper_type) && oqNorm(it.size) === oqNorm(r.size) && oqNorm(it.gsm) === oqNorm(r.gsm);
+  let it = inventory.find(same);
+  if (!it) {
+    try {
+      const out = await api('POST', `/api/offcut-queue/${qid}/item`);
+      await loadInventory();
+      it = inventoryAll.find(x => x.id === out.item_id);
+    } catch (e) { notify('Error: ' + e.message); return; }
+  }
+  if (it && typeof window[selectFn] === 'function') window[selectFn](it.id);
+}
 function paperPickerHit(it, q) {
   if (!q) return true;
   return searchMatch(`${it.paper_type || ''} ${it.size || ''} ${it.gsm || ''} ${it.gsm ? it.gsm + 'gsm' : ''} ${it.brand || ''} ${it.supplier || ''} ${it.is_offcut ? 'offcut' : 'fresh'}`, q);
@@ -41944,8 +41980,9 @@ function paperFilter2() {
   if (paperDropStaleChoice('paper-search-2', 'f-inventory-item-2') && typeof refreshSecondPaperWarning === 'function') refreshSecondPaperWarning();
   const q = (input.value || '').toLowerCase().trim();
   const filtered = inventory.filter(it => paperPickerHit(it, q));
+  const oqHtml = oqPickerRowsHtml(q, 'paperSelect2');
   if (!filtered.length) {
-    list.innerHTML = '<div class="combo-empty">No matching paper found</div>';
+    list.innerHTML = oqHtml || '<div class="combo-empty">No matching paper found</div>';
     return;
   }
   const order  = [];
@@ -41970,7 +42007,7 @@ function paperFilter2() {
     if (cutRaw && cutRaw.trim()) s.add(cutRaw.trim().toLowerCase());
     return s;
   })();
-  list.innerHTML = order.map(k => {
+  list.innerHTML = oqHtml + order.map(k => {
     const items = groups.get(k);
     const rep = [...items].sort((a, b) => (b.current_balance || 0) - (a.current_balance || 0))[0];
     const totalSheets = items.reduce((a, x) => a + (x.current_balance || 0), 0);
@@ -42007,8 +42044,9 @@ function paperFilter3() {
   if (paperDropStaleChoice('paper-search-3', 'f-inventory-item-3')) refreshThirdPaperWarning();
   const q = (input.value || '').toLowerCase().trim();
   const filtered = inventory.filter(it => paperPickerHit(it, q));
+  const oqHtml = oqPickerRowsHtml(q, 'paperSelect3');
   if (!filtered.length) {
-    list.innerHTML = '<div class="combo-empty">No matching paper found</div>';
+    list.innerHTML = oqHtml || '<div class="combo-empty">No matching paper found</div>';
     return;
   }
   const order  = [];
@@ -42024,7 +42062,7 @@ function paperFilter3() {
   if (primaryItem3 && primaryItem3.size) wantedSizes3.add(primaryItem3.size.toLowerCase());
   const cutRaw3 = ((document.getElementById('f-cutting-size')||{}).value || '').split('/')[0];
   if (cutRaw3 && cutRaw3.trim()) wantedSizes3.add(cutRaw3.trim().toLowerCase());
-  list.innerHTML = order.map(k => {
+  list.innerHTML = oqHtml + order.map(k => {
     const items = groups.get(k);
     const rep = [...items].sort((a, b) => (b.current_balance || 0) - (a.current_balance || 0))[0];
     const totalSheets = items.reduce((a, x) => a + (x.current_balance || 0), 0);
@@ -42087,8 +42125,9 @@ function paperFilter() {
   // hunt by brand when they know they've ordered from a specific one),
   // but the RESULT is grouped so the picker only shows the paper GROUP.
   const filtered = inventory.filter(it => paperPickerHit(it, q));
+  const oqHtml = oqPickerRowsHtml(q, 'paperSelect');
   if (!filtered.length) {
-    list.innerHTML = '<div class="combo-empty">No matching paper found</div>';
+    list.innerHTML = oqHtml || '<div class="combo-empty">No matching paper found</div>';
     return;
   }
   // Bucket the filtered items by group, then render one row per group.
@@ -42122,7 +42161,7 @@ function paperFilter() {
     sizeMatches.forEach(m => s.add(m.replace(/\s+/g, '')));
     return s;
   })();
-  list.innerHTML = order.map(k => {
+  list.innerHTML = oqHtml + order.map(k => {
     const items = groups.get(k);
     // Representative: the item with the highest balance in this group.
     // If they're all zero we still pick the first — the row's rendered
