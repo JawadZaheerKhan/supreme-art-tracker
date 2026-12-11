@@ -17031,7 +17031,8 @@ app.get('/api/inventory/transactions', requireAuth, async (req, res) => {
     // want movement-only data (Stock In/Out, Totals) just omit this.
     const raw = req.query.raw === '1';
     // Returns report (owner, 2026-12-11): paper sent back from jobs and accepted from the Offcut / Returns queue
-    // ('job-return'). Those rows are in the item's ledger but never in Stock In; returns=1 asks for them alone.
+    // ('job-return'), and a manual stock-in Returned / Adjustment. Those rows are in the item's ledger but never in
+    // Stock In; returns=1 asks for them alone.
     const returnsOnly = req.query.returns === '1';
     // Challan filter — matches a substring anywhere in the challan_no.
     // Empty / missing = no filter (all rows).
@@ -17141,9 +17142,10 @@ app.get('/api/inventory/transactions', requireAuth, async (req, res) => {
           OR (${includeOffcutIn} AND t.change > 0)
           OR ${returnsOnly}
         )
+        -- Returns report: a job's paper sent back, and a manual stock-in Returned / Adjustment (owner, 2026-12-11) -
+        -- Stock In is Delivery only.
         AND (${raw}
-             OR (${returnsOnly} AND t.reason = 'job-return')
-             OR (NOT ${returnsOnly} AND t.reason IS DISTINCT FROM 'job-return'))
+             OR (${returnsOnly} = COALESCE(t.reason = 'job-return' OR (t.change > 0 AND t.reason IN ('return', 'adjustment')), false)))
         AND (${dir} = 'all'
              OR (${dir} = 'in'  AND t.change > 0)
              OR (${dir} = 'out' AND t.change < 0))
