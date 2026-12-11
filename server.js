@@ -481,7 +481,7 @@ function getDb() {
 // Bumped again for stock_groups.old_shipped (MIL Products report: shipped before the app, 2026-11-17).
 // Bumped again for stock_groups.remarks (MIL Products report Remarks column, 2026-11-17).
 // Bumped again for stock_groups.old_shipments (more than one old shipment per MIL product, 2026-11-17).
-const SCHEMA_VERSION = 'v2026-12-07-product-design';   // + finance.products.design, .revision_reason   // was v2026-12-07-delivery-forms   // + delivery_forms (one form, many jobs)   // was v2026-12-07-delivery-order   // + jobs.delivery_order (the PM's Delivery Form)   // was v2026-12-05-product-revisions   // + finance.product_revisions (the revision history)   // was v2026-12-04-product-revision   // + finance.products.revision   // was v2026-12-03-dies   // + dies, die_products, + die_btn_edit row   // was v2026-12-03-design-step   // + jobs.job_type, jobs.design, + job_btn_design row, Design on the Jobs tab   // was v2026-12-03-product-seq   // + jobs.product_seq (numbered once), jobs trigger skips it   // was v2026-12-03-design-role   // + 'design' in users_role_check, its Product Rate rows   // was v2026-12-02-push   // + push_subs, push_sent   // was v2026-12-01-lc-warn-ignore   // + line_clearance.warn_ignored, + rpt_line_clearance_warn_ignore row   // was v2026-12-01-lc-start-date   // + line_clearance.start_date   // was v2026-11-28-lc-start-time: + line_clearance.start_time   // was v2026-11-26-topups-in-packets   // Store / carton / plate-from-Store rows: Procurement only   // was v2026-11-24-cartons-in-store   // plate_btn_use / _stock_in -> Procurement   // was v2026-11-24-plates-from-store   // + plate_sizes_store_part_uq   // was v2026-11-24-store-procurement   // Store rows -> Procurement   // was v2026-11-24-plates-in-store   // + plate_sizes.store_part_id, plate_stock_tx.store_tx_ids   // + store_* Access Register rows (the Store's tables are made by store-routes.js)   // + plate_btn_add/_stock_in/_use/_pickup/_delete rows   // + plate_pickups   // + finance.products.plate_colors   // + plate_stock_tx.plate_names   // + plate_stock_tx.job_no   // + plate_sizes.brand/.supplier, plate_stock_tx.job_name/.damaged_by/.recorded_at   // + plate_sizes, plate_stock_tx, plates, plate_events tables (v2026-11-23-plates)   // + plate_sizes, plate_stock_tx, plates, plate_events tables, + inv_btn_plate_store row   // + finance.products table, + products_btn_new row   // + inv_btn_rename_paper row   // + inv_btn_edit_paper row   // + job_btn_low_issue_ignore row   // + qa_waiting_ignore table, + qa_btn_waiting_ignore row   // + jobs.pm_check, + rpt_pm_checked row, + jobs.warn_ignored, + job_btn_warning_ignore row   // + operators.machine_code, line_clearance.machine_code   // + line_clearance.qc_cleared, .waste, .prev_company, .new_company
+const SCHEMA_VERSION = 'v2026-12-11-offcut-queue';   // + offcut_queue, + job_btn_offcut_queue_issue / inv_btn_offcut_queue_accept / rpt_returns rows   // was v2026-12-07-product-design   // + finance.products.design, .revision_reason   // was v2026-12-07-delivery-forms   // + delivery_forms (one form, many jobs)   // was v2026-12-07-delivery-order   // + jobs.delivery_order (the PM's Delivery Form)   // was v2026-12-05-product-revisions   // + finance.product_revisions (the revision history)   // was v2026-12-04-product-revision   // + finance.products.revision   // was v2026-12-03-dies   // + dies, die_products, + die_btn_edit row   // was v2026-12-03-design-step   // + jobs.job_type, jobs.design, + job_btn_design row, Design on the Jobs tab   // was v2026-12-03-product-seq   // + jobs.product_seq (numbered once), jobs trigger skips it   // was v2026-12-03-design-role   // + 'design' in users_role_check, its Product Rate rows   // was v2026-12-02-push   // + push_subs, push_sent   // was v2026-12-01-lc-warn-ignore   // + line_clearance.warn_ignored, + rpt_line_clearance_warn_ignore row   // was v2026-12-01-lc-start-date   // + line_clearance.start_date   // was v2026-11-28-lc-start-time: + line_clearance.start_time   // was v2026-11-26-topups-in-packets   // Store / carton / plate-from-Store rows: Procurement only   // was v2026-11-24-cartons-in-store   // plate_btn_use / _stock_in -> Procurement   // was v2026-11-24-plates-from-store   // + plate_sizes_store_part_uq   // was v2026-11-24-store-procurement   // Store rows -> Procurement   // was v2026-11-24-plates-in-store   // + plate_sizes.store_part_id, plate_stock_tx.store_tx_ids   // + store_* Access Register rows (the Store's tables are made by store-routes.js)   // + plate_btn_add/_stock_in/_use/_pickup/_delete rows   // + plate_pickups   // + finance.products.plate_colors   // + plate_stock_tx.plate_names   // + plate_stock_tx.job_no   // + plate_sizes.brand/.supplier, plate_stock_tx.job_name/.damaged_by/.recorded_at   // + plate_sizes, plate_stock_tx, plates, plate_events tables (v2026-11-23-plates)   // + plate_sizes, plate_stock_tx, plates, plate_events tables, + inv_btn_plate_store row   // + finance.products table, + products_btn_new row   // + inv_btn_rename_paper row   // + inv_btn_edit_paper row   // + job_btn_low_issue_ignore row   // + qa_waiting_ignore table, + qa_btn_waiting_ignore row   // + jobs.pm_check, + rpt_pm_checked row, + jobs.warn_ignored, + job_btn_warning_ignore row   // + operators.machine_code, line_clearance.machine_code   // + line_clearance.qc_cleared, .waste, .prev_company, .new_company
 
 // Extra papers on a job card beside the main one: the 2nd paper and the 3rd
 // paper (owner, 2026-10-21). Each lives in particulars[key] =
@@ -583,6 +583,7 @@ const ROLE_PERMISSION_DEFAULTS = {
   job_btn_over_issue:      { label: 'Over-issued stock — Use in job / Add to Offcut / Send Back', levels: { admin: 'yes', production_manager: 'yes' } },
   job_btn_over_issue_ignore: { label: 'Over-issued stock — Ignore (clears it, no stock moves)', levels: {} },
   job_btn_paper_to_offcut: { label: 'Old paper — Sent to offcut (job History / Dashboard)', levels: { admin: 'yes', production_manager: 'yes' } },
+  job_btn_offcut_queue_issue: { label: 'Offcut / Returns queue — Issue Offcut Stock to a job (from the queue, or the button on the job card)', levels: { admin: 'yes', production_manager: 'yes' } },
   job_btn_pm_check:        { label: 'PM Check — the red tick on Ready / Partial Ready jobs (checked by the PM)', levels: { admin: 'yes', production_manager: 'yes' } },
   job_btn_warning_ignore:  { label: 'Job warning — Ignore (the red warning signs on a job tile)', levels: { admin: 'yes', production_manager: 'yes' } },
   job_btn_low_issue_ignore: { label: 'Low issuance — Ignore (the yellow Low issuance sign on a job tile)', levels: { admin: 'yes', production_manager: 'yes' } },
@@ -639,7 +640,9 @@ const ROLE_PERMISSION_DEFAULTS = {
   inv_btn_history:         { label: 'History button', levels: { admin: 'yes', ceo: 'view', production_manager: 'view', store_manager: 'yes', finance: 'view' } },
   inv_btn_edit:            { label: 'Edit button', levels: { admin: 'yes', store_manager: 'yes' } },
   inv_btn_delete:          { label: 'Delete button', levels: { admin: 'yes' } },
-  inv_btn_add_offcut:      { label: 'Add Offcut button', levels: { admin: 'yes', store_manager: 'yes' } },
+  // The + Add Offcut button is gone (owner, 2026-12-11): offcut only comes off job cards, through the Offcut queue.
+  inv_btn_add_offcut:      { label: 'Add Offcut (button removed - offcut now comes off job cards through the Offcut / Returns queue)', levels: {} },
+  inv_btn_offcut_queue_accept: { label: 'Offcut / Returns queue — Accept into the store (offcut: Stock In tagged OFFCUT; a return: back into its paper, in the Returns report)', levels: { admin: 'yes', store_manager: 'yes' } },
   inv_btn_add_paper:       { label: 'Add Paper button', levels: { admin: 'yes', store_manager: 'yes' } },
   inv_btn_add_import:      { label: 'Add Import button — also covers Edit and Cancel on an import', levels: { admin: 'yes', store_manager: 'yes' } },
   // 'yes' = unconditional bypass; '30-day' = reversible reasons only,
@@ -666,6 +669,7 @@ const ROLE_PERMISSION_DEFAULTS = {
   rpt_stock_summary:                { label: 'Stock Summary report', levels: { admin: 'view', ceo: 'view', production_manager: 'view', store_manager: 'view', finance: 'view' } },
   rpt_current_balance:             { label: 'Current Balance Summary report', levels: { admin: 'view', ceo: 'view', production_manager: 'view', store_manager: 'view', finance: 'view' } },
   rpt_offcut_consumption:          { label: 'Offcut report (Stock Out / Stock In)', levels: { admin: 'view', ceo: 'view', production_manager: 'view', store_manager: 'view', finance: 'view' } },
+  rpt_returns:                     { label: 'Returns report — paper sent back to the store from jobs (accepted from the Offcut / Returns queue)', levels: { admin: 'view', ceo: 'view', production_manager: 'view', store_manager: 'view', finance: 'view' } },
   // Empty by default, same as the old wastage_adjustment group it mirrors
   // (only Super Admin gets this today).
   rpt_manual_job_card_consumption: { label: 'Manual Job Card Consumption report — also covers its own Archive view', levels: {} },
@@ -1163,6 +1167,42 @@ async function initDb() {
         created_by TEXT,
         created_at TIMESTAMPTZ DEFAULT NOW()
       )`;
+    // Offcut / Returns queue (owner, 2026-12-11) - see queueOffcut. kind: 'offcut' | 'return'. origin: 'cut' (the job
+    // card's cut), 'topup-cut', 'over-issue', 'old-paper'. moves: what left the queue - [{ type: 'store' | 'job', sheets,
+    // item_id, credit_tx, consume_tx, job_id, at, by, undone_at }]. cancelled: sheets that came off when its issue or
+    // decision was undone.
+    await sql`CREATE TABLE IF NOT EXISTS offcut_queue (
+        id             SERIAL PRIMARY KEY,
+        kind           TEXT NOT NULL,
+        origin         TEXT NOT NULL,
+        job_id         INTEGER NOT NULL,
+        source_item_id INTEGER,
+        source_tx_id   INTEGER,
+        ref            TEXT,
+        paper_type     TEXT,
+        size           TEXT,
+        gsm            TEXT,
+        brand          TEXT,
+        unit           TEXT,
+        supplier       TEXT,
+        cut_from_size  TEXT,
+        sheets         INTEGER NOT NULL,
+        remaining      INTEGER NOT NULL,
+        cancelled      INTEGER NOT NULL DEFAULT 0,
+        status         TEXT NOT NULL DEFAULT 'pending',
+        moves          JSONB NOT NULL DEFAULT '[]'::jsonb,
+        challan_no     TEXT,
+        notes          TEXT,
+        created_by     TEXT,
+        created_at     TIMESTAMPTZ DEFAULT NOW(),
+        closed_by      TEXT,
+        closed_at      TIMESTAMPTZ
+      )`;
+    await sql`CREATE INDEX IF NOT EXISTS offcut_queue_status_idx ON offcut_queue (status, created_at)`;
+    await sql`CREATE INDEX IF NOT EXISTS offcut_queue_job_idx ON offcut_queue (job_id)`;
+    // From when an Add Stock "Adjustment" goes to the Returns report instead of Stock In (owner, 2026-12-11: older
+    // adjustments stay in Stock In; "Returned" goes to Returns old and new). Set once, the first time this runs.
+    await sql`INSERT INTO schema_meta (key, value) VALUES ('returns_adjustment_from', ${new Date().toISOString()}) ON CONFLICT (key) DO NOTHING`;
     // The Production Office checked a Ready / Partial Ready job's Ready qty at its station (owner, 2026-11-25) - its
     // own mark (the Ready tab there); the PM check is the PM's alone.
     await sql`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS office_check JSONB`;
@@ -5619,6 +5659,14 @@ app.get('/api/jobs/:id/paper-reversals', requireAuth, async (req, res) => {
        WHERE o.job_id = ${id} AND r.reason = 'job-offcut' AND r.reverses_tx_id IS NULL
          AND NOT EXISTS (SELECT 1 FROM inventory_transactions x WHERE x.reverses_tx_id = r.id)
       UNION ALL
+      -- Old paper sent to the Offcut / Returns queue (owner, 2026-12-11) - sent to offcut or to the store, less what came off.
+      SELECT 'offcut' AS kind, q.id, q.created_at, NULL::text AS user_email, q.created_by AS actor_name, (q.sheets - q.cancelled)::int AS change,
+             q.source_tx_id AS reverses_tx_id, o.created_at AS issued_at, q.source_item_id AS item_id,
+             q.paper_type, q.size, q.gsm::text, q.brand, false AS offcut
+        FROM offcut_queue q
+        JOIN inventory_transactions o ON o.id = q.source_tx_id
+       WHERE q.job_id = ${id} AND q.origin = 'old-paper' AND q.sheets - q.cancelled > 0
+      UNION ALL
       -- The job's own issues (owner, 2026-11-26): an older History line saved no paper list - its papers and packets
       -- are the issues written with it (same moment).
       SELECT 'issue' AS kind, o.id, o.created_at, o.user_email, o.actor_name, o.change, NULL::int AS reverses_tx_id, o.created_at AS issued_at, o.item_id,
@@ -6547,6 +6595,10 @@ async function resyncJobPaperAfterUndo(sql, req, job, sinceIso, why) {
     const after = since && d && d.decided_at && new Date(d.decided_at).toISOString() >= since;
     if (!after) { keep.push(d); continue; }
     if (d.decision === 'offcut') await reverseOffcutCreditsOf(sql, req, job.id, d.decided_at, why);
+    // Its Offcut queue rows: what still waits comes off (owner, 2026-12-11).
+    if ((d.decision === 'offcut' || d.decision === 'return') && d.id) {
+      await cancelOffcutQueue(sql, req, await sql`SELECT * FROM offcut_queue WHERE job_id = ${job.id} AND ref = ${d.id} AND status = 'pending'`, why);
+    }
     if (d.decision === 'use' && Array.isArray(p.packets_topups)) {
       const dt = new Date(d.decided_at).getTime();
       p.packets_topups = p.packets_topups.filter(t => !(t && t.source === 'over-issue-reconcile' && Math.abs(new Date(t.approved_at).getTime() - dt) < 120000));
@@ -6899,6 +6951,84 @@ async function findOrCreateOffcutItem(sql, sourceItem, offcutSize) {
     RETURNING *
   `;
   return inserted[0];
+}
+
+// ── Offcut / Returns queue (owner, 2026-12-11) ──
+// The offcut cut off a job's board, an over-issue's Add to Offcut / Send Back and old paper sent to offcut no longer go
+// into stock by themselves: each waits in offcut_queue. The PM issues it to another job (Issue Offcut Stock), the store
+// accepts the rest. Offcut is a tag now, not a separate item: it goes into the plain item of that paper and size as a
+// Stock In tagged OFFCUT (reason 'offcut-in'). A return goes back into the paper it came from (reason 'job-return'),
+// which lands in the Returns report, not Stock In. Both carry the job it came off as job_id.
+const OFFCUT_QUEUE_IN_REASONS = ['offcut-in', 'job-return'];
+// When an Add Stock "Adjustment" started going to the Returns report (see initDb) - null before it is set.
+let _returnsAdjFrom;
+async function returnsAdjustmentFrom(sql) {
+  if (_returnsAdjFrom) return _returnsAdjFrom;
+  // Set it now if this database ran the new code before the setting existed.
+  await sql`INSERT INTO schema_meta (key, value) VALUES ('returns_adjustment_from', ${new Date().toISOString()}) ON CONFLICT (key) DO NOTHING`;
+  const [r] = await sql`SELECT value FROM schema_meta WHERE key = 'returns_adjustment_from'`;
+  _returnsAdjFrom = r && r.value ? r.value : null;
+  return _returnsAdjFrom;
+}
+async function queueOffcut(sql, req, { kind, origin, jobId, item, size, sheets, sourceTxId, ref, challanNo, notes }) {
+  if (!item || !(sheets > 0)) return null;
+  const sz = size || item.size || null;
+  const [row] = await sql`
+    INSERT INTO offcut_queue (kind, origin, job_id, source_item_id, source_tx_id, ref, paper_type, size, gsm, brand, unit, supplier, cut_from_size, sheets, remaining, challan_no, notes, created_by)
+    VALUES (${kind}, ${origin}, ${jobId}, ${item.id}, ${sourceTxId || null}, ${ref || null}, ${item.paper_type || null}, ${sz},
+            ${item.gsm == null || item.gsm === '' ? null : String(item.gsm)}, ${item.brand || null}, ${item.unit || 'sheets'}, ${item.supplier || null},
+            ${sz && sz !== item.size ? item.size || null : null}, ${Math.round(sheets)}, ${Math.round(sheets)}, ${challanNo || null}, ${notes || null}, ${actorName(req)})
+    RETURNING id`;
+  return row ? row.id : null;
+}
+function offcutQueuePaper(q) {
+  return [q.paper_type, q.size, q.gsm ? q.gsm + 'gsm' : ''].filter(Boolean).join(' ') + (q.brand ? ' · ' + q.brand : '');
+}
+function offcutQueueAmount(q, sheets) {
+  const ps = packetSize(q.paper_type || '');
+  return `${+(sheets / ps).toFixed(2)} ${packetUnitLabelSrv(q.paper_type || '')} (${Number(sheets).toLocaleString()} sheets)`;
+}
+// Where a queued row goes into stock: a return back into the paper it was issued from; offcut into the plain (not
+// offcut) item of its paper, size, gsm and brand - made when there is none. A legacy offcut item is never used.
+async function offcutQueueTarget(sql, q) {
+  if (q.kind === 'return' && q.source_item_id) {
+    const [src] = await sql`SELECT * FROM inventory_items WHERE id = ${q.source_item_id} AND removed_at IS NULL AND COALESCE(is_offcut, false) = false`;
+    if (src) return src;
+  }
+  const [hit] = await sql`
+    SELECT * FROM inventory_items
+     WHERE paper_type = ${q.paper_type}
+       AND COALESCE(size, '') = COALESCE(${q.size}, '')
+       AND COALESCE(gsm::text, '') = COALESCE(${q.gsm}, '')
+       AND COALESCE(brand, '') = COALESCE(${q.brand}, '')
+       AND COALESCE(is_offcut, false) = false
+       AND removed_at IS NULL
+     ORDER BY (deleted_at IS NULL) DESC, id
+     LIMIT 1`;
+  if (hit) return hit;   // a deleted one comes back with the stock (applyInventoryChange)
+  const [made] = await sql`
+    INSERT INTO inventory_items (paper_type, size, gsm, brand, unit, supplier, is_offcut, reorder_threshold)
+    VALUES (${q.paper_type}, ${q.size}, ${q.gsm}, ${q.brand}, ${q.unit || 'sheets'}, ${q.supplier}, false, 0)
+    RETURNING *`;
+  return made;
+}
+// The part still waiting comes off (its issue or decision was undone). What was accepted or issued already stays.
+async function cancelOffcutQueue(sql, req, rows, why) {
+  let sheets = 0;
+  for (const q of rows || []) {
+    if (!q || q.status !== 'pending' || !(q.remaining > 0)) continue;
+    const status = q.remaining === q.sheets ? 'cancelled' : 'done';
+    const r = await sql`
+      UPDATE offcut_queue SET cancelled = cancelled + remaining, remaining = 0, status = ${status}, closed_at = NOW(), closed_by = ${actorName(req)},
+             notes = TRIM(BOTH ' ' FROM COALESCE(notes, '') || ' ' || ${'Taken off: ' + why})
+       WHERE id = ${q.id} AND status = 'pending' RETURNING id`;
+    if (r.length) sheets += q.remaining;
+  }
+  return sheets;
+}
+// Moves of a row that still stand (not undone).
+function offcutQueueLiveMoves(q) {
+  return (Array.isArray(q && q.moves) ? q.moves : []).filter(m => m && !m.undone_at);
 }
 
 // CREATE a job
@@ -8543,18 +8673,10 @@ async function performIssueStockUnlocked(sql, req, id, body) {
     // This paper's own cut (owner, 2026-10-31): the job's cut belongs to the
     // main paper; a 2nd / 3rd paper carries its own, its leftover its own size.
     const cutOf = isSecondary ? secondaryRef : job;
+    // Its leftover waits in the Offcut queue (owner, 2026-12-11) - not into stock by itself.
     if (cutOf.cut_size && cutOf.offcut_size) {
-      const offcutItem = await findOrCreateOffcutItem(sql, it, cutOf.offcut_size);
-      await applyInventoryChange(sql, {
-        itemId: offcutItem.id,
-        change: +s.sheets,
-        reason: 'job-offcut',
-        jobId: job.id,
-        notes: `Job E-${job.id}: ${s.sheets} sheets of ${cutOf.offcut_size} offcut (${it.brand || 'no brand'}) returned to stock`,
-        user: req.user,
-        challanNo,
-        occurredAt,
-      });
+      await queueOffcut(sql, req, { kind: 'offcut', origin: 'cut', jobId: job.id, item: it, size: cutOf.offcut_size, sheets: s.sheets, sourceTxId: issueTxId, challanNo,
+        notes: `Cut to ${cutOf.cut_size}` });
     }
     // Over-issuance handling — the auto-offcut credit that used to run
     // here has moved to POST /api/jobs/:id/over-issue/decide. Instead
@@ -8686,6 +8808,7 @@ async function performIssueStockUnlocked(sql, req, id, body) {
   // WHICH paper went out - type, size, gsm and brand - not just the qty
   // (owner, 2026-10-01): "... of bleach board 25x36 270gsm · silverpack".
   const paperList = issuedItems.map(x => `${x.paper || 'paper'}${x.brand ? ' · ' + x.brand : ''}`).join(' + ');
+  const cutRefS = isSecondary ? secondaryRef : job;
   await logAudit(sql, req, {
     action: 'job.issue_stock',
     entityType: 'job',
@@ -8694,7 +8817,7 @@ async function performIssueStockUnlocked(sql, req, id, body) {
     metadata: { tx_ids: issuedItems.map(x => x.tx_id).filter(Boolean), items: issuedItems, secondary: isSecondary, source: isSecondary ? extra.source : 'primary' },
     // Issued amount in packets first; what is still NEEDED stays in sheets as
     // well, since that is the figure the rest of the app quotes back.
-    summary: `Issued ${packetsWithSheets(totalIssued, ps, unit)} of ${paperList} for Job E-${id}: ${job.name}${fullyIssued ? '' : ` · partial (${fmtPackets(remaining, ps)} ${unit} / ${remaining.toLocaleString()} sheets still needed)`}${job.cut_size && job.offcut_size ? ` · cut to ${job.cut_size}, ${packetsWithSheets(totalIssued, ps, unit)} of ${job.offcut_size} offcut returned` : ''}${stayAtCtp ? ' · issued while at CTP — goes straight to Printing when plates finish' : ''}`,
+    summary: `Issued ${packetsWithSheets(totalIssued, ps, unit)} of ${paperList} for Job E-${id}: ${job.name}${fullyIssued ? '' : ` · partial (${fmtPackets(remaining, ps)} ${unit} / ${remaining.toLocaleString()} sheets still needed)`}${cutRefS.cut_size && cutRefS.offcut_size ? ` · cut to ${cutRefS.cut_size}, ${packetsWithSheets(totalIssued, ps, unit)} of ${cutRefS.offcut_size} offcut sent to the Offcut queue` : ''}${stayAtCtp ? ' · issued while at CTP — goes straight to Printing when plates finish' : ''}`,
   });
   // After an issue (owner, 2026-11-21, E-1172): the 1st paper may now hold more than it needs - e.g. part of its need
   // moved to a 2nd / 3rd paper that was just issued fresh. Same check as a packets edit; skipped while a decision is
@@ -11349,6 +11472,12 @@ app.post('/api/jobs/:id/reverse-issuance', requireWriteUser, async (req, res) =>
         reversesTxId: row.id,
       });
     }
+    // What still waits in the Offcut queue from the issues undone (owner, 2026-12-11) comes off; an over-issue's
+    // rows too, since its decision goes below. Accepted / issued parts stay where they went.
+    const undoneTx = consumedRows.map(r => r.id);
+    const queueOff = await cancelOffcutQueue(sql, req, await sql`
+      SELECT * FROM offcut_queue WHERE job_id = ${job.id} AND status = 'pending'
+         AND (source_tx_id = ANY(${undoneTx}) OR origin = 'over-issue')`, `the issue of Job E-${job.id} was reversed`);
     // Clear the partial-issuance marker AND the split-issuance record so
     // the job returns to a clean 'nothing issued' state. Also drop
     // anything that was CREATED BY THIS SPECIFIC ISSUANCE:
@@ -11391,7 +11520,7 @@ app.post('/api/jobs/:id/reverse-issuance', requireWriteUser, async (req, res) =>
       action: 'job.reverse_issuance',
       entityType: 'job',
       entityId: id,
-      summary: `Reversed stock issuance for Job E-${id}: ${job.name}`,
+      summary: `Reversed stock issuance for Job E-${id}: ${job.name}${queueOff ? ` · ${queueOff.toLocaleString()} sheets taken off the Offcut queue` : ''}`,
     });
     res.json(updated[0]);
     } finally { await releaseOpLocks(sql, _opHeld); }
@@ -11514,20 +11643,13 @@ app.post('/api/jobs/:id/packets-topup/:topupId/approve', requirePermission('inv_
         occurredAt,
       }));
     }
+    // Its leftover waits in the Offcut queue (owner, 2026-12-11).
+    const topupQueueIds = [];
     if (topupRef.cut_size && topupRef.offcut_size && sourceItem) {
-      for (const s of splits) {
-        const splitItem = byId.get(s.item_id);
-        const offcutItem = await findOrCreateOffcutItem(sql, splitItem, topupRef.offcut_size);
-      topupTxIds.push(await applyInventoryChange(sql, {
-        itemId: offcutItem.id,
-          change: +s.sheets,
-        reason: 'job-offcut',
-        jobId: job.id,
-          notes: `Job E-${job.id}: ${s.sheets} sheets of ${topupRef.offcut_size} offcut (${splitItem.brand || 'no brand'}) returned to stock (top-up)`,
-        user: req.user,
-          challanNo,
-          occurredAt,
-      }));
+      for (let k = 0; k < splits.length; k++) {
+        const s = splits[k];
+        topupQueueIds.push(await queueOffcut(sql, req, { kind: 'offcut', origin: 'topup-cut', jobId: job.id, item: byId.get(s.item_id), size: topupRef.offcut_size,
+          sheets: s.sheets, sourceTxId: topupTxIds[k], ref: 'topup:' + t.id, challanNo, notes: `Top-up cut to ${topupRef.cut_size}` }));
       }
     }
     topups[idx] = { ...t, status: 'approved', approved_at: new Date().toISOString(), approved_by_id: req.user?.id || null, approved_by_email: req.user?.email || null };
@@ -11538,7 +11660,7 @@ app.post('/api/jobs/:id/packets-topup/:topupId/approve', requirePermission('inv_
       action: 'job.packets_topup.approve',
       entityType: 'job',
       entityId: id,
-      metadata: { topup_id: t.id, tx_ids: topupTxIds.filter(Boolean) },
+      metadata: { topup_id: t.id, tx_ids: topupTxIds.filter(Boolean), queue_ids: topupQueueIds.filter(Boolean) },
       summary: `Approved +${t.qty} extra packets for Job E-${id}: ${sheets} sheets deducted`,
     });
     res.json(updated[0]);
@@ -11607,23 +11729,31 @@ app.post('/api/jobs/:id/paper-to-offcut', requirePermission('job_btn_paper_to_of
     if ((await sql`SELECT 1 FROM inventory_transactions WHERE reverses_tx_id = ${txId} LIMIT 1`).length) return res.status(400).json({ error: 'This issue was reversed - there is nothing to send to offcut.' });
     const [src] = await sql`SELECT * FROM inventory_items WHERE id = ${tx.item_id}`;
     if (!src) return res.status(400).json({ error: 'The paper of this issue is not in Inventory any more.' });
-    const [{ sent }] = await sql`
+    // Sent before: straight into offcut (before the Offcut queue), or into the queue (less what came off it).
+    const [{ sent: sentOld }] = await sql`
       SELECT COALESCE(SUM(o.change), 0)::float AS sent FROM inventory_transactions o
        WHERE o.paired_tx_id = ${txId} AND o.reason = 'job-offcut' AND o.reverses_tx_id IS NULL
          AND NOT EXISTS (SELECT 1 FROM inventory_transactions r WHERE r.reverses_tx_id = o.id)`;
+    const [{ sent: sentQ }] = await sql`
+      SELECT COALESCE(SUM(sheets - cancelled), 0)::float AS sent FROM offcut_queue WHERE source_tx_id = ${txId} AND origin = 'old-paper'`;
+    const sent = (Number(sentOld) || 0) + (Number(sentQ) || 0);
     const ps = packetSize(src.paper_type), unit = isReamPaperSrv(src.paper_type) ? 'reams' : 'packets';
     const left = Math.max(0, -tx.change - sent);
     const asked = req.body && req.body.packets != null && String(req.body.packets).trim() !== '' ? Math.round(Number(req.body.packets) * ps) : left;
-    if (!(asked > 0)) return res.status(400).json({ error: 'Enter how many ' + unit + ' went to offcut.' });
+    // Sent back to the store (owner, 2026-12-11: History has only Send to store now - 2nd / 3rd or offcut paper too); it
+    // waits in the Offcut / Returns queue and goes in as a return. kind 'offcut' is kept for an old page.
+    const toStore = !(req.body && req.body.kind === 'offcut');
+    if (!(asked > 0)) return res.status(400).json({ error: 'Enter how many ' + unit + (toStore ? ' went back to the store.' : ' went to offcut.') });
     if (asked > left) return res.status(400).json({ error: `Only ${+(left / ps).toFixed(2)} ${unit} of this issue are left to send.` });
-    const off = src.is_offcut ? src : await findOrCreateOffcutItem(sql, src, src.size || '');
     const paper = [src.paper_type, src.size, src.gsm ? src.gsm + 'gsm' : ''].filter(Boolean).join(' ') + (src.brand ? ' · ' + src.brand : '');
     const amount = `${+(asked / ps).toFixed(2)} ${unit} (${asked.toLocaleString()} sheets)`;
-    const newTx = await applyInventoryChange(sql, { itemId: off.id, change: asked, reason: 'job-offcut', jobId: id, pairedTxId: txId, user: req.user,
-      notes: `Job E-${id}: ${amount} of the old paper ${paper} sent to offcut` });
+    // Into the Offcut queue (owner, 2026-12-11) - into stock once the store accepts it.
+    const queueId = await queueOffcut(sql, req, { kind: toStore ? 'return' : 'offcut', origin: 'old-paper', jobId: id, item: src, size: src.size, sheets: asked, sourceTxId: txId,
+      challanNo: tx.challan_no || null, notes: toStore ? 'Old paper - sent back to the store' : 'Old paper - sent to offcut' });
     await logAudit(sql, req, { action: 'job.paper_to_offcut', entityType: 'job', entityId: id,
-      summary: `Old paper sent to offcut: ${amount} of ${paper}`, metadata: { tx_id: txId, offcut_item_id: off.id, offcut_tx_id: newTx || null, sheets: asked } });
-    res.json({ ok: true, sheets: asked, left: left - asked, offcut_item_id: off.id });
+      summary: toStore ? `Old paper sent back to the store - waiting in the Offcut / Returns queue: ${amount} of ${paper}` : `Old paper sent to the Offcut queue: ${amount} of ${paper}`,
+      metadata: { tx_id: txId, queue_id: queueId, sheets: asked, kind: toStore ? 'return' : 'offcut' } });
+    res.json({ ok: true, sheets: asked, left: left - asked, queue_id: queueId });
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
 app.post('/api/jobs/:id/over-issue/decide', requireAnyBtn(['job_btn_over_issue', 'job_btn_over_issue_ignore']), async (req, res) => {   // its own row (owner, 2026-10-26)
@@ -11652,6 +11782,7 @@ app.post('/api/jobs/:id/over-issue/decide', requireAnyBtn(['job_btn_over_issue',
     const totalPackets = Number(pending.total_packets) || 0;
     let summary = '';
     const decTxIds = [];   // for its History Reverse (owner, 2026-11-26)
+    const decQueueIds = [];   // ...and the Offcut queue rows it made (owner, 2026-12-11)
     let decTopupId = null, useSheetsD = 0;
     if (decision === 'use') {
       const topups = Array.isArray(p.packets_topups) ? p.packets_topups.slice() : [];
@@ -11671,30 +11802,22 @@ app.post('/api/jobs/:id/over-issue/decide', requireAnyBtn(['job_btn_over_issue',
       useSheetsD = await foldTopup(sql, job, p, topups[topups.length - 1]);   // into the packets (owner, 2026-11-26)
       p.packets_topups = topups;
       summary = `Job E-${id}: over-issued ${totalPackets} ${unit} added to job as approved packet top-up (PM: Use)`;
-    } else if (decision === 'offcut') {
+    } else if (decision === 'offcut' || decision === 'return') {
+      // Both wait in the Offcut / Returns queue (owner, 2026-12-11) until the store accepts them: Add to Offcut tagged
+      // offcut, Send Back as a return of the same paper.
       for (const s of pending.splits) {
         if (!s || !s.source_item_id || !(s.sheets > 0)) continue;
-        const invRows = await sql`SELECT * FROM inventory_items WHERE id=${s.source_item_id}`;
-        if (!invRows.length) continue;
-        const it = invRows[0];
-        const offcutItem = await findOrCreateOffcutItem(sql, it, it.size || '');
-        decTxIds.push(await applyInventoryChange(sql, {
-          itemId: offcutItem.id,
-          change: +s.sheets,
-          reason: 'job-offcut',
-          jobId: id,
-          notes: `Job E-${id}: ${s.packets} ${unit} over-issued from ${it.brand || 'no brand'} added to offcut stock (PM: Add to Offcut)`,
-          user: req.user,
-          challanNo: pending.challan_no || null,
-        }));
+        const [it] = await sql`SELECT * FROM inventory_items WHERE id=${s.source_item_id}`;
+        if (!it) continue;
+        decQueueIds.push(await queueOffcut(sql, req, { kind: decision === 'offcut' ? 'offcut' : 'return', origin: 'over-issue', jobId: id, item: it, size: it.size,
+          sheets: s.sheets, ref: pending.id, challanNo: pending.challan_no || null,
+          notes: decision === 'offcut' ? 'Over-issued - PM: Send as Offcut' : 'Over-issued - PM: Send to Store' }));
       }
-      summary = `Job E-${id}: over-issued ${totalPackets} ${unit} credited to offcut (PM: Add to Offcut)`;
-    } else if (decision === 'ignore') {
-      summary = `Job E-${id}: over-issued ${totalPackets} ${unit} ignored by Super Admin - no stock change and nothing added to the job (e.g. the offcut was already entered by hand)`;
+      summary = decision === 'offcut'
+        ? `Job E-${id}: over-issued ${totalPackets} ${unit} sent to the Offcut queue (PM: Send as Offcut) - into stock once the store accepts it`
+        : `Job E-${id}: over-issued ${totalPackets} ${unit} sent to the store - waiting in the Offcut / Returns queue for the store to accept (PM: Send to Store)`;
     } else {
-      // return — no inventory transaction; ledger note comes from the
-      // audit log line below.
-      summary = `Job E-${id}: over-issued ${totalPackets} ${unit} marked as returned to store — store keeper handles the physical return (PM: Send Back)`;
+      summary = `Job E-${id}: over-issued ${totalPackets} ${unit} ignored by Super Admin - no stock change and nothing added to the job (e.g. the offcut was already entered by hand)`;
     }
     // Archive the decision on the job so the history is inspectable.
     const decisions = Array.isArray(p.over_issue_decisions) ? p.over_issue_decisions.slice() : [];
@@ -11720,9 +11843,177 @@ app.post('/api/jobs/:id/over-issue/decide', requireAnyBtn(['job_btn_over_issue',
       entityType: 'job',
       entityId: id,
       summary,
-      metadata: { decision_id: pending.id, decision, tx_ids: decTxIds.filter(Boolean), topup_id: decTopupId },
+      metadata: { decision_id: pending.id, decision, tx_ids: decTxIds.filter(Boolean), queue_ids: decQueueIds.filter(Boolean), topup_id: decTopupId },
     });
     res.json(updated[0]);
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+
+// ── Offcut / Returns queue endpoints (owner, 2026-12-11) ── see queueOffcut.
+app.get('/api/offcut-queue', requireAnyBtn(['inv_btn_offcut_queue_accept', 'job_btn_offcut_queue_issue'], 'view'), async (req, res) => {
+  try {
+    await dbReady;
+    const sql = getDb();
+    const all = req.query.status === 'all';
+    const rows = await sql`
+      SELECT q.*, j.name AS job_name, j.client AS job_client, j.jobcode AS job_code
+        FROM offcut_queue q LEFT JOIN jobs j ON j.id = q.job_id
+       WHERE (${all} AND q.created_at > NOW() - INTERVAL '90 days') OR q.status = 'pending'
+       ORDER BY (q.status = 'pending') DESC, q.created_at DESC, q.id DESC
+       LIMIT 1000`;
+    res.json(rows.map(r => ({ ...r, ps: packetSize(r.paper_type || ''), unit_label: packetUnitLabelSrv(r.paper_type || '') })));
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+// Packets asked (blank = all that waits) -> sheets, checked against what waits.
+function offcutQueueAsked(q, body) {
+  const ps = packetSize(q.paper_type || '');
+  const raw = body && body.packets != null && String(body.packets).trim() !== '' ? Math.round(Number(body.packets) * ps) : q.remaining;
+  if (!(raw > 0)) return { error: `Enter how many ${packetUnitLabelSrv(q.paper_type || '')}.` };
+  if (raw > q.remaining) return { error: `Only ${offcutQueueAmount(q, q.remaining)} waits in this row.` };
+  return { sheets: raw };
+}
+async function offcutQueueTake(sql, q, move, req) {
+  const left = q.remaining - move.sheets;
+  const moves = [...(Array.isArray(q.moves) ? q.moves : []), { ...move, at: new Date().toISOString(), by: actorName(req) }];
+  await sql`UPDATE offcut_queue SET remaining = ${left}, moves = ${JSON.stringify(moves)}::jsonb, status = ${left > 0 ? 'pending' : 'done'},
+                   closed_at = ${left > 0 ? null : new Date().toISOString()}::timestamptz, closed_by = ${left > 0 ? null : actorName(req)} WHERE id = ${q.id}`;
+  return left;
+}
+app.post('/api/offcut-queue/:id/accept', requirePermission('inv_btn_offcut_queue_accept'), async (req, res) => {
+  try {
+    await dbReady;
+    const sql = getDb();
+    const qid = parseInt(req.params.id, 10);
+    const held = await takeOpLocks(sql, [`offcut-q:${qid}`]);
+    if (!held) return res.status(409).json({ error: OP_BUSY });
+    try {
+      const [q] = await sql`SELECT * FROM offcut_queue WHERE id = ${qid}`;
+      if (!q) return res.status(404).json({ error: 'Not in the Offcut queue any more.' });
+      if (q.status !== 'pending' || !(q.remaining > 0)) return res.status(400).json({ error: 'Nothing waits in this row any more - refresh.' });
+      const a = offcutQueueAsked(q, req.body);
+      if (a.error) return res.status(400).json({ error: a.error });
+      const isOff = q.kind === 'offcut';
+      const amount = offcutQueueAmount(q, a.sheets);
+      const challanNo = req.body && typeof req.body.challan_no === 'string' ? req.body.challan_no.trim() || null : null;
+      // Old paper sent back to the store goes in as a return too, never a reversal (owner, 2026-12-11): the issue stays
+      // in Stock Out, the return shows in Returns, and what was not sent back counts as used by that job.
+      const target = await offcutQueueTarget(sql, q);
+      const txId = await applyInventoryChange(sql, { itemId: target.id, change: a.sheets, reason: isOff ? 'offcut-in' : 'job-return', jobId: q.job_id, user: req.user,
+        challanNo: challanNo || q.challan_no, notes: `${isOff ? 'OFFCUT' : 'Return'} from Job E-${q.job_id}: ${amount} of ${offcutQueuePaper(q)} accepted into the store (Offcut queue #${q.id})` });
+      const left = await offcutQueueTake(sql, q, { type: 'store', sheets: a.sheets, item_id: target.id, credit_tx: txId }, req);
+      await logAudit(sql, req, { action: 'offcut_queue.accept', entityType: 'job', entityId: q.job_id,
+        summary: `${isOff ? 'Offcut' : 'Return'} ${amount} of ${offcutQueuePaper(q)} accepted into the store from the Offcut queue${isOff ? ' (Stock In, OFFCUT)' : ' (Returns)'}${left > 0 ? ` - ${offcutQueueAmount(q, left)} still waits` : ''}`,
+        metadata: { queue_id: q.id, tx_id: txId, item_id: target.id, sheets: a.sheets } });
+      res.json({ ok: true, tx_id: txId, item_id: target.id, left });
+    } finally { await releaseOpLocks(sql, held); }
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+// The paper a queued row goes into, made when there is none (owner, 2026-12-11) - so the job card's paper picker can
+// put a 20x10 offcut that has no paper item yet on a job. Nothing moves: it is made with no stock.
+// The same for offcut still to come: a job with a cut that is not issued yet (owner, 2026-12-11 - it shows red in
+// the queue and the paper pickers so the PM can plan it into another job before the issue).
+app.post('/api/offcut-queue/coming-item', requireAnyBtn(['job_btn_offcut_queue_issue', 'inv_btn_offcut_queue_accept']), async (req, res) => {
+  try {
+    await dbReady;
+    const sql = getDb();
+    const jobId = parseInt(req.body && req.body.job_id, 10);
+    const source = String((req.body && req.body.source) || 'primary');
+    const [job] = await sql`SELECT * FROM jobs WHERE id = ${jobId} AND deleted_at IS NULL`;
+    if (!job) return res.status(404).json({ error: 'Job not found' });
+    const p = job.particulars || {};
+    const ref = source === 'secondary' ? (p.secondary_paper || {}) : source === 'third' ? (p.third_paper || {}) : job;
+    if (!ref.inventory_item_id || !ref.offcut_size) return res.status(400).json({ error: `Job E-${jobId} has no cut on that paper any more - refresh.` });
+    const [it] = await sql`SELECT * FROM inventory_items WHERE id = ${parseInt(ref.inventory_item_id, 10)}`;
+    if (!it) return res.status(400).json({ error: 'That job\'s paper no longer exists.' });
+    const target = await offcutQueueTarget(sql, { kind: 'offcut', paper_type: it.paper_type, size: ref.offcut_size,
+      gsm: it.gsm == null || it.gsm === '' ? null : String(it.gsm), brand: it.brand || null, unit: it.unit, supplier: it.supplier || null });
+    res.json({ item_id: target.id });
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+app.post('/api/offcut-queue/:id/item', requireAnyBtn(['job_btn_offcut_queue_issue', 'inv_btn_offcut_queue_accept']), async (req, res) => {
+  try {
+    await dbReady;
+    const sql = getDb();
+    const [q] = await sql`SELECT * FROM offcut_queue WHERE id = ${parseInt(req.params.id, 10)}`;
+    if (!q || q.status !== 'pending') return res.status(400).json({ error: 'Nothing waits in this row any more - refresh.' });
+    const it = await offcutQueueTarget(sql, q);
+    res.json({ item_id: it.id });
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+// Issue Offcut Stock (owner, 2026-12-11): the PM gives what waits to another job whose paper is this paper and size.
+// It goes in (Stock In, OFFCUT - or a return) and straight out to that job through the normal issue (Stock Out), so the
+// job's issued list, Pending Stock and over-issue checks all follow.
+app.post('/api/offcut-queue/:id/issue', requirePermission('job_btn_offcut_queue_issue'), async (req, res) => {
+  try {
+    await dbReady;
+    const sql = getDb();
+    const qid = parseInt(req.params.id, 10);
+    const jobId = parseInt(req.body && req.body.job_id, 10);
+    if (!(jobId > 0)) return res.status(400).json({ error: 'Enter the job number it goes to.' });
+    const held = await takeOpLocks(sql, [`offcut-q:${qid}`]);
+    if (!held) return res.status(409).json({ error: OP_BUSY });
+    try {
+      const [q] = await sql`SELECT * FROM offcut_queue WHERE id = ${qid}`;
+      if (!q) return res.status(404).json({ error: 'Not in the Offcut queue any more.' });
+      if (q.status !== 'pending' || !(q.remaining > 0)) return res.status(400).json({ error: 'Nothing waits in this row any more - refresh.' });
+      const [job] = await sql`SELECT * FROM jobs WHERE id = ${jobId} AND deleted_at IS NULL`;
+      if (!job) return res.status(404).json({ error: `Job E-${jobId} not found.` });
+      // Which of the job's papers is this paper and size.
+      const p = job.particulars || {};
+      const cands = [{ source: 'primary', item_id: job.inventory_item_id }, ...EXTRA_PAPERS.map(e => ({ source: e.source, item_id: p[e.key] && p[e.key].inventory_item_id }))]
+        .filter(c => c.item_id);
+      const items = cands.length ? await sql`SELECT * FROM inventory_items WHERE id = ANY(${cands.map(c => Number(c.item_id))})` : [];
+      const byId = new Map(items.map(i => [Number(i.id), i]));
+      const nrm = v => String(v == null ? '' : v).trim().toLowerCase().replace(/\s+/g, '');
+      const same = it => !!it && !it.is_offcut && nrm(it.paper_type) === nrm(q.paper_type) && nrm(it.size) === nrm(q.size) && nrm(it.gsm) === nrm(q.gsm);
+      const want = req.body && req.body.source ? String(req.body.source) : '';
+      const hit = cands.find(c => same(byId.get(Number(c.item_id))) && (!want || c.source === want));
+      if (!hit) return res.status(400).json({ error: `Job E-${jobId}'s paper is not ${[q.paper_type, q.size, q.gsm ? q.gsm + 'gsm' : ''].filter(Boolean).join(' ')} - set it on the job card first.` });
+      const a = offcutQueueAsked(q, req.body);
+      if (a.error) return res.status(400).json({ error: a.error });
+      const target = await offcutQueueTarget(sql, q);
+      const isOff = q.kind === 'offcut';
+      const amount = offcutQueueAmount(q, a.sheets);
+      const challanNo = req.body && typeof req.body.challan_no === 'string' ? req.body.challan_no.trim() || null : null;
+      const creditTx = await applyInventoryChange(sql, { itemId: target.id, change: a.sheets, reason: isOff ? 'offcut-in' : 'job-return', jobId: q.job_id, user: req.user,
+        challanNo: challanNo || q.challan_no, notes: `${isOff ? 'OFFCUT' : 'Return'} from Job E-${q.job_id}: ${amount} of ${offcutQueuePaper(q)} issued to Job E-${jobId} (Offcut queue #${q.id})` });
+      let result;
+      try {
+        result = await performIssueStock(sql, req, jobId, { source: hit.source, splits: [{ item_id: target.id, sheets: a.sheets }], challan_no: challanNo || '', entry_date: req.body && req.body.entry_date });
+      } catch (e) { result = { status: 500, error: e.message }; }
+      if (result.error) {
+        await applyInventoryChange(sql, { itemId: target.id, change: -a.sheets, reason: 'correction', jobId: null, user: req.user, reversesTxId: creditTx,
+          notes: `Reversal of TX #${creditTx} - the issue to Job E-${jobId} was refused: ${result.error}` });
+        return res.status(result.status || 400).json({ error: result.error });
+      }
+      // Its Stock Out row (a 2nd / 3rd paper keeps its issues on the paper, not on the job - so look it up in the ledger),
+      // marked OFFCUT so Stock Out shows where it came from.
+      const [ctx] = await sql`SELECT id FROM inventory_transactions WHERE item_id = ${target.id} AND job_id = ${jobId}
+        AND reason = 'job-consumed' AND change = ${-a.sheets} AND id > ${creditTx} ORDER BY id DESC LIMIT 1`;
+      const consumeTx = ctx ? ctx.id : null;
+      if (consumeTx) await sql`UPDATE inventory_transactions SET notes = ${`${isOff ? 'OFFCUT' : 'Return'} from Job E-${q.job_id} (Offcut queue #${q.id}) - `} || COALESCE(notes, '') WHERE id = ${consumeTx}`;
+      const left = await offcutQueueTake(sql, q, { type: 'job', job_id: jobId, sheets: a.sheets, item_id: target.id, credit_tx: creditTx, consume_tx: consumeTx }, req);
+      await logAudit(sql, req, { action: 'offcut_queue.issue', entityType: 'job', entityId: q.job_id,
+        summary: `${isOff ? 'Offcut' : 'Return'} ${amount} of ${offcutQueuePaper(q)} issued to Job E-${jobId} from the Offcut queue${left > 0 ? ` - ${offcutQueueAmount(q, left)} still waits` : ''}`,
+        metadata: { queue_id: q.id, to_job_id: jobId, credit_tx: creditTx, consume_tx: consumeTx, sheets: a.sheets } });
+      res.json({ ok: true, job: result.job, left });
+    } finally { await releaseOpLocks(sql, held); }
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+// Remove from the queue with no stock (Super Admin): e.g. the offcut was thrown away, or sent by mistake.
+app.post('/api/offcut-queue/:id/remove', requireAuth, async (req, res) => {
+  try {
+    if (!userHasRole(req.user, 'super_admin')) return res.status(403).json({ error: 'Only a Super Admin can remove a row from the Offcut queue.' });
+    await dbReady;
+    const sql = getDb();
+    const qid = parseInt(req.params.id, 10);
+    const [q] = await sql`SELECT * FROM offcut_queue WHERE id = ${qid}`;
+    if (!q || q.status !== 'pending') return res.status(400).json({ error: 'Nothing waits in this row any more - refresh.' });
+    const why = String((req.body && req.body.reason) || '').trim().slice(0, 200) || 'removed by Super Admin';
+    const n = await cancelOffcutQueue(sql, req, [q], why);
+    await logAudit(sql, req, { action: 'offcut_queue.remove', entityType: 'job', entityId: q.job_id,
+      summary: `${offcutQueueAmount(q, n)} of ${offcutQueuePaper(q)} taken off the Offcut queue with no stock - ${why}`, metadata: { queue_id: q.id, sheets: n } });
+    res.json({ ok: true, sheets: n });
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
 
@@ -14700,8 +14991,16 @@ app.post('/api/jobs/:id/history/:auditId/reverse', requireAuth, async (req, res)
       const d = decs[ix];
       if (!can(d.decision === 'ignore' ? 'job_btn_over_issue_ignore' : 'job_btn_over_issue')) return res.status(403).json({ error: 'Not allowed' });
       const why = `the over-issue decision was reversed (Job E-${id})`;
-      let txN = 0;
-      if (d.decision === 'offcut') txN = (Array.isArray(m.tx_ids) && m.tx_ids.length) ? await reverseTxIds(m.tx_ids, why) : await reverseOffcutCreditsOf(sql, req, id, d.decided_at, why);
+      let txN = 0, queueOffN = 0;
+      // Add to Offcut / Send Back made Offcut queue rows (owner, 2026-12-11): they come off - unless the store took
+      // some in already or it went to another job (undo that first, so nothing is counted twice).
+      const decQueue = (d.decision === 'offcut' || d.decision === 'return')
+        ? await sql`SELECT * FROM offcut_queue WHERE job_id = ${id} AND (id = ANY(${(Array.isArray(m.queue_ids) ? m.queue_ids : []).map(Number)}) OR ref = ${d.id || ''})`
+        : [];
+      const decMoved = decQueue.reduce((a, q) => a + offcutQueueLiveMoves(q).reduce((b, mv) => b + (Number(mv.sheets) || 0), 0), 0);
+      if (decMoved > 0) return res.status(409).json({ error: `${decMoved.toLocaleString()} sheets of it were already accepted into the store or issued to a job from the Offcut queue - undo that first.` });
+      if (decQueue.length) queueOffN = await cancelOffcutQueue(sql, req, decQueue, why);
+      else if (d.decision === 'offcut') txN = (Array.isArray(m.tx_ids) && m.tx_ids.length) ? await reverseTxIds(m.tx_ids, why) : await reverseOffcutCreditsOf(sql, req, id, d.decided_at, why);
       const p = { ...pCur };
       if (d.decision === 'use' && Array.isArray(p.packets_topups)) {
         p.packets_topups = p.packets_topups.filter(t => !(t && t.source === 'over-issue-reconcile' && (m.topup_id ? t.id === m.topup_id : Math.abs(new Date(t.approved_at).getTime() - new Date(d.decided_at).getTime()) < 120000)));
@@ -14714,7 +15013,7 @@ app.post('/api/jobs/:id/history/:auditId/reverse', requireAuth, async (req, res)
       if (oi) p.over_issue_pending = overIssuePendingFrom(oi, req.user && req.user.email, 'decision-reversed');
       const [u] = await sql`UPDATE jobs SET particulars = ${JSON.stringify(p)}, sheets = ${sheetsPlus(job, sd)} WHERE id = ${id} RETURNING *`;
       const label = { use: 'Use in job', offcut: 'Add to Offcut', return: 'Send Back', ignore: 'Ignore' }[d.decision] || d.decision;
-      await undoneLine(`over-issue decision "${label}" undone${txN ? ` (${txN} offcut credit${txN === 1 ? '' : 's'} reversed)` : ''}${oi ? ` - ${+(oi.overSheets / oi.ps).toFixed(2)} ${oi.unit} over-issued waiting for a decision again` : ''}`);
+      await undoneLine(`over-issue decision "${label}" undone${txN ? ` (${txN} offcut credit${txN === 1 ? '' : 's'} reversed)` : ''}${queueOffN ? ` (${queueOffN.toLocaleString()} sheets taken off the Offcut queue)` : ''}${oi ? ` - ${+(oi.overSheets / oi.ps).toFixed(2)} ${oi.unit} over-issued waiting for a decision again` : ''}`);
       return res.json(u);
     }
 
@@ -14737,10 +15036,16 @@ app.post('/api/jobs/:id/history/:auditId/reverse', requireAuth, async (req, res)
                               AND ((reason = 'job-consumed' AND notes LIKE '%top-up from%') OR (reason = 'job-offcut' AND notes LIKE '%(top-up)%'))
                               AND COALESCE(recorded_at, created_at) BETWEEN ${lo}::timestamptz AND ${hi}::timestamptz`).map(r => r.id);
         }
+        // Its cut's offcut in the Offcut queue comes off too (owner, 2026-12-11) - not once the store took it in or it
+        // went to another job.
+        const tuQueue = await sql`SELECT * FROM offcut_queue WHERE job_id = ${id} AND (id = ANY(${(Array.isArray(m.queue_ids) ? m.queue_ids : []).map(Number)}) OR ref = ${'topup:' + t.id})`;
+        const tuMoved = tuQueue.reduce((a, q) => a + offcutQueueLiveMoves(q).reduce((b, mv) => b + (Number(mv.sheets) || 0), 0), 0);
+        if (tuMoved > 0) return res.status(409).json({ error: `${tuMoved.toLocaleString()} sheets of its offcut were already accepted into the store or issued to a job from the Offcut queue - undo that first.` });
         txN = await reverseTxIds(txIds, `the top-up approval was reversed (Job E-${id})`);
+        const tuOff = await cancelOffcutQueue(sql, req, tuQueue, `the top-up approval of Job E-${id} was reversed`);
         const { approved_at, approved_by_id, approved_by_email, in_packets, ...rest } = t;
         topups[ix] = { ...rest, status: 'pending' };
-        txt = `top-up +${t.qty} approval undone - its stock is back (${txN} entr${txN === 1 ? 'y' : 'ies'} reversed); the request waits again`;
+        txt = `top-up +${t.qty} approval undone - its stock is back (${txN} entr${txN === 1 ? 'y' : 'ies'} reversed${tuOff ? `, ${tuOff.toLocaleString()} sheets taken off the Offcut queue` : ''}); the request waits again`;
       } else if (want === 'rejected') {
         const { rejected_at, rejected_by_email, ...rest } = t;
         topups[ix] = { ...rest, status: 'pending' };
@@ -15250,6 +15555,12 @@ app.get('/api/inventory', requireAuth, async (req, res) => {
     // makes them cheap) and return NULL for items that have never moved.
     const items = await sql`
       SELECT i.*,
+        -- OFFCUT tag on the card (owner, 2026-12-11): offcut was accepted into this paper from the Offcut queue and
+        -- no Delivery came in after it. Reversed entries don't count.
+        COALESCE((SELECT t.reason = 'offcut-in' FROM inventory_transactions t
+           WHERE t.item_id = i.id AND t.reason IN ('offcut-in', 'delivery') AND t.reverses_tx_id IS NULL
+             AND NOT EXISTS (SELECT 1 FROM inventory_transactions r WHERE r.reverses_tx_id = t.id)
+           ORDER BY t.created_at DESC, t.id DESC LIMIT 1), false) AS offcut_tagged,
         (SELECT change     FROM inventory_transactions
            WHERE item_id = i.id AND change > 0
            ORDER BY created_at DESC LIMIT 1) AS latest_in_sheets,
@@ -15289,6 +15600,8 @@ app.post('/api/inventory', requireInventoryWriter, async (req, res) => {
     if (!paper_type) return res.status(400).json({ error: 'paper_type is required' });
     const isOffcut = !!is_offcut;
     if (!userHasBtn(req.user, isOffcut ? 'inv_btn_add_offcut' : 'inv_btn_add_paper')) return res.status(403).json({ error: 'Not allowed' });
+    // Add Offcut is removed (owner, 2026-12-11): offcut only comes off job cards, through the Offcut / Returns queue.
+    if (isOffcut && !userHasRole(req.user, 'super_admin')) return res.status(403).json({ error: 'Add Offcut is removed - offcut now comes off job cards through the Offcut / Returns queue.' });
     // Add Offcut = an offcut stock-in (owner, 2026-11-21): its quantity has a reason - Left over (from a job: its
     // number, a real job) or Adjustment - like Stock In on an offcut; no challan.
     let openReason = 'opening-balance', openJobId = null;
@@ -16404,6 +16717,8 @@ app.post('/api/inventory/transactions/:id/reverse', requireAuth, invH.reverse = 
       'sold', 'damaged', 'sample', 'offcut', 'job-card', 'manual-job-card',
       // Added with the new reason lists (owner, 2026-11-11).
       'proofing', 'return', 'left-over',
+      // Accepted from the Offcut / Returns queue (owner, 2026-12-11) - reversing puts it back in the queue.
+      ...OFFCUT_QUEUE_IN_REASONS,
     ]);
     // Full 'yes' tier (admin/Super Admin, or anyone explicitly granted it)
     // can reverse ANY reason (including bookkeeping rows like 'correction'
@@ -16417,6 +16732,16 @@ app.post('/api/inventory/transactions/:id/reverse', requireAuth, invH.reverse = 
     }
     if (tx.reason === 'offcut-transfer-in' && tx.paired_tx_id) {
       return res.status(400).json({ error: `Reverse the original Offcut stock-out TX #${tx.paired_tx_id}; its matching offcut credit will reverse automatically.` });
+    }
+    // Taken in from the Offcut / Returns queue: which row and move. One that went straight to a job is undone there.
+    let queueRow = null, queueMove = null;
+    if (OFFCUT_QUEUE_IN_REASONS.includes(tx.reason)) {
+      [queueRow] = await sql`SELECT * FROM offcut_queue WHERE moves @> ${JSON.stringify([{ credit_tx: tx.id }])}::jsonb LIMIT 1`;
+      queueMove = queueRow ? offcutQueueLiveMoves(queueRow).find(mv => Number(mv.credit_tx) === Number(tx.id)) || null : null;
+      if (queueMove && queueMove.type === 'job' && queueMove.consume_tx
+          && !(await sql`SELECT 1 FROM inventory_transactions WHERE reverses_tx_id = ${queueMove.consume_tx} LIMIT 1`).length) {
+        return res.status(400).json({ error: `This offcut went straight to Job E-${queueMove.job_id} - reverse that job's issue (TX #${queueMove.consume_tx}) first.` });
+      }
     }
     // Is the original already reversed?
     const existingReversal = await sql`SELECT id FROM inventory_transactions WHERE reverses_tx_id = ${txId} LIMIT 1`;
@@ -16696,15 +17021,30 @@ app.post('/api/inventory/transactions/:id/reverse', requireAuth, invH.reverse = 
         offcutRefundedSheets += Math.abs(orow.change);
       }
     }
+    // Offcut / Returns queue (owner, 2026-12-11): an accept undone goes back into the queue; a job's issue undone takes
+    // off what still waits from it (and, when the job's whole issue is gone, its over-issue's rows with the decision).
+    let queueBack = 0, queueOff = 0;
+    if (queueRow && queueMove) {
+      queueBack = Math.abs(parseFloat(tx.change) || 0);
+      const moves = (Array.isArray(queueRow.moves) ? queueRow.moves : []).map(mv => (mv && Number(mv.credit_tx) === Number(tx.id) && !mv.undone_at)
+        ? { ...mv, undone_at: new Date().toISOString(), undone_by: actorName(req), reversal_tx: newTxId } : mv);
+      await sql`UPDATE offcut_queue SET remaining = remaining + ${queueBack}, status = 'pending', closed_at = NULL, closed_by = NULL,
+                       moves = ${JSON.stringify(moves)}::jsonb WHERE id = ${queueRow.id}`;
+    }
+    if (tx.reason === 'job-consumed' && tx.job_id) {
+      queueOff = await cancelOffcutQueue(sql, req, await sql`
+        SELECT * FROM offcut_queue WHERE job_id = ${tx.job_id} AND status = 'pending'
+           AND (source_tx_id = ${tx.id} OR (${jobReverted} AND origin = 'over-issue'))`, `TX #${tx.id} of Job E-${tx.job_id} was reversed`);
+    }
 
     await logAudit(sql, req, {
       action: 'inventory.reverse',
       entityType: 'inventory',
       entityId: tx.item_id,
-      summary: `Reversed TX #${tx.id} (${tx.change > 0 ? '+' : ''}${tx.change} sheets) on ${label}${jobReverted ? ` · Job E-${tx.job_id} flipped back to Pending Stock` : ''}${jobPartial ? ` · Job E-${tx.job_id} stays issued - ${jobPartial.sheets.toLocaleString()} sheets of its ${jobPartial.paper || (jobPartial.secondary ? '2nd' : 'main')} paper owed again` : ''}${offcutRefundedSheets ? ` · ${offcutRefundedSheets} offcut sheets also pulled back` : ''}`,
+      summary: `Reversed TX #${tx.id} (${tx.change > 0 ? '+' : ''}${tx.change} sheets) on ${label}${jobReverted ? ` · Job E-${tx.job_id} flipped back to Pending Stock` : ''}${jobPartial ? ` · Job E-${tx.job_id} stays issued - ${jobPartial.sheets.toLocaleString()} sheets of its ${jobPartial.paper || (jobPartial.secondary ? '2nd' : 'main')} paper owed again` : ''}${offcutRefundedSheets ? ` · ${offcutRefundedSheets} offcut sheets also pulled back` : ''}${queueBack ? ` · ${queueBack.toLocaleString()} sheets back in the Offcut / Returns queue (#${queueRow.id})` : ''}${queueOff ? ` · ${queueOff.toLocaleString()} sheets taken off the Offcut queue` : ''}`,
     });
 
-    res.json({ ok: true, reversal_tx_id: newTxId, original_tx_id: tx.id, job_reverted: jobReverted, job_partial: jobPartial, offcut_refunded_sheets: offcutRefundedSheets, over_issue_reopened: overIssueReopened });
+    res.json({ ok: true, queue_back: queueBack, queue_off: queueOff, reversal_tx_id: newTxId, original_tx_id: tx.id, job_reverted: jobReverted, job_partial: jobPartial, offcut_refunded_sheets: offcutRefundedSheets, over_issue_reopened: overIssueReopened });
     } finally { await releaseOpLocks(sql, _opHeld); }
   } catch (err) {
     console.error(err);
@@ -16756,6 +17096,11 @@ app.get('/api/inventory/transactions', requireAuth, async (req, res) => {
     // dropping the correction that cancelled the opening). Callers that
     // want movement-only data (Stock In/Out, Totals) just omit this.
     const raw = req.query.raw === '1';
+    // Returns report (owner, 2026-12-11): paper sent back from jobs and accepted from the Offcut / Returns queue
+    // ('job-return'), and a manual stock-in Returned / Adjustment. Those rows are in the item's ledger but never in
+    // Stock In; returns=1 asks for them alone.
+    const returnsOnly = req.query.returns === '1';
+    const returnsAdjFrom = await returnsAdjustmentFrom(sql);
     // Challan filter — matches a substring anywhere in the challan_no.
     // Empty / missing = no filter (all rows).
     const challanQ = req.query.challan ? String(req.query.challan).trim() : '';
@@ -16782,6 +17127,9 @@ app.get('/api/inventory/transactions', requireAuth, async (req, res) => {
              i.paper_type, i.size AS item_size, i.gsm AS item_gsm,
              i.brand AS item_brand, i.unit AS item_unit,
              i.is_offcut AS item_is_offcut,
+             -- In the Returns report (and Stock Summary's RET column), by the rule below.
+             COALESCE(t.reason = 'job-return' OR (t.change > 0 AND (t.reason = 'return'
+               OR (t.reason = 'adjustment' AND COALESCE(t.recorded_at, t.created_at) >= ${returnsAdjFrom}::timestamptz))), false) AS is_return,
              -- The item's balance right after this entry: today's balance
              -- minus every later entry of the same item. EVERY ledger row
              -- counts here (archived, corrections, reversals) because each
@@ -16862,7 +17210,14 @@ app.get('/api/inventory/transactions', requireAuth, async (req, res) => {
           -- show in no movement report at all.
           OR (${includeOffcutAuto} AND t.change < 0)
           OR (${includeOffcutIn} AND t.change > 0)
+          OR ${returnsOnly}
         )
+        -- Returns report: a job's paper sent back, and a manual stock-in Returned / Adjustment (owner, 2026-12-11) -
+        -- Stock In is Delivery only.
+        AND (${raw}
+             -- An Adjustment counts from returns_adjustment_from (when it was typed); older ones stay in Stock In.
+             OR (${returnsOnly} = COALESCE(t.reason = 'job-return' OR (t.change > 0 AND (t.reason = 'return'
+                  OR (t.reason = 'adjustment' AND COALESCE(t.recorded_at, t.created_at) >= ${returnsAdjFrom}::timestamptz))), false)))
         AND (${dir} = 'all'
              OR (${dir} = 'in'  AND t.change > 0)
              OR (${dir} = 'out' AND t.change < 0))
