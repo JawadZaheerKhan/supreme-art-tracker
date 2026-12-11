@@ -12023,7 +12023,8 @@ function openOffcutIssueList() {
 // ── Offcut / Returns queue (owner, 2026-12-11) ──
 // The offcut cut off a job's board, an over-issue's Add to Offcut / Send Back and old paper sent to offcut wait here -
 // not in stock yet. The PM issues it to another job (Issue Offcut Stock on that job, or from here); the store accepts
-// the rest: offcut goes in as a Stock In tagged OFFCUT, a return goes back into its paper (the Returns report).
+// the rest: offcut goes into its paper tagged OFFCUT, a return back into the paper it came from - both in the Returns
+// report (Stock In is Delivery only, so the same board never counts twice).
 let offcutQueue = [];
 // A Stock Out row of offcut issued to a job from the queue (the server marks its notes).
 function txIsQueueOffcutOut(t) { return !!t && (+t.change || 0) < 0 && /^OFFCUT from Job E-\d+ \(Offcut queue #/.test(t.notes || ''); }
@@ -12099,7 +12100,7 @@ async function openOffcutQueue(showAll) {
     const moved = (Array.isArray(q.moves) ? q.moves : []).filter(m => m && !m.undone_at)
       .map(m => m.type === 'job' ? `${oqPkts(q, m.sheets)} to E-${m.job_id}` : `${oqPkts(q, m.sheets)} into the store`).join(' · ');
     const acts = waiting ? [
-      canAcceptOffcutQueue() ? `<button class="btn btn-sm" style="background:#166534;border-color:#166534;color:#fff;font-weight:700;" onclick="oqAcceptForm(${q.id})" title="${q.kind === 'offcut' ? 'Into stock - a Stock In tagged OFFCUT' : 'Back into the paper it was issued from - the Returns report'}">&#10003; Accept</button>` : '',
+      canAcceptOffcutQueue() ? `<button class="btn btn-sm" style="background:#166534;border-color:#166534;color:#fff;font-weight:700;" onclick="oqAcceptForm(${q.id})" title="${q.kind === 'offcut' ? 'Into stock tagged OFFCUT - the Returns report' : 'Back into the paper it was issued from - the Returns report'}">&#10003; Accept</button>` : '',
       canIssueOffcutQueue() ? `<button class="btn btn-sm" style="${OFFCUT_BTN_STYLE}" onclick="oqIssueForm(${q.id})" title="Give it to another job whose paper is this paper and size">&#9986; Issue to job</button>` : '',
       isSuperAdmin() ? `<button class="btn btn-sm btn-danger" onclick="oqRemove(${q.id})" title="Super Admin: take it off with no stock (thrown away, or sent by mistake)">&#10005;</button>` : '',
     ].join(' ') : `<span style="font-size:11.5px;color:var(--text2);">${q.status === 'cancelled' ? 'Taken off' : 'Done'}</span>`;
@@ -12120,7 +12121,7 @@ async function openOffcutQueue(showAll) {
   const comingN = offcutComingRows().length;
   openModal(`<div class="modal modal-wide" onclick="event.stopPropagation()" style="max-width:1100px !important;">
     <h2 style="margin-bottom:4px;">&#9986; Offcut / Returns queue</h2>
-    <div style="font-size:12px;color:var(--text2);margin-bottom:10px;">Offcut cut off a job's board, over-issued paper (Send as Offcut / Send to Store) and old paper sent back to the store wait here - none of it is in stock yet. The PM can issue it to another job; the store accepts the rest: offcut goes in as a Stock In tagged OFFCUT, a return goes back into its paper (Returns report).</div>
+    <div style="font-size:12px;color:var(--text2);margin-bottom:10px;">Offcut cut off a job's board, over-issued paper (Send as Offcut / Send to Store) and old paper sent back to the store wait here - none of it is in stock yet. The PM can issue it to another job; the store accepts the rest: offcut goes into its paper tagged OFFCUT, a return back into the paper it came from - both in the Returns report, not Stock In.</div>
     <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;margin-bottom:8px;cursor:pointer;"><input type="checkbox" ${_oqShowAll ? 'checked' : ''} onchange="openOffcutQueue(this.checked)"> Show done and taken off too (last 90 days)</label>
     ${(list.length || comingN) ? `<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:13px;">
       <thead><tr style="color:var(--text2);font-size:11px;text-transform:uppercase;letter-spacing:.03em;">
@@ -12136,7 +12137,7 @@ function oqAcceptForm(id) {
   openModal(`<div class="modal" onclick="event.stopPropagation()">
     <h2>&#10003; Accept into the store</h2>
     <div style="margin-bottom:8px;">${oqTag(q)} <b>${esc(oqPaper(q))}</b> from <b>E-${q.job_id}</b> ${esc(q.job_name || '')} &middot; ${oqPkts(q, q.remaining)} waiting</div>
-    <div style="font-size:12px;color:var(--text2);margin-bottom:10px;">${q.kind === 'offcut' ? 'Goes into stock as a Stock In tagged OFFCUT.' : 'Goes back into the paper it was issued from - in the Returns report, not Stock In.'}</div>
+    <div style="font-size:12px;color:var(--text2);margin-bottom:10px;">${q.kind === 'offcut' ? 'Goes into its paper tagged OFFCUT - in the Returns report, not Stock In.' : 'Goes back into the paper it was issued from - in the Returns report, not Stock In.'}</div>
     <div class="form-row">
       <div class="form-group"><label class="form-label">${esc(oqUnit(q))} to accept</label><input type="number" id="oq-pkts" min="0" step="any" value="${+(q.remaining / ps).toFixed(2)}"></div>
       <div class="form-group"><label class="form-label">Challan No.</label><input type="text" id="oq-challan" value="${esc(q.challan_no || '')}" placeholder="optional"></div>
@@ -12243,7 +12244,7 @@ function oqIssueForm(id, jobId, source, fromTile) {
   openModal(`<div class="modal" onclick="event.stopPropagation()">
     <h2>&#9986; Issue Offcut Stock</h2>
     <div style="margin-bottom:8px;">${oqTag(q)} <b>${esc(oqPaper(q))}</b> from <b>E-${q.job_id}</b> ${esc(q.job_name || '')} &middot; ${oqPkts(q, q.remaining)} waiting</div>
-    <div style="font-size:12px;color:var(--text2);margin-bottom:10px;">It goes into stock (${q.kind === 'offcut' ? 'Stock In, OFFCUT' : 'Returns'}) and straight out to the job you enter (Stock Out). Any job: if its paper is not this one yet, its job card opens with this paper filled in (its paper when not issued yet, its 2nd paper when issued) - press Save Changes and it is issued.</div>
+    <div style="font-size:12px;color:var(--text2);margin-bottom:10px;">It goes into stock (Returns${q.kind === 'offcut' ? ', tagged OFFCUT' : ''}) and straight out to the job you enter (Stock Out). Any job: if its paper is not this one yet, its job card opens with this paper filled in (its paper when not issued yet, its 2nd paper when issued) - press Save Changes and it is issued.</div>
     ${j ? '' : `<div style="margin-bottom:10px;"><div class="form-label" style="margin-bottom:4px;">Jobs that need this paper</div>${targets.length
       ? `<div style="display:flex;flex-wrap:wrap;gap:6px;">${targets.map(t => `<button type="button" class="btn btn-sm oq-target" data-job="${t.j.id}" onclick="oqPickTarget(${t.j.id}, '${t.source}', ${+(Math.min(q.remaining, t.need) / ps).toFixed(2)})" title="${esc(t.j.name || '')}">E-${t.j.id} ${esc(String(t.j.name || '').slice(0, 24))}${t.source !== 'primary' ? ` (${t.source === 'secondary' ? '2nd' : '3rd'} paper)` : ''} &middot; needs ${oqPkts(q, t.need)}</button>`).join('')}</div>`
       : '<div style="font-size:12px;color:var(--text2);">No job with this paper and size is waiting for stock - enter any job number below.</div>'}</div>`}
@@ -19992,7 +19993,7 @@ function computeSummaryRows() {
   txs.forEach(t => { if (t.reverses_tx_id) reversedIds.add(t.reverses_tx_id); });
   // The server marks it (is_return): a job's paper sent back, Returned, and an Adjustment typed since the switch-over -
   // older adjustments stay in IN, as in the Stock In report.
-  const isReturnTx = (t) => t.is_return !== undefined ? !!t.is_return : (t.reason === 'job-return' || (t.change > 0 && t.reason === 'return'));
+  const isReturnTx = (t) => t.is_return !== undefined ? !!t.is_return : (t.reason === 'job-return' || t.reason === 'offcut-in' || (t.change > 0 && t.reason === 'return'));
   const isMovementTx = (t) => {
     if (t.reason === 'correction' || t.reason === 'job-edit-revert' || t.reason === 'job-edit-apply') return false;
     if (t.reverses_tx_id) return false;      // this row IS a reversal
@@ -31501,7 +31502,7 @@ function renderStockMovement(direction, from, to) {
       <td style="padding:8px 10px;">${isGroup && t.split_parts ? t.split_parts.map(x => `<div style="font-size:10px;color:var(--text2);text-transform:uppercase;">${esc(x.item_brand || 'no brand')}</div>${txBatchHtml(x)}`).join('') : txBatchHtml(t)}</td>
       <td style="padding:8px 10px;white-space:nowrap;">${balCell}</td>
       <td style="padding:8px 10px;white-space:nowrap;">${weightCell}</td>
-      <td style="padding:8px 10px;max-width:95px;">${direction === 'ret' ? esc(RETURN_TYPE_LABELS[t.reason] || t.reason || '') : t.reason === 'offcut-in' ? `${oqTag({ kind: 'offcut' })}${t.job_id ? `<div style="font-size:11px;color:var(--text2);margin-top:2px;">from E-${t.job_id}</div>` : ''}` : esc(t.reason||'')}${txIsQueueOffcutOut(t) ? `<div style="margin-top:3px;">${oqTag({ kind: 'offcut' })}</div>` : ''}</td>
+      <td style="padding:8px 10px;max-width:95px;">${direction === 'ret' && t.reason !== 'offcut-in' ? esc(RETURN_TYPE_LABELS[t.reason] || t.reason || '') : t.reason === 'offcut-in' ? `${oqTag({ kind: 'offcut' })}${t.job_id ? `<div style="font-size:11px;color:var(--text2);margin-top:2px;">from E-${t.job_id}</div>` : ''}` : esc(t.reason||'')}${txIsQueueOffcutOut(t) ? `<div style="margin-top:3px;">${oqTag({ kind: 'offcut' })}</div>` : ''}</td>
       ${direction !== 'in' ? `<td style="padding:8px 10px;"><div style="min-width:60px;max-width:110px;">${job}</div></td>` : ''}
       <td style="padding:8px 10px;">${canEditRef
         ? wrapEditHtml(t.challan_no || '', '—', `saveTxRef('${direction}', [${ids.join(',')}], 'challan_no', this.value)`, "Challan No. — edit and press Enter; the change is logged in this paper's History", 55, 90)
@@ -32836,7 +32837,7 @@ function setOffcutDir(d) {
 }
 
 // What the Returns report writes in its Reason column (see stockMovementStates.ret).
-const RETURN_TYPE_LABELS = { 'job-return': 'From a job', return: 'Returned', adjustment: 'Adjustment' };
+const RETURN_TYPE_LABELS = { 'job-return': 'From a job', 'offcut-in': 'Offcut', return: 'Returned', adjustment: 'Adjustment' };
 
 function openOffcutConsumptionPane() {
   const state = offcutConsumptionState;
@@ -32914,7 +32915,14 @@ async function loadOffcutConsumption() {
   const qs = new URLSearchParams(dirIn ? { direction: 'in', include_offcut_in: '1' } : { direction: 'out', include_offcut_auto: '1' });
   if (from) qs.set('from', from); if (to) qs.set('to', to);
   try {
-    const rows = await api('GET', `/api/inventory/transactions?${qs.toString()}`);
+    let rows = await api('GET', `/api/inventory/transactions?${qs.toString()}`);
+    // Offcut accepted from the queue ('offcut-in') is in the Returns report, not Stock In - fetch it from there.
+    if (dirIn) {
+      const rq = new URLSearchParams({ direction: 'in', returns: '1' });
+      if (from) rq.set('from', from); if (to) rq.set('to', to);
+      const seen = new Set(rows.map(t => t.id));
+      rows = rows.concat((await api('GET', `/api/inventory/transactions?${rq.toString()}`)).filter(t => t.reason === 'offcut-in' && !seen.has(t.id)));
+    }
     // 'job-consumed' is a normal store-keeper issuance against an offcut
     // item; 'job-auto-offcut' is the silent CTP-forward auto-consumption
     // (see autoConsumeOffcut server-side) — both are real offcut

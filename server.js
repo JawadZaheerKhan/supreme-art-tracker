@@ -17127,8 +17127,10 @@ app.get('/api/inventory/transactions', requireAuth, async (req, res) => {
              i.paper_type, i.size AS item_size, i.gsm AS item_gsm,
              i.brand AS item_brand, i.unit AS item_unit,
              i.is_offcut AS item_is_offcut,
-             -- In the Returns report (and Stock Summary's RET column), by the rule below.
-             COALESCE(t.reason = 'job-return' OR (t.change > 0 AND (t.reason = 'return'
+             -- In the Returns report (and Stock Summary's RET column), by the rule below. Offcut accepted from the queue
+             -- ('offcut-in') is a return too (owner, 2026-12-11): Stock In is Delivery only, so the same board never
+             -- counts twice.
+             COALESCE(t.reason IN ('job-return', 'offcut-in') OR (t.change > 0 AND (t.reason = 'return'
                OR (t.reason = 'adjustment' AND COALESCE(t.recorded_at, t.created_at) >= ${returnsAdjFrom}::timestamptz))), false) AS is_return,
              -- The item's balance right after this entry: today's balance
              -- minus every later entry of the same item. EVERY ledger row
@@ -17216,7 +17218,7 @@ app.get('/api/inventory/transactions', requireAuth, async (req, res) => {
         -- Stock In is Delivery only.
         AND (${raw}
              -- An Adjustment counts from returns_adjustment_from (when it was typed); older ones stay in Stock In.
-             OR (${returnsOnly} = COALESCE(t.reason = 'job-return' OR (t.change > 0 AND (t.reason = 'return'
+             OR (${returnsOnly} = COALESCE(t.reason IN ('job-return', 'offcut-in') OR (t.change > 0 AND (t.reason = 'return'
                   OR (t.reason = 'adjustment' AND COALESCE(t.recorded_at, t.created_at) >= ${returnsAdjFrom}::timestamptz))), false)))
         AND (${dir} = 'all'
              OR (${dir} = 'in'  AND t.change > 0)
