@@ -12243,10 +12243,10 @@ function oqIssueForm(id, jobId, source, fromTile) {
   openModal(`<div class="modal" onclick="event.stopPropagation()">
     <h2>&#9986; Issue Offcut Stock</h2>
     <div style="margin-bottom:8px;">${oqTag(q)} <b>${esc(oqPaper(q))}</b> from <b>E-${q.job_id}</b> ${esc(q.job_name || '')} &middot; ${oqPkts(q, q.remaining)} waiting</div>
-    <div style="font-size:12px;color:var(--text2);margin-bottom:10px;">It goes into stock (${q.kind === 'offcut' ? 'Stock In, OFFCUT' : 'Returns'}) and straight out to the job you enter (Stock Out). That job's paper must be this paper and size.</div>
+    <div style="font-size:12px;color:var(--text2);margin-bottom:10px;">It goes into stock (${q.kind === 'offcut' ? 'Stock In, OFFCUT' : 'Returns'}) and straight out to the job you enter (Stock Out). Any job: if its paper is not this one yet, its job card opens with this paper filled in (its paper when not issued yet, its 2nd paper when issued) - press Save Changes and it is issued.</div>
     ${j ? '' : `<div style="margin-bottom:10px;"><div class="form-label" style="margin-bottom:4px;">Jobs that need this paper</div>${targets.length
       ? `<div style="display:flex;flex-wrap:wrap;gap:6px;">${targets.map(t => `<button type="button" class="btn btn-sm oq-target" data-job="${t.j.id}" onclick="oqPickTarget(${t.j.id}, '${t.source}', ${+(Math.min(q.remaining, t.need) / ps).toFixed(2)})" title="${esc(t.j.name || '')}">E-${t.j.id} ${esc(String(t.j.name || '').slice(0, 24))}${t.source !== 'primary' ? ` (${t.source === 'secondary' ? '2nd' : '3rd'} paper)` : ''} &middot; needs ${oqPkts(q, t.need)}</button>`).join('')}</div>`
-      : '<div style="font-size:12px;color:var(--text2);">No job with this paper and size is waiting for stock - put this paper on a job card first, or enter the job number.</div>'}</div>`}
+      : '<div style="font-size:12px;color:var(--text2);">No job with this paper and size is waiting for stock - enter any job number below.</div>'}</div>`}
     <input type="hidden" id="oq-src" value="${esc(source || '')}">
     <div class="form-row">
       <div class="form-group"><label class="form-label">Job No.</label>${j
@@ -12263,6 +12263,9 @@ async function oqIssue(id, source) {
   if (!(job_id > 0)) { notify('Enter the job number'); return; }
   const packets = (document.getElementById('oq-pkts') || {}).value;
   const challan_no = (document.getElementById('oq-challan') || {}).value || '';
+  // A job whose paper is not this paper yet (or is issued already) → its job card with the paper filled in.
+  const tj = (jobs || []).find(x => x && x.id === job_id);
+  if (tj && !offcutQueueMatches(tj).some(m => m.q.id === id && (!source || m.source === source))) { await oqPlanIntoJob(id, job_id, packets); return; }
   showSaving(true);
   try {
     const r = await api('POST', `/api/offcut-queue/${id}/issue`, { job_id, packets, challan_no, ...(source ? { source } : {}) });
@@ -14288,8 +14291,11 @@ function getInventoryFiltered() {
     if (invFilterType && it.paper_type !== invFilterType) return false;
     if (invFilterSize && (it.size||'') !== invFilterSize) return false;
     if (invFilterGsm  && (it.gsm||'')  !== invFilterGsm)  return false;
-    if (invFilterOffcut === 'fresh'  && it.is_offcut)  return false;
-    if (invFilterOffcut === 'offcut' && !it.is_offcut) return false;
+    // Offcut accepted from the Offcut queue tags its plain paper OFFCUT (offcut_tagged) till a Delivery comes in -
+    // it counts as offcut here too (owner, 2026-12-11).
+    const isOffInv = !!(it.is_offcut || it.offcut_tagged);
+    if (invFilterOffcut === 'fresh'  && isOffInv)  return false;
+    if (invFilterOffcut === 'offcut' && !isOffInv) return false;
     const state = invStockState(it);
     if (invFilterStock === 'out' && state !== 'out') return false;
     return true;
@@ -36402,7 +36408,7 @@ function jobForm(j={}, opts) {
             <input type="hidden" id="f-inventory-item" value="${currentItemId||''}" data-balance="${currentBalance}">
             <div class="combo-list" id="paper-list" style="display:none;"></div>
           </div>
-          <input type="hidden" id="f-oq-from" value="${esc(oqFromJson((j.particulars || {}).offcut_from))}"><div id="oq-from">${oqFromHtml((j.particulars || {}).offcut_from)}</div>
+          <input type="hidden" id="f-oq-from" value="${esc(oqFromJson((j.particulars || {}).offcut_from))}"><div id="oq-from">${oqFromHtml((j.particulars || {}).offcut_from) || oqQueueHintHtml(j.inventory_item_id, '')}</div>
           <!-- Size/GSM has no visible column of its own anymore (it already
                shows in the Paper picker label above); the value lives here as
                a hidden field so save + cut-preview + paperSelect auto-fill all
@@ -36582,7 +36588,7 @@ function jobForm(j={}, opts) {
                 <input type="hidden" id="f-inventory-item-2" value="${secId||''}">
                 <div class="combo-list" id="paper-list-2" style="display:none;"></div>
               </div>
-              <input type="hidden" id="f-oq-from-2" value="${esc(oqFromJson(((j.particulars || {}).secondary_paper || {}).offcut_from))}"><div id="oq-from-2">${oqFromHtml(((j.particulars || {}).secondary_paper || {}).offcut_from)}</div>
+              <input type="hidden" id="f-oq-from-2" value="${esc(oqFromJson(((j.particulars || {}).secondary_paper || {}).offcut_from))}"><div id="oq-from-2">${oqFromHtml(((j.particulars || {}).secondary_paper || {}).offcut_from) || oqQueueHintHtml(((j.particulars || {}).secondary_paper || {}).inventory_item_id, '-2')}</div>
               <div id="stock-hint-2" style="font-size:11px;color:#166534;margin-top:2px;min-height:14px;"></div>
               <div id="second-paper-warning" style="font-size:11px;color:#7f1d1d;margin-top:3px;font-weight:700;min-height:14px;"></div>
               <label style="display:inline-flex;align-items:center;gap:5px;margin-top:4px;cursor:pointer;font-size:11px;color:#166534;"
@@ -36604,7 +36610,7 @@ function jobForm(j={}, opts) {
                 <input type="hidden" id="f-inventory-item-3" value="${thirdId||''}">
                 <div class="combo-list" id="paper-list-3" style="display:none;"></div>
               </div>
-              <input type="hidden" id="f-oq-from-3" value="${esc(oqFromJson(((j.particulars || {}).third_paper || {}).offcut_from))}"><div id="oq-from-3">${oqFromHtml(((j.particulars || {}).third_paper || {}).offcut_from)}</div>
+              <input type="hidden" id="f-oq-from-3" value="${esc(oqFromJson(((j.particulars || {}).third_paper || {}).offcut_from))}"><div id="oq-from-3">${oqFromHtml(((j.particulars || {}).third_paper || {}).offcut_from) || oqQueueHintHtml(((j.particulars || {}).third_paper || {}).inventory_item_id, '-3')}</div>
               <div id="stock-hint-3" style="font-size:11px;color:#166534;margin-top:2px;min-height:14px;"></div>
               <div id="third-paper-warning" style="font-size:11px;color:#7f1d1d;margin-top:3px;font-weight:700;min-height:14px;"></div>
             </div>
@@ -41761,10 +41767,110 @@ function oqFromHtml(f) {
   if (!f || !f.job_id) return '';
   return `<div style="margin-top:3px;font-size:11px;font-weight:700;color:#155e75;"><span style="display:inline-block;background:#cffafe;color:#155e75;box-shadow:inset 0 0 0 1px #67e8f9;font-size:9.5px;padding:1px 6px;border-radius:6px;margin-right:5px;font-weight:800;">&#9986; ${f.kind === 'return' ? 'RETURN' : 'OFFCUT'}</span>${esc(oqFromText(f))}</div>`;
 }
+// The job card's paper is the paper of a row waiting in the queue, but was not picked from it: say so, and let the PM
+// mark it as that offcut (Save Changes then issues it to the job).
+function oqQueueHintHtml(itemId, suf) {
+  const it = itemId ? inventoryAll.find(i => i.id === Number(itemId)) : null;
+  if (!it || it.is_offcut) return '';
+  const rows = offcutQueuePending().filter(q => oqNorm(q.paper_type) === oqNorm(it.paper_type) && oqNorm(q.size) === oqNorm(it.size) && oqNorm(q.gsm) === oqNorm(it.gsm) && Number(q.job_id) !== Number(_editingJobId));
+  return rows.map(q => `<div style="margin-top:3px;font-size:11px;color:#155e75;">&#9986; ${oqPkts(q, q.remaining)} of this paper wait in the Offcut queue (from E-${q.job_id}) <button type="button" class="btn btn-sm" style="padding:1px 7px;font-size:10.5px;${OFFCUT_BTN_STYLE}" onclick="oqUseQueued(${q.id}, '${suf}')">Use it on this job</button></div>`).join('');
+}
+function oqUseQueued(qid, suf) {
+  const q = oqFind(qid);
+  if (!q || !_editingJobId) return;
+  oqFromSet(suf, { job_id: q.job_id, queue_id: q.id, kind: q.kind });
+  oqPlanSet({ qid: q.id, jobId: Number(_editingJobId), source: suf === '-2' ? 'secondary' : suf === '-3' ? 'third' : 'primary' });
+}
+// Issue to job → that job's card with the paper filled in (owner, 2026-12-11): a job not issued yet gets it as its
+// paper, an issued one as its 2nd paper (3rd when it has a 2nd). Save Changes then issues the offcut to the job.
+let _oqPlan = null;   // { qid, jobId, source, packets }
+function oqPlanSet(plan) {
+  _oqPlan = plan;
+  const host = (document.getElementById('f-editing-id') || {}).closest ? document.getElementById('f-editing-id').closest('.modal') : null;
+  const old = document.getElementById('oq-plan-banner');
+  if (old) old.remove();
+  const q = plan ? oqFind(plan.qid) : null;
+  if (!host || !q) return;
+  const where = plan.source === 'primary' ? 'its paper' : plan.source === 'secondary' ? 'its 2nd paper' : 'its 3rd paper';
+  const div = document.createElement('div');
+  div.id = 'oq-plan-banner';
+  div.style.cssText = 'margin:0 0 10px;padding:8px 12px;border-radius:8px;background:#ecfeff;border:1px solid #67e8f9;color:#155e75;font-size:12.5px;font-weight:600;';
+  div.innerHTML = `&#9986; ${q.kind === 'offcut' ? 'Offcut' : 'Sent-back paper'} from E-${q.job_id} (${esc(oqPaper(q))}, ${oqPkts(q, q.remaining)} waiting) goes on this job as ${where}. Press <b>Save Changes</b> and it is issued to the job.`;
+  host.insertBefore(div, host.firstChild);
+}
+async function oqPlanIntoJob(qid, jobId, pkts) {
+  const q = oqFind(qid);
+  const j = (jobs || []).find(x => x && x.id === jobId);
+  if (!q) return;
+  if (!j || j.deleted_at) { notify(`Job E-${jobId} not found`); return; }
+  const p = j.particulars || {};
+  let source = 'primary';
+  if (issuedPrimarySheets(j) > 0) {
+    if (!(p.secondary_paper && p.secondary_paper.inventory_item_id)) source = 'secondary';
+    else if (!(p.third_paper && p.third_paper.inventory_item_id)) source = 'third';
+    else { notify(`E-${jobId} is issued and already has a 2nd and 3rd paper - there is no place to add this one.`); return; }
+  }
+  const same = it => it && !it.is_offcut && !it.deleted_at && oqNorm(it.paper_type) === oqNorm(q.paper_type) && oqNorm(it.size) === oqNorm(q.size) && oqNorm(it.gsm) === oqNorm(q.gsm);
+  let it = inventory.find(same);
+  if (!it) {
+    try {
+      const out = await api('POST', `/api/offcut-queue/${qid}/item`);
+      await loadInventory();
+      it = inventoryAll.find(x => x.id === out.item_id);
+    } catch (e) { notify('Error: ' + e.message); return; }
+  }
+  if (!it) return;
+  closeModal();
+  openEdit(jobId);
+  await new Promise(r => setTimeout(r, 60));
+  const from = { job_id: q.job_id, queue_id: q.id, kind: q.kind };
+  const fire = el => { if (el) { el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); } };
+  if (source === 'primary') {
+    paperSelect(it.id);
+    oqFromSet('', from);
+  } else {
+    const n = source === 'secondary' ? '2' : '3';
+    const cb = document.getElementById(source === 'secondary' ? 'f-use-second-paper' : 'f-use-third-paper');
+    if (cb && !cb.checked) { cb.checked = true; (source === 'secondary' ? toggleSecondPaper : toggleThirdPaper)(); }
+    (source === 'secondary' ? paperSelect2 : paperSelect3)(it.id);
+    const pk = document.getElementById('f-packets-' + n);
+    if (pk) { pk.value = pkts; fire(pk); }
+    oqFromSet('-' + n, from);
+  }
+  oqPlanSet({ qid: q.id, jobId, source });
+}
+// After the job card is saved: issue the offcut it was planned with.
+async function oqRunPlan(plan) {
+  const q = oqFind(plan.qid);
+  const j = (jobs || []).find(x => x && x.id === plan.jobId);
+  if (!q || !j) return;
+  const ps = q.ps || packetSize(q.paper_type);
+  let sheets;
+  if (plan.source === 'primary') {
+    const need = jobStockNeedSheets(j);
+    sheets = Math.min(q.remaining, need > 0 ? need : q.remaining);
+  } else {
+    const ref = (j.particulars || {})[plan.source === 'secondary' ? 'secondary_paper' : 'third_paper'] || {};
+    sheets = Math.min(q.remaining, Math.round((parseFloat(ref.packets) || 0) * ps));
+  }
+  if (!(sheets > 0)) return;
+  showSaving(true);
+  try {
+    const r = await api('POST', `/api/offcut-queue/${q.id}/issue`, { job_id: plan.jobId, packets: +(sheets / ps).toFixed(4), source: plan.source });
+    if (r && r.job) { const k = (jobs || []).findIndex(x => x && x.id === r.job.id); if (k >= 0) jobs[k] = r.job; }
+    notify(`Saved - ${oqPkts(q, sheets)} of the offcut from E-${q.job_id} issued to E-${plan.jobId}` + (r && r.left > 0 ? ' (the rest still waits in the queue)' : ''));
+    await Promise.all([loadInventory(), loadOffcutQueue()]);
+    render();
+  } catch (e) { notify('Saved, but the offcut was not issued: ' + e.message + ' - issue it from the Offcut Queue.'); }
+  showSaving(false);
+}
 function oqFromSet(suf, f) {
   const h = document.getElementById('f-oq-from' + suf), d = document.getElementById('oq-from' + suf);
   if (h) h.value = oqFromJson(f);
   if (d) d.innerHTML = oqFromHtml(f);
+  // A normal pick on that paper drops a planned offcut issue for it.
+  const src = suf === '-2' ? 'secondary' : suf === '-3' ? 'third' : 'primary';
+  if (!f && _oqPlan && _oqPlan.source === src) oqPlanSet(null);
 }
 function oqNorm(v) { return String(v == null ? '' : v).trim().toLowerCase().replace(/\s+/g, ''); }
 function oqPickerRowsHtml(q, selectFn) {
@@ -41822,6 +41928,8 @@ async function oqPickPaper(qid, selectFn) {
   if (it && typeof window[selectFn] === 'function') {
     window[selectFn](it.id);
     oqFromSet(OQ_SEL_SUFFIX[selectFn], { job_id: r.job_id, queue_id: r.id, kind: r.kind });
+    // On a job being edited, Save Changes then issues it to the job.
+    if (_editingJobId && document.getElementById('f-editing-id')) oqPlanSet({ qid: r.id, jobId: Number(_editingJobId), source: selectFn === 'paperSelect2' ? 'secondary' : selectFn === 'paperSelect3' ? 'third' : 'primary' });
   }
 }
 function paperPickerHit(it, q) {
@@ -42674,6 +42782,8 @@ document.addEventListener('focusout', (e) => { const el = e.target; if (el && el
 // paper group so simultaneous demand shows up. Mirrors updateStockHint().
 async function checkStockBeforeSave(data) {
   if (!data.inventory_item_id) return true;
+  // Offcut from the queue is issued on save - it is not in stock yet, so no "short" warning.
+  if (_oqPlan && _oqPlan.source === 'primary' && _oqPlan.jobId === (parseInt((document.getElementById('f-editing-id') || {}).value, 10) || 0)) return true;
   const sheets = parseInt(data.sheets, 10) || 0;
   if (sheets <= 0) return true;
   const item = inventoryAll.find(i => i.id === data.inventory_item_id);
@@ -43054,6 +43164,7 @@ let _editingJobId = null;
 function openEdit(id, opts) {
   opts = opts || {};
   _editingJobId = id;
+  _oqPlan = null;
   // Manager station flow (see stationManagerOpenJobCard): same modal, but
   // only Machine + Particulars save, via a PIN-verified endpoint instead
   // of the normal admin/PM saveEdit().
@@ -43182,6 +43293,9 @@ async function saveEdit(id) {
     jobs = jobs.map(j => j.id===id ? {...j,...updated} : j);
     await loadInventory();
     closeModal(); notify('Saved!'); render();
+    const plan = (_oqPlan && _oqPlan.jobId === id) ? _oqPlan : null;
+    _oqPlan = null;
+    if (plan) await oqRunPlan(plan);
   } catch(e) { notify('Error: ' + e.message); }
   showSaving(false);
 }
