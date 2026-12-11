@@ -8402,7 +8402,7 @@ function renderCeoDash() {
         return tile('stale-paper', jl.length ? 'out' : 'stock', 'Old paper not reversed', st ? fmt(jl.length) : '…', st ? 'paper changed, old issue still on the job' : 'loading…', st ? () =>
           `<div class="cd-sub">These jobs were issued a paper that is no longer on their job card: the paper was changed and that issue was never reversed. Reverse it from the paper's History (or the Stock Out report) so the stock comes back.</div>`
           + list(jl.map(e => row(`<a onclick="ceoDashOpenJob(${e.id})">E-${e.id}</a> ${esc(e.name || '')}`,
-              e.rows.map(r => `issued ${pl(r.paper_type, r.size, r.gsm, r.offcut)} · ${amt(r)} · ${date(new Date(r.created_at).getTime())} &middot; card: ${pl(r.card_type, r.card_size, r.card_gsm, r.card_offcut) || '—'}${seeBtn('job_btn_paper_to_offcut') ? ` <button class="btn btn-sm" data-acc="job_btn_paper_to_offcut" onclick="event.stopPropagation(); jhSendToOffcut(${e.id}, ${r.id}, ${+((+r.sheets || 0) / packetSize(r.paper_type || '')).toFixed(2)}, '${packetUnitLabel(r.paper_type || '').toLowerCase()}')" title="Send this old paper to offcut stock" style="${OFFCUT_BTN_STYLE}padding:1px 7px;font-size:10.5px;margin-left:6px;">Sent to offcut</button>` : ''}`).join('<br>') + btn(e, false))), 'Every issued paper is on its job card') : null);
+              e.rows.map(r => `issued ${pl(r.paper_type, r.size, r.gsm, r.offcut)} · ${amt(r)} · ${date(new Date(r.created_at).getTime())} &middot; card: ${pl(r.card_type, r.card_size, r.card_gsm, r.card_offcut) || '—'}${seeBtn('job_btn_paper_to_offcut') ? ` <button class="btn btn-sm" data-acc="job_btn_paper_to_offcut" onclick="event.stopPropagation(); jhSendToOffcut(${e.id}, ${r.id}, ${+((+r.sheets || 0) / packetSize(r.paper_type || '')).toFixed(2)}, '${packetUnitLabel(r.paper_type || '').toLowerCase()}')" title="Send this old paper to the Offcut queue" style="${OFFCUT_BTN_STYLE}padding:1px 7px;font-size:10.5px;margin-left:6px;">Sent to offcut</button> <button class="btn btn-sm" data-acc="job_btn_paper_to_offcut" onclick="event.stopPropagation(); jhSendToOffcut(${e.id}, ${r.id}, ${+((+r.sheets || 0) / packetSize(r.paper_type || '')).toFixed(2)}, '${packetUnitLabel(r.paper_type || '').toLowerCase()}', 'return')" title="Send this old paper back to the store through the Offcut / Returns queue" style="background:#6b7280;border-color:#4b5563;color:#fff;font-weight:700;padding:1px 7px;font-size:10.5px;">Sent to store</button>` : ''}`).join('<br>') + btn(e, false))), 'Every issued paper is on its job card') : null);
       })()}
       ${tile('over-issued', 'over', 'Over-issued paper', fmt(f.overIssued.length), 'waiting for a decision', jobList(f.overIssued, j => { const p = overIssuePending(j) || {}; return `${esc(String(p.total_packets ?? ''))} ${esc(p.unit || 'packets')}${p.challan_no ? ' · challan ' + esc(p.challan_no) : ''}`; }, 'Nothing over-issued'))}
     </div>
@@ -12098,7 +12098,7 @@ function oqAcceptForm(id) {
   openModal(`<div class="modal" onclick="event.stopPropagation()">
     <h2>&#10003; Accept into the store</h2>
     <div style="margin-bottom:8px;">${oqTag(q)} <b>${esc(oqPaper(q))}</b> from <b>E-${q.job_id}</b> ${esc(q.job_name || '')} &middot; ${oqPkts(q, q.remaining)} waiting</div>
-    <div style="font-size:12px;color:var(--text2);margin-bottom:10px;">${q.kind === 'offcut' ? 'Goes into stock as a Stock In tagged OFFCUT.' : 'Goes back into the paper it was issued from - in the Returns report, not Stock In.'}</div>
+    <div style="font-size:12px;color:var(--text2);margin-bottom:10px;">${q.kind === 'offcut' ? 'Goes into stock as a Stock In tagged OFFCUT.' : q.origin === 'old-paper' ? 'Old paper of the job: accept all of it at once and its issue is reversed (out of Stock Out, back into its paper). Part of it goes back as a return (Returns report).' : 'Goes back into the paper it was issued from - in the Returns report, not Stock In.'}</div>
     <div class="form-row">
       <div class="form-group"><label class="form-label">${esc(oqUnit(q))} to accept</label><input type="number" id="oq-pkts" min="0" step="any" value="${+(q.remaining / ps).toFixed(2)}"></div>
       <div class="form-group"><label class="form-label">Challan No.</label><input type="text" id="oq-challan" value="${esc(q.challan_no || '')}" placeholder="optional"></div>
@@ -12112,7 +12112,7 @@ async function oqAccept(id) {
   showSaving(true);
   try {
     const r = await api('POST', `/api/offcut-queue/${id}/accept`, { packets, challan_no });
-    notify('Accepted into the store' + (r && r.left > 0 ? ' - the rest still waits' : ''));
+    notify((r && r.reversal ? 'Accepted - the old paper\'s issue is reversed' : 'Accepted into the store') + (r && r.left > 0 ? ' - the rest still waits' : ''));
     await loadInventory();
     await openOffcutQueue();
   } catch (e) { notify('Error: ' + e.message); }
@@ -13879,19 +13879,24 @@ function jhToOffcutBtns(jobId, a, job) {
     const left = Math.max(0, (+x.sheets || 0) - (jhSentTx.get(txId) || 0));
     if (!(left > 0)) return '';
     const ps = packetSize(it.paper_type), unit = packetUnitLabel(it.paper_type).toLowerCase(), pk = +(left / ps).toFixed(2);
-    return `<div style="margin-top:4px;"><button class="btn btn-sm" data-acc="job_btn_paper_to_offcut" onclick="event.stopPropagation(); jhSendToOffcut(${jobId}, ${txId}, ${pk}, '${unit}')" style="${OFFCUT_BTN_STYLE}padding:2px 10px;font-size:11.5px;" title="${keys.has(key(it)) ? 'The job was sent back for re-issuance after this issue' : 'This paper is no longer on the job card'} - send what is left of it to offcut stock">&#8635; Sent to offcut (${pk} ${unit})</button></div>`;
+    const why = keys.has(key(it)) ? 'The job was sent back for re-issuance after this issue' : 'This paper is no longer on the job card';
+    return `<div style="margin-top:4px;display:flex;gap:6px;flex-wrap:wrap;"><button class="btn btn-sm" data-acc="job_btn_paper_to_offcut" onclick="event.stopPropagation(); jhSendToOffcut(${jobId}, ${txId}, ${pk}, '${unit}')" style="${OFFCUT_BTN_STYLE}padding:2px 10px;font-size:11.5px;" title="${why} - send what is left of it to the Offcut queue (Stock In tagged OFFCUT once the store accepts)">&#8635; Sent to offcut (${pk} ${unit})</button><button class="btn btn-sm" data-acc="job_btn_paper_to_offcut" onclick="event.stopPropagation(); jhSendToOffcut(${jobId}, ${txId}, ${pk}, '${unit}', 'return')" style="${JH_TO_STORE_STYLE}" title="${why} - send it back to the store through the Offcut / Returns queue. All of the issue accepted at once reverses the issue; part of it is a return.">&#8630; Sent to store (${pk} ${unit})</button></div>`;
   }).join('');
 }
-async function jhSendToOffcut(jobId, txId, maxPkts, unit) {
-  const v = await promptDialog({ title: 'Send the old paper to offcut', confirmText: 'Send to offcut', defaultValue: String(maxPkts),
-    message: `Old paper of Job E-${jobId} (no longer on its card, or the job was sent back for re-issuance). How many ${unit} of it went to offcut? (up to ${maxPkts}) - they are added to offcut stock.` });
+const JH_TO_STORE_STYLE = 'background:#6b7280;border-color:#4b5563;color:#fff;font-weight:700;padding:2px 10px;font-size:11.5px;';
+async function jhSendToOffcut(jobId, txId, maxPkts, unit, kind) {
+  const toStore = kind === 'return';
+  const v = await promptDialog({ title: toStore ? 'Send the old paper back to the store' : 'Send the old paper to offcut', confirmText: toStore ? 'Send to store' : 'Send to offcut', defaultValue: String(maxPkts),
+    message: toStore
+      ? `Old paper of Job E-${jobId} (no longer on its card, or the job was sent back for re-issuance). How many ${unit} of it go back to the store? (up to ${maxPkts}) - they wait in the Offcut / Returns queue; when the store accepts all of it, the issue is reversed.`
+      : `Old paper of Job E-${jobId} (no longer on its card, or the job was sent back for re-issuance). How many ${unit} of it went to offcut? (up to ${maxPkts}) - they wait in the Offcut queue until the store accepts them.` });
   if (v === null || v === undefined) return;
   const n = parseFloat(String(v).trim());
   if (!(n > 0) || n > maxPkts + 0.001) { notify(`Enter 0 to ${maxPkts} ${unit}`); return; }
   showSaving(true);
   try {
-    await api('POST', `/api/jobs/${jobId}/paper-to-offcut`, { tx_id: txId, packets: n });
-    notify(`${n} ${unit} sent to the Offcut queue - into stock once the store accepts it`);
+    await api('POST', `/api/jobs/${jobId}/paper-to-offcut`, { tx_id: txId, packets: n, kind: toStore ? 'return' : 'offcut' });
+    notify(toStore ? `${n} ${unit} sent back - waiting in the Offcut / Returns queue for the store` : `${n} ${unit} sent to the Offcut queue - into stock once the store accepts it`);
     try { await loadOffcutQueue(); } catch (e) { /* the list refreshes on its own later */ }
     if (document.getElementById('job-audit-content')) openHistory(jobId);
     if (typeof mode !== 'undefined' && mode === 'dashboard') loadCeoDash(false);
@@ -14357,7 +14362,8 @@ function renderInvCardHtml(it) {
     // was removed). Combine the Out-of-Stock badge with the Offcut badge
     // from the cut-sheets work — both can appear together.
     const stockBadge  = state === 'out' ? '<span class="inv-badge out">Out of Stock</span>' : '';
-    const offcutBadge = it.is_offcut    ? '<span class="inv-badge offcut">Offcut</span>'    : '';
+    // ...or offcut accepted into a normal paper from the Offcut queue, until a Delivery comes in (owner, 2026-12-11).
+    const offcutBadge = it.is_offcut    ? '<span class="inv-badge offcut">Offcut</span>'    : it.offcut_tagged ? '<span class="inv-badge offcut" title="Offcut from the Offcut queue is in this paper - the tag goes once a Delivery comes in">Offcut</span>' : '';
     const badge = offcutBadge + stockBadge;
     // Size + GSM live in a chip inline with the paper-type heading so they
     // get prominence as a primary identifier. The sub line below now only
@@ -14451,7 +14457,7 @@ function renderInvGroupCardHtml(items) {
   const allOut = items.every(it => invStockState(it) === 'out');
   const state  = allOut ? 'out' : 'ok';
   const stockBadge  = state === 'out' ? '<span class="inv-badge out">Out of Stock</span>' : '';
-  const offcutBadge = rep.is_offcut    ? '<span class="inv-badge offcut">Offcut</span>'    : '';
+  const offcutBadge = (rep.is_offcut || items.some(x => x.offcut_tagged)) ? '<span class="inv-badge offcut" title="Offcut from the Offcut queue is in this paper - the tag goes once a Delivery comes in">Offcut</span>' : '';
   const badge = offcutBadge + stockBadge;
   const specStr = [rep.size, rep.gsm ? rep.gsm + ' gsm' : ''].filter(Boolean).map(esc).join(' · ');
   const specChip = specStr ? `<span class="inv-spec-chip">${specStr}</span>` : '';
@@ -19914,6 +19920,7 @@ function computeSummaryRows() {
   // the running balance. reversedIds = originals that a reversal row undid.
   const reversedIds = new Set();
   txs.forEach(t => { if (t.reverses_tx_id) reversedIds.add(t.reverses_tx_id); });
+  const isReturnTx = (t) => t.reason === 'job-return' || (t.change > 0 && (t.reason === 'return' || t.reason === 'adjustment'));
   const isMovementTx = (t) => {
     if (t.reason === 'correction' || t.reason === 'job-edit-revert' || t.reason === 'job-edit-apply') return false;
     if (t.reverses_tx_id) return false;      // this row IS a reversal
@@ -19944,19 +19951,21 @@ function computeSummaryRows() {
     for (const t of itemTxs) if (new Date(t.created_at) < fromD) openingSheets += t.change;
     // Per-bucket in/out (in sheets) + running balance.
     let runningSheets = openingSheets;
+    // Returns column (owner, 2026-12-11): what the Returns report lists - a job's paper sent back, and an Add Stock
+    // Returned / Adjustment - so IN matches the Stock In report and Opening + IN + Returned - OUT = Bal.
     const periods = buckets.map(b => {
-      let inSh = 0, outSh = 0, balDelta = 0;
+      let inSh = 0, retSh = 0, outSh = 0, balDelta = 0;
       for (const t of itemTxs) {
         const d = new Date(t.created_at);
         if (d >= b.start && d < b.end) {
           balDelta += t.change;              // balance reflects everything
           if (isMovementTx(t)) {             // in/out columns are movement-only
-            if (t.change > 0) inSh += t.change; else outSh += -t.change;
+            if (t.change > 0) { if (isReturnTx(t)) retSh += t.change; else inSh += t.change; } else outSh += -t.change;
           }
         }
       }
       runningSheets += balDelta;
-      return { in: inSh, out: outSh, balance: runningSheets };
+      return { in: inSh, ret: retSh, out: outSh, balance: runningSheets };
     });
     // Total Consumption — sum of OUT across buckets.
     const totalOutSheets = periods.reduce((a, p) => a + p.out, 0);
@@ -20009,7 +20018,7 @@ function computeSummaryRows() {
       item: it,
       unit: packetUnitLabel(it.paper_type),
       openingPkts: openingSheets / ps,
-      periods: periods.map(p => ({ in: p.in / ps, out: p.out / ps, balance: p.balance / ps })),
+      periods: periods.map(p => ({ in: p.in / ps, ret: p.ret / ps, out: p.out / ps, balance: p.balance / ps })),
       totalOutPkts:   totalOutSheets / ps,
       stockNowPkts,
       balDiffPkts,
@@ -20132,6 +20141,7 @@ function aggregateSummaryRowsByGsmSize(rows) {
     // because each item's balance is already opening + cumulative in/out.
     r.periods.forEach((p, i) => {
       g.periods[i].in      += p.in;
+      g.periods[i].ret     = (g.periods[i].ret || 0) + (p.ret || 0);
       g.periods[i].out     += p.out;
       g.periods[i].balance += p.balance;
     });
@@ -20243,9 +20253,10 @@ function renderStockSummary() {
   }
   // Header — two rows so each period column has IN / OUT / Balance under one period label.
   const periodHeaders = buckets.map(b =>
-    `<th colspan="3" style="text-align:center;background:var(--bg2);">${esc(b.label)}</th>`).join('');
+    `<th colspan="4" style="text-align:center;background:var(--bg2);">${esc(b.label)}</th>`).join('');
   const periodSubHeaders = buckets.map(() =>
-    `<th>IN</th><th>OUT</th><th>Bal</th>`).join('');
+    `<th>IN</th><th title="Returned - a job's paper sent back, and Add Stock Returned / Adjustment (the Returns report)">RET</th><th>OUT</th><th>Bal</th>`).join('');
+  const canRet = hasPerm('rpt_returns', 'view');
   // Paper Type / Unit columns only appear in "All paper types" view — in the
   // normal single-type view they'd just repeat the same value on every row
   // (the summary line above the table already says which type this is).
@@ -20263,6 +20274,7 @@ function renderStockSummary() {
   const tbody = rows.map((r, ri) => {
     const periodCells = r.periods.map((p, bi) =>
       `<td${jumpTd(canIn, `ssJumpMovement('in', ${ri}, ${bi})`, 'Open this period&#39;s stock-in in the Stock In report')}style="text-align:right;color:#166534;font-weight:600;${canIn ? 'cursor:pointer;' : ''}">${fmtPkts(p.in)}</td>
+       <td${jumpTd(canRet, `ssOpenReturns(${bi})`, 'Open the Returns report for this period')}style="text-align:right;color:#374151;font-weight:600;${canRet ? 'cursor:pointer;' : ''}">${fmtPkts(p.ret || 0)}</td>
        <td${jumpTd(canOut, `ssJumpMovement('out', ${ri}, ${bi})`, 'Open this period&#39;s issuance in the Stock Out report')}style="text-align:right;color:#A32D2D;font-weight:600;${canOut ? 'cursor:pointer;' : ''}">${fmtPkts(p.out)}</td>
        <td${jumpTd(canBal, `ssJumpBalance(${ri}, ${bi})`, 'Open the Current Balance Summary as at this period&#39;s end')}style="text-align:right;font-weight:600;${canBal ? 'cursor:pointer;' : ''}">${fmtPkts(p.balance, {keepZero:true})}</td>`).join('');
     return `<tr class="row-hover-red">
@@ -20359,14 +20371,21 @@ function renderStockSummary() {
 }
 
 // Print version — landscape A4, same numbers but with company header.
+// A Stock Summary RET figure: the Returns report for that period.
+function ssOpenReturns(bi) {
+  const b = (stockSummaryState._buckets || [])[bi];
+  if (b) { returnsState.period = 'custom'; returnsState.from = localDateISO(b.start); returnsState.to = localDateISO(new Date(b.end.getTime() - 1)); }
+  setReportsTab('returns');
+}
 function printStockSummary() {
   const { paperType, from, to, granularity } = stockSummaryState;
   const isAll = !paperType;
   const { rows, buckets, asOfPast } = computeSummaryRows();
   const periodHeaders = buckets.map(b =>
-    `<th colspan="3" style="border:1px solid #000;padding:1px 3px;text-align:center;background:#f7f1ea;">${esc(b.label)}</th>`).join('');
+    `<th colspan="4" style="border:1px solid #000;padding:1px 3px;text-align:center;background:#f7f1ea;">${esc(b.label)}</th>`).join('');
   const periodSubHeaders = buckets.map(() =>
     `<th style="border:1px solid #000;padding:1px 3px;background:#f7f1ea;">IN</th>
+     <th style="border:1px solid #000;padding:1px 3px;background:#f7f1ea;">RET</th>
      <th style="border:1px solid #000;padding:1px 3px;background:#f7f1ea;">OUT</th>
      <th style="border:1px solid #000;padding:1px 3px;background:#f7f1ea;">Bal</th>`).join('');
   const tdL = 'style="border:1px solid #000;padding:1px 3px;"';
@@ -20377,7 +20396,7 @@ function printStockSummary() {
   const unitTh = isAll ? '<th rowspan="2" style="border:1px solid #000;padding:1px 3px;background:#f7f1ea;">Unit</th>' : '';
   const body = rows.map(r => {
     const periodCells = r.periods.map(p =>
-      `<td style="border:1px solid #000;padding:1px 3px;text-align:right;color:#166534;"><b>${fmtPkts(p.in)}</b></td><td style="border:1px solid #000;padding:1px 3px;text-align:right;color:#A32D2D;"><b>${fmtPkts(p.out)}</b></td><td ${tdR}>${fmtPkts(p.balance, {keepZero:true})}</td>`).join('');
+      `<td style="border:1px solid #000;padding:1px 3px;text-align:right;color:#166534;"><b>${fmtPkts(p.in)}</b></td><td ${tdR}>${fmtPkts(p.ret || 0)}</td><td style="border:1px solid #000;padding:1px 3px;text-align:right;color:#A32D2D;"><b>${fmtPkts(p.out)}</b></td><td ${tdR}>${fmtPkts(p.balance, {keepZero:true})}</td>`).join('');
     return `<tr>
       ${typeTd(r)}
       <td ${tdL}>${esc(r.item.gsm || '—')}</td>
@@ -20481,7 +20500,7 @@ async function exportStockSummary() {
   const qty = (label) => isAll ? label : `${label} (${unit})`;
   const header = [...(isAll ? ['Paper Type'] : []), 'GSM', 'Size', 'Brand(s)', ...(isAll ? ['Unit'] : []), qty('Opening')];
   for (const b of buckets) {
-    header.push(`${b.label} IN`, `${b.label} OUT`, `${b.label} Bal`);
+    header.push(`${b.label} IN`, `${b.label} Returned`, `${b.label} OUT`, `${b.label} Bal`);
   }
   header.push(qty('Total Out'), qty(summaryStockLabel(asOfPast)), 'Weight (kg)',
               qty('Pending Import'), qty('After Import'), 'Import (kg)',
@@ -20491,7 +20510,7 @@ async function exportStockSummary() {
   const round2 = (n) => n === null || n === undefined ? '' : +n.toFixed(2);
   for (const r of rows) {
     const row = [...(isAll ? [r.item.paper_type || ''] : []), r.item.gsm || '', r.item.size || '', r.item.brand || '', ...(isAll ? [r.unit] : []), round2(r.openingPkts)];
-    for (const p of r.periods) row.push(round2(p.in), round2(p.out), round2(p.balance));
+    for (const p of r.periods) row.push(round2(p.in), round2(p.ret || 0), round2(p.out), round2(p.balance));
     row.push(round2(r.totalOutPkts), round2(r.stockNowPkts), round2(r.weightKg),
              round2(r.pendingImportPkts), round2(r.afterImportPkts), round2(r.importKg),
              round2(r.requiredNextPkts), round2(r.requiredKg));
@@ -42022,7 +42041,7 @@ function paperFilter2() {
       : true;   // no primary yet → just size
     const isMatchingOffcut2 = rep.is_offcut && wantedSizes2.size > 0 && wantedSizes2.has((rep.size || '').toLowerCase()) && paperMatches2;
     const offcutBg = isMatchingOffcut2 ? 'background:#dbeafe;' : '';
-    const offcutTag = rep.is_offcut ? '<span style="display:inline-block;background:#cffafe;color:#155e75;box-shadow:inset 0 0 0 1px #67e8f9;font-size:9px;padding:1px 5px;border-radius:6px;margin-left:6px;font-weight:700;">OFFCUT</span>' : '';
+    const offcutTag = (rep.is_offcut || items.some(x => x.offcut_tagged)) ? '<span style="display:inline-block;background:#cffafe;color:#155e75;box-shadow:inset 0 0 0 1px #67e8f9;font-size:9px;padding:1px 5px;border-radius:6px;margin-left:6px;font-weight:700;">OFFCUT</span>' : '';
     return `<div class="${cls}" style="${offcutBg}" onclick="paperSelect2(${rep.id})">
       <span>${esc(paperGroupLabel(rep))}${offcutTag}</span>
       <span class="combo-bal">${totalSheets.toLocaleString()} sheets</span>
@@ -42076,7 +42095,7 @@ function paperFilter3() {
       : true;
     const isMatchingOffcut3 = rep.is_offcut && wantedSizes3.size > 0 && wantedSizes3.has((rep.size || '').toLowerCase()) && paperMatches3;
     const offcutBg = isMatchingOffcut3 ? 'background:#dbeafe;' : '';
-    const offcutTag = rep.is_offcut ? '<span style="display:inline-block;background:#cffafe;color:#155e75;box-shadow:inset 0 0 0 1px #67e8f9;font-size:9px;padding:1px 5px;border-radius:6px;margin-left:6px;font-weight:700;">OFFCUT</span>' : '';
+    const offcutTag = (rep.is_offcut || items.some(x => x.offcut_tagged)) ? '<span style="display:inline-block;background:#cffafe;color:#155e75;box-shadow:inset 0 0 0 1px #67e8f9;font-size:9px;padding:1px 5px;border-radius:6px;margin-left:6px;font-weight:700;">OFFCUT</span>' : '';
     return `<div class="${cls}" style="${offcutBg}" onclick="paperSelect3(${rep.id})">
       <span>${esc(paperGroupLabel(rep))}${offcutTag}</span>
       <span class="combo-bal">${totalSheets.toLocaleString()} sheets</span>
@@ -42181,7 +42200,7 @@ function paperFilter() {
     // means "this is a reusable leftover of the paper you're setting up".
     const isMatchingOffcut = rep.is_offcut && wantedSizesPrimary.size > 0 && wantedSizesPrimary.has((rep.size || '').toLowerCase());
     const offcutBg = isMatchingOffcut ? 'background:#dbeafe;' : '';
-    const offcutTag = rep.is_offcut ? '<span style="display:inline-block;background:#cffafe;color:#155e75;box-shadow:inset 0 0 0 1px #67e8f9;font-size:9px;padding:1px 5px;border-radius:6px;margin-left:6px;font-weight:700;">OFFCUT</span>' : '';
+    const offcutTag = (rep.is_offcut || items.some(x => x.offcut_tagged)) ? '<span style="display:inline-block;background:#cffafe;color:#155e75;box-shadow:inset 0 0 0 1px #67e8f9;font-size:9px;padding:1px 5px;border-radius:6px;margin-left:6px;font-weight:700;">OFFCUT</span>' : '';
     return `<div class="${cls}" style="${offcutBg}" onclick="paperSelect(${rep.id})">
       <span>${esc(paperGroupLabel(rep))}${offcutTag}${brandNote}</span>
       <span class="combo-bal">${totalSheets.toLocaleString()} sheets</span>
