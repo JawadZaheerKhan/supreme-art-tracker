@@ -10128,9 +10128,13 @@ app.post('/api/station/line-clearance-report', requireStationUser, async (req, r
 // their job, and QA's Pending lists only jobs that came off them.
 const QA_MACHINE_ROLES = ['print', 'diecut', 'embellish', 'break'];
 const isQaMachine = m => !!m && Array.isArray(m.roles) && m.roles.some(r => QA_MACHINE_ROLES.includes(r));
+// A Breaking table has no PIN (no stage, no Station sign-in) but is a machine all the same (owner, 2026-12-11): it
+// shows in Today's operators (attendance) and gets its line clearance like a Sorting table.
 async function stationMachineList(sql) {
   return sql`SELECT name, machine_code, persons, roles FROM operators
-              WHERE active AND COALESCE(kind, '') = '' AND NOT is_manager AND COALESCE(pin, '') <> '' ORDER BY name`;
+              WHERE active AND COALESCE(kind, '') = '' AND NOT is_manager
+                AND (COALESCE(pin, '') <> '' OR 'breaking' = ANY(COALESCE(roles, '{}'::text[])))
+              ORDER BY name`;
 }
 // Who works on which machine (owner, 2026-11-16): the machine's operators in Users -> Operators - the same list
 // the Station's "Today's operators" screen shows and changes (the per-day lists it used to keep are not read any more).
