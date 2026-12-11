@@ -36398,6 +36398,7 @@ function jobForm(j={}, opts) {
             <input type="hidden" id="f-inventory-item" value="${currentItemId||''}" data-balance="${currentBalance}">
             <div class="combo-list" id="paper-list" style="display:none;"></div>
           </div>
+          <input type="hidden" id="f-oq-from" value="${esc(oqFromJson((j.particulars || {}).offcut_from))}"><div id="oq-from">${oqFromHtml((j.particulars || {}).offcut_from)}</div>
           <!-- Size/GSM has no visible column of its own anymore (it already
                shows in the Paper picker label above); the value lives here as
                a hidden field so save + cut-preview + paperSelect auto-fill all
@@ -36577,6 +36578,7 @@ function jobForm(j={}, opts) {
                 <input type="hidden" id="f-inventory-item-2" value="${secId||''}">
                 <div class="combo-list" id="paper-list-2" style="display:none;"></div>
               </div>
+              <input type="hidden" id="f-oq-from-2" value="${esc(oqFromJson(((j.particulars || {}).secondary_paper || {}).offcut_from))}"><div id="oq-from-2">${oqFromHtml(((j.particulars || {}).secondary_paper || {}).offcut_from)}</div>
               <div id="stock-hint-2" style="font-size:11px;color:#166534;margin-top:2px;min-height:14px;"></div>
               <div id="second-paper-warning" style="font-size:11px;color:#7f1d1d;margin-top:3px;font-weight:700;min-height:14px;"></div>
               <label style="display:inline-flex;align-items:center;gap:5px;margin-top:4px;cursor:pointer;font-size:11px;color:#166534;"
@@ -36598,6 +36600,7 @@ function jobForm(j={}, opts) {
                 <input type="hidden" id="f-inventory-item-3" value="${thirdId||''}">
                 <div class="combo-list" id="paper-list-3" style="display:none;"></div>
               </div>
+              <input type="hidden" id="f-oq-from-3" value="${esc(oqFromJson(((j.particulars || {}).third_paper || {}).offcut_from))}"><div id="oq-from-3">${oqFromHtml(((j.particulars || {}).third_paper || {}).offcut_from)}</div>
               <div id="stock-hint-3" style="font-size:11px;color:#166534;margin-top:2px;min-height:14px;"></div>
               <div id="third-paper-warning" style="font-size:11px;color:#7f1d1d;margin-top:3px;font-weight:700;min-height:14px;"></div>
             </div>
@@ -41534,6 +41537,7 @@ function collectParticulars() {
       packets: secondPkts,
       sheet_cut: secondCut,
       ...extraPaperCut('-2', secondId),
+      offcut_from: oqFromRead('-2'),
       ...(sameSecondaryItem && priorSec.issued_sheets != null ? { issued_sheets: priorSec.issued_sheets } : {}),
     };
   } else {
@@ -41541,6 +41545,7 @@ function collectParticulars() {
     // silently keep an old secondary. (undefined would inherit from prior.)
     out.secondary_paper = null;
   }
+  out.offcut_from = oqFromRead('');
   // 3rd paper - the same rules, and only beside a 2nd paper.
   const useThird  = useSecond && !!(document.getElementById('f-use-third-paper')||{}).checked;
   const thirdId   = parseInt((document.getElementById('f-inventory-item-3')||{}).value, 10);
@@ -41553,6 +41558,7 @@ function collectParticulars() {
       packets: thirdPkts,
       sheet_cut: ((document.getElementById('f-sheet-cut-3')||{}).value || '1/1'),
       ...extraPaperCut('-3', thirdId),
+      offcut_from: oqFromRead('-3'),
       ...(sameThirdItem && priorThird.issued_sheets != null ? { issued_sheets: priorThird.issued_sheets } : {}),
     };
   } else {
@@ -41741,6 +41747,21 @@ function jobDisplayBrands(j) {
 // Offcut waiting in the Offcut / Returns queue, in the job card's paper pickers (owner, 2026-12-11: it is not a paper
 // item any more, so it never showed there). One row per paper / size / gsm, on top; picking it puts that paper on the
 // job (made with no stock when there is none, e.g. a 20x10 offcut) - the job tile then offers Issue Offcut Stock.
+// Which job's offcut a job card's paper was picked from (owner, 2026-12-11): saved on the job (particulars.offcut_from,
+// and on its 2nd / 3rd paper), shown under the paper and on the printed card. A normal pick clears it.
+const OQ_SEL_SUFFIX = { paperSelect: '', paperSelect2: '-2', paperSelect3: '-3' };
+function oqFromJson(f) { return f && f.job_id ? JSON.stringify(f) : ''; }
+function oqFromRead(suf) { try { const v = (document.getElementById('f-oq-from' + suf) || {}).value; return v ? JSON.parse(v) : null; } catch (e) { return null; } }
+function oqFromText(f) { return !f || !f.job_id ? '' : (f.kind === 'return' ? 'Sent back from' : 'Offcut from') + ' E-' + f.job_id + (f.coming && offcutComingRows().some(x => x.job_id === f.job_id) ? ' (comes when E-' + f.job_id + ' is issued)' : ''); }
+function oqFromHtml(f) {
+  if (!f || !f.job_id) return '';
+  return `<div style="margin-top:3px;font-size:11px;font-weight:700;color:#155e75;"><span style="display:inline-block;background:#cffafe;color:#155e75;box-shadow:inset 0 0 0 1px #67e8f9;font-size:9.5px;padding:1px 6px;border-radius:6px;margin-right:5px;font-weight:800;">&#9986; ${f.kind === 'return' ? 'RETURN' : 'OFFCUT'}</span>${esc(oqFromText(f))}</div>`;
+}
+function oqFromSet(suf, f) {
+  const h = document.getElementById('f-oq-from' + suf), d = document.getElementById('oq-from' + suf);
+  if (h) h.value = oqFromJson(f);
+  if (d) d.innerHTML = oqFromHtml(f);
+}
 function oqNorm(v) { return String(v == null ? '' : v).trim().toLowerCase().replace(/\s+/g, ''); }
 function oqPickerRowsHtml(q, selectFn) {
   const editId = (_editingJobId && document.getElementById('f-inventory-item')) ? Number(_editingJobId) : null;
@@ -41777,7 +41798,10 @@ async function oqPickComing(jobId, source, selectFn) {
       it = inventoryAll.find(x => x.id === out.item_id);
     } catch (e) { notify('Error: ' + e.message); return; }
   }
-  if (it && typeof window[selectFn] === 'function') window[selectFn](it.id);
+  if (it && typeof window[selectFn] === 'function') {
+    window[selectFn](it.id);
+    oqFromSet(OQ_SEL_SUFFIX[selectFn], { job_id: c.job_id, coming: true, kind: 'offcut' });
+  }
 }
 async function oqPickPaper(qid, selectFn) {
   const r = oqFind(qid);
@@ -41791,7 +41815,10 @@ async function oqPickPaper(qid, selectFn) {
       it = inventoryAll.find(x => x.id === out.item_id);
     } catch (e) { notify('Error: ' + e.message); return; }
   }
-  if (it && typeof window[selectFn] === 'function') window[selectFn](it.id);
+  if (it && typeof window[selectFn] === 'function') {
+    window[selectFn](it.id);
+    oqFromSet(OQ_SEL_SUFFIX[selectFn], { job_id: r.job_id, queue_id: r.id, kind: r.kind });
+  }
 }
 function paperPickerHit(it, q) {
   if (!q) return true;
@@ -42166,6 +42193,7 @@ function paperSelect3(itemId) {
   setTimeout(renderCutPreview, 0);
   const it = inventoryAll.find(x => x.id === itemId);
   if (!it) return;
+  oqFromSet('-3', null);
   const search = document.getElementById('paper-search-3');
   const hidden = document.getElementById('f-inventory-item-3');
   if (search) search.value = paperGroupLabel(it);
@@ -42179,6 +42207,7 @@ function paperSelect2(itemId) {
   setTimeout(renderCutPreview, 0);
   const it = inventoryAll.find(x => x.id === itemId);
   if (!it) return;
+  oqFromSet('-2', null);
   const search = document.getElementById('paper-search-2');
   const hidden = document.getElementById('f-inventory-item-2');
   if (search) search.value = paperGroupLabel(it);
@@ -42270,6 +42299,7 @@ function paperFilter() {
 function paperSelect(itemId) {
   const it = inventoryAll.find(x => x.id === itemId);
   if (!it) return;
+  oqFromSet('', null);
   const search = document.getElementById('paper-search');
   const hidden = document.getElementById('f-inventory-item');
   // Show the group label (no brand) in the picker text field so the PM
@@ -44307,14 +44337,17 @@ function buildPrintCard(j) {
   const secRefPrint = p.secondary_paper || null;
   const secItemPrint = (secRefPrint && secRefPrint.inventory_item_id)
     ? inventoryAll.find(i => i.id === secRefPrint.inventory_item_id) : null;
-  const primaryIsOffcutP = !!(invItem && invItem.is_offcut);
-  const secondaryIsOffcutP = !!(secItemPrint && secItemPrint.is_offcut);
+  // Picked from another job's offcut (offcut_from) prints as OFFCUT too, with that job.
+  const fromP = { p: p.offcut_from, s: secRefPrint && secRefPrint.offcut_from, t: p.third_paper && p.third_paper.offcut_from };
+  const fromNoteP = (f) => f && f.job_id ? `<span style="font-size:.8em;font-weight:700;text-decoration:none;color:#000;"> (from E-${f.job_id})</span>` : '';
+  const primaryIsOffcutP = !!(invItem && invItem.is_offcut) || !!(fromP.p && fromP.p.job_id);
+  const secondaryIsOffcutP = !!(secItemPrint && secItemPrint.is_offcut) || !!(fromP.s && fromP.s.job_id);
   const secondaryPaperLabel = secItemPrint ? paperGroupLabel(secItemPrint) : '';
   // 3rd paper - printed beside the 2nd (only with one).
   const thirdRefPrint = secondaryPaperLabel ? (p.third_paper || null) : null;
   const thirdItemPrint = (thirdRefPrint && thirdRefPrint.inventory_item_id)
     ? inventoryAll.find(i => i.id === thirdRefPrint.inventory_item_id) : null;
-  const thirdIsOffcutP = !!(thirdItemPrint && thirdItemPrint.is_offcut);
+  const thirdIsOffcutP = !!(thirdItemPrint && thirdItemPrint.is_offcut) || !!(fromP.t && fromP.t.job_id);
   const thirdPaperLabel = thirdItemPrint ? paperGroupLabel(thirdItemPrint) : '';
   const offcutStylePrint = 'text-decoration:underline;text-decoration-color:#1d4ed8;text-decoration-thickness:2px;text-underline-offset:2px;color:#1e3a8a;';
   // An offcut paper is SAID on the printed card - a boxed "OFFCUT" before the
@@ -44810,11 +44843,11 @@ function buildPrintCard(j) {
         ${(() => {
           // MRP is one column (owner, 2026-10-21), so the papers get four:
           // the main paper alone, main + 2nd Paper, or main + 2nd + 3rd Paper.
-          const primaryOnlyHtml = primaryIsOffcutP ? offcutPaperPrint(paperBrandCombined) : v(paperBrandCombined);
+          const primaryOnlyHtml = (primaryIsOffcutP ? offcutPaperPrint(paperBrandCombined) : v(paperBrandCombined)) + fromNoteP(fromP.p);
           if (!secondaryPaperLabel) {
             return `<td colspan="4"><div class="pc-label">Paper &mdash; Brand</div><div class="pc-value pc-brand">${primaryOnlyHtml}</div></td>`;
           }
-          const secondaryHtml = extraPaperPrint(secondaryPaperLabel, secondaryIsOffcutP);
+          const secondaryHtml = extraPaperPrint(secondaryPaperLabel, secondaryIsOffcutP) + fromNoteP(fromP.s);
           const extraLabel = (t) => `<div class="pc-label" style="color:${EXTRA_GREEN};font-weight:700;">${t}</div>`;
           if (!thirdPaperLabel) {
             return `
@@ -44822,7 +44855,7 @@ function buildPrintCard(j) {
             <td colspan="1" style="${extraCellStyle}">${extraLabel('2nd Paper')}<div class="pc-value pc-brand">${secondaryHtml}</div></td>
           `;
           }
-          const thirdHtml = extraPaperPrint(thirdPaperLabel, thirdIsOffcutP);
+          const thirdHtml = extraPaperPrint(thirdPaperLabel, thirdIsOffcutP) + fromNoteP(fromP.t);
           return `
             <td colspan="2"><div class="pc-label">Paper &mdash; Brand</div><div class="pc-value pc-brand">${primaryOnlyHtml}</div></td>
             <td colspan="1" style="${extraCellStyle}">${extraLabel('2nd Paper')}<div class="pc-value pc-brand">${secondaryHtml}</div></td>
