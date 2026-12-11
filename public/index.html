@@ -12149,48 +12149,75 @@ function offcutQueueMatches(j) {
   }
   return out;
 }
+// Issue Offcut Stock on the job the offcut / sent-back paper CAME FROM (owner, 2026-12-11): the PM opens that job and
+// gives what waits to another job - the window lists the jobs whose paper is this paper and still need stock.
+function offcutQueueJobRows(j) { return (j && !j.deleted_at && canIssueOffcutQueue()) ? offcutQueuePending().filter(q => Number(q.job_id) === Number(j.id)) : []; }
 function offcutQueueJobBtnHtml(j) {
-  const m = offcutQueueMatches(j);
-  if (!m.length) return '';
-  const sheets = m.reduce((a, x) => a + x.q.remaining, 0);
-  return `<button class="btn btn-sm ceo-hide" style="${OFFCUT_BTN_STYLE}" onclick="event.stopPropagation(); openOffcutIssueForJob(${j.id})" title="Offcut of this job's paper and size waits in the Offcut queue - issue it to this job">&#9986; Issue Offcut Stock (${oqPkts(m[0].q, sheets)})</button>`;
+  const rows = offcutQueueJobRows(j);
+  if (!rows.length) return '';
+  const sameUnit = rows.every(r => oqUnit(r) === oqUnit(rows[0]));
+  const amt = sameUnit ? oqPkts(rows[0], rows.reduce((a, r) => a + r.remaining, 0)) : rows.length + ' rows';
+  return `<button class="btn btn-sm ceo-hide" style="${OFFCUT_BTN_STYLE}" onclick="event.stopPropagation(); openOffcutIssueForJob(${j.id})" title="Offcut / sent-back paper of this job waits in the Offcut queue - issue it to another job (or the store accepts it)">&#9986; Issue Offcut Stock (${amt})</button>`;
 }
 function openOffcutIssueForJob(jobId) {
   const j = (jobs || []).find(x => x && x.id === jobId);
-  const m = offcutQueueMatches(j);
-  if (!m.length) { notify('No offcut of this job\'s paper waits in the queue'); return; }
-  if (m.length === 1) { oqIssueForm(m[0].q.id, jobId, m[0].source); return; }
+  const rows = offcutQueueJobRows(j);
+  if (!rows.length) { notify('Nothing of this job waits in the Offcut queue'); return; }
+  if (rows.length === 1) { oqIssueForm(rows[0].id, null, '', true); return; }
   const td = 'padding:7px 8px;border-bottom:1px solid var(--border);';
   openModal(`<div class="modal modal-wide" onclick="event.stopPropagation()">
-    <h2>&#9986; Issue Offcut Stock &middot; E-${jobId}</h2>
-    <div style="font-size:12px;color:var(--text2);margin-bottom:10px;">${esc(j.name || '')} - offcut of its paper waiting in the queue. Pick one.</div>
-    <table style="width:100%;border-collapse:collapse;font-size:13px;"><tbody>${m.map(x => `<tr>
-      <td style="${td}">${oqTag(x.q)}</td>
-      <td style="${td}"><b>${esc(oqPaper(x.q))}</b>${x.source !== 'primary' ? ` <span style="font-size:11px;color:var(--text2);">(${x.source === 'secondary' ? '2nd' : '3rd'} paper)</span>` : ''}<div style="font-size:11px;color:var(--text2);">from E-${x.q.job_id} ${esc(x.q.job_name || '')}</div></td>
-      <td style="${td}text-align:right;white-space:nowrap;font-weight:700;">${oqPkts(x.q, x.q.remaining)}</td>
-      <td style="${td}text-align:right;"><button class="btn btn-sm" style="${OFFCUT_BTN_STYLE}" onclick="oqIssueForm(${x.q.id}, ${jobId}, '${x.source}')">&#9986; Issue</button></td></tr>`).join('')}</tbody></table>
+    <h2>&#9986; Issue Offcut Stock &middot; from E-${jobId}</h2>
+    <div style="font-size:12px;color:var(--text2);margin-bottom:10px;">${esc(j.name || '')} - its paper waiting in the Offcut queue. Pick one to give to another job.</div>
+    <table style="width:100%;border-collapse:collapse;font-size:13px;"><tbody>${rows.map(q => `<tr>
+      <td style="${td}">${oqTag(q)}<div style="font-size:11px;color:var(--text2);margin-top:3px;">${esc(OQ_ORIGIN[q.origin] || q.origin)}</div></td>
+      <td style="${td}"><b>${esc(oqPaper(q))}</b>${q.notes ? `<div style="font-size:11px;color:var(--text2);">${esc(q.notes)}</div>` : ''}</td>
+      <td style="${td}text-align:right;white-space:nowrap;font-weight:700;">${oqPkts(q, q.remaining)}</td>
+      <td style="${td}text-align:right;"><button class="btn btn-sm" style="${OFFCUT_BTN_STYLE}" onclick="oqIssueForm(${q.id}, null, '', true)">&#9986; Issue to job</button></td></tr>`).join('')}</tbody></table>
     <div class="modal-actions"><button class="btn" onclick="closeModal()">Close</button></div>
   </div>`);
 }
-function oqIssueForm(id, jobId, source) {
+// The jobs this row can go to: its paper and size, still needing stock (not the job it came from).
+function oqTargetJobs(q) {
+  const out = [];
+  for (const j of (jobs || [])) {
+    if (!j || Number(j.id) === Number(q.job_id)) continue;
+    const m = offcutQueueMatches(j).find(x => x.q.id === q.id);
+    if (m) out.push({ j, source: m.source, need: m.need });
+  }
+  return out.sort((a, b) => a.j.id - b.j.id).slice(0, 12);
+}
+function oqPickTarget(jobId, source, pkts) {
+  const jb = document.getElementById('oq-job'), sc = document.getElementById('oq-src'), pk = document.getElementById('oq-pkts');
+  if (jb) jb.value = jobId;
+  if (sc) sc.value = source || '';
+  if (pk) pk.value = pkts;
+  document.querySelectorAll('.oq-target').forEach(b => b.classList.toggle('btn-primary', Number(b.dataset.job) === Number(jobId)));
+}
+function oqIssueForm(id, jobId, source, fromTile) {
   const q = oqFind(id);
   if (!q) return;
   const ps = q.ps || packetSize(q.paper_type);
   const j = jobId ? (jobs || []).find(x => x && x.id === jobId) : null;
   const match = j ? offcutQueueMatches(j).find(x => x.q.id === id && x.source === source) : null;
   const sheets = match ? Math.min(q.remaining, match.need) : q.remaining;
+  const targets = j ? [] : oqTargetJobs(q);
+  const back = (jobId || fromTile) ? 'closeModal()' : 'openOffcutQueue()';
   openModal(`<div class="modal" onclick="event.stopPropagation()">
     <h2>&#9986; Issue Offcut Stock</h2>
     <div style="margin-bottom:8px;">${oqTag(q)} <b>${esc(oqPaper(q))}</b> from <b>E-${q.job_id}</b> ${esc(q.job_name || '')} &middot; ${oqPkts(q, q.remaining)} waiting</div>
-    <div style="font-size:12px;color:var(--text2);margin-bottom:10px;">It goes into stock (${q.kind === 'offcut' ? 'Stock In, OFFCUT' : 'Returns'}) and straight out to the job (Stock Out). The job's paper must be this paper and size.</div>
+    <div style="font-size:12px;color:var(--text2);margin-bottom:10px;">It goes into stock (${q.kind === 'offcut' ? 'Stock In, OFFCUT' : 'Returns'}) and straight out to the job you enter (Stock Out). That job's paper must be this paper and size.</div>
+    ${j ? '' : `<div style="margin-bottom:10px;"><div class="form-label" style="margin-bottom:4px;">Jobs that need this paper</div>${targets.length
+      ? `<div style="display:flex;flex-wrap:wrap;gap:6px;">${targets.map(t => `<button type="button" class="btn btn-sm oq-target" data-job="${t.j.id}" onclick="oqPickTarget(${t.j.id}, '${t.source}', ${+(Math.min(q.remaining, t.need) / ps).toFixed(2)})" title="${esc(t.j.name || '')}">E-${t.j.id} ${esc(String(t.j.name || '').slice(0, 24))}${t.source !== 'primary' ? ` (${t.source === 'secondary' ? '2nd' : '3rd'} paper)` : ''} &middot; needs ${oqPkts(q, t.need)}</button>`).join('')}</div>`
+      : '<div style="font-size:12px;color:var(--text2);">No job with this paper and size is waiting for stock - put this paper on a job card first, or enter the job number.</div>'}</div>`}
+    <input type="hidden" id="oq-src" value="${esc(source || '')}">
     <div class="form-row">
       <div class="form-group"><label class="form-label">Job No.</label>${j
         ? `<input type="text" id="oq-job" value="${jobId}" readonly style="background:var(--bg2);"><div style="font-size:11px;color:var(--text2);margin-top:3px;">${esc(j.name || '')}${match ? ` &middot; needs ${oqPkts(q, match.need)}` : ''}</div>`
-        : `<input type="text" id="oq-job" placeholder="e.g. 1234" inputmode="numeric">`}</div>
+        : `<input type="text" id="oq-job" placeholder="e.g. 1234" inputmode="numeric" oninput="document.getElementById('oq-src').value=''">`}</div>
       <div class="form-group"><label class="form-label">${esc(oqUnit(q))}</label><input type="number" id="oq-pkts" min="0" step="any" value="${+(sheets / ps).toFixed(2)}"></div>
     </div>
     <div class="form-group"><label class="form-label">Challan No.</label><input type="text" id="oq-challan" value="${esc(q.challan_no || '')}" placeholder="optional"></div>
-    <div class="modal-actions"><button class="btn" onclick="${jobId ? 'closeModal()' : 'openOffcutQueue()'}">${jobId ? 'Cancel' : 'Back'}</button><button class="btn btn-primary" style="${OFFCUT_BTN_STYLE}" onclick="oqIssue(${q.id}, '${source || ''}')">&#9986; Issue</button></div>
+    <div class="modal-actions"><button class="btn" onclick="${back}">${(jobId || fromTile) ? 'Cancel' : 'Back'}</button><button class="btn btn-primary" style="${OFFCUT_BTN_STYLE}" onclick="oqIssue(${q.id}, (document.getElementById('oq-src') || {}).value || '')">&#9986; Issue</button></div>
   </div>`);
 }
 async function oqIssue(id, source) {
@@ -41691,7 +41718,7 @@ function oqPickerRowsHtml(q, selectFn) {
   return [...groups.values()].map(g => {
     const r = g[0], sheets = g.reduce((a, x) => a + x.remaining, 0);
     const from = [...new Set(g.map(x => 'E-' + x.job_id))].join(', ');
-    return `<div class="combo-item" style="background:#ecfeff;" onclick="oqPickPaper(${r.id}, '${selectFn}')" title="Waiting in the Offcut / Returns queue - pick it to put this paper on the job, then Issue Offcut Stock on the job tile">
+    return `<div class="combo-item" style="background:#ecfeff;" onclick="oqPickPaper(${r.id}, '${selectFn}')" title="Waiting in the Offcut / Returns queue - pick it to put this paper on this job, then give it from the job it came from (Issue Offcut Stock) or from the Offcut Queue">
       <span>${esc([r.paper_type, r.size, r.gsm ? r.gsm + 'gsm' : ''].filter(Boolean).join(' · '))}<span style="display:inline-block;background:#cffafe;color:#155e75;box-shadow:inset 0 0 0 1px #67e8f9;font-size:9px;padding:1px 5px;border-radius:6px;margin-left:6px;font-weight:700;">&#9986; IN OFFCUT QUEUE</span><span class="combo-group-tag" style="margin-left:6px;">from ${esc(from)}</span></span>
       <span class="combo-bal">${oqPkts(r, sheets)} waiting</span>
     </div>`;
