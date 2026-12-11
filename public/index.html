@@ -19946,7 +19946,9 @@ function computeSummaryRows() {
   // the running balance. reversedIds = originals that a reversal row undid.
   const reversedIds = new Set();
   txs.forEach(t => { if (t.reverses_tx_id) reversedIds.add(t.reverses_tx_id); });
-  const isReturnTx = (t) => t.reason === 'job-return' || (t.change > 0 && (t.reason === 'return' || t.reason === 'adjustment'));
+  // The server marks it (is_return): a job's paper sent back, Returned, and an Adjustment typed since the switch-over -
+  // older adjustments stay in IN, as in the Stock In report.
+  const isReturnTx = (t) => t.is_return !== undefined ? !!t.is_return : (t.reason === 'job-return' || (t.change > 0 && t.reason === 'return'));
   const isMovementTx = (t) => {
     if (t.reason === 'correction' || t.reason === 'job-edit-revert' || t.reason === 'job-edit-apply') return false;
     if (t.reverses_tx_id) return false;      // this row IS a reversal

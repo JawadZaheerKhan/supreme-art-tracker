@@ -1200,6 +1200,9 @@ async function initDb() {
       )`;
     await sql`CREATE INDEX IF NOT EXISTS offcut_queue_status_idx ON offcut_queue (status, created_at)`;
     await sql`CREATE INDEX IF NOT EXISTS offcut_queue_job_idx ON offcut_queue (job_id)`;
+    // From when an Add Stock "Adjustment" goes to the Returns report instead of Stock In (owner, 2026-12-11: older
+    // adjustments stay in Stock In; "Returned" goes to Returns old and new). Set once, the first time this runs.
+    await sql`INSERT INTO schema_meta (key, value) VALUES ('returns_adjustment_from', ${new Date().toISOString()}) ON CONFLICT (key) DO NOTHING`;
     // The Production Office checked a Ready / Partial Ready job's Ready qty at its station (owner, 2026-11-25) - its
     // own mark (the Ready tab there); the PM check is the PM's alone.
     await sql`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS office_check JSONB`;
@@ -6957,6 +6960,16 @@ async function findOrCreateOffcutItem(sql, sourceItem, offcutSize) {
 // Stock In tagged OFFCUT (reason 'offcut-in'). A return goes back into the paper it came from (reason 'job-return'),
 // which lands in the Returns report, not Stock In. Both carry the job it came off as job_id.
 const OFFCUT_QUEUE_IN_REASONS = ['offcut-in', 'job-return'];
+// When an Add Stock "Adjustment" started going to the Returns report (see initDb) - null before it is set.
+let _returnsAdjFrom;
+async function returnsAdjustmentFrom(sql) {
+  if (_returnsAdjFrom) return _returnsAdjFrom;
+  // Set it now if this database ran the new code before the setting existed.
+  await sql`INSERT INTO schema_meta (key, value) VALUES ('returns_adjustment_from', ${new Date().toISOString()}) ON CONFLICT (key) DO NOTHING`;
+  const [r] = await sql`SELECT value FROM schema_meta WHERE key = 'returns_adjustment_from'`;
+  _returnsAdjFrom = r && r.value ? r.value : null;
+  return _returnsAdjFrom;
+}
 async function queueOffcut(sql, req, { kind, origin, jobId, item, size, sheets, sourceTxId, ref, challanNo, notes }) {
   if (!item || !(sheets > 0)) return null;
   const sz = size || item.size || null;
@@ -17067,6 +17080,7 @@ app.get('/api/inventory/transactions', requireAuth, async (req, res) => {
     // ('job-return'), and a manual stock-in Returned / Adjustment. Those rows are in the item's ledger but never in
     // Stock In; returns=1 asks for them alone.
     const returnsOnly = req.query.returns === '1';
+    const returnsAdjFrom = await returnsAdjustmentFrom(sql);
     // Challan filter — matches a substring anywhere in the challan_no.
     // Empty / missing = no filter (all rows).
     const challanQ = req.query.challan ? String(req.query.challan).trim() : '';
@@ -17093,6 +17107,9 @@ app.get('/api/inventory/transactions', requireAuth, async (req, res) => {
              i.paper_type, i.size AS item_size, i.gsm AS item_gsm,
              i.brand AS item_brand, i.unit AS item_unit,
              i.is_offcut AS item_is_offcut,
+             -- In the Returns report (and Stock Summary's RET column), by the rule below.
+             COALESCE(t.reason = 'job-return' OR (t.change > 0 AND (t.reason = 'return'
+               OR (t.reason = 'adjustment' AND COALESCE(t.recorded_at, t.created_at) >= ${returnsAdjFrom}::timestamptz))), false) AS is_return,
              -- The item's balance right after this entry: today's balance
              -- minus every later entry of the same item. EVERY ledger row
              -- counts here (archived, corrections, reversals) because each
@@ -17178,7 +17195,9 @@ app.get('/api/inventory/transactions', requireAuth, async (req, res) => {
         -- Returns report: a job's paper sent back, and a manual stock-in Returned / Adjustment (owner, 2026-12-11) -
         -- Stock In is Delivery only.
         AND (${raw}
-             OR (${returnsOnly} = COALESCE(t.reason = 'job-return' OR (t.change > 0 AND t.reason IN ('return', 'adjustment')), false)))
+             -- An Adjustment counts from returns_adjustment_from (when it was typed); older ones stay in Stock In.
+             OR (${returnsOnly} = COALESCE(t.reason = 'job-return' OR (t.change > 0 AND (t.reason = 'return'
+                  OR (t.reason = 'adjustment' AND COALESCE(t.recorded_at, t.created_at) >= ${returnsAdjFrom}::timestamptz))), false)))
         AND (${dir} = 'all'
              OR (${dir} = 'in'  AND t.change > 0)
              OR (${dir} = 'out' AND t.change < 0))
