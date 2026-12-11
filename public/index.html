@@ -8749,6 +8749,7 @@ async function loadJobs(opts) {
     ]);
     const groupsChanged = JSON.stringify(typeof stockGroups !== 'undefined' ? stockGroups : null) !== groupsBefore;
     const queueChanged = JSON.stringify(offcutQueue) !== queueBefore;   // a job's Issue Offcut Stock button follows it
+    syncOffcutQueueBtns();   // the count takes in offcut still to come from the jobs just loaded
     if (!(opts && opts.fromPoll) || jobsChanged || groupsChanged || queueChanged) render();
   } catch(e) {
     notify('Error loading jobs: ' + e.message);
@@ -12031,8 +12032,34 @@ async function loadOffcutQueue() {
   syncOffcutQueueBtns();
 }
 function offcutQueuePending() { return (offcutQueue || []).filter(q => q && q.status === 'pending' && q.remaining > 0); }
+// Offcut still to come (owner, 2026-12-11): a job with a cut whose paper is not issued yet. Its leftover joins the queue
+// on the issue; till then it shows red in the queue and the paper pickers so the PM can plan it into another job.
+function offcutComingRows() {
+  if (!canSeeOffcutQueue() || typeof jobs === 'undefined') return [];
+  const out = [];
+  for (const j of (jobs || [])) {
+    if (!j || j.deleted_at || _finalizedJobIds.has(j.id) || (j.stage_index || 0) >= STAGES.length - 1) continue;
+    const p = j.particulars || {};
+    const papers = [
+      { source: 'primary', ref: j, need: (j.issuance_status === 'pending' || ctpAwaitingStock(j) || isPartialIssuance(j)) ? jobStockNeedSheets(j) : 0 },
+      { source: 'secondary', ref: p.secondary_paper || {}, need: p.secondary_paper ? secondaryPendingSheets(j, 'secondary_paper') : 0 },
+      { source: 'third', ref: p.third_paper || {}, need: p.third_paper ? secondaryPendingSheets(j, 'third_paper') : 0 },
+    ];
+    for (const pp of papers) {
+      if (!pp.ref.inventory_item_id || !pp.ref.offcut_size || !(pp.need > 0)) continue;
+      const it = inventoryAll.find(i => i.id === Number(pp.ref.inventory_item_id));
+      if (!it) continue;
+      const sheets = Math.round(pp.need);
+      out.push({ coming: true, job_id: j.id, job_name: j.name || '', job_client: j.client || '', source: pp.source,
+        paper_type: it.paper_type, size: pp.ref.offcut_size, gsm: it.gsm, brand: null, cut_size: pp.ref.cut_size || '',
+        cut_from_size: it.size, sheets, remaining: sheets, ps: packetSize(it.paper_type) });
+    }
+  }
+  return out;
+}
+const OQ_COMING_TAG = '<span style="display:inline-block;padding:1px 7px;border-radius:9px;background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5;font-size:10.5px;font-weight:800;letter-spacing:.03em;white-space:nowrap;">&#9203; OFFCUT COMING</span>';
 function syncOffcutQueueBtns() {
-  const n = offcutQueuePending().length, show = canSeeOffcutQueue();
+  const n = offcutQueuePending().length + offcutComingRows().length, show = canSeeOffcutQueue();
   for (const [b, c] of [['jobs-offcut-queue-btn', 'jobs-oq-n'], ['inv-offcut-queue-btn', 'inv-oq-n']]) {
     const btn = document.getElementById(b);
     if (!btn) continue;
@@ -12079,12 +12106,19 @@ async function openOffcutQueue(showAll) {
       <td style="${td}text-align:right;white-space:nowrap;"><b>${oqPkts(q, q.remaining)}</b><div style="font-size:11px;color:var(--text2);">${Number(q.remaining).toLocaleString()} sheets${q.remaining !== q.sheets ? ` of ${Number(q.sheets).toLocaleString()}` : ''}</div>${moved ? `<div style="font-size:11px;color:#166534;">${esc(moved)}</div>` : ''}</td>
       <td style="${td}white-space:nowrap;font-size:12px;">${esc(fmtDMYT12(q.created_at))}<div style="font-size:11px;color:var(--text2);">${esc(q.created_by || '')}</div></td>
       <td style="${td}text-align:right;white-space:nowrap;">${acts}</td></tr>`;
-  }).join('');
+  }).join('') + offcutComingRows().map(c => `<tr style="background:#fef2f2;">
+      <td style="${td}">${OQ_COMING_TAG}<div style="font-size:11px;color:#b91c1c;margin-top:3px;">not issued yet</div></td>
+      <td style="${td}"><a onclick="closeModal(); openEdit(${c.job_id})" style="font-weight:700;cursor:pointer;text-decoration:underline;">E-${c.job_id}</a> ${esc(c.job_name)}<div style="font-size:11px;color:var(--text2);">${esc(c.job_client)}</div></td>
+      <td style="${td}"><b>${esc(oqPaper(c))}</b><div style="font-size:11px;color:var(--text2);">cut ${esc(c.cut_from_size || '')} to ${esc(c.cut_size)}${c.source !== 'primary' ? ` (${c.source === 'secondary' ? '2nd' : '3rd'} paper)` : ''}</div></td>
+      <td style="${td}text-align:right;white-space:nowrap;color:#b91c1c;"><b>${oqPkts(c, c.remaining)}</b><div style="font-size:11px;">${Number(c.remaining).toLocaleString()} sheets</div></td>
+      <td style="${td}font-size:12px;color:var(--text2);">-</td>
+      <td style="${td}text-align:right;font-size:11.5px;color:#b91c1c;max-width:220px;">Joins the queue when E-${c.job_id} is issued. Put this paper on another job card now; give it from E-${c.job_id} after the issue.</td></tr>`).join('');
+  const comingN = offcutComingRows().length;
   openModal(`<div class="modal modal-wide" onclick="event.stopPropagation()" style="max-width:1100px !important;">
     <h2 style="margin-bottom:4px;">&#9986; Offcut / Returns queue</h2>
     <div style="font-size:12px;color:var(--text2);margin-bottom:10px;">Offcut cut off a job's board, over-issued paper (Send as Offcut / Send to Store) and old paper sent back to the store wait here - none of it is in stock yet. The PM can issue it to another job; the store accepts the rest: offcut goes in as a Stock In tagged OFFCUT, a return goes back into its paper (Returns report).</div>
     <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;margin-bottom:8px;cursor:pointer;"><input type="checkbox" ${_oqShowAll ? 'checked' : ''} onchange="openOffcutQueue(this.checked)"> Show done and taken off too (last 90 days)</label>
-    ${list.length ? `<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:13px;">
+    ${(list.length || comingN) ? `<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:13px;">
       <thead><tr style="color:var(--text2);font-size:11px;text-transform:uppercase;letter-spacing:.03em;">
         <th style="${th}">Type</th><th style="${th}">From job</th><th style="${th}">Paper</th><th style="${th}text-align:right;">Waiting</th><th style="${th}">Sent</th><th style="${th}"></th></tr></thead>
       <tbody>${rows}</tbody></table></div>` : '<div class="empty">Nothing waits in the Offcut / Returns queue.</div>'}
@@ -41709,8 +41743,13 @@ function jobDisplayBrands(j) {
 // job (made with no stock when there is none, e.g. a 20x10 offcut) - the job tile then offers Issue Offcut Stock.
 function oqNorm(v) { return String(v == null ? '' : v).trim().toLowerCase().replace(/\s+/g, ''); }
 function oqPickerRowsHtml(q, selectFn) {
+  const editId = (_editingJobId && document.getElementById('f-inventory-item')) ? Number(_editingJobId) : null;
+  const coming = offcutComingRows().filter(r => r.job_id !== editId && paperPickerHit({ ...r, is_offcut: true }, q)).map(c => `<div class="combo-item" style="background:#fef2f2;" onclick="oqPickComing(${c.job_id}, '${c.source}', '${selectFn}')" title="Offcut of E-${c.job_id}, not issued yet - it joins the Offcut queue on the issue. Pick it to put this paper on this job now, then give it from E-${c.job_id} (Issue Offcut Stock) after the issue">
+      <span style="color:#991b1b;">${esc([c.paper_type, c.size, c.gsm ? c.gsm + 'gsm' : ''].filter(Boolean).join(' · '))}${OQ_COMING_TAG.replace('margin', 'margin-left:6px;margin')}<span class="combo-group-tag" style="margin-left:6px;">from E-${c.job_id} when issued</span></span>
+      <span class="combo-bal" style="color:#b91c1c;">${oqPkts(c, c.remaining)} coming</span>
+    </div>`).join('');
   const rows = offcutQueuePending().filter(r => paperPickerHit({ ...r, is_offcut: true }, q));
-  if (!rows.length) return '';
+  if (!rows.length) return coming;
   const groups = new Map();
   for (const r of rows) {
     const k = [oqNorm(r.paper_type), oqNorm(r.size), oqNorm(r.gsm)].join('|');
@@ -41724,7 +41763,21 @@ function oqPickerRowsHtml(q, selectFn) {
       <span>${esc([r.paper_type, r.size, r.gsm ? r.gsm + 'gsm' : ''].filter(Boolean).join(' · '))}<span style="display:inline-block;background:#cffafe;color:#155e75;box-shadow:inset 0 0 0 1px #67e8f9;font-size:9px;padding:1px 5px;border-radius:6px;margin-left:6px;font-weight:700;">&#9986; IN OFFCUT QUEUE</span><span class="combo-group-tag" style="margin-left:6px;">from ${esc(from)}</span></span>
       <span class="combo-bal">${oqPkts(r, sheets)} waiting</span>
     </div>`;
-  }).join('');
+  }).join('') + coming;
+}
+async function oqPickComing(jobId, source, selectFn) {
+  const c = offcutComingRows().find(x => x.job_id === jobId && x.source === source);
+  if (!c) return;
+  const same = it => it && !it.is_offcut && !it.deleted_at && oqNorm(it.paper_type) === oqNorm(c.paper_type) && oqNorm(it.size) === oqNorm(c.size) && oqNorm(it.gsm) === oqNorm(c.gsm);
+  let it = inventory.find(same);
+  if (!it) {
+    try {
+      const out = await api('POST', '/api/offcut-queue/coming-item', { job_id: jobId, source });
+      await loadInventory();
+      it = inventoryAll.find(x => x.id === out.item_id);
+    } catch (e) { notify('Error: ' + e.message); return; }
+  }
+  if (it && typeof window[selectFn] === 'function') window[selectFn](it.id);
 }
 async function oqPickPaper(qid, selectFn) {
   const r = oqFind(qid);
@@ -42626,6 +42679,7 @@ async function checkStockBeforeSave(data) {
 }
 
 function openAdd() {
+  _editingJobId = null;
   // Fresh New Job entry — clear any stale group-join intent left by a
   // previously-cancelled "Duplicate into group" flow, so this unrelated
   // job doesn't silently PATCH itself into that group on save.
@@ -42961,8 +43015,11 @@ function lockJobCardExceptMachineAndParticulars() {
   _mgrLockObserver.observe(root, { childList: true, subtree: true });
 }
 
+// The job open in the job card (its own coming offcut is left out of its paper pickers).
+let _editingJobId = null;
 function openEdit(id, opts) {
   opts = opts || {};
+  _editingJobId = id;
   // Manager station flow (see stationManagerOpenJobCard): same modal, but
   // only Machine + Particulars save, via a PIN-verified endpoint instead
   // of the normal admin/PM saveEdit().

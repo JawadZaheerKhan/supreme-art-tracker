@@ -11910,6 +11910,26 @@ app.post('/api/offcut-queue/:id/accept', requirePermission('inv_btn_offcut_queue
 });
 // The paper a queued row goes into, made when there is none (owner, 2026-12-11) - so the job card's paper picker can
 // put a 20x10 offcut that has no paper item yet on a job. Nothing moves: it is made with no stock.
+// The same for offcut still to come: a job with a cut that is not issued yet (owner, 2026-12-11 - it shows red in
+// the queue and the paper pickers so the PM can plan it into another job before the issue).
+app.post('/api/offcut-queue/coming-item', requireAnyBtn(['job_btn_offcut_queue_issue', 'inv_btn_offcut_queue_accept']), async (req, res) => {
+  try {
+    await dbReady;
+    const sql = getDb();
+    const jobId = parseInt(req.body && req.body.job_id, 10);
+    const source = String((req.body && req.body.source) || 'primary');
+    const [job] = await sql`SELECT * FROM jobs WHERE id = ${jobId} AND deleted_at IS NULL`;
+    if (!job) return res.status(404).json({ error: 'Job not found' });
+    const p = job.particulars || {};
+    const ref = source === 'secondary' ? (p.secondary_paper || {}) : source === 'third' ? (p.third_paper || {}) : job;
+    if (!ref.inventory_item_id || !ref.offcut_size) return res.status(400).json({ error: `Job E-${jobId} has no cut on that paper any more - refresh.` });
+    const [it] = await sql`SELECT * FROM inventory_items WHERE id = ${parseInt(ref.inventory_item_id, 10)}`;
+    if (!it) return res.status(400).json({ error: 'That job\'s paper no longer exists.' });
+    const target = await offcutQueueTarget(sql, { kind: 'offcut', paper_type: it.paper_type, size: ref.offcut_size,
+      gsm: it.gsm == null || it.gsm === '' ? null : String(it.gsm), brand: it.brand || null, unit: it.unit, supplier: it.supplier || null });
+    res.json({ item_id: target.id });
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
 app.post('/api/offcut-queue/:id/item', requireAnyBtn(['job_btn_offcut_queue_issue', 'inv_btn_offcut_queue_accept']), async (req, res) => {
   try {
     await dbReady;
