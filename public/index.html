@@ -15850,7 +15850,9 @@ const STOCK_OUT_REASONS = {
   offcut: [['manual-job-card', 'Manual Job Card'], ['job-card', 'Job Card (pending)'], ['proofing', 'Proofing'], ['damaged', 'Damaged'], ['adjustment', 'Adjustment']],
 };
 const STOCK_IN_REASONS = {
-  paper:  [['delivery', 'Delivery'], ['return', 'Returned'], ['adjustment', 'Adjustment']],
+  // Offcut (owner, 2026-12-12): offcut paper taken in by hand - saved as 'offcut-in' like one accepted from the Offcut
+  // queue, so the paper gets the OFFCUT tag and the row goes to the Returns report (not Stock In).
+  paper:  [['delivery', 'Delivery'], ['return', 'Returned'], ['offcut-in', 'Offcut'], ['adjustment', 'Adjustment']],
   offcut: [['left-over', 'Left over'], ['adjustment', 'Adjustment']],
 };
 // <option>s for a paper (it.is_offcut picks the offcut list); the first one is chosen.
@@ -18688,6 +18690,14 @@ function txBatchHtml(t) {
 function stockInReasonChanged() {
   const w = document.getElementById('stock-batch-wrap');
   if (w) w.style.display = document.getElementById('stock-reason').value === 'delivery' ? '' : 'none';
+  const sel = document.getElementById('stock-reason');
+  let h = document.getElementById('stock-offcut-hint');
+  if (sel && sel.value === 'offcut-in' && !h) {
+    h = document.createElement('div'); h.id = 'stock-offcut-hint';
+    h.style.cssText = 'font-size:11.5px;color:#0e7490;margin-top:4px;';
+    h.textContent = 'This paper gets the OFFCUT tag; the entry goes to the Returns report.';
+    sel.parentNode.appendChild(h);
+  } else if (h && (!sel || sel.value !== 'offcut-in')) h.remove();
   offcutJobBoxSync('stock-reason', 'stock-job-wrap');
 }
 // Offcut stock in (owner, 2026-11-21): "Left over" asks for the job it was left over from; Adjustment does not.
