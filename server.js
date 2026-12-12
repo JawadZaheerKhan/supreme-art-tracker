@@ -17952,7 +17952,7 @@ app.post('/api/jobs/:id/station-update', requireStationUser, async (req, res) =>
     const pin = String(req.body.pin || '').trim();
     const particularsPatch = req.body.particulars_patch && typeof req.body.particulars_patch === 'object'
       ? req.body.particulars_patch : {};
-    const advance = req.body.advance === true && !viaJobCard;   // a job-card entry can never advance the stage
+    let advance = req.body.advance === true && !viaJobCard;   // a job-card entry can never advance the stage
     // Optional skip target. When the operator uses 'Skip to stage', they
     // pick a downstream stage index; we mark every stage between current
     // and target as done and jump straight there. Must be > curStage and
@@ -18061,11 +18061,22 @@ app.post('/api/jobs/:id/station-update', requireStationUser, async (req, res) =>
     // un-advanced position; curStage is where THIS operator's work is
     // actually happening (identical to dbStage outside of a peek).
     let curStage = dbStage;
+    // A machine that does Embellishment / Coating AND Die Cutting (owner, 2026-12-12) says which of its two stages an
+    // entry is for (work_stage): both done in one run are two entries from one Save. An earlier one (the coating of a
+    // job already at Die Cutting) is numbers only - it never moves the job; the next one may go first (die cutting a
+    // job still at Coating, while another machine's coating is pending).
+    const workStage = parseInt(req.body.work_stage, 10);
+    const bothMachine = opStages.includes(2) && opStages.includes(3);
+    let backEntry = false;
     if (viaJobCard) {
       // The dot edits ONE stage's numbers wherever the job now sits — a
       // printed qty stays editable after the job moved on to Pasting.
       const reqStage = parseInt(req.body.stage_index, 10);
       if (Number.isFinite(reqStage)) curStage = reqStage;
+    } else if (bothMachine && (workStage === 2 || workStage === 3) && workStage < dbStage) {
+      curStage = workStage; backEntry = true;
+    } else if (bothMachine && workStage === 3 && dbStage === 2) {
+      curStage = 3;
     } else if (!opStages.includes(dbStage)) {
       const peekCandidates = opStages
         .filter(s => s > dbStage && stageDoneQtyServer(job, s - 1) > 0)
@@ -18076,6 +18087,7 @@ app.post('/api/jobs/:id/station-update', requireStationUser, async (req, res) =>
         return res.status(400).json({ error: "This job isn't at your station right now." });
       }
     }
+    if (backEntry) advance = false;   // a late entry for a stage the job is past: numbers (and its coating) only
     // Ready to Deliver -> Delivered only once the PM has saved the job's delivery details (owner, 2026-11-25) - the
     // Delivered pill and the station's own Done alike.
     if (advance && curStage === STAGES.length - 2 && !machine.is_manager

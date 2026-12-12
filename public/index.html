@@ -46773,8 +46773,9 @@ async function stationPinSubmit() {
       return;
     }
     if (await stationRoutePapercut()) return;
-    if (stages.length > 1) { stationView = 'stage-pick'; stationRender(); return; }
-    stationOperator.stage_index = stages[0];
+    if (stationBothOnlyChoice()) { stationOperator.both = true; stationOperator.stage_index = 3; }
+    else if (stages.length > 1) { stationView = 'stage-pick'; stationRender(); return; }
+    else stationOperator.stage_index = stages[0];
     stationView = 'queue';
     await loadJobsForStation();
     stationRender();
@@ -46805,8 +46806,9 @@ async function stationPickPerson(idx) {
   }
   if (await stationRoutePapercut()) return;
   const stages = stationOperator.stage_indices || [stationOperator.stage_index];
-  if (stages.length > 1) { stationView = 'stage-pick'; stationRender(); return; }
-  stationOperator.stage_index = stages[0];
+  if (stationBothOnlyChoice()) { stationOperator.both = true; stationOperator.stage_index = 3; }
+  else if (stages.length > 1) { stationView = 'stage-pick'; stationRender(); return; }
+  else stationOperator.stage_index = stages[0];
   stationView = 'queue';
   await loadJobs();
   await stationLoadNotes();
@@ -46898,8 +46900,9 @@ async function stationPickCustomPerson(idx) {
   stationPersonPickView = 'own';
   if (await stationRoutePapercut()) return;
   const stages = stationOperator.stage_indices || [stationOperator.stage_index];
-  if (stages.length > 1) { stationView = 'stage-pick'; stationRender(); return; }
-  stationOperator.stage_index = stages[0];
+  if (stationBothOnlyChoice()) { stationOperator.both = true; stationOperator.stage_index = 3; }
+  else if (stages.length > 1) { stationView = 'stage-pick'; stationRender(); return; }
+  else stationOperator.stage_index = stages[0];
   stationView = 'queue';
   await loadJobsForStation();
   stationRender();
@@ -46911,6 +46914,7 @@ async function stationPickCustomPerson(idx) {
 // like a single-section operator.
 async function stationPickStage(idx) {
   if (!stationOperator) return;
+  stationOperator.both = false;
   stationOperator.stage_index = idx;
   stationView = 'queue';
   await loadJobs();
@@ -46919,8 +46923,14 @@ async function stationPickStage(idx) {
 }
 
 function stationStagePickHtml() {
-  const stages = stationWorkStages();
-  const buttons = stages.map(i => `
+  const both = stationDoesBoth();
+  const stages = stationWorkStages().filter(i => !(both && (i === 2 || i === 3)));
+  const bothBtn = both ? `
+    <button class="station-job" onclick="stationPickBoth()" style="text-align:left;">
+      <div class="sj-id">3</div>
+      <div class="sj-main"><div class="sj-name">Embellishment / Coating + Die Cutting</div><div class="sj-sub">Jobs of both - tick both on a job done in one run</div></div>
+    </button>` : '';
+  const buttons = bothBtn + stages.map(i => `
     <button class="station-job" onclick="stationPickStage(${i})" style="text-align:left;">
       <div class="sj-id">${i + 1}</div>
       <div class="sj-main"><div class="sj-name">${esc(STAGES[i] || ('Stage ' + i))}</div></div>
@@ -47568,6 +47578,69 @@ function stationWorkStages() {
   return (stationOperator.stage_indices || [stationOperator.stage_index])
     .filter(i => Number.isInteger(i) && i >= 0);
 }
+// A machine that does Embellishment / Coating AND Die Cutting (owner, 2026-12-12): no pick between those two after the
+// PIN - one queue with the jobs waiting at either, and each job's entry says which stage it is, with a tick for the
+// other one when it was done in the same run (one Save writes both entries - no "Operator entry missing").
+function stationDoesBoth() {
+  if (!stationOperator || stationOperator.is_manager || stationOperator.viaJobCard) return false;
+  const st = stationWorkStages();
+  return st.includes(2) && st.includes(3);
+}
+function stationIsBoth() { return !!(stationOperator && stationOperator.both && stationDoesBoth()); }
+// Nothing else to pick at sign-in (no other stage, Paper Cutting or QA): straight to the queue.
+function stationBothOnlyChoice() {
+  return stationDoesBoth() && stationWorkStages().every(i => i === 2 || i === 3) && !stationHasPapercut() && !stationHasQa();
+}
+async function stationPickBoth() {
+  if (!stationOperator) return;
+  stationOperator.both = true;
+  stationOperator.stage_index = 3;
+  stationView = 'queue';
+  await loadJobs();
+  await stationLoadNotes();
+  stationRender();
+}
+// Which of the two stages a job's entry is: Coating while it waits for a coating this machine does (or has none
+// planned / all done and is still at Coating), else Die Cutting.
+function stationBothStageFor(j) {
+  if (!j || (j.stage_index || 0) > 2) return 3;
+  const planned = Array.isArray(j.coatings) ? j.coatings.filter(Boolean) : [];
+  if (!planned.length) return 2;
+  const info = jobCoatingsState(j, allowedFinishesForOperator(stationOperator));
+  return (info.pending.length === 0 || info.pendingForMe.length > 0) ? 2 : 3;
+}
+// The other stage's tick on a job's entry: Die Cutting on a Coating entry (not labels - they have no die cutting);
+// Embellishment / Coating on a Die Cutting entry only while the job still waits for a coating this machine does.
+let stationExtraOn = false;
+function stationBothExtra(j, stIdx) {
+  if (!stationIsBoth() || !j) return null;
+  if (stIdx === 2) {
+    if ((typeof saleReportTabFor === 'function' ? saleReportTabFor(j) : '') === 'labels') return null;
+    return { stage: 3, label: 'Die Cutting', key: 'die_cutting_sheets' };
+  }
+  if (stIdx === 3) {
+    const info = jobCoatingsState(j, allowedFinishesForOperator(stationOperator));
+    if (!info.pendingForMe.length) return null;
+    return { stage: 2, label: 'Embellishment / Coating', key: stationCoatingsFields(stationOperator, j)[0].key, finishes: info.pendingForMe };
+  }
+  return null;
+}
+function stationBothTickHtml(j, stIdx) {
+  const x = stationBothExtra(j, stIdx);
+  if (!x) return '';
+  const cur = stIdx === 2 ? 'Embellishment / Coating' : 'Die Cutting';
+  const box = 'width:24px;height:24px;flex:0 0 auto;';
+  const fin = x.finishes ? (x.finishes.length === 1
+    ? `<input type="radio" name="both-extra-finish" value="${esc(x.finishes[0])}" checked style="display:none;"><span style="margin-left:32px;font-size:13px;">(${esc(x.finishes[0])})</span>`
+    : `<div style="margin:6px 0 0 32px;display:flex;gap:12px;flex-wrap:wrap;">${x.finishes.map((f, i) => `<label style="display:flex;align-items:center;gap:6px;font-weight:600;"><input type="radio" name="both-extra-finish" value="${esc(f)}"${i === 0 ? ' checked' : ''} style="width:20px;height:20px;"> ${esc(f)}</label>`).join('')}</div>`) : '';
+  return `<div class="ceo-hide" style="margin:10px 0;padding:10px 12px;border:2px solid #7c3aed;border-radius:10px;background:#f5f3ff;color:#2e1065;">
+      <div style="font-weight:800;margin-bottom:8px;">Done on this machine in this run:</div>
+      <label style="display:flex;align-items:center;gap:8px;font-weight:700;margin-bottom:8px;opacity:.85;"><input type="checkbox" checked disabled style="${box}"> ${cur}</label>
+      <label style="display:flex;align-items:center;gap:8px;font-weight:700;cursor:pointer;"><input type="checkbox" id="both-extra"${stationExtraOn ? ' checked' : ''} onchange="stationExtraOn = this.checked" style="${box}"> ${x.label} too</label>
+      ${fin}
+      <div style="font-size:12.5px;margin-top:6px;">Ticked: the same sheets go to ${x.label} as well, as its own entry. Waste stays on ${cur}.</div>
+    </div>`;
+}
 function stationHasPapercut() {
   return !!(stationOperator && !stationOperator.is_manager
     && Array.isArray(stationOperator.roles) && stationOperator.roles.includes('papercut'));
@@ -48050,11 +48123,12 @@ function stationReadyListHtml() {
 }
 
 function stationQueueHtml() {
-  const stIdx = stationOperator.stage_index;
+  const both = stationIsBoth();
+  const stIdx = both ? 3 : stationOperator.stage_index;
   if (stIdx === STAGES.length - 2 && stationReadyView === 'ready') return stationReadyListHtml();
   if (stIdx === STAGES.length - 2 && stationReadyView === 'mil' && stationCanMilReport()) return stationMilReportHtml(true);
-  const stageName = STAGES[stIdx] || ('Stage ' + stIdx);
-  const myFinishes = stIdx === 2 ? allowedFinishesForOperator(stationOperator) : null;
+  const stageName = both ? 'Embellishment / Coating or Die Cutting' : (STAGES[stIdx] || ('Stage ' + stIdx));
+  const myFinishes = (stIdx === 2 || both) ? allowedFinishesForOperator(stationOperator) : null;
   // Jobs currently sitting at this operator's stage, ready to work — PLUS
   // jobs still officially sitting at an earlier stage once that earlier
   // stage already has some qty recorded (checked against whichever stage
@@ -48067,6 +48141,7 @@ function stationQueueHtml() {
   // just generalized to every stage. The server enforces the identical
   // rule (see the peek block in /api/jobs/:id/station-update) so this is
   // purely what's shown here, never a way to bypass real scope.
+  const stageQueue = (stIdx) => {
   let queue = jobs.filter(j => {
     if (isDone(j) || isBlocked(j) || isNewJob(j) || isInDesign(j)) return false;   // with Design: not CTP's yet (2026-12-03)
     const si = j.stage_index || 0;
@@ -48100,6 +48175,11 @@ function stationQueueHtml() {
       return info.pendingForMe.length > 0;
     });
   }
+  return queue;
+  };
+  let queue = both
+    ? (() => { const ids = new Set([...stageQueue(2), ...stageQueue(3)].map(j => j.id)); return jobs.filter(j => ids.has(j.id)); })()
+    : stageQueue(stIdx);
   queue = queue.reverse();
   // Dispatch Incharge (owner, 2026-11-25): Ready to Deliver = the jobs waiting with nothing shipped short; Partial
   // Delivered = every partly delivered job (also one past Ready with cartons still owed).
@@ -48149,14 +48229,14 @@ function stationQueueHtml() {
     // Without this, a job with nothing yet entered at MY stage would look
     // like a mistake sitting in my queue.
     const jSi = j.stage_index || 0;
-    const peekBadge = jSi < stIdx
+    const peekBadge = jSi < stIdx && !(both && jSi === 2)
       ? `<span class="sj-pending-badge" title="Officially still at ${esc(STAGES[jSi] || 'an earlier stage')} — showing early because it already has some qty done there">&#8618; from ${esc(STAGES[jSi] || 'earlier')}</span>`
       : '';
     // At Coatings, show the pending coatings the OPERATOR can do (in solid
     // colour) plus any other pending coatings that belong to the other
     // section (dimmed) — so the floor knows the full picture.
     let finishBadges = '';
-    if (stIdx === 2) {
+    if (stIdx === 2 || (both && jSi <= 2)) {
       const info = jobCoatingsState(j, myFinishes);
       const mine = new Set(info.pendingForMe);
       finishBadges = info.pending.map(c => {
@@ -48817,6 +48897,8 @@ function stationManagerQueueHtml() {
 function stationOpenJob(id) {
   stationJobId = id;
   stationView = 'update';
+  stationExtraOn = false;
+  if (stationIsBoth()) stationOperator.stage_index = stationBothStageFor(jobs.find(x => x.id === id));
   // Pasting / QC pick a carton type per Carton Shipper line - fresh list each job.
   if (stationOperator && (stationOperator.stage_index === 5 || stationOperator.stage_index === 6)) { stationCartonTypes = null; stationCartonTypesFailed = false; }
   stationRecBlobs = [];
@@ -49251,6 +49333,7 @@ function stationUpdateHtml() {
       ${finishTopHtml}
       ${fieldHtml}
       ${finishTailHtml}
+      ${stationBothTickHtml(j, stIdx)}
       ${emptyHint}
       <!-- Every action below writes to /station-update or /station-notes,
            so hide them from CEO (read-only role). Server-side rejects
@@ -50043,6 +50126,18 @@ async function stationSubmit(advance, skipTo) {
   // land at the current stage_index. Both Save (stay here) and Done
   // broadcast the notes forward — Save then re-renders the form so the
   // operator gets a clean textarea, Done moves them off the screen.
+  // The other stage ticked (a machine that does both): the same sheets - the last sheets box filled - as its own entry.
+  const bothX = stationExtraOn ? stationBothExtra(j, stIdx) : null;
+  let bothQty = '', bothFinish = '';
+  if (bothX) {
+    const k = fields[0] && fields[0].key;
+    const re = new RegExp('^sf-' + k + '-p(\\d+)$');
+    const ins = Array.from(document.querySelectorAll(`[id^="sf-${k}-p"]`)).filter(el => re.test(el.id))
+      .sort((a, b) => +a.id.match(re)[1] - +b.id.match(re)[1]);
+    bothQty = ins.map(el => String(el.value || '').trim()).filter(Boolean).pop() || '';
+    if (!bothQty) { notify(`Enter the sheets first - the same sheets go to ${bothX.label}`); return; }
+    if (bothX.finishes) { const r = document.querySelector('input[name="both-extra-finish"]:checked'); bothFinish = r ? r.value : bothX.finishes[0]; }
+  }
   const pendingText  = (document.getElementById('sn-text') || {}).value?.trim() || '';
   const pendingClips = stationRecBlobs.slice();
   showSaving(true);
@@ -50070,10 +50165,30 @@ async function stationSubmit(advance, skipTo) {
       stationBody.finish_kind = finishKind;
       stationBody.finish_machine = finishMachine;
     }
-    const updated = await api('POST', `/api/jobs/${j.id}/station-update`, stationBody);
+    if (stationIsBoth()) stationBody.work_stage = stIdx;
+    let updated = await api('POST', `/api/jobs/${j.id}/station-update`, stationBody);
     jobs = jobs.map(x => x.id === j.id ? { ...x, ...updated } : x);
+    let bothMsg = '';
+    if (bothX && bothQty) {
+      // The other stage's entry: its sheets so far + this run. Die Cutting moves the job on only when this Save sent it
+      // to Die Cutting; a coating entry for a job already past Coating is numbers only (the server holds it there).
+      const prevE = ((updated && updated.particulars) || j.particulars || {})[bothX.key] || {};
+      const had = Array.isArray(prevE.entries) && prevE.entries.length ? prevE.entries.map(e => String((e && e.qty) || ''))
+        : (String(prevE.quantity || '').trim() ? String(prevE.quantity).split('|').map(x => x.trim()) : []);
+      const xb = { pin: stationOperator.pin, particulars_patch: { [bothX.key]: [...had, bothQty] }, work_stage: bothX.stage,
+        advance: bothX.stage === 3 && !!advance && !!updated && updated.stage_index === 3 };
+      if (stationPerson && stationPerson.name) xb.person_name = stationPerson.name;
+      if (bothFinish) { xb.finish_kind = bothFinish; xb.finish_machine = (stationOperator && stationOperator.machine) || ''; }
+      try {
+        const u2 = await api('POST', `/api/jobs/${j.id}/station-update`, xb);
+        updated = { ...updated, ...u2 };
+        jobs = jobs.map(x => x.id === j.id ? { ...x, ...u2 } : x);
+        bothMsg = ` · ${bothX.label} entered too`;
+      } catch (e) { bothMsg = ` · ${bothX.label} NOT entered (${e.message}) - enter it on its own`; }
+    }
+    stationExtraOn = false;
     const sent = (pendingText ? 1 : 0) + pendingClips.length;
-    const sentTxt = (sent ? ` · ${sent} note${sent === 1 ? '' : 's'} sent` : '') + stationCartonNote(updated);
+    const sentTxt = (sent ? ` · ${sent} note${sent === 1 ? '' : 's'} sent` : '') + stationCartonNote(updated) + bothMsg;
     if (advance) {
       // When skipping, name the target stage in the toast so the operator
       // sees their pick actually landed (e.g. 'Sent to Die Cutting').
