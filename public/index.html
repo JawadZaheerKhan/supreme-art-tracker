@@ -19133,7 +19133,7 @@ function buildSummaryBuckets(from, to, granularity) {
 // offcutMode: 'fresh' = fresh only - the Current Balance Summary has no offcut paper (owner, 2026-11-30); 'offcut' = offcut
 // only, used by the Offcut report's Offcut in Stock (withOffcutStockState).
 // offcutInStock: the Offcut button - offcut items with stock only (owner, 2026-10-21).
-let invReportState = { batches: null, batchPick: [], period: 'all', groupBy: 'ignore', paperType: '', search: '', offcutMode: 'fresh', offcutInStock: false, from: '', to: '', stockLevel: '', lowPeriod: 30, consumption: {}, pendingImports: [] };
+let invReportState = { newOffcut: false, batches: null, batchPick: [], period: 'all', groupBy: 'ignore', paperType: '', search: '', offcutMode: 'fresh', offcutInStock: false, from: '', to: '', stockLevel: '', lowPeriod: 30, consumption: {}, pendingImports: [] };
 // This report gets its own period picker instead of the shared
 // reportPeriodOptions list. A stock position is only ever "now" or "as at a
 // past date": Today / This Week / This Month described a movement window,
@@ -19184,6 +19184,9 @@ function openInventoryReport() {
       </div>
     </div>
     <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end;">
+      <label class="ss-offcut-toggle ${invReportState.newOffcut ? 'is-on' : ''}" title="The store's offcut: offcut paper items and paper tagged OFFCUT (Patti has its own report)">
+        <input type="checkbox" ${invReportState.newOffcut ? 'checked' : ''} onchange="setIRNewOffcut(this.checked); this.parentNode.classList.toggle('is-on', this.checked)"> Offcut items only
+      </label>
       <div>
         <div class="dash-flbl">Stock level</div>
         <select class="filter" id="ir-stock-level" onchange="setIRStockLevel(this.value)">
@@ -19247,7 +19250,7 @@ function irRowBatches(r) {
   return [...byN.values()].sort((a, b) => a.n - b.n);
 }
 // Shown only with the live balance (All Time) - batches are today's stock.
-function irShowBatches() { return !!invReportState.batches && invReportState.period !== 'custom' && invReportState.offcutMode !== 'offcut' && !invReportState.offcutInStock; }
+function irShowBatches() { return !!invReportState.batches && invReportState.period !== 'custom' && !irOffcutView() && !invReportState.offcutInStock; }
 function irBatchFilter(rows) {
   const pick = (invReportState.batchPick || []).map(Number);
   if (!pick.length || !irShowBatches()) return rows;
@@ -19333,7 +19336,9 @@ function setIRSearch(v) {
   _irSearchTimer = setTimeout(renderInventoryReport, 200);
 }
 const IR_OFFCUT_MODES = [['', 'Fresh + Offcut'], ['fresh', 'Fresh only'], ['offcut', 'Offcut only']];
-function irOffcutModeLabel() { return invReportState.offcutInStock ? 'Offcut in stock' : (IR_OFFCUT_MODES.find(([k]) => k === (invReportState.offcutMode || '')) || IR_OFFCUT_MODES[0])[1]; }
+function irOffcutView() { return invReportState.offcutMode === 'offcut' || !!invReportState.newOffcut; }
+function setIRNewOffcut(v) { invReportState.newOffcut = !!v; renderInventoryReport(); }
+function irOffcutModeLabel() { return invReportState.newOffcut ? 'Offcut items only' : invReportState.offcutInStock ? 'Offcut in stock' : (IR_OFFCUT_MODES.find(([k]) => k === (invReportState.offcutMode || '')) || IR_OFFCUT_MODES[0])[1]; }
 function setIROffcutMode(v)  { invReportState.offcutMode = v || ''; irOffcutInStockOff(); renderInventoryReport(); }
 // The Offcut button: offcut only AND in stock. On: the Fresh / Offcut box
 // reads "Offcut only" and Stock level "All"; off: back to Fresh + Offcut.
@@ -19432,8 +19437,11 @@ function buildInventoryReportRows() {
   // range (see refreshIRAsOfBalances).
   const balanceOf = (i) => (i.current_balance || 0) - (_laterByItem ? (_laterByItem.get(i.id) || 0) : 0);
   let items = paperType ? inventory.filter(i => i.paper_type === paperType) : inventory.slice();
-  if (offcutMode !== 'offcut') items = items.filter(i => !i.is_offcut);   // fresh only (owner, 2026-11-30)
-  if (offcutMode === 'offcut') items = items.filter(i => !!i.is_offcut);
+  // Offcut items only (owner, 2026-12-12): the store's offcut; otherwise normal paper only - Patti and offcut paper
+  // items left out. offcutMode 'offcut' is the Patti report's Patti in Stock.
+  if (invReportState.newOffcut) items = items.filter(isStoreOffcut);
+  else if (offcutMode !== 'offcut') items = items.filter(i => !i.is_offcut && !i.offcut_paper);   // fresh only (owner, 2026-11-30)
+  else items = items.filter(i => !!i.is_offcut);
   // Free-text search — narrows to a single item (or handful) so the user
   // can pull up and print just one paper's record instead of the whole
   // report. Matches across every column a row could plausibly be found
@@ -19455,7 +19463,7 @@ function buildInventoryReportRows() {
     return consumed > 0 && balanceOf(i) < consumed;
   });
   const keyOf = (i) => {
-    const parts = [i.paper_type, i.size || '', i.gsm || '', i.is_offcut ? 'offcut' : 'fresh'];
+    const parts = [i.paper_type, i.size || '', i.gsm || '', i.is_offcut ? 'offcut' : i.offcut_paper ? 'offcut-paper' : 'fresh'];
     // 'both' groups by (brand, supplier) — a Nashra/Century row is
     // separate from a Nashra/Ningbo row so the store keeper sees the
     // full sourcing matrix. 'brand' and 'supplier' only add their own
@@ -19597,11 +19605,11 @@ function renderInventoryReport(targetId) {
   const supplierHead = showSupplier ? '<th style="text-align:left;padding:8px;color:var(--text);font-weight:700;">Supplier</th>' : '';
   const consumedHead = showConsumed ? `<th style="text-align:right;padding:8px;color:var(--text);font-weight:700;">Consumed (${esc(periodLabel)})</th>` : '';
   // Offcut only: no Import column - offcuts are never imported (owner, 2026-10-13).
-  const showImport = invReportState.offcutMode !== 'offcut';
+  const showImport = !irOffcutView();
   // Offcut only: every row is an offcut, so no Fresh / Offcut column; columns
   // hug their contents and an empty column after Weight takes the spare width
   // (owner, 2026-10-13).
-  const offcutOnly = invReportState.offcutMode === 'offcut';
+  const offcutOnly = irOffcutView();
   // The Offcut button (offcut in stock): no Items and no Weight columns (owner, 2026-10-21).
   const noIW = !!invReportState.offcutInStock;
   // ...and each row written in its GSM's colour (irGsmColors), bold.
@@ -19710,7 +19718,7 @@ async function exportInventoryReport() {
   if (noIW) header.push('Packets / Reams', 'Sheets');
   else { if (!showBrand) header.push('Brand'); header.push('Packets / Reams', 'Sheets', 'Weight (kg)'); }
   if (showConsumed) header.push('Consumed');
-  const showImportX = invReportState.offcutMode !== 'offcut';
+  const showImportX = !irOffcutView();
   if (showImportX) header.push('Import (pending)');
   if (showBatchesX) header.push('Batches');
   const aoa = reportExcelAoa(header);
@@ -19924,7 +19932,7 @@ function printInventoryReport(challanNo) {
   // Offcut only: no Fresh / Offcut column (OFFCUT is written under the title),
   // columns hug their contents, and an empty column after Weight takes the
   // spare width to write on (owner, 2026-10-13).
-  const offcutOnly = invReportState.offcutMode === 'offcut';
+  const offcutOnly = irOffcutView();
   const fit = offcutOnly ? 'width:1%;white-space:nowrap;' : '';
   const tdL = `style="border:1px solid #000;padding:4px;${fit}"`;
   const tdR = `style="border:1px solid #000;padding:4px;text-align:right;${fit}"`;
@@ -19944,7 +19952,7 @@ function printInventoryReport(challanNo) {
     const consumedTd = showConsumed
       ? `<td style="border:1px solid #000;padding:4px;text-align:right;color:#A32D2D;font-weight:bold;${fit}">${fmt(+r.consumedPkts.toFixed(2))}</td>`
       : '';
-    const importTd = invReportState.offcutMode === 'offcut' ? '' : r.importPkts
+    const importTd = irOffcutView() ? '' : r.importPkts
       ? `<td style="border:1px solid #000;padding:4px;text-align:right;"><span style="display:inline-block;background:#fee2e2;border:1px solid #fca5a5;color:#991b1b;font-weight:bold;padding:1px 7px;border-radius:8px;">${fmt(+r.importPkts.toFixed(2))}</span></td>`
       : `<td ${tdR}>—</td>`;
     return `<tr style="${rowStyle}">
@@ -19983,7 +19991,7 @@ function printInventoryReport(challanNo) {
           <th ${tdR}>Sheets</th>
           ${invReportState.offcutInStock ? '' : `<th ${tdR}>Weight (kg)</th>`}
           ${showConsumed ? `<th ${tdR}>Consumed (${esc(periodLabel)})</th>` : ''}
-          ${invReportState.offcutMode === 'offcut' ? '' : `<th ${tdR}>Import</th>`}
+          ${irOffcutView() ? '' : `<th ${tdR}>Import</th>`}
           ${offcutOnly ? '<th style="border:1px solid #000;padding:4px;"></th>' : ''}
         </tr>
         ${tableRows}
@@ -20126,7 +20134,7 @@ async function loadStockSummary() {
     const offcutOnly = stockSummaryState.offcutOnly;
     stockSummaryState.txs     = allTxs.filter(t => !pt || t.paper_type === pt);
     const movedIds = new Set(stockSummaryState.txs.map(t => t.item_id));
-    stockSummaryState.items   = inventoryAll.filter(i => (!i.deleted_at || movedIds.has(i.id)) && (!pt || i.paper_type === pt) && !!i.is_offcut === offcutOnly);
+    stockSummaryState.items   = inventoryAll.filter(i => (!i.deleted_at || movedIds.has(i.id)) && (!pt || i.paper_type === pt) && (offcutOnly ? isStoreOffcut(i) : (!i.is_offcut && !i.offcut_paper)));
     stockSummaryState.imports = offcutOnly ? [] : imports.filter(i => !pt || i.paper_type === pt);
     renderStockSummary();
   } catch (e) {
@@ -33190,7 +33198,7 @@ async function saveOcTxDate(ids, value) {
 // with the Current Balance Summary's own table, its filters left as they were. The Paper search and Paper Type apply.
 function withOffcutStockState(fn) {
   const s = invReportState, keep = {};
-  const set = { offcutMode: 'offcut', offcutInStock: true, stockLevel: '', search: offcutConsumptionState.paperQ || '', paperType: offcutConsumptionState.paperType || '', _laterByItem: null, batchPick: [], groupBy: 'ignore' };
+  const set = { newOffcut: false, offcutMode: 'offcut', offcutInStock: true, stockLevel: '', search: offcutConsumptionState.paperQ || '', paperType: offcutConsumptionState.paperType || '', _laterByItem: null, batchPick: [], groupBy: 'ignore' };
   for (const k of Object.keys(set)) { keep[k] = s[k]; s[k] = set[k]; }
   try { return fn(); } finally { for (const k of Object.keys(keep)) s[k] = keep[k]; }
 }
@@ -33347,7 +33355,7 @@ async function exportOffcutConsumption() {
   try { await ensureXlsx(); } catch(e) { notify(e.message); return; }
   if (offcutConsumptionState.dir === 'stock') {   // Offcut in Stock: the Current Balance Summary's Excel, as its Offcut button made it
     const s = invReportState, keep = {};
-    const set = { offcutMode: 'offcut', offcutInStock: true, stockLevel: '', search: offcutConsumptionState.paperQ || '', paperType: offcutConsumptionState.paperType || '', _laterByItem: null, batchPick: [], groupBy: 'ignore' };
+    const set = { newOffcut: false, offcutMode: 'offcut', offcutInStock: true, stockLevel: '', search: offcutConsumptionState.paperQ || '', paperType: offcutConsumptionState.paperType || '', _laterByItem: null, batchPick: [], groupBy: 'ignore' };
     for (const k of Object.keys(set)) { keep[k] = s[k]; s[k] = set[k]; }
     try { await exportInventoryReport(); } finally { for (const k of Object.keys(keep)) s[k] = keep[k]; }
     return;
@@ -41823,6 +41831,9 @@ function offcutSizeKey(sz) {
 }
 // Offcut in the store now (owner, 2026-12-12): Patti, an offcut paper (Add Paper Item's Offcut tick / the Offcut
 // queue) or paper still tagged OFFCUT - all of it is recommended for a size it fits.
+// The store's offcut now (owner, 2026-12-12): an offcut paper item, paper tagged OFFCUT from the Offcut queue, or an
+// old offcut item that came off a job - not Patti, which has its own report.
+function isStoreOffcut(i) { return !!(i && (i.offcut_paper || i.offcut_tagged || (i.is_offcut && !isPattiItem(i)))); }
 function isOffcutLike(it) { return !!(it && (it.is_offcut || it.offcut_paper || it.offcut_tagged)); }
 // A picker group that is offcut of one of the wanted sizes (either way round), of the primary's paper and gsm when
 // one is given - shown first and shaded in the paper pickers.
