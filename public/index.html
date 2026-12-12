@@ -41821,10 +41821,22 @@ function offcutSizeKey(sz) {
   const m = String(sz || '').toLowerCase().replace(/\s+/g, '').match(/^(\d+(?:\.\d+)?)[x×*](\d+(?:\.\d+)?)/);
   return m ? [+m[1], +m[2]].sort((a, b) => a - b).join('x') : '';
 }
+// Offcut in the store now (owner, 2026-12-12): Patti, an offcut paper (Add Paper Item's Offcut tick / the Offcut
+// queue) or paper still tagged OFFCUT - all of it is recommended for a size it fits.
+function isOffcutLike(it) { return !!(it && (it.is_offcut || it.offcut_paper || it.offcut_tagged)); }
+// A picker group that is offcut of one of the wanted sizes (either way round), of the primary's paper and gsm when
+// one is given - shown first and shaded in the paper pickers.
+function offcutGroupFits(items, wanted, primary) {
+  const keys = [...(wanted || [])].map(offcutSizeKey).filter(Boolean);
+  if (!keys.length || !items.some(isOffcutLike)) return false;
+  const rep = items[0];
+  if (primary && !((rep.paper_type || '') === (primary.paper_type || '') && String(rep.gsm || '') === String(primary.gsm || ''))) return false;
+  return items.some(i => isOffcutLike(i) && keys.includes(offcutSizeKey(i.size)));
+}
 function offcutMatches(type, size, gsm) {
   const want = offcutSizeKey(size), t = String(type || '').trim().toLowerCase(), g = parseFloat(gsm);
   if (!want || !t) return [];
-  return (inventoryAll || []).filter(i => i && i.is_offcut && !i.deleted_at && (+i.current_balance || 0) > 0
+  return (inventoryAll || []).filter(i => i && isOffcutLike(i) && !i.deleted_at && (+i.current_balance || 0) > 0
     && String(i.paper_type || '').trim().toLowerCase() === t && offcutSizeKey(i.size) === want
     && (!Number.isFinite(g) || !(parseFloat(i.gsm) > 0) || Math.abs(parseFloat(i.gsm) - g) <= 50));
 }
@@ -41832,8 +41844,8 @@ function offcutAvailHtml(list, slot) {
   if (!list.length) return '';
   const pk = list.reduce((a, i) => { const k = isReamPaper(i.paper_type) ? 'reams' : 'pkts'; a[k] += (+i.current_balance || 0) / packetSize(i.paper_type); return a; }, { pkts: 0, reams: 0 });
   const tot = [pk.pkts ? +pk.pkts.toFixed(2) + ' pkts' : '', pk.reams ? +pk.reams.toFixed(2) + ' reams' : ''].filter(Boolean).join(' + ');
-  const rows = list.map(i => `<div>${esc([i.paper_type, i.size, i.gsm ? i.gsm + 'gsm' : ''].filter(Boolean).join(' '))}${i.brand ? ' · ' + esc(i.brand) : ''} - <b>${+((+i.current_balance || 0) / packetSize(i.paper_type)).toFixed(2)} ${isReamPaper(i.paper_type) ? 'reams' : 'pkts'}</b></div>`).join('');
-  return `<span class="offcut-avail" onclick="event.stopPropagation(); const d = document.getElementById('offcut-avail-list-${slot}'); if (d) d.style.display = d.style.display === 'none' ? 'block' : 'none';" title="Offcut of this paper is in stock - tap for the list">&#9432; Offcut available · ${tot}</span>
+  const rows = list.map(i => `<div><b style="font-size:10px;color:${isPattiItem(i) ? '#92400e' : '#155e75'};">${isPattiItem(i) ? 'PATTI' : 'OFFCUT'}</b> ${esc([i.paper_type, i.size, i.gsm ? i.gsm + 'gsm' : ''].filter(Boolean).join(' '))}${i.brand ? ' · ' + esc(i.brand) : ''} - <b>${+((+i.current_balance || 0) / packetSize(i.paper_type)).toFixed(2)} ${isReamPaper(i.paper_type) ? 'reams' : 'pkts'}</b></div>`).join('');
+  return `<span class="offcut-avail" onclick="event.stopPropagation(); const d = document.getElementById('offcut-avail-list-${slot}'); if (d) d.style.display = d.style.display === 'none' ? 'block' : 'none';" title="Offcut / Patti of this size is in stock - tap for the list">&#9432; ${list.every(isPattiItem) ? 'Patti' : list.some(isPattiItem) ? 'Offcut / Patti' : 'Offcut'} available · ${tot}</span>
     <div class="offcut-avail-list" id="offcut-avail-list-${slot}" style="display:none;">${rows}</div>`;
 }
 function updateOffcutAvail() {
@@ -41842,7 +41854,7 @@ function updateOffcutAvail() {
   const hidden = document.getElementById('f-inventory-item');
   const it = hidden && hidden.value ? inventoryAll.find(x => x.id === parseInt(hidden.value, 10)) : null;
   // The paper: its own sheet size (only when it is fresh paper - an offcut paper is offcut already).
-  if (pEl) pEl.innerHTML = it && !it.is_offcut ? offcutAvailHtml(offcutMatches(it.paper_type, it.size, it.gsm), 'paper') : '';
+  if (pEl) pEl.innerHTML = it && !isOffcutLike(it) ? offcutAvailHtml(offcutMatches(it.paper_type, it.size, it.gsm), 'paper') : '';
   // The cutting size ("21x17" or "21x17 / 270"): the paper's type, the gsm typed there or the paper's.
   if (cEl) {
     const raw = String((document.getElementById('f-cutting-size') || {}).value || '');
@@ -42419,6 +42431,7 @@ function paperFilter2() {
     if (cutRaw && cutRaw.trim()) s.add(cutRaw.trim().toLowerCase());
     return s;
   })();
+  order.sort((a, b) => offcutGroupFits(groups.get(b), wantedSizes2, primaryItem2) - offcutGroupFits(groups.get(a), wantedSizes2, primaryItem2));
   list.innerHTML = oqHtml + order.map(k => {
     const items = groups.get(k);
     const rep = [...items].sort((a, b) => (b.current_balance || 0) - (a.current_balance || 0))[0];
@@ -42427,7 +42440,7 @@ function paperFilter2() {
     const paperMatches2 = primaryItem2
       ? ((rep.paper_type || '') === (primaryItem2.paper_type || '') && String(rep.gsm || '') === String(primaryItem2.gsm || ''))
       : true;   // no primary yet → just size
-    const isMatchingOffcut2 = rep.is_offcut && wantedSizes2.size > 0 && wantedSizes2.has((rep.size || '').toLowerCase()) && paperMatches2;
+    const isMatchingOffcut2 = paperMatches2 && offcutGroupFits(items, wantedSizes2, null);
     const offcutBg = isMatchingOffcut2 ? 'background:#dbeafe;' : '';
     const offcutTag = isPattiItem(rep) ? PATTI_TAG_HTML : (rep.is_offcut || items.some(x => x.offcut_tagged)) ? '<span style="display:inline-block;background:#cffafe;color:#155e75;box-shadow:inset 0 0 0 1px #67e8f9;font-size:9px;padding:1px 5px;border-radius:6px;margin-left:6px;font-weight:700;">OFFCUT</span>' : '';
     return `<div class="${cls}" style="${offcutBg}" onclick="paperSelect2(${rep.id})">
@@ -42474,6 +42487,7 @@ function paperFilter3() {
   if (primaryItem3 && primaryItem3.size) wantedSizes3.add(primaryItem3.size.toLowerCase());
   const cutRaw3 = ((document.getElementById('f-cutting-size')||{}).value || '').split('/')[0];
   if (cutRaw3 && cutRaw3.trim()) wantedSizes3.add(cutRaw3.trim().toLowerCase());
+  order.sort((a, b) => offcutGroupFits(groups.get(b), wantedSizes3, primaryItem3) - offcutGroupFits(groups.get(a), wantedSizes3, primaryItem3));
   list.innerHTML = oqHtml + order.map(k => {
     const items = groups.get(k);
     const rep = [...items].sort((a, b) => (b.current_balance || 0) - (a.current_balance || 0))[0];
@@ -42482,7 +42496,7 @@ function paperFilter3() {
     const paperMatches3 = primaryItem3
       ? ((rep.paper_type || '') === (primaryItem3.paper_type || '') && String(rep.gsm || '') === String(primaryItem3.gsm || ''))
       : true;
-    const isMatchingOffcut3 = rep.is_offcut && wantedSizes3.size > 0 && wantedSizes3.has((rep.size || '').toLowerCase()) && paperMatches3;
+    const isMatchingOffcut3 = paperMatches3 && offcutGroupFits(items, wantedSizes3, null);
     const offcutBg = isMatchingOffcut3 ? 'background:#dbeafe;' : '';
     const offcutTag = isPattiItem(rep) ? PATTI_TAG_HTML : (rep.is_offcut || items.some(x => x.offcut_tagged)) ? '<span style="display:inline-block;background:#cffafe;color:#155e75;box-shadow:inset 0 0 0 1px #67e8f9;font-size:9px;padding:1px 5px;border-radius:6px;margin-left:6px;font-weight:700;">OFFCUT</span>' : '';
     return `<div class="${cls}" style="${offcutBg}" onclick="paperSelect3(${rep.id})">
@@ -42575,6 +42589,7 @@ function paperFilter() {
     sizeMatches.forEach(m => s.add(m.replace(/\s+/g, '')));
     return s;
   })();
+  order.sort((a, b) => offcutGroupFits(groups.get(b), wantedSizesPrimary, null) - offcutGroupFits(groups.get(a), wantedSizesPrimary, null));
   list.innerHTML = oqHtml + order.map(k => {
     const items = groups.get(k);
     // Representative: the item with the highest balance in this group.
@@ -42590,7 +42605,7 @@ function paperFilter() {
     // only lights up when the offcut's size matches the size or cutting
     // size in the form — non-matching offcuts stay plain so highlight
     // means "this is a reusable leftover of the paper you're setting up".
-    const isMatchingOffcut = rep.is_offcut && wantedSizesPrimary.size > 0 && wantedSizesPrimary.has((rep.size || '').toLowerCase());
+    const isMatchingOffcut = offcutGroupFits(items, wantedSizesPrimary, null);
     const offcutBg = isMatchingOffcut ? 'background:#dbeafe;' : '';
     const offcutTag = isPattiItem(rep) ? PATTI_TAG_HTML : (rep.is_offcut || items.some(x => x.offcut_tagged)) ? '<span style="display:inline-block;background:#cffafe;color:#155e75;box-shadow:inset 0 0 0 1px #67e8f9;font-size:9px;padding:1px 5px;border-radius:6px;margin-left:6px;font-weight:700;">OFFCUT</span>' : '';
     return `<div class="${cls}" style="${offcutBg}" onclick="paperSelect(${rep.id})">
