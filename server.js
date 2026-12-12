@@ -1405,15 +1405,18 @@ async function initDb() {
     // Removed for good (owner, 2026-11-26): an offcut whose first entry was reversed - out of Inventory AND the Archive,
     // its entries kept in Stock In / Out and the reports.
     await sql`ALTER TABLE inventory_items ADD COLUMN IF NOT EXISTS removed_at TIMESTAMPTZ`;
+    // Offcut paper (owner, 2026-12-12): ticked on Add Paper Item - a paper line of its own, always tagged OFFCUT, kept
+    // apart from the fresh paper of the same size (a delivery goes to the fresh one). Not Patti (is_offcut).
+    await sql`ALTER TABLE inventory_items ADD COLUMN IF NOT EXISTS offcut_paper BOOLEAN NOT NULL DEFAULT false`;
 
-    // (paper_type, size, gsm, brand, is_offcut) uniquely identifies an
+    // (paper_type, size, gsm, brand, is_offcut, offcut_paper) uniquely identifies an
     // inventory line. COALESCE keeps NULLs from defeating uniqueness —
     // Postgres treats NULL as not-equal otherwise. Drop+recreate is
     // idempotent: existing rows all have is_offcut=false, so no collisions.
     await sql`DROP INDEX IF EXISTS inventory_items_unique_idx`;
     await sql`
       CREATE UNIQUE INDEX IF NOT EXISTS inventory_items_unique_idx
-        ON inventory_items (paper_type, COALESCE(size,''), COALESCE(gsm,''), COALESCE(brand,''), is_offcut)
+        ON inventory_items (paper_type, COALESCE(size,''), COALESCE(gsm,''), COALESCE(brand,''), is_offcut, offcut_paper)
     `;
     await sql`
       CREATE TABLE IF NOT EXISTS inventory_transactions (
@@ -6917,11 +6920,12 @@ async function reverseAutoConsumeOffcut(sql, job, user) {
 
 // A deleted item with exactly this paper (same match as the add-paper
 // duplicate check) comes back - with its history - instead of a new row.
-async function restoreDeletedItem(sql, { paper_type, size, gsm, brand, isOffcut }) {
+async function restoreDeletedItem(sql, { paper_type, size, gsm, brand, isOffcut, offcutPaper }) {
   const rows = await sql`
     UPDATE inventory_items SET deleted_at = NULL, deleted_by = NULL
      WHERE id = (SELECT id FROM inventory_items
                   WHERE deleted_at IS NOT NULL AND removed_at IS NULL AND is_offcut = ${!!isOffcut}
+                    AND COALESCE(offcut_paper, false) = ${!!offcutPaper}
                     AND lower(trim(paper_type))         = lower(trim(${paper_type}))
                     AND lower(trim(COALESCE(size,'')))  = lower(trim(COALESCE(${size||null},  '')))
                     AND lower(trim(COALESCE(gsm,'')))   = lower(trim(COALESCE(${gsm||null},   '')))
@@ -7007,6 +7011,7 @@ async function offcutQueueTarget(sql, q) {
        AND COALESCE(gsm::text, '') = COALESCE(${q.gsm}, '')
        AND COALESCE(brand, '') = COALESCE(${q.brand}, '')
        AND COALESCE(is_offcut, false) = false
+       AND COALESCE(offcut_paper, false) = false
        AND removed_at IS NULL
      ORDER BY (deleted_at IS NULL) DESC, id
      LIMIT 1`;
@@ -15585,7 +15590,8 @@ app.get('/api/inventory', requireAuth, async (req, res) => {
       SELECT i.*,
         -- OFFCUT tag on the card (owner, 2026-12-11): offcut was accepted into this paper from the Offcut queue and
         -- no Delivery came in after it. Reversed entries don't count.
-        COALESCE((SELECT t.reason = 'offcut-in' FROM inventory_transactions t
+        -- An offcut paper (Add Paper Item's Offcut tick, owner 2026-12-12) is always OFFCUT.
+        COALESCE(i.offcut_paper, false) OR COALESCE((SELECT t.reason = 'offcut-in' FROM inventory_transactions t
            WHERE t.item_id = i.id AND t.reason IN ('offcut-in', 'delivery') AND t.reverses_tx_id IS NULL
              AND NOT EXISTS (SELECT 1 FROM inventory_transactions r WHERE r.reverses_tx_id = t.id)
            ORDER BY t.created_at DESC, t.id DESC LIMIT 1), false) AS offcut_tagged,
@@ -15630,6 +15636,7 @@ app.post('/api/inventory', requireInventoryWriter, async (req, res) => {
     let { paper_type, size, gsm, brand, reorder_threshold, opening_balance, opening_notes, supplier, is_offcut, opening_reason, opening_job } = req.body;
     if (!paper_type) return res.status(400).json({ error: 'paper_type is required' });
     const isOffcut = !!is_offcut;
+    const offcutPaper = !isOffcut && !!req.body.offcut_paper;   // Offcut tick on Add Paper Item (owner, 2026-12-12)
     if (!userHasBtn(req.user, isOffcut ? 'inv_btn_add_patti' : 'inv_btn_add_paper')) return res.status(403).json({ error: 'Not allowed' });
     // + Add Patti (owner, 2026-12-12): the old Add Offcut, for paper only - board offcut comes off job cards through
     // the Offcut / Returns queue.
@@ -15664,7 +15671,7 @@ app.post('/api/inventory', requireInventoryWriter, async (req, res) => {
 
     // Same paper as a deleted item: bring that one back (its history and
     // job links included) instead of starting a second row.
-    const restored = await restoreDeletedItem(sql, { paper_type, size, gsm, brand, isOffcut });
+    const restored = await restoreDeletedItem(sql, { paper_type, size, gsm, brand, isOffcut, offcutPaper });
     if (restored) {
       if (opening > 0) {
         await applyInventoryChange(sql, { itemId: restored.id, change: +opening, reason: openReason, jobId: openJobId, notes: openNotes, user: req.user });
@@ -15687,6 +15694,7 @@ app.post('/api/inventory', requireInventoryWriter, async (req, res) => {
       const existing = await sql`
         SELECT * FROM inventory_items
         WHERE is_offcut = false
+          AND COALESCE(offcut_paper, false) = ${offcutPaper}
           AND lower(trim(paper_type))          = lower(trim(${paper_type}))
           AND lower(trim(COALESCE(size,'')))   = lower(trim(COALESCE(${size||null},  '')))
           AND lower(trim(COALESCE(gsm,'')))    = lower(trim(COALESCE(${gsm||null},   '')))
@@ -15695,7 +15703,7 @@ app.post('/api/inventory', requireInventoryWriter, async (req, res) => {
       `;
       if (existing[0]) {
         const item = existing[0];
-        const existingLabel = `${item.paper_type}${item.size?' '+item.size:''}${item.gsm?' '+item.gsm+'gsm':''}${item.brand?' · '+item.brand:''}`;
+        const existingLabel = `${offcutPaper ? 'OFFCUT ' : ''}${item.paper_type}${item.size?' '+item.size:''}${item.gsm?' '+item.gsm+'gsm':''}${item.brand?' · '+item.brand:''}`;
         return res.status(409).json({
           error: `This paper item already exists: ${existingLabel}. Use "+ Stock" on the existing card to add more.`,
           existing_item: item,
@@ -15705,8 +15713,8 @@ app.post('/api/inventory', requireInventoryWriter, async (req, res) => {
 
     // No match — fresh item (or a manually-added offcut).
     const inserted = await sql`
-      INSERT INTO inventory_items (paper_type, size, gsm, brand, reorder_threshold, supplier, is_offcut)
-      VALUES (${paper_type}, ${size||null}, ${gsm||null}, ${brand||null}, ${reorder_threshold||0}, ${supplier||null}, ${isOffcut})
+      INSERT INTO inventory_items (paper_type, size, gsm, brand, reorder_threshold, supplier, is_offcut, offcut_paper)
+      VALUES (${paper_type}, ${size||null}, ${gsm||null}, ${brand||null}, ${reorder_threshold||0}, ${supplier||null}, ${isOffcut}, ${offcutPaper})
       RETURNING *
     `;
     const item = inserted[0];
@@ -15723,7 +15731,7 @@ app.post('/api/inventory', requireInventoryWriter, async (req, res) => {
       await logAudit(sql, req, { action: 'inventory.create', entityType: 'inventory', entityId: item.id, summary: `Added ${isOffcut ? 'offcut' : 'paper'} item: ${label} (${openReason === 'opening-balance' ? 'opening' : openReason === 'left-over' ? `left over from Job E-${openJobId}:` : openReason === 'patti' ? 'patti:' : 'adjustment:'} ${opening.toLocaleString()} sheets)` });
       return res.json(refreshed[0]);
     }
-    await logAudit(sql, req, { action: 'inventory.create', entityType: 'inventory', entityId: item.id, summary: `Added paper item: ${label}` });
+    await logAudit(sql, req, { action: 'inventory.create', entityType: 'inventory', entityId: item.id, summary: `Added ${offcutPaper ? 'offcut paper' : 'paper'} item: ${label}` });
     res.json(item);
   } catch (err) {
     console.error(err);
@@ -15749,7 +15757,7 @@ async function brandClashes(sql, ids, to) {
     SELECT a.id, a.paper_type, a.size, a.gsm, a.is_offcut FROM inventory_items a
       JOIN inventory_items b ON b.id <> a.id AND COALESCE(b.brand,'') = ${to}
        AND b.paper_type = a.paper_type AND COALESCE(b.size,'') = COALESCE(a.size,'')
-       AND COALESCE(b.gsm,'') = COALESCE(a.gsm,'') AND b.is_offcut = a.is_offcut
+       AND COALESCE(b.gsm,'') = COALESCE(a.gsm,'') AND b.is_offcut = a.is_offcut AND COALESCE(b.offcut_paper,false) = COALESCE(a.offcut_paper,false)
      WHERE a.id = ANY(${ids})`;
 }
 const clashText = rows => rows.slice(0, 5).map(r => `${r.paper_type}${r.size ? ' ' + r.size : ''}${r.gsm ? ' ' + r.gsm + 'gsm' : ''}${r.is_offcut ? ' (offcut)' : ''}`).join(', ') + (rows.length > 5 ? ' and ' + (rows.length - 5) + ' more' : '');
@@ -17403,6 +17411,7 @@ app.post('/api/imports', requirePermission('inv_btn_add_import'), async (req, re
         AND COALESCE(size,'')  = COALESCE(${size||null}, '')
         AND COALESCE(gsm,'')   = COALESCE(${gsm||null},  '')
         AND COALESCE(brand,'') = COALESCE(${brand||null},'')
+        AND COALESCE(offcut_paper, false) = false
       LIMIT 1
     `;
     const itemId = matchRows[0]?.id || null;
@@ -17734,6 +17743,7 @@ app.post('/api/imports/:id/receive', requirePermission('inv_btn_stock_in'), asyn
           AND COALESCE(size,'')  = COALESCE(${imp.size},  '')
           AND COALESCE(gsm,'')   = COALESCE(${imp.gsm},   '')
           AND COALESCE(brand,'') = COALESCE(${imp.brand}, '')
+          AND COALESCE(offcut_paper, false) = false
         LIMIT 1
       `;
       if (existing[0]) itemId = existing[0].id;

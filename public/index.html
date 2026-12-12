@@ -14494,7 +14494,7 @@ function renderInvCardHtml(it) {
     // from the cut-sheets work — both can appear together.
     const stockBadge  = state === 'out' ? '<span class="inv-badge out">Out of Stock</span>' : '';
     // ...or offcut accepted into a normal paper from the Offcut queue, until a Delivery comes in (owner, 2026-12-11).
-    const offcutBadge = isPattiItem(it) ? '<span class="inv-badge patti">Patti</span>' : it.is_offcut    ? '<span class="inv-badge offcut">Offcut</span>'    : it.offcut_tagged ? '<span class="inv-badge offcut" title="Offcut from the Offcut queue is in this paper - the tag goes once a Delivery comes in">Offcut</span>' : '';
+    const offcutBadge = isPattiItem(it) ? '<span class="inv-badge patti">Patti</span>' : it.is_offcut    ? '<span class="inv-badge offcut">Offcut</span>'    : it.offcut_paper ? '<span class="inv-badge offcut" title="Offcut paper - an item of its own, kept apart from the fresh paper of this size">Offcut</span>' : it.offcut_tagged ? '<span class="inv-badge offcut" title="Offcut from the Offcut queue is in this paper - the tag goes once a Delivery comes in">Offcut</span>' : '';
     const badge = offcutBadge + stockBadge;
     // Size + GSM live in a chip inline with the paper-type heading so they
     // get prominence as a primary identifier. The sub line below now only
@@ -15445,6 +15445,10 @@ function openInvAdd() {
       </div>
     </div>
     <div class="form-group"><label class="form-label">Opening Notes</label><input type="text" id="inv-opening-notes" placeholder="e.g. Initial stock count"></div>
+    <label style="display:flex;align-items:flex-start;gap:8px;margin:2px 0 6px;padding:8px 10px;border:1px solid #67e8f9;background:#ecfeff;border-radius:6px;cursor:pointer;font-size:13px;color:#155e75;">
+      <input type="checkbox" id="inv-offcut-paper" style="margin-top:2px;">
+      <span><b>Offcut paper</b> - its own item, tagged OFFCUT, kept apart from the fresh paper of the same size (a delivery of that size goes to the fresh one).</span>
+    </label>
     <div class="modal-actions">
       <button class="btn" onclick="closeModal()">Cancel</button>
       <button id="inv-add-btn" class="btn btn-primary" onclick="saveInvAdd()">Add Item</button>
@@ -15539,6 +15543,7 @@ async function saveInvAdd() {
     supplier:   (document.getElementById('inv-supplier').value || '').trim(),
     opening_balance:   parseInt(document.getElementById('inv-opening').value, 10) || 0,
     opening_notes:     document.getElementById('inv-opening-notes').value.trim(),
+    offcut_paper:      !!(document.getElementById('inv-offcut-paper') || {}).checked,
   };
   if (!data.paper_type) { await alertDialog({ title: 'Paper type is required', kind: 'warn' }); return; }
   showSaving(true);
@@ -15854,9 +15859,8 @@ const STOCK_OUT_REASONS = {
   offcut: [['manual-job-card', 'Manual Job Card'], ['job-card', 'Job Card (pending)'], ['proofing', 'Proofing'], ['damaged', 'Damaged'], ['adjustment', 'Adjustment']],
 };
 const STOCK_IN_REASONS = {
-  // Offcut (owner, 2026-12-12): offcut paper taken in by hand - saved as 'offcut-in' like one accepted from the Offcut
-  // queue, so the paper gets the OFFCUT tag and the row goes to the Returns report (not Stock In).
-  paper:  [['delivery', 'Delivery'], ['return', 'Returned'], ['offcut-in', 'Offcut'], ['adjustment', 'Adjustment']],
+  // No Offcut reason (owner, 2026-12-12): offcut paper is an item of its own - the Offcut tick on Add Paper Item.
+  paper:  [['delivery', 'Delivery'], ['return', 'Returned'], ['adjustment', 'Adjustment']],
   // Patti stock in (owner, 2026-12-12): the reason is Patti - not Left over, and no job number.
   offcut: [['patti', 'Patti'], ['adjustment', 'Adjustment']],
 };
@@ -42123,7 +42127,8 @@ function paperPickerHit(it, q) {
 }
 // Group key used everywhere in the picker + the availability hint.
 function paperGroupKey(it) {
-  return [it.paper_type || '', it.size || '', String(it.gsm || ''), it.is_offcut ? 'offcut' : 'fresh'].join('||');
+  // An offcut paper (Add Paper Item's Offcut tick) is a group of its own, apart from the fresh paper of that size.
+  return [it.paper_type || '', it.size || '', String(it.gsm || ''), it.is_offcut ? 'offcut' : it.offcut_paper ? 'offcut-paper' : 'fresh'].join('||');
 }
 // All inventory items in the same group as `it`. Used for pooled
 // balance display + as the split-popup source list.
