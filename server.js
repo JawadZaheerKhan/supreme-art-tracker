@@ -644,7 +644,7 @@ const ROLE_PERMISSION_DEFAULTS = {
   inv_btn_add_offcut:      { label: 'Add Offcut (button removed - offcut now comes off job cards through the Offcut / Returns queue)', levels: {} },
   // Patti (owner, 2026-12-12): the old offcut system, kept for PAPER only (art paper is hard to count) - its own items,
   // in the PM's hands, not the store keeper's.
-  inv_btn_add_patti:       { label: 'Add Patti button (paper only) — also Stock In / Stock Out on a Patti item', levels: { admin: 'yes', production_manager: 'yes' } },
+  inv_btn_add_patti:       { label: 'Add Patti button (paper only) — also Stock In / Stock Out on a Patti item, and Issue Patti Stock on a job', levels: { admin: 'yes', production_manager: 'yes' } },
   inv_btn_offcut_queue_accept: { label: 'Offcut / Returns queue — Accept into the store (offcut: Stock In tagged OFFCUT; a return: back into its paper, in the Returns report)', levels: { admin: 'yes', store_manager: 'yes' } },
   inv_btn_add_paper:       { label: 'Add Paper button', levels: { admin: 'yes', store_manager: 'yes' } },
   inv_btn_add_import:      { label: 'Add Import button — also covers Edit and Cancel on an import', levels: { admin: 'yes', store_manager: 'yes' } },
@@ -8847,11 +8847,24 @@ async function performIssueStockUnlocked(sql, req, id, body) {
   return { job: finalJob };
 }
 
-app.post('/api/jobs/:id/issue-stock', requireAnyBtn(['inv_btn_stock_out', 'inv_btn_offcut_issuance']), async (req, res) => {
+app.post('/api/jobs/:id/issue-stock', requireAnyBtn(['inv_btn_stock_out', 'inv_btn_offcut_issuance', 'inv_btn_add_patti']), async (req, res) => {
   try {
     await dbReady;
     const sql = getDb();
     const id = parseInt(req.params.id, 10);
+    // Issue Patti Stock on a job (owner, 2026-12-12): Patti is the PM's - with only the Add Patti row, every paper
+    // issued here must be a Patti (offcut) item.
+    if (!userHasBtn(req.user, 'inv_btn_stock_out') && !userHasBtn(req.user, 'inv_btn_offcut_issuance')) {
+      const b = req.body || {};
+      const [job] = await sql`SELECT inventory_item_id, particulars FROM jobs WHERE id = ${id}`;
+      if (!job) return res.status(404).json({ error: 'Job not found' });
+      const p = job.particulars || {};
+      const srcRef = b.source === 'secondary' ? p.secondary_paper : b.source === 'third' ? p.third_paper : null;
+      const ids = [...new Set([...(Array.isArray(b.splits) ? b.splits.map(s => parseInt(s && s.item_id, 10)) : []),
+        parseInt(srcRef ? srcRef.inventory_item_id : job.inventory_item_id, 10)].filter(Number.isFinite))];
+      const its = ids.length ? await sql`SELECT id, is_offcut FROM inventory_items WHERE id = ANY(${ids})` : [];
+      if (!its.length || its.length !== ids.length || its.some(i => !i.is_offcut)) return res.status(403).json({ error: 'You can issue Patti only - fresh paper is issued by the store.' });
+    }
     const result = await performIssueStock(sql, req, id, req.body || {});
     if (result.error) return res.status(result.status || 400).json({ error: result.error });
     res.json(result.job);

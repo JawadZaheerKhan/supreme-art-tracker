@@ -11889,6 +11889,7 @@ function renderJobRowCompact(j, opts) {
             ${canReopenDelivery(j) && seeBtn('job_btn_stage_moves') ? `<button class="btn btn-sm" style="background:#f59e0b;border-color:#d97706;color:#431407;font-weight:700;" onclick="undoFinalizeDelivery(${j.id})" title="Send this job back to Partially Delivered so the remaining / Ready cartons can be shipped.">&#8617; Back to Partial Delivery</button>` : ''}
             ${processWithoutPaperBtnHtml(j)}
             ${offcutQueueJobBtnHtml(j)}
+            ${pattiIssueBtnHtml(j)}
             <button class="btn btn-sm ${(isNew || isCtp) ? '' : 'btn-primary'}" onclick="openEdit(${j.id})" title="Open the job card to view or edit its details. Stage advances by clicking the stage pills above.">Edit / View</button>
             <button class="btn btn-sm" onclick="openHistory(${j.id})">History</button>
             ${!_finalizedJobIds.has(j.id) ? `<button class="btn btn-sm ceo-hide" onclick="openDuplicateJob(${j.id})" title="Make a new job card pre-filled with this job's data — useful for repeat orders.">&#128203; Duplicate</button>` : ''}
@@ -11992,9 +11993,29 @@ function jobStockNeedSheets(j) {
 }
 // Offcut issuance shortcut (owner, 2026-11-17): every job waiting for offcut paper - its paper, or a 2nd / 3rd paper
 // that is offcut - with what it still needs. The Jobs tab's "Offcut Issuance" button opens them, each with its Issue.
-function offcutIssueQueue() {
+// Issue Patti Stock on the job (owner, 2026-12-12): a job whose paper (or 2nd / 3rd paper) is a Patti item and still
+// owes it gets the button on its tile - the PM issues it, not the store (it stays out of Inventory's Pending Stock).
+function pattiIssueRows(j) { return offcutIssueQueue([j]); }
+function canIssuePatti() { return isSuperAdmin() || hasPerm('inv_btn_add_patti'); }
+const PATTI_BTN_STYLE = 'background:#d97706;border-color:#b45309;color:#fff;font-weight:700;';
+function pattiIssueBtnHtml(j) {
+  if (!j || !canIssuePatti()) return '';
+  return pattiIssueRows(j).map(x => `<button class="btn btn-sm ceo-hide" style="${PATTI_BTN_STYLE}" onclick="event.stopPropagation(); issueStock(${j.id}${x.src ? `, '${x.src}'` : ''})" title="This job's ${x.ord ? x.ord + ' ' : ''}paper is Patti - issue it">&#128220; Issue Patti Stock${x.ord ? ` (${x.ord} paper)` : ''}</button>`).join('');
+}
+// Stock the store issues from Inventory's Pending Stock: a job that only owes Patti is left out - the PM issues it.
+function invPendingForStore(j) {
+  if (!invPendingQueued(j)) return false;
+  const p = j.particulars || {};
+  const itm = id => id ? inventoryAll.find(i => i.id === Number(id)) : null;
+  const owed = [];
+  if (j.issuance_status === 'pending' || ctpAwaitingStock(j) || partialPendingSheets(j) > 0) owed.push(itm(j.inventory_item_id));
+  if (p.secondary_paper && secondaryPendingSheets(j, 'secondary_paper') > 0) owed.push(itm(p.secondary_paper.inventory_item_id));
+  if (p.third_paper && secondaryPendingSheets(j, 'third_paper') > 0) owed.push(itm(p.third_paper.inventory_item_id));
+  return !owed.length || owed.some(it => !(it && it.is_offcut));
+}
+function offcutIssueQueue(list) {
   const out = [];
-  for (const j of (jobs || [])) {
+  for (const j of (list || jobs || [])) {
     if (!j || j.deleted_at || _finalizedJobIds.has(j.id)) continue;
     const mainIt = j.inventory_item_id ? inventoryAll.find(i => i.id === j.inventory_item_id) : null;
     const owed = j.issuance_status === 'pending' || (typeof partialPendingSheets === 'function' && partialPendingSheets(j) > 0);
@@ -14644,7 +14665,7 @@ function renderInventory() {
 function renderInvPendingToggle() {
   const btn = document.getElementById('inv-pending-toggle');
   if (!btn) return;
-  const pendCount   = jobs.filter(invPendingQueued).length;
+  const pendCount   = jobs.filter(invPendingForStore).length;
   const topupCount  = jobs.reduce((n, j) => n + packetTopupsPending(j).length, 0);
   const count = pendCount + topupCount;
   const label = document.getElementById('inv-pending-label');
@@ -14806,7 +14827,7 @@ function renderInvPendingList() {
   // Job number order, lowest first, and the Inventory search box finds a
   // job here (owner, 2026-10-13 - it used to be deadline order).
   const pendingJobs = jobs
-    .filter(invPendingQueued)
+    .filter(invPendingForStore)
     .filter(invPendingSearchHit)
     .sort((a, b) => a.id - b.id);
   // Extra-packets top-up requests: one row per pending request, grouped
@@ -44046,9 +44067,9 @@ async function processJobFromCtp(id) {
 }
 
 async function issueStock(id, source) {
-  if (!canIssueStock()) { notify('Issuing stock is reserved for the store keeper (Admin or Store Manager).'); return; }
   const j = jobs.find(x => x.id === id);
   if (!j) return;
+  if (!canIssueStock() && !(canIssuePatti() && pattiIssueRows(j).some(x => x.src === (source && source !== 'primary' ? source : '')))) { notify('Issuing stock is reserved for the store keeper (Admin or Store Manager).'); return; }
   // source='secondary' targets particulars.secondary_paper — used when
   // the PM configured a 2nd (fresh) paper source and its Pending Stock
   // tile is the one being clicked. Default 'primary' preserves every
@@ -47431,7 +47452,7 @@ async function stationLoadPapercut() {
     stationPapercutRequests = await api('GET', '/api/station/offcut-requests');
   } catch (e) {
     stationPapercutRequests = [];
-    notify('Could not load offcut requests: ' + e.message);
+    notify('Could not load Patti requests: ' + e.message);
   }
   if (stationView === 'papercut' || stationView === 'manager-queue') stationRender();
 }
@@ -47452,7 +47473,7 @@ function stationPapercutHtml() {
     </div>
     <div style="display:flex;flex-wrap:wrap;gap:8px;padding:10px 16px 0;">
       ${tabBtn('requests', '&#128230; Issue Requests' + reqCount)}
-      ${tabBtn('inventory', '&#128218; Offcut Inventory')}
+      ${tabBtn('inventory', '&#128220; Patti Inventory')}
       ${stationWorkStages().length ? `<button class="btn btn-sm" style="margin-left:auto;" onclick="stationView='stage-pick'; stationRender();">&lsaquo; Switch station</button>` : ''}
     </div>
     ${onInv ? stationOffcutInventoryHtml() : stationPapercutRequestsHtml()}`;
@@ -47462,7 +47483,7 @@ function stationPapercutRequestsHtml() {
   const rows = list == null
     ? '<div class="empty">Loading…</div>'
     : !list.length
-      ? '<div class="empty">No offcut issuance pending right now.</div>'
+      ? '<div class="empty">No Patti issuance pending right now.</div>'
       : list.map(r => {
           const enough = r.on_hand_sheets >= r.owed_sheets;
           const ps = r.packet_size || 1;
@@ -47486,7 +47507,7 @@ function stationPapercutRequestsHtml() {
                 · <b style="color:#155e75;">${stationPapercutQty(r.owed_packets)} ${esc(r.unit)} needed</b>
                 · on hand <b style="color:${enough ? 'var(--green-text)' : '#A32D2D'};">${stationPapercutQty(r.on_hand_sheets / ps)} ${esc(r.unit)}</b></div>
             </div>
-            <button class="btn" style="flex-shrink:0;padding:9px 16px;font-size:14px;white-space:nowrap;${btnStyle}" ${enough ? '' : 'disabled title="Not enough offcut on hand"'}
+            <button class="btn" style="flex-shrink:0;padding:9px 16px;font-size:14px;white-space:nowrap;${btnStyle}" ${enough ? '' : 'disabled title="Not enough Patti on hand"'}
                     onclick="stationPapercutIssue(${r.job_id}, '${r.source === 'secondary' || r.source === 'third' ? r.source : 'primary'}')">&#128230; Issue Stock</button>
           </div>`;
         }).join('');
@@ -47514,7 +47535,7 @@ async function stationLoadOffcutItems() {
     stationOffcutSuggestions = data.suggestions || {};
   } catch (e) {
     stationOffcutItems = [];
-    notify('Could not load offcut inventory: ' + e.message);
+    notify('Could not load Patti inventory: ' + e.message);
   }
   if (stationView === 'papercut' && stationPapercutTab === 'inventory') stationRender();
 }
@@ -47540,7 +47561,7 @@ function stationOffcutInventoryHtml() {
   const rows = list == null
     ? '<div class="empty">Loading…</div>'
     : !list.length
-      ? '<div class="empty">No offcut items yet. Use + Offcut Item to add one.</div>'
+      ? '<div class="empty">No Patti items yet. Use + Patti Item to add one.</div>'
       : list.map(it => {
           const bal = parseInt(it.current_balance, 10) || 0;
           const ps = packetSize(it.paper_type);
@@ -47562,7 +47583,7 @@ function stationOffcutInventoryHtml() {
         }).join('') + '<div class="empty" id="station-offcut-nomatch" style="display:none;">No offcut items match.</div>';
   return `
     <div style="display:flex;flex-wrap:wrap;gap:8px;padding:10px 16px;align-items:center;">
-      <button class="btn" style="${OFFCUT_BTN_STYLE}padding:9px 16px;font-size:14px;" onclick="stationOpenAddOffcutItem()">+ Offcut Item</button>
+      <button class="btn" style="${OFFCUT_BTN_STYLE}padding:9px 16px;font-size:14px;" onclick="stationOpenAddOffcutItem()">+ Patti Item</button>
       <input type="text" placeholder="Search paper, size, gsm, brand…" value="${esc(stationOffcutSearch)}" oninput="stationOffcutFilter(this.value)"
              style="flex:1;min-width:180px;padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:14px;">
       <button class="btn btn-sm" onclick="stationLoadOffcutItems()">&#8635; Refresh</button>
@@ -47576,7 +47597,7 @@ function stationOpenOffcutStockIn(id) {
   const unit = packetUnitLabel(it.paper_type);
   const bal = parseInt(it.current_balance, 10) || 0;
   openModal(`<div class="modal" onclick="event.stopPropagation()">
-    <h2 style="color:#155e75;">Add Offcut Stock</h2>
+    <h2 style="color:#92400e;">Add Patti Stock</h2>
     <div style="font-size:13px;color:var(--text2);margin-bottom:12px;"><b style="color:var(--text)">${esc(stationOffcutLabel(it))}${it.brand ? ' · ' + esc(it.brand) : ''}</b><br>Current: ${stationPapercutQty(ps ? bal / ps : bal)} ${unit.toLowerCase()} (${bal.toLocaleString()} sheets) · 1 ${unit.slice(0, -1).toLowerCase()} = ${ps} sheets</div>
     <div class="form-row">
       <div class="form-group"><label class="form-label">Quantity — ${unit}</label>
@@ -47616,7 +47637,7 @@ function stationOpenAddOffcutItem() {
   const types = [...new Set([...PAPER_TYPES, ...(sug.paper_types || [])])];
   const dl = (id, vals) => `<datalist id="${id}">${(vals || []).map(v => `<option value="${esc(v)}">`).join('')}</datalist>`;
   openModal(`<div class="modal" onclick="event.stopPropagation()">
-    <h2 style="color:#155e75;">Add Offcut Item</h2>
+    <h2 style="color:#92400e;">Add Patti Item</h2>
     <div style="margin:-4px 0 12px;padding:8px 12px;background:#cffafe;border:1px solid #67e8f9;border-radius:8px;font-size:12px;color:#155e75;">
       Adds a new offcut line to inventory. Use + Stock on an existing item to top it up instead.
     </div>
@@ -47640,7 +47661,7 @@ function stationOpenAddOffcutItem() {
     <div class="form-group"><label class="form-label">Notes</label><input type="text" id="pc-notes" placeholder="e.g. Leftover from job E-605"></div>
     <div class="modal-actions">
       <button class="btn" onclick="closeModal()">Cancel</button>
-      <button class="btn" style="${OFFCUT_BTN_STYLE}" onclick="stationSaveAddOffcutItem()">Add Offcut</button>
+      <button class="btn" style="${OFFCUT_BTN_STYLE}" onclick="stationSaveAddOffcutItem()">Add Patti</button>
     </div>
   </div>`);
   stationOffcutOpeningSync();
@@ -47678,12 +47699,12 @@ async function stationSaveAddOffcutItem() {
     person_name: (stationPerson && stationPerson.name) || '',
   };
   if (!data.paper_type) { await alertDialog({ title: 'Paper type is required', kind: 'warn' }); return; }
-  if (!data.size) { await alertDialog({ title: 'Offcut size is required', kind: 'warn' }); return; }
+  if (!data.size) { await alertDialog({ title: 'Patti size is required', kind: 'warn' }); return; }
   showSaving(true);
   try {
     await api('POST', '/api/station/offcut-items', data);
     closeModal();
-    notify('Offcut item added');
+    notify('Patti item added');
     await stationLoadOffcutItems();
     stationOffcutFilter(stationOffcutSearch);
   } catch (e) { notify('Error: ' + e.message); }
@@ -47710,7 +47731,7 @@ async function stationPapercutIssue(jobId, source) {
     });
     const idx = jobs.findIndex(x => x.id === jobId);
     if (idx >= 0) jobs[idx] = { ...jobs[idx], ...updated };
-    notify('Offcut stock issued');
+    notify('Patti stock issued');
     await stationLoadPapercut();
   } catch (e) {
     notify('Error: ' + e.message);
@@ -48522,7 +48543,7 @@ function stationManagerCanDeliver(j) { return !!j.is_shade_card && !isDone(j); }
 function stationManagerJobRow(j) {
   const pipeline = stationManagerPipelineHtml(j);
   const issueBtn = stationManagerOffcutPending(j)
-    ? `<button class="btn btn-sm" style="background:#0891b2;border-color:#0e7490;color:#ffffff;font-weight:700;" onclick="stationManagerIssueStock(${j.id})" title="Issue the pending offcut stock for this job">&#128230; Issue Stock</button>`
+    ? `<button class="btn btn-sm" style="background:#0891b2;border-color:#0e7490;color:#ffffff;font-weight:700;" onclick="stationManagerIssueStock(${j.id})" title="Issue the pending Patti stock for this job">&#128220; Issue Patti Stock</button>`
     : '';
   const deliverBtn = stationManagerCanDeliver(j)
     ? `<button class="btn btn-sm" style="background:#facc15;border-color:#eab308;color:#422006;font-weight:700;" onclick="stationManagerOpenDeliver(${j.id})" title="Record a shade-card delivery">&#128666; Record Delivery</button>`
@@ -48563,7 +48584,7 @@ async function stationManagerIssueStock(id) {
   try {
     const updated = await api('POST', `/api/jobs/${id}/manager-issue-stock`, { pin: stationOperator.pin });
     jobs = jobs.map(x => x.id === id ? { ...x, ...updated } : x);
-    notify('Offcut stock issued');
+    notify('Patti stock issued');
     stationRender();
   } catch (e) { notify('Error: ' + e.message); }
   showSaving(false);
@@ -48625,7 +48646,7 @@ function stationManagerQueueHtml() {
   const q = String(stationManagerSearch || '').trim().toLowerCase();
   // Every offcut request, any stage and any paper (owner, 2026-10-31).
   if (stationPapercutRequests == null && !_mgrReqLoading) { _mgrReqLoading = true; stationLoadPapercut().finally(() => { _mgrReqLoading = false; }); }
-  const reqTab = `<button class="btn btn-sm${!q && stationManagerTab==='requests'?' btn-primary':''}" style="font-weight:700;" onclick="stationManagerSetTab('requests')">&#128230; Offcut Requests${Array.isArray(stationPapercutRequests) ? ' (' + stationPapercutRequests.length + ')' : ''}</button>`;
+  const reqTab = `<button class="btn btn-sm${!q && stationManagerTab==='requests'?' btn-primary':''}" style="font-weight:700;" onclick="stationManagerSetTab('requests')">&#128220; Patti Requests${Array.isArray(stationPapercutRequests) ? ' (' + stationPapercutRequests.length + ')' : ''}</button>`;
   // QC runs a job from CTP to Ready to Deliver - no Delivered tab; a delivered job is not theirs (owner, 2026-11-24).
   if (stationManagerTab === STAGES.length - 1) stationManagerTab = 0;
   const tabs = reqTab + STAGES.slice(0, -1).map((s, i) => `<button class="btn btn-sm${!q && stationManagerTab===i?' btn-primary':''}" onclick="stationManagerSetTab(${i})">${esc(SHORT[i]||s)}</button>`).join('');
