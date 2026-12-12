@@ -15446,7 +15446,7 @@ function openInvAdd() {
     </div>
     <div class="form-group"><label class="form-label">Opening Notes</label><input type="text" id="inv-opening-notes" placeholder="e.g. Initial stock count"></div>
     <label style="display:flex;align-items:flex-start;gap:8px;margin:2px 0 6px;padding:8px 10px;border:1px solid #67e8f9;background:#ecfeff;border-radius:6px;cursor:pointer;font-size:13px;color:#155e75;">
-      <input type="checkbox" id="inv-offcut-paper" style="margin-top:2px;">
+      <input type="checkbox" id="inv-offcut-paper" style="margin-top:2px;" onchange="checkInvDuplicate()">
       <span><b>Offcut paper</b> - its own item, tagged OFFCUT, kept apart from the fresh paper of the same size (a delivery of that size goes to the fresh one).</span>
     </label>
     <div class="modal-actions">
@@ -15471,6 +15471,7 @@ function checkInvDuplicate() {
   const size  = (document.getElementById('inv-size')||{}).value || '';
   const gsm   = (document.getElementById('inv-gsm')||{}).value || '';
   const brand = (document.getElementById('inv-brand')||{}).value || '';
+  const offPaper = !!(document.getElementById('inv-offcut-paper') || {}).checked;
   // Skip the check until at least the paper type has a value — empty form
   // shouldn't match anything.
   if (!pt) {
@@ -15483,7 +15484,7 @@ function checkInvDuplicate() {
   // born via the cut-sheets workflow at issuance time. So a fresh 20x15 is
   // legitimately distinct from an existing offcut 20x15.
   const match = inventory.find(i =>
-    !i.is_offcut &&
+    !i.is_offcut && !!i.offcut_paper === offPaper &&
     norm(i.paper_type) === norm(pt) &&
     norm(i.size)  === norm(size) &&
     norm(i.gsm)   === norm(gsm) &&
@@ -41999,7 +42000,7 @@ async function oqPlanIntoJob(qid, jobId, pkts) {
     else if (!(p.third_paper && p.third_paper.inventory_item_id)) source = 'third';
     else { notify(`E-${jobId} is issued and already has a 2nd and 3rd paper - there is no place to add this one.`); return; }
   }
-  const same = it => it && !it.is_offcut && !it.deleted_at && oqNorm(it.paper_type) === oqNorm(q.paper_type) && oqNorm(it.size) === oqNorm(q.size) && oqNorm(it.gsm) === oqNorm(q.gsm);
+  const same = it => it && !it.is_offcut && !!it.offcut_paper === (q.kind === 'offcut') && !it.deleted_at && oqNorm(it.paper_type) === oqNorm(q.paper_type) && oqNorm(it.size) === oqNorm(q.size) && oqNorm(it.gsm) === oqNorm(q.gsm);
   let it = inventory.find(same);
   if (!it) {
     try {
@@ -42088,7 +42089,7 @@ function oqPickerRowsHtml(q, selectFn) {
 async function oqPickComing(jobId, source, selectFn) {
   const c = offcutComingRows().find(x => x.job_id === jobId && x.source === source);
   if (!c) return;
-  const same = it => it && !it.is_offcut && !it.deleted_at && oqNorm(it.paper_type) === oqNorm(c.paper_type) && oqNorm(it.size) === oqNorm(c.size) && oqNorm(it.gsm) === oqNorm(c.gsm);
+  const same = it => it && !it.is_offcut && !!it.offcut_paper && !it.deleted_at && oqNorm(it.paper_type) === oqNorm(c.paper_type) && oqNorm(it.size) === oqNorm(c.size) && oqNorm(it.gsm) === oqNorm(c.gsm);
   let it = inventory.find(same);
   if (!it) {
     try {
@@ -42105,7 +42106,7 @@ async function oqPickComing(jobId, source, selectFn) {
 async function oqPickPaper(qid, selectFn) {
   const r = oqFind(qid);
   if (!r) return;
-  const same = it => it && !it.is_offcut && !it.deleted_at && oqNorm(it.paper_type) === oqNorm(r.paper_type) && oqNorm(it.size) === oqNorm(r.size) && oqNorm(it.gsm) === oqNorm(r.gsm);
+  const same = it => it && !it.is_offcut && !!it.offcut_paper === (r.kind === 'offcut') && !it.deleted_at && oqNorm(it.paper_type) === oqNorm(r.paper_type) && oqNorm(it.size) === oqNorm(r.size) && oqNorm(it.gsm) === oqNorm(r.gsm);
   let it = inventory.find(same);
   if (!it) {
     try {

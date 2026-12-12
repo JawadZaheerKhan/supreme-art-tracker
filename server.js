@@ -7004,6 +7004,9 @@ async function offcutQueueTarget(sql, q) {
     const [src] = await sql`SELECT * FROM inventory_items WHERE id = ${q.source_item_id} AND removed_at IS NULL AND COALESCE(is_offcut, false) = false`;
     if (src) return src;
   }
+  // Offcut goes into the offcut paper of that size - its own item, tagged OFFCUT - never the fresh paper (owner,
+  // 2026-12-12). A return goes back into the fresh paper.
+  const offPaper = q.kind === 'offcut';
   const [hit] = await sql`
     SELECT * FROM inventory_items
      WHERE paper_type = ${q.paper_type}
@@ -7011,14 +7014,14 @@ async function offcutQueueTarget(sql, q) {
        AND COALESCE(gsm::text, '') = COALESCE(${q.gsm}, '')
        AND COALESCE(brand, '') = COALESCE(${q.brand}, '')
        AND COALESCE(is_offcut, false) = false
-       AND COALESCE(offcut_paper, false) = false
+       AND COALESCE(offcut_paper, false) = ${offPaper}
        AND removed_at IS NULL
      ORDER BY (deleted_at IS NULL) DESC, id
      LIMIT 1`;
   if (hit) return hit;   // a deleted one comes back with the stock (applyInventoryChange)
   const [made] = await sql`
-    INSERT INTO inventory_items (paper_type, size, gsm, brand, unit, supplier, is_offcut, reorder_threshold)
-    VALUES (${q.paper_type}, ${q.size}, ${q.gsm}, ${q.brand}, ${q.unit || 'sheets'}, ${q.supplier}, false, 0)
+    INSERT INTO inventory_items (paper_type, size, gsm, brand, unit, supplier, is_offcut, offcut_paper, reorder_threshold)
+    VALUES (${q.paper_type}, ${q.size}, ${q.gsm}, ${q.brand}, ${q.unit || 'sheets'}, ${q.supplier}, false, ${offPaper}, 0)
     RETURNING *`;
   return made;
 }
