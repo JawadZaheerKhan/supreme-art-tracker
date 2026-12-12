@@ -36368,6 +36368,18 @@ function wastageAdjJobCardBanner(job, color) {
   return `<div style="${color ? `color:${color};` : ''}font-weight:700;font-size:11px;margin-bottom:6px;">&#9881; Wastage Adjustment Applied — ${adj.manual_packets} manual packets${refText}</div>`;
 }
 
+// A die + coating run (owner, 2026-12-12): the coating's sheets row says it was done at the same time as Die Cutting
+// - the sheets count under Die Cutting. Part of the row in such a run: how many sheets.
+const JC_WITH_DIE_ROWS = new Set(['embellish_sheets_qty', 'coating_sheets_qty']);
+function jcWithDieNote(p, key) {
+  if (!JC_WITH_DIE_ROWS.has(key)) return '';
+  const ents = p && p[key] && Array.isArray(p[key].entries) ? p[key].entries.filter(e => e && String(e.qty || '').trim()) : [];
+  const run = ents.filter(e => e.with_die);
+  if (!run.length) return '';
+  if (run.length === ents.length) return 'Done at the same time as Die Cutting';
+  const n = run.reduce((a, e) => a + (parseFloat(String(e.qty).replace(/[^0-9.\-]/g, '')) || 0), 0);
+  return `${n.toLocaleString()} sheets done at the same time as Die Cutting`;
+}
 function particularsTable(p, job, opts) {
   opts = opts || {};
   const get = (k, sub) => esc((p[k] && p[k][sub]) || '');
@@ -36507,7 +36519,9 @@ function particularsTable(p, job, opts) {
       const w = merged && !bottom ? JC_ROW_PAIR[r.key] : null;   // the waste row this one also writes for
       const rs = w ? ' rowspan="2"' : '';
       const mir = part => w ? ` data-mirror="p-${w}-${part}"` : '';
-      const qtyTd = `<td><div style="display:flex;align-items:center;"><input type="text" id="p-${r.key}-quantity"  value="${qtyDisplay}"${qtyPlaceholder ? ` placeholder="${qtyPlaceholder}"` : ''}${lockAttr} style="flex:1;min-width:0;">${entryDot}</div>${wasteExtraHtml}${bottom
+      const withDie = jcWithDieNote(p, r.key);
+      const withDieHtml = withDie ? `<div style="color:#1d4ed8;font-weight:700;font-size:12px;margin-top:2px;" title="Embellishment / coating and die cutting in one run on the same machine - the sheets count under Die Cutting">${esc(withDie)}</div>` : '';
+      const qtyTd = `<td><div style="display:flex;align-items:center;"><input type="text" id="p-${r.key}-quantity"  value="${qtyDisplay}"${qtyPlaceholder ? ` placeholder="${qtyPlaceholder}"` : ''}${lockAttr} style="flex:1;min-width:0;">${entryDot}</div>${withDieHtml}${wasteExtraHtml}${bottom
         ? `<input type="hidden" id="p-${r.key}-details" value="${detailsVal}"><input type="hidden" id="p-${r.key}-name" value="${nameVal}"><input type="hidden" id="p-${r.key}-signature" value="${sigVal}">` : ''}</td>`;
       if (bottom) return `
     <tr${trCls ? ` class="${trCls}"` : ''}>
@@ -44887,7 +44901,8 @@ function buildPrintCard(j) {
     };
     const qtyOut = (wasteNewValue !== undefined && wasteNewValue > 0)
       ? v(wasteNewValue.toLocaleString())
-      : (r.key === 'delivered_cartons_qty' ? v(readyCartonsPrint()) : v(p[r.key]?.quantity));
+      : (r.key === 'delivered_cartons_qty' ? v(readyCartonsPrint()) : v(p[r.key]?.quantity))
+      + (jcWithDieNote(p, r.key) ? `<div style="font-size:.78em;font-weight:700;">${esc(jcWithDieNote(p, r.key))}</div>` : '');
     // A sheets row and its waste row with the same entry: Details / Name / Signature once across both (owner,
     // 2026-11-30 - as on the screen's job card); a light line between the two.
     const cls = 'pp-data-row' + (printPairTop.has(r.key) ? ' pp-pair-top' : '') + (printPairBot.has(r.key) ? ' pp-pair-bot' : '');
