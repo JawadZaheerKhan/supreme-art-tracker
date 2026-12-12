@@ -10773,8 +10773,8 @@ app.post('/api/station/offcut-items/:id/stock-in', requireStationUser, async (re
     const who = `Paper Cutting ${v.operator.name}${req.body.person_name ? ' · ' + String(req.body.person_name).trim() : ''}`;
     const note = String(req.body.notes || '').trim();
     await applyInventoryChange(sql, {
-      itemId, change: +sheets, reason: 'left-over', jobId: null,   // offcut stock in = left over (owner, 2026-11-11)
-      notes: `Offcut stock-in at Station by ${who}${note ? ' · ' + note : ''}`,
+      itemId, change: +sheets, reason: 'patti', jobId: null,   // Patti stock in = Patti (owner, 2026-12-12; was Left over)
+      notes: `Patti stock-in at Station by ${who}${note ? ' · ' + note : ''}`,
       user: req.user,
     });
     const label = `${item.paper_type} ${item.size || ''}${item.gsm ? ' ' + item.gsm + 'gsm' : ''}${item.brand ? ' · ' + item.brand : ''}`;
@@ -15632,7 +15632,8 @@ app.post('/api/inventory', requireInventoryWriter, async (req, res) => {
     // number, a real job) or Adjustment - like Stock In on an offcut; no challan.
     let openReason = 'opening-balance', openJobId = null;
     if (isOffcut && parseSheets(opening_balance) > 0) {
-      openReason = opening_reason === 'adjustment' ? 'adjustment' : 'left-over';
+      // Patti (owner, 2026-12-12): the reason is Patti, with no job number - not Left over.
+      openReason = opening_reason === 'adjustment' ? 'adjustment' : opening_reason === 'left-over' ? 'left-over' : 'patti';
       if (openReason === 'left-over') {
         const m = String(opening_job || '').trim().match(/^E?-?\s*(\d+)$/i);
         if (!m) return res.status(400).json({ error: 'Left over: enter the job number it was left over from (e.g. 1007).' });
@@ -15713,7 +15714,7 @@ app.post('/api/inventory', requireInventoryWriter, async (req, res) => {
         user: req.user,
       });
       const refreshed = await sql`SELECT * FROM inventory_items WHERE id = ${item.id}`;
-      await logAudit(sql, req, { action: 'inventory.create', entityType: 'inventory', entityId: item.id, summary: `Added ${isOffcut ? 'offcut' : 'paper'} item: ${label} (${openReason === 'opening-balance' ? 'opening' : openReason === 'left-over' ? `left over from Job E-${openJobId}:` : 'adjustment:'} ${opening.toLocaleString()} sheets)` });
+      await logAudit(sql, req, { action: 'inventory.create', entityType: 'inventory', entityId: item.id, summary: `Added ${isOffcut ? 'offcut' : 'paper'} item: ${label} (${openReason === 'opening-balance' ? 'opening' : openReason === 'left-over' ? `left over from Job E-${openJobId}:` : openReason === 'patti' ? 'patti:' : 'adjustment:'} ${opening.toLocaleString()} sheets)` });
       return res.json(refreshed[0]);
     }
     await logAudit(sql, req, { action: 'inventory.create', entityType: 'inventory', entityId: item.id, summary: `Added paper item: ${label}` });
@@ -16749,7 +16750,7 @@ app.post('/api/inventory/transactions/:id/reverse', requireAuth, invH.reverse = 
       // a selectable reason going forward.
       'sold', 'damaged', 'sample', 'offcut', 'job-card', 'manual-job-card',
       // Added with the new reason lists (owner, 2026-11-11).
-      'proofing', 'return', 'left-over',
+      'proofing', 'return', 'left-over', 'patti',
       // Accepted from the Offcut / Returns queue (owner, 2026-12-11) - reversing puts it back in the queue.
       ...OFFCUT_QUEUE_IN_REASONS,
     ]);

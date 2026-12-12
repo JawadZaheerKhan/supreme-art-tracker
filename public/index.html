@@ -924,6 +924,7 @@
      line instead of forcing the table into a sideways scroll. */
   .sm-compact th, .sm-compact td { padding: 5px 5px !important; }   /* tight enough for the Batch column on a laptop */
   .bulk-batch-cell select, .bulkout-batch-cell select { width: 100%; min-width: 0; max-width: 170px; font-size: 11.5px; padding: 4px; }
+  .bulk-reason-cell { min-width: 110px; } .bulk-reason-cell select { font-size: 12px; padding: 5px 6px; }
   .batch-tick { display: flex; align-items: flex-start; gap: 6px; font-size: 12.5px; padding: 2px 0; cursor: pointer; font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--text); }
   .batch-tick input[type=checkbox] { width: auto !important; min-width: 0 !important; margin: 2px 0 0; padding: 0; flex: none; }
   .batch-tick span { line-height: 1.25; white-space: nowrap; }
@@ -15592,7 +15593,6 @@ function openInvAddPatti() {
       <div class="form-group"><label class="form-label">Reason</label>
         <select id="inv-open-reason" onchange="offcutJobBoxSync('inv-open-reason', 'inv-open-job-wrap')" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:#fff;">${STOCK_IN_REASONS.offcut.map(([v, l], i) => `<option value="${v}"${i === 0 ? ' selected' : ''}>${l}</option>`).join('')}</select>
       </div>
-      ${offcutJobBoxHtml('inv-open-job-wrap', 'inv-open-job')}
     </div>
     <div class="form-group"><label class="form-label">Notes</label><input type="text" id="inv-opening-notes" placeholder="optional"></div>
     <div class="modal-actions">
@@ -15612,7 +15612,7 @@ async function saveInvAddPatti() {
     opening_balance: parseInt(document.getElementById('inv-opening').value, 10) || 0,
     opening_notes:   document.getElementById('inv-opening-notes').value.trim(),
     is_offcut: true,
-    opening_reason: (document.getElementById('inv-open-reason') || {}).value || 'left-over',
+    opening_reason: (document.getElementById('inv-open-reason') || {}).value || 'patti',
     opening_job: String((document.getElementById('inv-open-job') || {}).value || '').trim().replace(/^E-?\s*/i, ''),
   };
   if (!data.paper_type) { await alertDialog({ title: 'Paper type is required', kind: 'warn' }); return; }
@@ -15853,7 +15853,8 @@ const STOCK_IN_REASONS = {
   // Offcut (owner, 2026-12-12): offcut paper taken in by hand - saved as 'offcut-in' like one accepted from the Offcut
   // queue, so the paper gets the OFFCUT tag and the row goes to the Returns report (not Stock In).
   paper:  [['delivery', 'Delivery'], ['return', 'Returned'], ['offcut-in', 'Offcut'], ['adjustment', 'Adjustment']],
-  offcut: [['left-over', 'Left over'], ['adjustment', 'Adjustment']],
+  // Patti stock in (owner, 2026-12-12): the reason is Patti - not Left over, and no job number.
+  offcut: [['patti', 'Patti'], ['adjustment', 'Adjustment']],
 };
 // <option>s for a paper (it.is_offcut picks the offcut list); the first one is chosen.
 // "Patti" (moving paper into its Patti item, the old Offcut reason - owner, 2026-12-12) is for paper only.
@@ -15882,7 +15883,6 @@ function openInvAddStock(id) {
       <div class="form-group"><label class="form-label">Reason</label>
         <select id="stock-reason" onchange="stockInReasonChanged()" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:#fff;">${stockReasonOptionsHtml(STOCK_IN_REASONS, it)}</select>
       </div>
-      ${offcutJobBoxHtml('stock-job-wrap', 'stock-job')}
     </div>` : `<div class="form-row">
       <div class="form-group"><label class="form-label">Challan No. <span style="font-weight:400;color:var(--text2);">(optional)</span></label><input type="text" id="stock-challan" placeholder="e.g. CH-2026-042"></div>
       <div class="form-group"><label class="form-label">Reason</label>
@@ -16484,6 +16484,7 @@ function bulkRowHtml(idx) {
       <td>${bulkComboRowHtml('bulk', idx, false)}</td>
       <td class="col-qty"><input type="number" class="bulk-packets" placeholder="0" min="0" step="any" oninput="bulkRowSync(${idx}, 'packets')"></td>
       <td class="col-qty"><input type="number" class="bulk-qty" placeholder="0" min="1" oninput="bulkRowSync(${idx}, 'sheets')"></td>
+      <td class="bulk-reason-cell"></td>
       <td class="bulk-batch-cell"></td>
       <td class="col-del"><button type="button" class="bulk-row-del" onclick="bulkRemoveRow(${idx})" title="Remove row">×</button></td>
     </tr>`;
@@ -16524,6 +16525,7 @@ function openBulkStockIn() {
           <th>Paper (search)</th>
           <th style="text-align:right;">Packets / Reams</th>
           <th style="text-align:right;">Sheets</th>
+          <th>Reason</th>
           <th>Batch</th>
           <th></th>
         </tr>
@@ -16588,7 +16590,9 @@ async function saveBulkStockInRun() {
       await alertDialog({ title: 'Quantity required', message: 'Every row needs a positive Quantity (or remove the row).', kind: 'warn' }); return;
     }
     const bsel = tr.querySelector('.bulk-batch');
-    rows.push({ itemId, qty, batch: bsel && bsel.value ? parseInt(bsel.value, 10) : null });
+    const rsel = tr.querySelector('.bulk-reason');
+    const reason = (rsel && rsel.value) || (invIsOffcutItem(itemId) ? 'patti' : 'delivery');
+    rows.push({ itemId, qty, reason, batch: reason === 'delivery' && bsel && bsel.value ? parseInt(bsel.value, 10) : null });
   }
   if (!rows.length) { await alertDialog({ title: 'Add at least one row with a quantity.', kind: 'warn' }); return; }
 
@@ -16597,7 +16601,7 @@ async function saveBulkStockInRun() {
   for (const r of rows) {
     try {
       await api('POST', `/api/inventory/${r.itemId}/transactions`, {
-        change: r.qty, reason: invIsOffcutItem(r.itemId) ? 'left-over' : 'delivery', notes: sharedNote, challan_no: ref || null, entry_date: entryDate, batch: r.batch,
+        change: r.qty, reason: r.reason, notes: sharedNote, challan_no: ref || null, entry_date: entryDate, batch: r.batch,
       });
       saved++;
     } catch (e) {
@@ -17408,7 +17412,7 @@ const REVERSIBLE_TX_REASONS = new Set([
   // Manual stock-out reasons. 'sample' kept reversible for old rows
   // even though it's no longer a selectable reason going forward.
   'sold', 'damaged', 'sample', 'offcut', 'job-card', 'manual-job-card',
-  'proofing', 'return', 'left-over',   // the new reason lists (owner, 2026-11-11)
+  'proofing', 'return', 'left-over', 'patti',   // the new reason lists (owner, 2026-11-11; Patti 2026-12-12)
   'offcut-in', 'job-return',           // accepted from the Offcut / Returns queue (owner, 2026-12-11)
 ]);
 // ── Entry Date on every stock form ──
@@ -18715,9 +18719,25 @@ async function bulkInRefreshBatch(idx) {
   const cell = tr.querySelector('.bulk-batch-cell');
   const itemId = parseInt(tr.querySelector('.bulk-item').value, 10);
   if (!cell) return;
+  // Each row has its own Reason (owner, 2026-12-12) - the Stock In list: paper Delivery / Returned / Offcut /
+  // Adjustment, a Patti item Patti / Adjustment. Only a Delivery has a batch.
+  const rcell = tr.querySelector('.bulk-reason-cell');
+  const it = itemId ? inventoryAll.find(x => x.id === itemId) : null;
+  if (rcell) {
+    const was = (rcell.querySelector('.bulk-reason') || {}).value;
+    rcell.innerHTML = it ? `<select class="bulk-reason" onchange="bulkInReasonChanged(${idx})">${stockReasonOptionsHtml(STOCK_IN_REASONS, it)}</select>` : '';
+    const sel = rcell.querySelector('.bulk-reason');
+    if (sel && was && [...sel.options].some(o => o.value === was)) sel.value = was;
+  }
   if (!itemId) { cell.innerHTML = ''; return; }
   await invBatchesOf(itemId);
   cell.innerHTML = invBatchSelectHtml(itemId, 'in', 'bulk-batch', false);
+  bulkInReasonChanged(idx);
+}
+function bulkInReasonChanged(idx) {
+  const tr = document.querySelector(`#bulk-rows tr[data-row="${idx}"]`); if (!tr) return;
+  const sel = tr.querySelector('.bulk-reason'), cell = tr.querySelector('.bulk-batch-cell');
+  if (cell) cell.style.visibility = !sel || sel.value === 'delivery' ? '' : 'hidden';
 }
 async function bulkOutRefreshBatches(idx) {
   const tr = document.querySelector(`#bulkout-rows tr[data-row="${idx}"]`); if (!tr) return;
@@ -33099,8 +33119,8 @@ const OFFCUT_OUT_REASON_LABELS = {
   'job-consumed': 'Job issue', 'job-auto-offcut': 'Auto (CTP)', 'manual-job-card': 'Manual Job Card',
   'job-edit-apply': 'Job edit', sold: 'Sold', damaged: 'Damaged', adjustment: 'Manual adjustment', proofing: 'Proofing',
   // Stock In side
-  'opening-balance': 'Opening balance', opening: 'Opening balance', delivery: 'Delivery', 'left-over': 'Left-over', 'job-offcut': 'From a job',
-  'offcut-transfer-in': 'Offcut from a paper', 'job-auto-offcut-refund': 'Auto refund (CTP)', return: 'Return', 'manual-add': 'Added',
+  'opening-balance': 'Opening balance', opening: 'Opening balance', delivery: 'Delivery', 'left-over': 'Left-over', patti: 'Patti', 'job-offcut': 'From a job',
+  'offcut-transfer-in': 'Patti from a paper', 'job-auto-offcut-refund': 'Auto refund (CTP)', return: 'Return', 'manual-add': 'Added',
 };
 function offcutRowJobText(t) {
   if (t && t.job_id) return 'E-' + t.job_id;
