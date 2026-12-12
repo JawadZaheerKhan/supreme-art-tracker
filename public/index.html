@@ -19440,7 +19440,7 @@ function buildInventoryReportRows() {
   // Offcut items only (owner, 2026-12-12): the store's offcut; otherwise normal paper only - Patti and offcut paper
   // items left out. offcutMode 'offcut' is the Patti report's Patti in Stock.
   if (invReportState.newOffcut) items = items.filter(isStoreOffcut);
-  else if (offcutMode !== 'offcut') items = items.filter(i => !i.is_offcut && !i.offcut_paper);   // fresh only (owner, 2026-11-30)
+  else if (offcutMode !== 'offcut') items = items.filter(i => !isOffcutLike(i));   // fresh only (owner, 2026-11-30); OFFCUT-tagged paper is offcut only (2026-12-12)
   else items = items.filter(i => !!i.is_offcut);
   // Free-text search — narrows to a single item (or handful) so the user
   // can pull up and print just one paper's record instead of the whole
@@ -20134,7 +20134,7 @@ async function loadStockSummary() {
     const offcutOnly = stockSummaryState.offcutOnly;
     stockSummaryState.txs     = allTxs.filter(t => !pt || t.paper_type === pt);
     const movedIds = new Set(stockSummaryState.txs.map(t => t.item_id));
-    stockSummaryState.items   = inventoryAll.filter(i => (!i.deleted_at || movedIds.has(i.id)) && (!pt || i.paper_type === pt) && (offcutOnly ? isStoreOffcut(i) : (!i.is_offcut && !i.offcut_paper)));
+    stockSummaryState.items   = inventoryAll.filter(i => (!i.deleted_at || movedIds.has(i.id)) && (!pt || i.paper_type === pt) && (offcutOnly ? isStoreOffcut(i) : !isOffcutLike(i)));   // paper tagged OFFCUT is offcut only (owner, 2026-12-12)
     stockSummaryState.imports = offcutOnly ? [] : imports.filter(i => !pt || i.paper_type === pt);
     renderStockSummary();
   } catch (e) {
