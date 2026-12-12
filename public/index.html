@@ -1187,6 +1187,7 @@
   .ledger-reversal { color: #065f46; font-weight: 600; }   /* mint — reversal/undo entry */
   /* Job History (owner, 2026-11-26): a reversed line and its reversal in yellow, as in the Inventory history. */
   .audit-row.jh-reversed { background: #fef9c3; box-shadow: inset 3px 0 0 #eab308; border-radius: 6px; }
+  .audit-row.jh-reversed .audit-desc > b { text-decoration: line-through; text-decoration-color: #a16207; }
   .audit-row.jh-reversal { background: #fefce8; box-shadow: inset 3px 0 0 #fde68a; border-radius: 6px; }
   .jh-rev-tag { display: inline-block; background: #eab308; color: #422006; font-size: 10px; font-weight: 800; padding: 1px 7px; border-radius: 999px; letter-spacing: 0.04em; vertical-align: middle; }
   /* Bulk-selection row checkbox + sticky action bar shared by Imports and
@@ -13875,14 +13876,28 @@ function jhWithReversals(audit, revs) {
   }
   if (!list.length) return rows.sort((x, y) => new Date(y.created_at) - new Date(x.created_at));
   const revOf = new Map(list.map(r => [Number(r.reverses_tx_id), r]));
+  // One row per reversal (owner, 2026-12-12), as in the Inventory history: the issue says when and by whom it was
+  // reversed, and its reversal is not a row of its own. Part of an issue reversed: how much, on the same row.
+  const folded = new Set();
+  const whoOf = r => r.actor_name || r.user_email || '';
   for (let k = 0; k < rows.length; k++) {
     const a = rows[k];
     const ids = a && a.metadata && Array.isArray(a.metadata.tx_ids) ? a.metadata.tx_ids.map(Number) : [];
     const hit = ids.map(x => revOf.get(x)).filter(Boolean);
-    if (hit.length && jhIsIssueEntry(a)) rows[k] = { ...a, summary: `${a.summary || ''} (reversed on ${dayTime(hit[0].created_at)})`, _jhReversed: true };
+    if (hit.length && jhIsIssueEntry(a)) {
+      hit.forEach(r => folded.add(r.id));
+      const last = hit.reduce((x, y) => new Date(y.created_at) > new Date(x.created_at) ? y : x);
+      const by = whoOf(last) ? ` by ${whoOf(last)}` : '';
+      if (hit.length >= ids.length) rows[k] = { ...a, summary: `${a.summary || ''} (reversed on ${dayTime(last.created_at)}${by})`, _jhReversed: true };
+      else {
+        const part = hit.map(r => { const ps = packetSize(r.paper_type || ''); return `${fmtPkts(Math.abs(+r.change || 0) / ps, { keepZero: true })} ${packetUnitLabel(r.paper_type || '').toLowerCase()}`; }).join(' + ');
+        rows[k] = { ...a, summary: `${a.summary || ''} (${part} of it reversed on ${dayTime(last.created_at)}${by})` };
+      }
+    }
     else if (jhIsIssueEntry(a) && ids.some(x => jhSentTx.has(x))) rows[k] = { ...a, summary: `${a.summary || ''} (sent back)` };
   }
   for (const r of list) {
+    if (folded.has(r.id)) continue;
     const sheets = Math.abs(+r.change || 0), ps = packetSize(r.paper_type || '');
     const paper = [r.paper_type, r.size, r.gsm ? r.gsm + 'gsm' : ''].filter(Boolean).join(' ') + (r.brand ? ' · ' + r.brand : '') + (r.offcut ? ' (offcut)' : '');
     rows.push({ id: -Number(r.id), action: 'job.paper_reversed', created_at: r.created_at, user_email: r.user_email, actor_name: r.actor_name || '', _jhReversal: true,
@@ -14004,6 +14019,49 @@ function jhToOffcutBtns(jobId, a, job) {
     const why = keys.has(key(it)) ? 'The job was sent back for re-issuance after this issue' : 'This paper is no longer on the job card';
     return `<div style="margin-top:4px;display:flex;gap:6px;flex-wrap:wrap;"><button class="btn btn-sm" data-acc="job_btn_paper_to_offcut" onclick="event.stopPropagation(); jhSendToOffcut(${jobId}, ${txId}, ${pk}, '${unit}', 'return')" style="${JH_TO_STORE_STYLE}" title="${why} - send what was not used back to the store. It waits in the Offcut / Returns queue: the store accepts it as a return, or the PM issues it to another job. What is not sent back counts as used by this job.">&#8630; Send to store (${pk} ${unit})</button></div>`;
   }).join('');
+}
+// Reverse on a paper issue in the job's History (owner, 2026-12-12): the PM undoes a Patti issue (the Patti goes back
+// to stock) or offcut issued from the Offcut queue (it waits in the queue again - the store accepts it or the PM gives
+// it to another job). The store reverses any issue here too. The server checks who may reverse what.
+function jhIssueKind(a, job) {
+  const inv = typeof inventoryAll !== 'undefined' ? inventoryAll : [];
+  const its = jhEntryItems(a, job).map(x => inv.find(i => i.id === Number(x && x.item_id))).filter(Boolean);
+  if (its.length && its.every(isPattiItem)) return 'patti';
+  if (its.length && its.every(isOffcutLike)) return 'offcut';
+  return 'paper';
+}
+function jhIssueReverseBtn(jobId, a, job) {
+  if (!a || a.action !== 'job.issue_stock' || a._jhReversed) return '';
+  const ids = a.metadata && Array.isArray(a.metadata.tx_ids) ? a.metadata.tx_ids.map(Number) : [];
+  if (!ids.some(x => !jhRevTx.has(x))) return '';
+  const kind = jhIssueKind(a, job);
+  const store = isSuperAdmin() || ['yes', '30-day'].includes(permLevel('inv_btn_reverse'));
+  const ok = store || (kind === 'patti' && canIssuePatti()) || (kind === 'offcut' && hasPerm('job_btn_offcut_queue_issue'));
+  if (!ok) return '';
+  const what = kind === 'patti' ? 'the Patti goes back to stock' : kind === 'offcut' ? 'offcut from the Offcut queue goes back to the queue; other paper goes back to stock' : 'the paper goes back to stock';
+  return `<div style="margin-top:4px;"><button class="btn btn-sm ceo-hide" style="background:#DC2626;color:#fff;border-color:#DC2626;font-weight:600;padding:2px 9px;font-size:11px;" onclick="event.stopPropagation(); jhReverseIssue(${jobId}, ${a.id})" title="Undo this issue - ${what}">&#8634; Reverse</button></div>`;
+}
+async function jhReverseIssue(jobId, auditId) {
+  const a = jhRevRows[auditId] || jhAuditRows[auditId];
+  if (!a) return;
+  const job = jobs.find(x => x.id === jobId);
+  const kind = jhIssueKind(a, job);
+  const ids = (a.metadata && Array.isArray(a.metadata.tx_ids) ? a.metadata.tx_ids.map(Number) : []).filter(x => !jhRevTx.has(x));
+  const after = kind === 'patti' ? 'The Patti goes back to stock and the job needs its paper again.'
+    : kind === 'offcut' ? 'Offcut issued from the Offcut queue goes back to the queue - the store can accept it there, or you can give it to another job. The job needs its paper again.'
+    : 'The paper goes back to stock and the job needs it again.';
+  const ok = await confirmDialog({ title: 'Reverse this issue?', message: `${a.summary || ''}\n\n${after}`, confirmText: 'Reverse', danger: true });
+  if (!ok) return;
+  showSaving(true);
+  try {
+    const r = await api('POST', `/api/jobs/${jobId}/issue-reverse`, { tx_ids: ids });
+    if (r && r.job && r.job.id) jobs = jobs.map(x => x.id === jobId ? { ...x, ...r.job } : x);
+    try { await loadInventory(); } catch (e) {}
+    notify(r && r.to_queue ? 'Reversed - the offcut is back in the Offcut queue' : 'Reversed');
+    render();
+    openHistory(jobId);
+  } catch (e) { notify('Error: ' + e.message); }
+  showSaving(false);
 }
 const JH_TO_STORE_STYLE = 'background:#6b7280;border-color:#4b5563;color:#fff;font-weight:700;padding:2px 10px;font-size:11.5px;';
 async function jhSendToOffcut(jobId, txId, maxPkts, unit, kind) {
@@ -17752,13 +17810,18 @@ function deliveryFactsLine(d) {
     d.date ? `dated ${fmtDMY(String(d.date).slice(0, 10))}` : '',
   ].filter(Boolean).join(' · ');
 }
+let jhRevByAudit = new Map();
 function jhReverseHtml(jobId, a, reversedIds) {
   const m = (a && a.metadata) || {};
   // Older delivery lines only said "#3" - show what that delivery was.
   const facts = a.action === 'job.delivery.remove' && m.removed && !/Invoice No\.|Carton Shipper|cartons,/.test(a.summary || '')
     ? `<div style="font-size:12px;color:var(--text);margin-top:2px;">Delivery: <b>${esc(deliveryFactsLine(m.removed))}</b></div>` : '';
   if (m.reverses_audit_id) return facts;
-  if (reversedIds.has(Number(a.id))) return facts + '<div style="margin-top:3px;"><span style="display:inline-block;background:#e5e7eb;color:#374151;font-size:10.5px;font-weight:700;padding:1px 8px;border-radius:999px;">&#8634; Reversed</span></div>';
+  if (reversedIds.has(Number(a.id))) {
+    const rv = jhRevByAudit.get(Number(a.id));
+    const when = rv ? ` on ${fmtDMY(localDateISO(new Date(rv.created_at)))} ${fmtTime12(rv.created_at)}${jhWho(rv) ? ' by ' + jhWho(rv) : ''}` : '';
+    return facts + `<div style="margin-top:3px;"><span style="display:inline-block;background:#e5e7eb;color:#374151;font-size:10.5px;font-weight:700;padding:1px 8px;border-radius:999px;">&#8634; Reversed${esc(when)}</span></div>`;
+  }
   const r = JH_REVERSIBLE[a.action];
   if (!r) return facts;
   // An edit that changed issued paper is reversible now (owner, 2026-11-26) - the server puts the paper right too.
@@ -17878,6 +17941,17 @@ function renderAuditFeed(rows, opts) {
   if (jobId) jhReissueAt = Math.max(0, ...rows.filter(a => a && JH_REISSUE_ACTIONS.includes(a.action)).map(a => Date.parse(a.created_at) || 0));
   // Job History: which lines were already reversed, and the Reverse button.
   const reversedIds = new Set(rows.map(a => a && a.metadata && a.metadata.reverses_audit_id).filter(Boolean).map(Number));
+  // One row per reversal (owner, 2026-12-12): the reversed change says "Reversed on ... by ..."; its reversal line is
+  // folded into it (one whose change is not in this list still shows).
+  jhRevByAudit = new Map();
+  if (jobId) {
+    const here = new Set(rows.map(a => Number(a && a.id)));
+    rows = rows.filter(a => {
+      const r = Number(a && a.metadata && a.metadata.reverses_audit_id);
+      if (r && here.has(r)) { jhRevByAudit.set(r, a); return false; }
+      return true;
+    });
+  }
   if (jobId) rows.forEach(a => { jhRevRows[a.id] = a; });
   const revExtra = (a) => jobId ? jhReverseHtml(jobId, a, reversedIds) : '';
   const issueExtra = (a) => {
@@ -17887,7 +17961,7 @@ function renderAuditFeed(rows, opts) {
     const offcut = jhIsOffcutEntry(a, job);
     // New entries already name the paper in their text; older ones get it here.
     const showPaper = papers.length && !a._jhItems && !(a.metadata && Array.isArray(a.metadata.items) && a.metadata.items.length);
-    return `${showPaper ? `<div style="font-size:12px;color:var(--text);margin-top:2px;">Paper: <b>${esc(papers.join(' + '))}</b></div>` : ''}${jhToOffcutBtns(jobId, a, job)}
+    return `${showPaper ? `<div style="font-size:12px;color:var(--text);margin-top:2px;">Paper: <b>${esc(papers.join(' + '))}</b></div>` : ''}${jhToOffcutBtns(jobId, a, job)}${jhIssueReverseBtn(jobId, a, job)}
       <div style="font-size:11.5px;color:#1d4ed8;margin-top:2px;">Open in the ${offcut ? 'Offcut' : 'Stock Out'} report &rarr;</div>`;
   };
   const groups = [];

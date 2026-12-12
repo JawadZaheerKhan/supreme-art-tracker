@@ -16761,11 +16761,61 @@ app.post('/api/inventory/transactions/move-job', requirePermission('inv_btn_edit
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
 const invH = {};
+// Reverse a paper issue from the job's History (owner, 2026-12-12): the PM undoes a Patti issue, or offcut issued from
+// the Offcut queue - which goes back to the queue to be accepted by the store or given to another job. Each part is
+// reversed exactly as Inventory's Reverse. Who: anyone with Reverse; else Patti with the Add Patti row, offcut from the
+// queue with the Offcut queue issue row.
+app.post('/api/jobs/:id/issue-reverse', requireAuth, async (req, res) => {
+  try {
+    await dbReady;
+    const sql = getDb();
+    const jobId = parseInt(req.params.id, 10);
+    const ids = [...new Set((Array.isArray(req.body && req.body.tx_ids) ? req.body.tx_ids : []).map(x => parseInt(x, 10)).filter(Number.isFinite))];
+    if (!ids.length) return res.status(400).json({ error: 'Nothing to reverse.' });
+    const txs = await sql`SELECT t.*, (COALESCE(i.is_offcut, false) AND NOT EXISTS (SELECT 1 FROM inventory_transactions jo WHERE jo.item_id = i.id AND jo.reason = 'job-offcut')) AS item_is_patti
+      FROM inventory_transactions t JOIN inventory_items i ON i.id = t.item_id
+      WHERE t.id = ANY(${ids}) AND t.job_id = ${jobId} AND t.reason = 'job-consumed' AND t.reverses_tx_id IS NULL
+        AND NOT EXISTS (SELECT 1 FROM inventory_transactions r WHERE r.reverses_tx_id = t.id)`;
+    if (!txs.length) return res.status(400).json({ error: 'This issue was already reversed - refresh.' });
+    // The Offcut queue move each part came from, if any.
+    const queueOf = new Map();
+    for (const t of txs) {
+      const [q] = await sql`SELECT * FROM offcut_queue WHERE moves @> ${JSON.stringify([{ consume_tx: t.id }])}::jsonb LIMIT 1`;
+      const mv = q ? offcutQueueLiveMoves(q).find(m => Number(m.consume_tx) === Number(t.id)) : null;
+      if (mv) queueOf.set(t.id, mv);
+    }
+    const tier = reverseTierFor(req.user);
+    if (tier === 'no') {
+      const ok = txs.every(t => (t.item_is_patti && userHasBtn(req.user, 'inv_btn_add_patti'))
+        || (queueOf.has(t.id) && userHasBtn(req.user, 'job_btn_offcut_queue_issue')));
+      if (!ok) return res.status(403).json({ error: 'You can reverse a Patti issue or offcut issued from the Offcut queue - ask the store to reverse fresh paper.' });
+    }
+    const runReverse = async (id) => {
+      const r2 = Object.create(req); r2.params = { id: String(id) }; r2.body = {};
+      r2._reverseTierOverride = tier === 'no' ? '30-day' : tier;
+      const out = { code: 200, body: null };
+      const fake = { status(c) { out.code = c; return this; }, json(b) { out.body = b; return this; } };
+      await invH.reverse(r2, fake);
+      if (out.code !== 200) throw new Error((out.body && out.body.error) || 'Reverse failed');
+      return out.body;
+    };
+    let toQueue = 0;
+    for (const t of txs) {
+      await runReverse(t.id);
+      // Offcut from the queue: its stock-in is reversed too, so it waits in the queue again.
+      const mv = queueOf.get(t.id);
+      if (mv && mv.credit_tx) { await runReverse(mv.credit_tx); toQueue++; }
+    }
+    const [job] = await sql`SELECT * FROM jobs WHERE id = ${jobId}`;
+    res.json({ ok: true, reversed: txs.length, to_queue: toQueue, job });
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
 app.post('/api/inventory/transactions/:id/reverse', requireAuth, invH.reverse = async (req, res) => {
   try {
     await dbReady;
     const sql = getDb();
-    const reverseTier = reverseTierFor(req.user);
+    // _reverseTierOverride: set only by the job History's issue reverse (below), never from a request.
+    const reverseTier = req._reverseTierOverride || reverseTierFor(req.user);
     if (reverseTier === 'no') return res.status(403).json({ error: 'Not allowed — reverse access required' });
     const txId = parseInt(req.params.id, 10);
     if (!Number.isFinite(txId)) return res.status(400).json({ error: 'Invalid id' });
