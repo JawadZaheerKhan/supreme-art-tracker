@@ -42162,7 +42162,8 @@ function paperGroupMembers(it) {
 }
 // Group-only label — no brand shown. Prefixed OFFCUT · for cut leftovers.
 function paperGroupLabel(it) {
-  const prefix = it.is_offcut ? offcutWordOf(it) + ' · ' : '';
+  // OFFCUT also for an offcut paper item / paper tagged OFFCUT (owner, 2026-12-12) - the job card says it.
+  const prefix = isOffcutLike(it) ? offcutWordOf(it) + ' · ' : '';
   return `${prefix}${it.paper_type}${it.size?' · '+it.size:''}${it.gsm?' · '+it.gsm+'gsm':''}`;
 }
 // 2nd-paper picker: parallel of the primary picker. Only rendered when
@@ -44675,14 +44676,15 @@ function buildPrintCard(j) {
   // Picked from another job's offcut (offcut_from) prints as OFFCUT too, with that job.
   const fromP = { p: p.offcut_from, s: secRefPrint && secRefPrint.offcut_from, t: p.third_paper && p.third_paper.offcut_from };
   const fromNoteP = (f) => f && f.job_id ? `<span style="font-size:.8em;font-weight:700;text-decoration:none;color:#000;"> (from E-${f.job_id})</span>` : '';
-  const primaryIsOffcutP = !!(invItem && invItem.is_offcut) || !!(fromP.p && fromP.p.job_id);
-  const secondaryIsOffcutP = !!(secItemPrint && secItemPrint.is_offcut) || !!(fromP.s && fromP.s.job_id);
+  // Patti, an offcut paper item or paper tagged OFFCUT all print boxed (owner, 2026-12-12).
+  const primaryIsOffcutP = isOffcutLike(invItem) || !!(fromP.p && fromP.p.job_id);
+  const secondaryIsOffcutP = isOffcutLike(secItemPrint) || !!(fromP.s && fromP.s.job_id);
   const secondaryPaperLabel = secItemPrint ? paperGroupLabel(secItemPrint) : '';
   // 3rd paper - printed beside the 2nd (only with one).
   const thirdRefPrint = secondaryPaperLabel ? (p.third_paper || null) : null;
   const thirdItemPrint = (thirdRefPrint && thirdRefPrint.inventory_item_id)
     ? inventoryAll.find(i => i.id === thirdRefPrint.inventory_item_id) : null;
-  const thirdIsOffcutP = !!(thirdItemPrint && thirdItemPrint.is_offcut) || !!(fromP.t && fromP.t.job_id);
+  const thirdIsOffcutP = isOffcutLike(thirdItemPrint) || !!(fromP.t && fromP.t.job_id);
   const thirdPaperLabel = thirdItemPrint ? paperGroupLabel(thirdItemPrint) : '';
   const offcutStylePrint = 'text-decoration:underline;text-decoration-color:#1d4ed8;text-decoration-thickness:2px;text-underline-offset:2px;color:#1e3a8a;';
   // An offcut paper is SAID on the printed card - a boxed "OFFCUT" before the
