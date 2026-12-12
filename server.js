@@ -671,7 +671,7 @@ const ROLE_PERMISSION_DEFAULTS = {
   rpt_stock_out:                   { label: 'Stock Out report', levels: { admin: 'view', ceo: 'view', production_manager: 'view', store_manager: 'view', finance: 'view' } },
   rpt_stock_summary:                { label: 'Stock Summary report', levels: { admin: 'view', ceo: 'view', production_manager: 'view', store_manager: 'view', finance: 'view' } },
   rpt_current_balance:             { label: 'Current Balance Summary report', levels: { admin: 'view', ceo: 'view', production_manager: 'view', store_manager: 'view', finance: 'view' } },
-  rpt_offcut_consumption:          { label: 'Offcut report (Stock Out / Stock In)', levels: { admin: 'view', ceo: 'view', production_manager: 'view', store_manager: 'view', finance: 'view' } },
+  rpt_offcut_consumption:          { label: 'Patti report (Stock Out / Stock In / Patti in Stock)', levels: { admin: 'view', ceo: 'view', production_manager: 'view', store_manager: 'view', finance: 'view' } },
   rpt_returns:                     { label: 'Returns report — paper sent back to the store from jobs (accepted from the Offcut / Returns queue)', levels: { admin: 'view', ceo: 'view', production_manager: 'view', store_manager: 'view', finance: 'view' } },
   // Empty by default, same as the old wastage_adjustment group it mirrors
   // (only Super Admin gets this today).
@@ -6940,6 +6940,8 @@ async function findOrCreateOffcutItem(sql, sourceItem, offcutSize) {
       AND COALESCE(brand,'') = COALESCE(${sourceItem.brand||null},'')
       AND is_offcut = true
       AND removed_at IS NULL
+      -- Into a Patti item (owner, 2026-12-12), not an old offcut item that came off a job.
+      AND NOT EXISTS (SELECT 1 FROM inventory_transactions jo WHERE jo.item_id = inventory_items.id AND jo.reason = 'job-offcut')
     LIMIT 1
   `;
   if (existing[0]) {
@@ -15568,6 +15570,9 @@ app.get('/api/inventory', requireAuth, async (req, res) => {
            WHERE t.item_id = i.id AND t.reason IN ('offcut-in', 'delivery') AND t.reverses_tx_id IS NULL
              AND NOT EXISTS (SELECT 1 FROM inventory_transactions r WHERE r.reverses_tx_id = t.id)
            ORDER BY t.created_at DESC, t.id DESC LIMIT 1), false) AS offcut_tagged,
+        -- Patti (owner, 2026-12-12): every old offcut item is Patti except one that really came off a job (the old
+        -- job-card / over-issue offcut credit, reason 'job-offcut'). Worked out here - nothing in the data changes.
+        (COALESCE(i.is_offcut, false) AND NOT EXISTS (SELECT 1 FROM inventory_transactions jo WHERE jo.item_id = i.id AND jo.reason = 'job-offcut')) AS is_patti,
         (SELECT change     FROM inventory_transactions
            WHERE item_id = i.id AND change > 0
            ORDER BY created_at DESC LIMIT 1) AS latest_in_sheets,
@@ -17142,6 +17147,8 @@ app.get('/api/inventory/transactions', requireAuth, async (req, res) => {
              i.paper_type, i.size AS item_size, i.gsm AS item_gsm,
              i.brand AS item_brand, i.unit AS item_unit,
              i.is_offcut AS item_is_offcut,
+             -- Patti (see GET /api/inventory): an old offcut item that did not come off a job.
+             (COALESCE(i.is_offcut, false) AND NOT EXISTS (SELECT 1 FROM inventory_transactions jo WHERE jo.item_id = i.id AND jo.reason = 'job-offcut')) AS item_is_patti,
              -- In the Returns report (and Stock Summary's RET column), by the rule below. Offcut accepted from the queue
              -- ('offcut-in') is a return too (owner, 2026-12-11): Stock In is Delivery only, so the same board never
              -- counts twice.
@@ -17507,7 +17514,9 @@ app.get('/api/trash', requirePermission('trash_view', 'view'), async (req, res) 
        ORDER BY t.deleted_at DESC
     `;
     const papersRows = await sql`
-      SELECT id, paper_type, size, gsm, brand, is_offcut, current_balance, deleted_at, deleted_by
+      SELECT id, paper_type, size, gsm, brand, is_offcut, current_balance, deleted_at, deleted_by,
+             -- Patti has its own Archive pane (owner, 2026-12-12).
+             (COALESCE(is_offcut, false) AND NOT EXISTS (SELECT 1 FROM inventory_transactions jo WHERE jo.item_id = inventory_items.id AND jo.reason = 'job-offcut')) AS is_patti
         FROM inventory_items WHERE deleted_at IS NOT NULL AND removed_at IS NULL
        ORDER BY deleted_at DESC
     `;

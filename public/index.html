@@ -4425,7 +4425,7 @@ td.jc-details-cell > input[type="text"] { padding-right: 20px; }
           <span class="rsb-icon" style="color:#A32D2D;">&#9997;</span> Manual Job Card Consumption
         </button>
         <button class="rsb-item" data-rpt="rpt_offcut_consumption" data-rt="offcut-consumption" onclick="setReportsTab('offcut-consumption')">
-          <span class="rsb-icon" style="color:#0891b2;">&#9986;</span> Offcut
+          <span class="rsb-icon" style="color:#d97706;">&#128220;</span> Patti
         </button>
       </aside>
       <main class="reports-content">
@@ -4700,12 +4700,16 @@ td.jc-details-cell > input[type="text"] { padding-right: 20px; }
         <button class="rsb-item" data-rpt="rpt_imports_archive" data-rt="trash-papers" onclick="setReportsTab('trash-papers')">
           <span class="rsb-icon">&#128196;</span> Paper Items
         </button>
+        <button class="rsb-item" data-rpt="rpt_imports_archive" data-rt="trash-patti" onclick="setReportsTab('trash-patti')">
+          <span class="rsb-icon" style="color:#d97706;">&#128220;</span> Patti
+        </button>
       </aside>
       <main class="reports-content">
         <div id="rt-trash-jobs"         class="rt-pane"></div>
         <div id="rt-trash-imports"      class="rt-pane" style="display:none;"></div>
         <div id="rt-trash-transactions" class="rt-pane" style="display:none;"></div>
         <div id="rt-trash-papers"       class="rt-pane" style="display:none;"></div>
+        <div id="rt-trash-patti"        class="rt-pane" style="display:none;"></div>
       </main>
     </div>
   </div>
@@ -5152,7 +5156,14 @@ function packetSize(paperType)  { return isReamPaper(paperType) ? 500 : 100; }
 function packetUnitLabel(paperType) { return isReamPaper(paperType) ? 'Reams' : 'Packets'; }
 // Patti (owner, 2026-12-12): an offcut item of PAPER is Patti - the old offcut system, kept for paper (art paper is
 // hard to count) and in the PM's hands. Board offcut is the OFFCUT tag from the Offcut / Returns queue.
-function isPattiItem(it) { return !!(it && it.is_offcut && isReamPaper(it.paper_type)); }
+// The server marks it (is_patti; on ledger rows item_is_patti): every old offcut item is Patti except one that really
+// came off a job (owner, 2026-12-12).
+function isPattiItem(it) {
+  if (!it) return false;
+  if (it.is_patti !== undefined) return !!it.is_patti;
+  if (it.item_is_patti !== undefined) return !!it.item_is_patti;
+  return !!(it.is_offcut && isReamPaper(it.paper_type));
+}
 function offcutWordOf(it) { return isPattiItem(it) ? 'PATTI' : 'OFFCUT'; }
 const PATTI_TAG_HTML = '<span style="display:inline-block;background:#fef3c7;color:#92400e;box-shadow:inset 0 0 0 1px #fcd34d;font-size:9px;padding:1px 5px;border-radius:6px;margin-left:6px;font-weight:700;">PATTI</span>';
 // A job's paper type for the reports: the linked item, else the job's own
@@ -14103,7 +14114,7 @@ function smOffcutNoteHtml(direction, t) {
 function smOpenOffcut(jobId) {
   const o = smOffcutForJob(jobId);
   if (!o) return;
-  if (!hasPerm('rpt_offcut_consumption', 'view')) { notify('The Offcut report is not available for your role.'); return; }
+  if (!hasPerm('rpt_offcut_consumption', 'view')) { notify('The Patti report is not available for your role.'); return; }
   // Stock Out may itself be a jump (e.g. from a job's History): keep that
   // one as the parent instead of clearing it, so Back returns to it intact.
   const parent = (ssReturn && ssReturn.direction === 'out') ? ssReturn : null;
@@ -14132,7 +14143,7 @@ function smOpenOffcut(jobId) {
   }, 150);
 }
 function jhOpenOffcutIssuance(jobId, a) {
-  if (!hasPerm('rpt_offcut_consumption', 'view')) { notify('The Offcut report is not available for your role.'); return; }
+  if (!hasPerm('rpt_offcut_consumption', 'view')) { notify('The Patti report is not available for your role.'); return; }
   const txIds = (a.metadata && Array.isArray(a.metadata.tx_ids)) ? a.metadata.tx_ids : [];
   const auditDay = localDateISO(new Date(a.created_at));
   const prevMode = mode;
@@ -29196,6 +29207,7 @@ async function loadTrashAndRender(which) {
   if (which === 'imports')      renderTrashImports();
   if (which === 'transactions') renderTrashTransactions();
   if (which === 'papers')       renderTrashPapers();
+  if (which === 'patti')        renderTrashPapers(true);
 }
 
 // Days remaining = retention_days - (now - deleted_at). Floor to whole days
@@ -29229,7 +29241,7 @@ function trashPaneHeader(label, count) {
 function refreshTrash() {
   const activeBtn = document.querySelector('#trash-group .rsb-item.active');
   const rt = activeBtn?.dataset?.rt;
-  const which = rt === 'trash-imports' ? 'imports' : rt === 'trash-transactions' ? 'transactions' : rt === 'trash-papers' ? 'papers' : 'jobs';
+  const which = rt === 'trash-imports' ? 'imports' : rt === 'trash-transactions' ? 'transactions' : rt === 'trash-papers' ? 'papers' : rt === 'trash-patti' ? 'patti' : 'jobs';
   loadTrashAndRender(which);
 }
 
@@ -29401,12 +29413,14 @@ function renderTrashTransactions() {
 }
 
 // Deleted paper items (hidden from Inventory; history and job links kept).
-function renderTrashPapers() {
-  const el = document.getElementById('rt-trash-papers');
+function renderTrashPapers(patti) {
+  const el = document.getElementById(patti ? 'rt-trash-patti' : 'rt-trash-papers');
   if (!el) return;
-  const rows = trashCache.papers || [];
+  // Patti has its own pane (owner, 2026-12-12).
+  const rows = (trashCache.papers || []).filter(r => !!isPattiItem(r) === !!patti);
+  const paneName = patti ? 'Patti' : 'Paper Items';
   if (!rows.length) {
-    el.innerHTML = trashPaneHeader('Paper Items', 0) + `<div class="empty">Archive is empty — no deleted paper items.</div>`;
+    el.innerHTML = trashPaneHeader(paneName, 0) + `<div class="empty">Archive is empty — no deleted ${patti ? 'Patti' : 'paper'} items.</div>`;
     return;
   }
   const thL = 'style="text-align:left;padding:8px 10px;font-size:11px;text-transform:uppercase;letter-spacing:0.04em;color:var(--text);font-weight:700;"';
@@ -29418,7 +29432,7 @@ function renderTrashPapers() {
     const unit = packetUnitLabel(r.paper_type).toLowerCase();
     const bal = (parseFloat(r.current_balance) || 0) / packetSize(r.paper_type || '');
     return `<tr class="row-hover-red" style="border-bottom:1px solid var(--border);">
-      <td ${tdL} style="font-weight:700;">${esc(r.paper_type || '—')}${r.is_offcut ? (isReamPaper(r.paper_type) ? ' <span style="font-size:10px;color:#92400e;">PATTI</span>' : ' <span style="font-size:10px;color:#155e75;">OFFCUT</span>') : ''}</td>
+      <td ${tdL} style="font-weight:700;">${esc(r.paper_type || '—')}${r.is_offcut ? (isPattiItem(r) ? ' <span style="font-size:10px;color:#92400e;">PATTI</span>' : ' <span style="font-size:10px;color:#155e75;">OFFCUT</span>') : ''}</td>
       <td ${tdL}>${esc(r.size || '—')}</td>
       <td ${tdR}>${esc(r.gsm || '—')}</td>
       <td ${tdL}>${esc(r.brand || '—')}</td>
@@ -29431,7 +29445,7 @@ function renderTrashPapers() {
       </td>
     </tr>`;
   }).join('');
-  el.innerHTML = trashPaneHeader('Paper Items', rows.length) + `
+  el.innerHTML = trashPaneHeader(paneName, rows.length) + `
     <div style="font-size:12px;color:var(--text2);margin:-6px 0 10px;">A deleted paper is only hidden from Inventory and the pickers - its stock history, reports and job links are kept. Restore puts it back in Inventory.</div>
     <div class="report-scroll-wrap">
     <table class="ss-table" style="width:100%;border-collapse:collapse;font-size:13px;min-width:max-content;">
@@ -29572,7 +29586,7 @@ function setReportsTab(name) {
   if (_item && getComputedStyle(_item).display === 'none') return;
   document.querySelectorAll('.rsb-item').forEach(b => b.classList.toggle('active', b.dataset.rt === name));
   requestAnimationFrame(syncReportsFlowIndicators);
-  const inlinePanes = ['cost-report', 'line-clearance', 'sale-report', 'party-ledger', 'aging-report', 'chart-accounts', 'stock-in', 'stock-out', 'stock-ret', 'manual-consumption', 'offcut-consumption', 'summary', 'inventory-report', 'mil-products', 'jobs-report', 'pm-checked', 'prod-report', 'job-numbers', 'trash-jobs', 'trash-imports', 'trash-transactions', 'trash-papers', 'dp-printing', 'dp-die', 'dp-coatings', 'dp-breaking', 'dp-pasting', 'dp-sorting'];
+  const inlinePanes = ['cost-report', 'line-clearance', 'sale-report', 'party-ledger', 'aging-report', 'chart-accounts', 'stock-in', 'stock-out', 'stock-ret', 'manual-consumption', 'offcut-consumption', 'summary', 'inventory-report', 'mil-products', 'jobs-report', 'pm-checked', 'prod-report', 'job-numbers', 'trash-jobs', 'trash-imports', 'trash-transactions', 'trash-papers', 'trash-patti', 'dp-printing', 'dp-die', 'dp-coatings', 'dp-breaking', 'dp-pasting', 'dp-sorting'];
   inlinePanes.forEach(p => {
     const el = document.getElementById('rt-' + p);
     if (el) el.style.display = p === name ? 'block' : 'none';
@@ -29599,6 +29613,7 @@ function setReportsTab(name) {
   if (name === 'trash-imports')      loadTrashAndRender('imports');
   if (name === 'trash-transactions') loadTrashAndRender('transactions');
   if (name === 'trash-papers')       loadTrashAndRender('papers');
+  if (name === 'trash-patti')        loadTrashAndRender('patti');
   if (name === 'dp-printing')     loadDailyProductionPrinting();
   if (name === 'dp-die')          loadDailyProductionDie();
   if (name === 'dp-coatings')     loadDailyProductionCoatings();
@@ -32956,7 +32971,7 @@ function openOffcutConsumptionPane() {
     <div id="oc-dir" class="oc-dir">
       <button type="button" data-dir="out" class="${state.dir !== 'in' && state.dir !== 'stock' ? 'is-on' : ''}" onclick="setOffcutDir('out')">&#8593; Stock Out</button>
       <button type="button" data-dir="in" class="${state.dir === 'in' ? 'is-on' : ''}" onclick="setOffcutDir('in')">&#8595; Stock In</button>
-      <button type="button" data-dir="stock" class="${state.dir === 'stock' ? 'is-on' : ''}" onclick="setOffcutDir('stock')" title="The offcut paper in stock now">&#9986; Offcut in Stock</button>
+      <button type="button" data-dir="stock" class="${state.dir === 'stock' ? 'is-on' : ''}" onclick="setOffcutDir('stock')" title="The Patti in stock now">&#128220; Patti in Stock</button>
     </div>
     <div style="margin-bottom:14px;display:flex;flex-direction:column;gap:10px;">
     <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end;">
@@ -33040,7 +33055,9 @@ async function loadOffcutConsumption() {
     // silently left out before. The Reason column tells them apart.
     // Offcut is a tag now (owner, 2026-12-11): offcut accepted from the Offcut queue ('offcut-in') and
     // offcut issued from it to a job sit on the plain paper - they belong here too.
-    s.rows = rows.filter(t => (t.item_is_offcut || (dirIn ? t.reason === 'offcut-in' : txIsQueueOffcutOut(t))) && (dirIn ? (+t.change || 0) > 0 : (+t.change || 0) < 0));
+    // Patti report (owner, 2026-12-12): Patti items, and the old offcut items that came off a job (tagged OFFCUT, so
+    // nothing drops out of every report). Offcut from the Offcut queue is in the Returns report and Stock Out instead.
+    s.rows = rows.filter(t => t.item_is_offcut && (dirIn ? (+t.change || 0) > 0 : (+t.change || 0) < 0));
     const liveIds = new Set(s.rows.map(t => t.id));
     for (const id of [...s.selected]) if (!liveIds.has(id)) s.selected.delete(id);
     renderOffcutConsumption();
@@ -33143,7 +33160,7 @@ function renderOffcutConsumption() {
   if (!rows.length) {
     const colOn = Object.values(offcutConsumptionState.colPick || {}).some(v => v && v.length);
     el.innerHTML = colOn ? '<div class="empty">No rows match the Reason filter. <button class="btn btn-sm" onclick="offcutConsumptionState.colPick = {}; renderOffcutConsumption()">Clear it</button></div>'
-      : (offcutConsumptionState.paperQ.trim() ? '<div class="empty">No paper matches the search.</div>' : `<div class="empty">No offcut ${isIn ? 'stock in' : 'issuance'} in this period.</div>`);
+      : (offcutConsumptionState.paperQ.trim() ? '<div class="empty">No paper matches the search.</div>' : `<div class="empty">No Patti ${isIn ? 'stock in' : 'issuance'} in this period.</div>`);
     return;
   }
   // Fits the screen (owner, 2026-11-20): one Paper column (type size gsm, brand under it), notes cut to 2 lines (all
@@ -33163,7 +33180,7 @@ function renderOffcutConsumption() {
         const ps = packetSize(t.paper_type || '');
         const unit = packetUnitLabel(t.paper_type || '').toLowerCase();
         const rowClick = t.item_id ? ` onclick="openInvHistoryAt(${t.item_id}, ${t.id})" title="Open this entry in the item's History"` : '';
-        const paper = [t.paper_type, t.item_size, t.item_gsm ? t.item_gsm + 'gsm' : ''].filter(Boolean).join(' ') || '—';
+        const paper = ([t.paper_type, t.item_size, t.item_gsm ? t.item_gsm + 'gsm' : ''].filter(Boolean).join(' ') || '—') + (isPattiItem(t) ? '' : ' (OFFCUT)');
         const notes = isIn ? String(txNotesShown(t) || '') : '';
         // Stock In: a real job only - an "offcut from a paper" row carries the stock-out's note ("Job Card: For off Cut
         // Issue"), which is a note, not a job; it stays in Notes.
@@ -33239,7 +33256,7 @@ async function deleteOffcutConsumptionRows(ids, skipConfirm = false) {
   if (!cleanIds.length) return;
   if (!skipConfirm) {
     const ok = await confirmDialog({
-      title: 'Delete this Offcut row?',
+      title: 'Delete this Patti row?',
       message: 'It moves to the Archive (Archive → Stock Entries), where an admin can restore it, and leaves this report. The stock balance does not change.',
       confirmText: 'Delete', danger: true,
     });
@@ -33260,7 +33277,7 @@ async function deleteSelectedOffcutConsumption() {
   if (!ids.length) return;
   const ok = await confirmDialog({
     title: `Delete ${ids.length} selected transaction${ids.length===1?'':'s'}?`,
-    message: 'They will be removed from the Offcut report and inventory history. Current physical stock balances will not change.',
+    message: 'They will be removed from the Patti report and inventory history. Current physical stock balances will not change.',
     confirmText: 'Delete Selected', danger: true,
   });
   if (!ok) return;
@@ -33282,12 +33299,12 @@ async function exportOffcutConsumption() {
   rows.forEach(t=>aoa.push([fmtDMYT12(t.created_at),offcutRowJobText(t),offcutRowReason(t),t.paper_type||'',t.item_size||'',t.item_gsm||'',t.item_brand||'',Math.abs(t.change),+(Math.abs(t.change)/packetSize(t.paper_type||'')).toFixed(2),txByName(t)]));
   const ws=XLSX.utils.aoa_to_sheet(aoa);
   applyReportExcelHeading(ws, header, {
-    title: isIn ? 'OFFCUT REPORT - STOCK IN' : 'OFFCUT REPORT - STOCK OUT',
+    title: isIn ? 'PATTI REPORT - STOCK IN' : 'PATTI REPORT - STOCK OUT',
     scope: offcutConsumptionScope(),
     dateText: offcutConsumptionDateText(),
   });
   applyReportExcelCols(ws, header, aoa);
-  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,isIn?'Offcut Stock In':'Offcut Stock Out');XLSX.writeFile(wb,`supreme-art-offcut-${isIn?'stock-in':'stock-out'}-${localDateISO()}.xlsx`);
+  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,isIn?'Patti Stock In':'Patti Stock Out');XLSX.writeFile(wb,`supreme-art-patti-${isIn?'stock-in':'stock-out'}-${localDateISO()}.xlsx`);
   notify('Exported!');
 }
 // Scope / date lines shared by this report's print and Excel headings.
@@ -33309,7 +33326,7 @@ function printOffcutConsumption() {
     <style>@media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }</style>
     <div style="${REPORT_PRINT_WRAP}">
     <div style="margin-bottom:8px;">${reportPrintHeading({
-      title: isIn ? 'OFFCUT REPORT - STOCK IN' : 'OFFCUT REPORT - STOCK OUT',
+      title: isIn ? 'PATTI REPORT - STOCK IN' : 'PATTI REPORT - STOCK OUT',
       scope: offcutConsumptionScope(),
       dateText: offcutConsumptionDateText(),
       note: `Generated: ${fmtDMYT12(new Date())}`,
