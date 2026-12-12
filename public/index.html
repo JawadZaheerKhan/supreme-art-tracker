@@ -6536,6 +6536,9 @@ const OFFCUT_PENDING_BADGE = '<span class="badge" style="background:#cffafe;colo
 // Pending Stock's "Issue More" and the Station's Paper Cutting list, so the
 // two cases read differently at a glance.
 const OFFCUT_BTN_LIGHT_STYLE = 'background:#cffafe;border-color:#67e8f9;color:#155e75;font-weight:700;';
+// Patti (owner, 2026-12-12): Patti papers carry PATTI (amber), not OFFCUT.
+const PATTI_PENDING_BADGE = '<span class="badge" style="background:#fef3c7;color:#92400e;border:1px solid #f59e0b;margin-left:8px;font-weight:800;font-size:11px;letter-spacing:0.04em;padding:2px 8px;">PATTI</span>';
+const pendingTagBadge = (x) => isPattiItem(x) ? PATTI_PENDING_BADGE : OFFCUT_PENDING_BADGE;
 const OFFCUT_TOPUP_BADGE = '<span class="badge" style="background:#cffafe;color:#155e75;border:1px solid #67e8f9;margin-left:8px;font-weight:800;font-size:11px;letter-spacing:0.04em;padding:2px 8px;">&#8593; TOP-UP</span>';
 // A job counts as offcut-based when its linked inventory item is an
 // offcut row. Used to swap the Issue Stock button to offcut blue on the
@@ -15079,7 +15082,7 @@ function renderInvPendingList() {
           <div class="inv-name">
             <b>#${j.id}</b> &middot; ${esc(j.name)}
             <span class="badge" style="background:rgba(22,163,74,0.35);color:#166534;margin-left:8px;font-weight:800;font-size:11px;letter-spacing:0.04em;padding:3px 8px;">${ord.toUpperCase()} PAPER</span>
-            ${secIsOffcut ? OFFCUT_PENDING_BADGE : ''}
+            ${secIsOffcut ? pendingTagBadge(secIt) : ''}
           </div>
           <div class="inv-sub">
             ${j.client ? esc(j.client) + ' &middot; ' : ''}
@@ -47533,13 +47536,13 @@ function stationPapercutRequestsHtml() {
           <div class="station-job" style="cursor:default;padding:10px 16px;gap:12px;border-left:4px solid ${rowColor};">
             <div class="station-job-number"><div class="sj-id">#${r.job_id}</div></div>
             <div class="sj-main" style="flex:1;min-width:0;">
-              <div class="sj-name" style="font-size:16px;">${esc(r.name)}${second}${topup ? OFFCUT_TOPUP_BADGE : OFFCUT_PENDING_BADGE}${urgent}</div>
+              <div class="sj-name" style="font-size:16px;">${esc(r.name)}${second}${pendingTagBadge(r)}${topup ? OFFCUT_TOPUP_BADGE : ''}${urgent}</div>
               <div class="sj-sub" style="margin-top:1px;">${r.client ? esc(r.client) + ' · ' : ''}${paper}${r.brand ? ' · ' + esc(r.brand) : ''}
                 · <b style="color:#155e75;">${stationPapercutQty(r.owed_packets)} ${esc(r.unit)} needed</b>
                 · on hand <b style="color:${enough ? 'var(--green-text)' : '#A32D2D'};">${stationPapercutQty(r.on_hand_sheets / ps)} ${esc(r.unit)}</b></div>
             </div>
             <button class="btn" style="flex-shrink:0;padding:9px 16px;font-size:14px;white-space:nowrap;${btnStyle}" ${enough ? '' : 'disabled title="Not enough Patti on hand"'}
-                    onclick="stationPapercutIssue(${r.job_id}, '${r.source === 'secondary' || r.source === 'third' ? r.source : 'primary'}')">&#128230; Issue Stock</button>
+                    onclick="stationPapercutIssue(${r.job_id}, '${r.source === 'secondary' || r.source === 'third' ? r.source : 'primary'}')">${isPattiItem(r) ? '&#128220; Issue Patti Stock' : '&#128230; Issue Stock'}</button>
           </div>`;
         }).join('');
   return `
@@ -47602,7 +47605,7 @@ function stationOffcutInventoryHtml() {
           return `
           <div class="station-job" data-search="${esc(search)}" style="${hidden ? 'display:none;' : ''}cursor:default;padding:10px 16px;gap:12px;border-left:4px solid #0891b2;">
             <div class="sj-main" style="flex:1;min-width:0;">
-              <div class="sj-name" style="font-size:16px;">${esc(stationOffcutLabel(it))}${OFFCUT_PENDING_BADGE}</div>
+              <div class="sj-name" style="font-size:16px;">${esc(stationOffcutLabel(it))}${pendingTagBadge(it)}</div>
               <div class="sj-sub" style="margin-top:1px;">${it.brand ? esc(it.brand) : '<i>no brand</i>'}${it.supplier ? ' · ' + esc(it.supplier) : ''}${it.cut_from_size ? ' · cut from ' + esc(it.cut_from_size) : ''}</div>
             </div>
             <div style="text-align:right;flex-shrink:0;">

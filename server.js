@@ -9006,7 +9006,9 @@ app.get('/api/station/offcut-requests', requireStationUser, async (req, res) => 
       WHERE deleted_at IS NULL
         AND issuance_status IN ('pending', 'issued', 'ctp')
       ORDER BY id ASC`;
-    const offcuts = await sql`SELECT * FROM inventory_items WHERE is_offcut = true AND deleted_at IS NULL`;
+    // is_patti (owner, 2026-12-12): Patti unless it came off a job ('job-offcut') - the Station tags PATTI / OFFCUT by it.
+    const offcuts = await sql`SELECT i.*, NOT EXISTS (SELECT 1 FROM inventory_transactions jo WHERE jo.item_id = i.id AND jo.reason = 'job-offcut') AS is_patti
+      FROM inventory_items i WHERE i.is_offcut = true AND i.deleted_at IS NULL`;
     const itemsById = new Map(offcuts.map(it => [it.id, it]));
     const onHandByGroup = new Map();
     for (const it of offcuts) {
@@ -9025,6 +9027,7 @@ app.get('/api/station/offcut-requests', requireStationUser, async (req, res) => 
         // the Station shows top-ups in a lighter blue tone.
         is_partial: !!isPartial,
         paper_type: item.paper_type, size: item.size, gsm: item.gsm, brand: item.brand,
+        is_patti: !!item.is_patti,
         unit: isReamPaperSrv(item.paper_type) ? 'reams' : 'packets',
         packet_size: ps,
         owed_sheets: owed,
@@ -10699,7 +10702,8 @@ app.get('/api/station/offcut-items', requireStationUser, async (req, res) => {
     await dbReady;
     const sql = getDb();
     const items = await sql`
-      SELECT id, paper_type, size, gsm, brand, supplier, current_balance, cut_from_size
+      SELECT id, paper_type, size, gsm, brand, supplier, current_balance, cut_from_size,
+        NOT EXISTS (SELECT 1 FROM inventory_transactions jo WHERE jo.item_id = inventory_items.id AND jo.reason = 'job-offcut') AS is_patti
       FROM inventory_items WHERE is_offcut = true AND deleted_at IS NULL
       ORDER BY lower(paper_type), lower(COALESCE(size,'')), COALESCE(gsm,''), lower(COALESCE(brand,''))`;
     const all = await sql`SELECT paper_type, size, gsm, brand, supplier FROM inventory_items`;
