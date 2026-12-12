@@ -8862,8 +8862,10 @@ app.post('/api/jobs/:id/issue-stock', requireAnyBtn(['inv_btn_stock_out', 'inv_b
       const srcRef = b.source === 'secondary' ? p.secondary_paper : b.source === 'third' ? p.third_paper : null;
       const ids = [...new Set([...(Array.isArray(b.splits) ? b.splits.map(s => parseInt(s && s.item_id, 10)) : []),
         parseInt(srcRef ? srcRef.inventory_item_id : job.inventory_item_id, 10)].filter(Number.isFinite))];
-      const its = ids.length ? await sql`SELECT id, is_offcut FROM inventory_items WHERE id = ANY(${ids})` : [];
-      if (!its.length || its.length !== ids.length || its.some(i => !i.is_offcut)) return res.status(403).json({ error: 'You can issue Patti only - fresh paper is issued by the store.' });
+      // Patti only - an OFFCUT item (one that came off a job: a 'job-offcut' credit) is the store's to issue.
+      const its = ids.length ? await sql`SELECT i.id, (COALESCE(i.is_offcut, false) AND NOT EXISTS (SELECT 1 FROM inventory_transactions jo WHERE jo.item_id = i.id AND jo.reason = 'job-offcut')) AS is_patti
+        FROM inventory_items i WHERE i.id = ANY(${ids})` : [];
+      if (!its.length || its.length !== ids.length || its.some(i => !i.is_patti)) return res.status(403).json({ error: 'You can issue Patti only - fresh paper is issued by the store.' });
     }
     const result = await performIssueStock(sql, req, id, req.body || {});
     if (result.error) return res.status(result.status || 400).json({ error: result.error });

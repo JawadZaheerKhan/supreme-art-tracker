@@ -11996,7 +11996,8 @@ function jobStockNeedSheets(j) {
 // that is offcut - with what it still needs. The Jobs tab's "Offcut Issuance" button opens them, each with its Issue.
 // Issue Patti Stock on the job (owner, 2026-12-12): a job whose paper (or 2nd / 3rd paper) is a Patti item and still
 // owes it gets the button on its tile - the PM issues it, not the store (it stays out of Inventory's Pending Stock).
-function pattiIssueRows(j) { return offcutIssueQueue([j]); }
+// Patti only (owner, 2026-12-12): an OFFCUT paper (one that came off a job) is issued by the store as before.
+function pattiIssueRows(j) { return offcutIssueQueue([j]).filter(x => isPattiItem(x.it)); }
 function canIssuePatti() { return isSuperAdmin() || hasPerm('inv_btn_add_patti'); }
 const PATTI_BTN_STYLE = 'background:#d97706;border-color:#b45309;color:#fff;font-weight:700;';
 function pattiIssueBtnHtml(j) {
@@ -12012,7 +12013,7 @@ function invPendingForStore(j) {
   if (j.issuance_status === 'pending' || ctpAwaitingStock(j) || partialPendingSheets(j) > 0) owed.push(itm(j.inventory_item_id));
   if (p.secondary_paper && secondaryPendingSheets(j, 'secondary_paper') > 0) owed.push(itm(p.secondary_paper.inventory_item_id));
   if (p.third_paper && secondaryPendingSheets(j, 'third_paper') > 0) owed.push(itm(p.third_paper.inventory_item_id));
-  return !owed.length || owed.some(it => !(it && it.is_offcut));
+  return !owed.length || owed.some(it => !(it && isPattiItem(it)));
 }
 function offcutIssueQueue(list) {
   const out = [];
