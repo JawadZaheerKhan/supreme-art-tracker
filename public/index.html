@@ -28737,7 +28737,7 @@ function renderDailyProductionDie(rows, date) {
         <input type="text" ${cellAttrs} class="dp-cell dp-remarks" data-machine="${esc(row.machine)}" data-section="die" data-field="remarks"
                value="${esc(row.remarks || '')}" placeholder="—"
                onblur="saveDailyProductionCell(this)">
-        ${row.embellish_note ? `<div class="dp-embellish-note" title="Embellishment jobs done on this machine today">${esc(row.embellish_note)}</div>` : ''}
+        ${row.embellish_note ? `<div class="dp-embellish-note" title="Embellishment jobs done on this machine today - 'also done at the same time' = done in the same run as die cutting, its sheets counted once">${esc(row.embellish_note)}</div>` : ''}
       </td>
       ${dpActionCell(false)}
     </tr>`).join('');
@@ -29137,7 +29137,7 @@ async function printDailyRegister(mode) {
       <td class="n">${numCell(r.waste)}</td>
       <td>${cellText(r.hours)}</td><td class="n">${cellText(r.jobs)}</td>
       <td>${cellText(r.make_ready)}</td><td>${cellText(r.settings)}</td>
-      <td>${cellText(r.operators)}</td><td>${cellText(r.remarks)}</td>
+      <td>${cellText(r.operators)}</td><td>${cellText([r.remarks, r.embellish_note].filter(Boolean).join(' · '))}</td>
     </tr>`).join('') || '<tr><td colspan="9" class="empty">No die-cutting activity.</td></tr>';
 
   const coatingsRows = coatings.map(r => `
@@ -29293,7 +29293,7 @@ async function exportDailyRegister() {
   // Sheets x N gets its own column rather than sharing the Sheets cell — two
   // numbers in one cell would turn it into text and stop it totalling.
   const printingRows = printing.map(r => [r.machine, r.sheets || '', printedSheetsWithMultiplier(r) ?? '', r.waste || '', r.hours || '', r.jobs || '', r.colors || '', r.plates || '', r.operators || '', r.remarks || '']);
-  const dieRows      = die.map(r      => [r.machine, r.sheets || '', r.waste || '', r.hours || '', r.jobs || '', r.make_ready || '', r.settings || '', r.operators || '', r.remarks || '']);
+  const dieRows      = die.map(r      => [r.machine, r.sheets || '', r.waste || '', r.hours || '', r.jobs || '', r.make_ready || '', r.settings || '', r.operators || '', [r.remarks, r.embellish_note].filter(Boolean).join(' · ')]);
   const coatingsRows = coatings.map(r => [r.machine, r.sheets || '', r.waste || '', r.hours || '', r.jobs || '', r.blankets || '', r.operators || '', r.remarks || r.finishes || '']);
   const pastingRows  = pasting.map(r  => [r.machine, r.units  || '', r.waste || '', r.hours || '', r.jobs || '', r.operators || '', r.remarks || '']);
 
@@ -50166,6 +50166,9 @@ async function stationSubmit(advance, skipTo) {
       stationBody.finish_machine = finishMachine;
     }
     if (stationIsBoth()) stationBody.work_stage = stIdx;
+    // Die + coating in one run: the coating half is marked, so the production reports count the sheets once, under
+    // Die Cutting, with "also done at the same time" (owner, 2026-12-12).
+    if (bothX && bothQty && stIdx === 2) stationBody.with_die = true;
     let updated = await api('POST', `/api/jobs/${j.id}/station-update`, stationBody);
     jobs = jobs.map(x => x.id === j.id ? { ...x, ...updated } : x);
     let bothMsg = '';
@@ -50175,7 +50178,7 @@ async function stationSubmit(advance, skipTo) {
       const prevE = ((updated && updated.particulars) || j.particulars || {})[bothX.key] || {};
       const had = Array.isArray(prevE.entries) && prevE.entries.length ? prevE.entries.map(e => String((e && e.qty) || ''))
         : (String(prevE.quantity || '').trim() ? String(prevE.quantity).split('|').map(x => x.trim()) : []);
-      const xb = { pin: stationOperator.pin, particulars_patch: { [bothX.key]: [...had, bothQty] }, work_stage: bothX.stage,
+      const xb = { pin: stationOperator.pin, particulars_patch: { [bothX.key]: [...had, bothQty] }, work_stage: bothX.stage, ...(bothX.stage === 2 ? { with_die: true } : {}),
         advance: bothX.stage === 3 && !!advance && !!updated && updated.stage_index === 3 };
       if (stationPerson && stationPerson.name) xb.person_name = stationPerson.name;
       if (bothFinish) { xb.finish_kind = bothFinish; xb.finish_machine = (stationOperator && stationOperator.machine) || ''; }

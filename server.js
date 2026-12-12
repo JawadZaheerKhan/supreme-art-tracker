@@ -4325,7 +4325,7 @@ async function aggregateDailyProduction(sql, { date, sectionRole, stageLabel, sh
       if (n && !personToMachine.has(n)) personToMachine.set(n, r.name);
     }
   }
-  const jobs = await sql`SELECT id, particulars, log, machine, stages, coatings FROM jobs WHERE deleted_at IS NULL AND log IS NOT NULL`;
+  const jobs = await sql`SELECT id, particulars, log, machine, stages, coatings, coatings_done FROM jobs WHERE deleted_at IS NULL AND log IS NOT NULL`;
 
   // Per-machine accumulator. `jobsMap` keeps a per-job breakdown so the
   // report can list "E-152-4clr / E-153-3+1clr" instead of the old
@@ -4340,6 +4340,7 @@ async function aggregateDailyProduction(sql, { date, sectionRole, stageLabel, sh
       operators: new Set(),
       printBreakdown: [],   // Printing only — [{ qty: '1200x3', job_id }]
       embellishJobs: new Map(), // Die Cutting only — jobId -> Set(finish names)
+      sameRunJobs: new Map(),   // Die Cutting only — jobId -> Set(finish names) done in the same run as die cutting
     });
     return acc.get(m);
   };
@@ -4496,11 +4497,29 @@ async function aggregateDailyProduction(sql, { date, sectionRole, stageLabel, sh
     // credited via embellishment (as opposed to plain die-cutting), so the
     // merge loop below can note it for the Remarks auto-hint.
     const embMachinesToday = new Set();
+    // The coating half of a die + coating run (with_die, owner 2026-12-12): its sheets are the die cutting's own, so
+    // they are not counted again - the Remarks say the coating was done in the same run. Its waste still counts.
+    const sameRunMcs = new Set();
     if (stageLabel === 'Die Cutting') {
       const embSheetsField = part.embellish_sheets_qty;
       const embWasteField  = part.embellish_waste_sheets;
       const embSheetEntries = embSheetsField && Array.isArray(embSheetsField.entries) && embSheetsField.entries.length ? embSheetsField.entries : null;
       const embWasteEntries = embWasteField && Array.isArray(embWasteField.entries) && embWasteField.entries.length ? embWasteField.entries : null;
+      // A die + wet-coating machine's coating half: the same - waste here, sheets not again.
+      for (const [k, side] of [['coating_sheets_qty', 'sheets'], ['uv_waste_sheets', 'waste']]) {
+        const f = part[k];
+        for (const e of (f && Array.isArray(f.entries) ? f.entries : [])) {
+          if (!e || !e.with_die || e.date !== date) continue;
+          const mc = String(e.machine || '').trim();
+          if (!mc) continue;
+          sameRunMcs.add(mc);
+          const n = parseInt(String(e.qty || '').replace(/[^0-9-]/g, ''), 10);
+          if (side === 'waste' && Number.isFinite(n) && n !== 0) {
+            bumpCredit(mc, 'waste', n, String(e.operator || '').trim(), logFirstMsByMc.get(mc));
+            wastePassesByMc.set(mc, (wastePassesByMc.get(mc) || 0) + 1);
+          }
+        }
+      }
       if (embSheetEntries) {
         for (const e of embSheetEntries) {
           if (!e || e.date !== date) continue;
@@ -4508,6 +4527,7 @@ async function aggregateDailyProduction(sql, { date, sectionRole, stageLabel, sh
           if (!Number.isFinite(n) || n === 0) continue;
           const mc = String(e.machine || '').trim();
           if (!mc) continue;
+          if (e.with_die) { sameRunMcs.add(mc); continue; }
           bumpCredit(mc, 'sheets', n, String(e.operator || '').trim(), logFirstMsByMc.get(mc));
           sheetPassesByMc.set(mc, (sheetPassesByMc.get(mc) || 0) + 1);
           embMachinesToday.add(mc);
@@ -4522,7 +4542,7 @@ async function aggregateDailyProduction(sql, { date, sectionRole, stageLabel, sh
           if (!mc) continue;
           bumpCredit(mc, 'waste', n, String(e.operator || '').trim(), logFirstMsByMc.get(mc));
           wastePassesByMc.set(mc, (wastePassesByMc.get(mc) || 0) + 1);
-          embMachinesToday.add(mc);
+          if (e.with_die) sameRunMcs.add(mc); else embMachinesToday.add(mc);
         }
       }
     }
@@ -4558,6 +4578,13 @@ async function aggregateDailyProduction(sql, { date, sectionRole, stageLabel, sh
           if (!row.embellishJobs.has(job.id)) row.embellishJobs.set(job.id, new Set());
           embFinishes.forEach(f => row.embellishJobs.get(job.id).add(f));
         }
+      }
+      if (sameRunMcs.has(mc)) {
+        // The coating(s) this machine recorded on the job, else the job's planned ones.
+        const doneHere = (Array.isArray(job.coatings_done) ? job.coatings_done : []).filter(d => d && d.kind && String(d.machine || '').trim() === mc).map(d => d.kind);
+        const fins = doneHere.length ? doneHere : (Array.isArray(job.coatings) ? job.coatings.filter(Boolean) : []);
+        if (!row.sameRunJobs.has(job.id)) row.sameRunJobs.set(job.id, new Set());
+        (fins.length ? fins : ['Coating']).forEach(f => row.sameRunJobs.get(job.id).add(f));
       }
       const passesForMc = passesByMc.get(mc) || 1;
       if (!row.jobsMap.has(job.id)) {
@@ -4957,9 +4984,12 @@ app.get('/api/reports/daily-production/coatings/:date', managerPinOr(requirePerm
       // (sheets blank, waste filled) still counts.
       const sheetPassesByMc = new Map();
       const wastePassesByMc = new Map();
+      // The coating half of a die + coating run shows under Die Cutting only (owner, 2026-12-12).
+      const withDieMcs = new Set([...(qtyEntries || []), ...(wasteEntries || [])]
+        .filter(e => e && e.with_die && e.date === date).map(e => String(e.machine || '').trim()).filter(Boolean));
       const creditEntries = (entries, field, sideCounter) => {
         for (const e of entries) {
-          if (!e || e.date !== date) continue;
+          if (!e || e.date !== date || e.with_die) continue;
           const mc = String(e.machine || '').trim();
           if (!mc) continue;
           const v = parseInt(String(e.qty || '').replace(/[^0-9-]/g, ''), 10);
@@ -4996,7 +5026,7 @@ app.get('/api/reports/daily-production/coatings/:date', managerPinOr(requirePerm
         if (isoTsToDate(entry.done_at) !== date) continue;
         const kind = String(entry.kind || '').trim();
         const mc = String(entry.machine || '').trim();
-        if (!mc) continue;
+        if (!mc || withDieMcs.has(mc)) continue;
         const row = ensure(mc);
         const doneMs = (() => { const d = new Date(entry.done_at); return isNaN(d) ? 0 : d.getTime(); })();
         noteFirstMs(row, job.id, doneMs);
@@ -5192,9 +5222,12 @@ app.get('/api/reports/daily-production/die/:date', managerPinOr(requirePermissio
         // Auto note ("E-417 Emboss, E-420 Hot Foiling") for jobs on this
         // machine that were embellishment work, not plain die cutting —
         // shown alongside (not merged into) the admin-typed Remarks cell.
-        embellish_note: (!isCustom && row && row.embellishJobs && row.embellishJobs.size)
-          ? [...row.embellishJobs.entries()].map(([jobId, finishes]) => `E-${jobId} ${[...finishes].join('+')}`).join(', ')
-          : '',
+        // A die + coating run (owner, 2026-12-12): "E-1234 Emboss also done at the same time" - its sheets counted once.
+        embellish_note: (!isCustom && row) ? [
+          ...[...(row.embellishJobs || new Map()).entries()].filter(([jobId]) => !(row.sameRunJobs && row.sameRunJobs.has(jobId)))
+            .map(([jobId, finishes]) => `E-${jobId} ${[...finishes].join('+')}`),
+          ...[...(row.sameRunJobs || new Map()).entries()].map(([jobId, finishes]) => `E-${jobId} ${[...finishes].join('+')} also done at the same time`),
+        ].join(', ') : '',
       };
     });
     await attachMachineHours(sql, date, out);   // Hours from QA's line clearance (owner, 2026-11-11)
@@ -5351,7 +5384,7 @@ async function aggregateProductionRange(sql, { from, to }) {
         const embWasteField  = part.embellish_waste_sheets;
         if (embSheetsField && Array.isArray(embSheetsField.entries)) {
           for (const e of embSheetsField.entries) {
-            if (!e) continue;
+            if (!e || e.with_die) continue;   // a die + coating run: its sheets are the die cutting's (owner, 2026-12-12)
             const n = parseInt(String(e.qty || '').replace(/[^0-9-]/g, ''), 10);
             if (!Number.isFinite(n) || n === 0) continue;
             const mc = String(e.machine || '').trim();
@@ -5385,6 +5418,7 @@ async function aggregateProductionRange(sql, { from, to }) {
     const creditCoatingEntries = (entries, field) => {
       for (const e of entries) {
         if (!e || !e.date || e.date < from || e.date > to) continue;
+        if (e.with_die && field === 'sheets') continue;   // a die + coating run: sheets counted once, as die cutting
         const mc = String(e.machine || '').trim();
         const op = String(e.operator || '').trim();
         const v = parseInt(String(e.qty || '').replace(/[^0-9-]/g, ''), 10);
@@ -18088,6 +18122,11 @@ app.post('/api/jobs/:id/station-update', requireStationUser, async (req, res) =>
       }
     }
     if (backEntry) advance = false;   // a late entry for a stage the job is past: numbers (and its coating) only
+    // The coating half of a die + coating run (owner, 2026-12-12): its new entries are marked with_die, so the
+    // production reports count those sheets once - under Die Cutting - and say the coating was done in the same run.
+    const withDie = !viaJobCard && bothMachine && req.body.with_die === true;
+    const WITH_DIE_KEYS = new Set(['embellish_sheets_qty', 'embellish_waste_sheets', 'coating_sheets_qty', 'uv_waste_sheets']);
+    const withDieMark = (key) => (withDie && WITH_DIE_KEYS.has(key) ? { with_die: true } : {});
     // Ready to Deliver -> Delivered only once the PM has saved the job's delivery details (owner, 2026-11-25) - the
     // Delivered pill and the station's own Done alike.
     if (advance && curStage === STAGES.length - 2 && !machine.is_manager
@@ -18157,7 +18196,7 @@ app.post('/api/jobs/:id/station-update', requireStationUser, async (req, res) =>
               ...(Array.isArray(old.carton_types) ? { carton_types: old.carton_types } : {}),
             };
           }
-          return { qty, date: todayISO, operator: operator.name, machine: operator.machine || null };
+          return { qty, date: todayISO, operator: operator.name, machine: operator.machine || null, ...withDieMark(key) };
         });
         // Trim before dedup so subtle whitespace variants ("Ar" vs " Ar")
         // collapse to one entry — the owner wants a person / machine that
@@ -18189,7 +18228,7 @@ app.post('/api/jobs/:id/station-update', requireStationUser, async (req, res) =>
         const same = Array.isArray(prev.entries) && prev.entries.length === 1 && prev.entries[0]
           && String(prev.entries[0].qty ?? '').trim() === qty ? prev.entries[0] : null;
         const nextEntries = qty
-          ? [same || { qty, date: todayISO, operator: operator.name, machine: operator.machine || null }]
+          ? [same || { qty, date: todayISO, operator: operator.name, machine: operator.machine || null, ...withDieMark(key) }]
           : [];
         particulars[key] = {
           ...prev,
