@@ -642,6 +642,9 @@ const ROLE_PERMISSION_DEFAULTS = {
   inv_btn_delete:          { label: 'Delete button', levels: { admin: 'yes' } },
   // The + Add Offcut button is gone (owner, 2026-12-11): offcut only comes off job cards, through the Offcut queue.
   inv_btn_add_offcut:      { label: 'Add Offcut (button removed - offcut now comes off job cards through the Offcut / Returns queue)', levels: {} },
+  // Patti (owner, 2026-12-12): the old offcut system, kept for PAPER only (art paper is hard to count) - its own items,
+  // in the PM's hands, not the store keeper's.
+  inv_btn_add_patti:       { label: 'Add Patti button (paper only) — also Stock In / Stock Out on a Patti item', levels: { admin: 'yes', production_manager: 'yes' } },
   inv_btn_offcut_queue_accept: { label: 'Offcut / Returns queue — Accept into the store (offcut: Stock In tagged OFFCUT; a return: back into its paper, in the Returns report)', levels: { admin: 'yes', store_manager: 'yes' } },
   inv_btn_add_paper:       { label: 'Add Paper button', levels: { admin: 'yes', store_manager: 'yes' } },
   inv_btn_add_import:      { label: 'Add Import button — also covers Edit and Cancel on an import', levels: { admin: 'yes', store_manager: 'yes' } },
@@ -2757,7 +2760,7 @@ function requireSuperAdmin(req, res, next) {
 // row of that group; every route then checks its own specific row on top (requirePermission /
 // requireAnyBtn), so Hidden / View on one button never blocks another.
 const JOB_WRITE_ROWS = ['job_btn_edit', 'job_btn_link', 'job_btn_block', 'job_btn_duplicate', 'job_btn_create_mil', 'job_btn_new_job', 'job_btn_stage_forward'];
-const INV_WRITE_ROWS = ['inv_btn_stock_in', 'inv_btn_stock_out', 'inv_btn_offcut_issuance', 'inv_btn_edit', 'inv_btn_delete', 'inv_btn_add_offcut', 'inv_btn_add_paper', 'inv_btn_add_import'];
+const INV_WRITE_ROWS = ['inv_btn_stock_in', 'inv_btn_stock_out', 'inv_btn_offcut_issuance', 'inv_btn_edit', 'inv_btn_delete', 'inv_btn_add_offcut', 'inv_btn_add_patti', 'inv_btn_add_paper', 'inv_btn_add_import'];
 function userHasBtn(user, key, min = 'yes') { return userHasRole(user, 'super_admin') || roleHasPermission(user, key, min); }
 function canWriteJobs(user)      { return JOB_WRITE_ROWS.some(k => userHasBtn(user, k)); }
 function canWriteInventory(user) { return INV_WRITE_ROWS.some(k => userHasBtn(user, k)); }
@@ -15603,9 +15606,10 @@ app.post('/api/inventory', requireInventoryWriter, async (req, res) => {
     let { paper_type, size, gsm, brand, reorder_threshold, opening_balance, opening_notes, supplier, is_offcut, opening_reason, opening_job } = req.body;
     if (!paper_type) return res.status(400).json({ error: 'paper_type is required' });
     const isOffcut = !!is_offcut;
-    if (!userHasBtn(req.user, isOffcut ? 'inv_btn_add_offcut' : 'inv_btn_add_paper')) return res.status(403).json({ error: 'Not allowed' });
-    // Add Offcut is removed (owner, 2026-12-11): offcut only comes off job cards, through the Offcut / Returns queue.
-    if (isOffcut && !userHasRole(req.user, 'super_admin')) return res.status(403).json({ error: 'Add Offcut is removed - offcut now comes off job cards through the Offcut / Returns queue.' });
+    if (!userHasBtn(req.user, isOffcut ? 'inv_btn_add_patti' : 'inv_btn_add_paper')) return res.status(403).json({ error: 'Not allowed' });
+    // + Add Patti (owner, 2026-12-12): the old Add Offcut, for paper only - board offcut comes off job cards through
+    // the Offcut / Returns queue.
+    if (isOffcut && !isReamPaperSrv(paper_type)) return res.status(400).json({ error: 'Patti is for paper only (reams) - board offcut comes off job cards through the Offcut queue.' });
     // Add Offcut = an offcut stock-in (owner, 2026-11-21): its quantity has a reason - Left over (from a job: its
     // number, a real job) or Adjustment - like Stock In on an offcut; no challan.
     let openReason = 'opening-balance', openJobId = null;
@@ -16075,7 +16079,9 @@ app.post('/api/inventory/:id/transactions', requireInventoryWriter, async (req, 
     const entry = stockEntryInstant(entry_date);
     if (entry.error) return res.status(400).json({ error: entry.error });
     const occurredAt = entry.at;
-    if (!userHasBtn(req.user, delta > 0 ? 'inv_btn_stock_in' : 'inv_btn_stock_out')) return res.status(403).json({ error: 'Not allowed' });
+    // Stock In / Out on a Patti item is the PM's too (inv_btn_add_patti) - checked once the item is read.
+    const stockBtnOk = userHasBtn(req.user, delta > 0 ? 'inv_btn_stock_in' : 'inv_btn_stock_out');
+    if (!stockBtnOk && !userHasBtn(req.user, 'inv_btn_add_patti')) return res.status(403).json({ error: 'Not allowed' });
     const itemId = parseInt(id, 10);
 
     // One at a time - see takeOpLocks (2026-10-13).
@@ -16085,13 +16091,18 @@ app.post('/api/inventory/:id/transactions', requireInventoryWriter, async (req, 
     const itemRows = await sql`SELECT * FROM inventory_items WHERE id = ${itemId}`;
     const sourceItem = itemRows[0];
     if (!sourceItem) return res.status(404).json({ error: 'Inventory item not found' });
+    if (!stockBtnOk && !sourceItem.is_offcut) return res.status(403).json({ error: 'Not allowed' });
 
     // An Offcut stock-out is a reclassification, not physical consumption:
     // move the exact same paper (type, size, GSM, brand, supplier and unit)
     // from fresh stock into its matching offcut line.
+    // Shown as "Patti" now (owner, 2026-12-12) and only for paper - board offcut goes through the Offcut queue.
     const isOffcutTransfer = delta < 0 && String(reason || '').trim().toLowerCase() === 'offcut';
     if (isOffcutTransfer && sourceItem.is_offcut) {
-      return res.status(400).json({ error: 'This stock is already classified as offcut. Choose another reason.' });
+      return res.status(400).json({ error: 'This stock is already Patti. Choose another reason.' });
+    }
+    if (isOffcutTransfer && !isReamPaperSrv(sourceItem.paper_type)) {
+      return res.status(400).json({ error: 'Patti is for paper only - board offcut comes off job cards through the Offcut queue.' });
     }
 
     // Optional Job Card No. resolution: accepts "E-85" or "85" — but ONLY

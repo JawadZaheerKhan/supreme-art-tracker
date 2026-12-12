@@ -896,6 +896,7 @@
   .inv-badge.low { background: #fff; color: #dc2626; box-shadow: inset 0 0 0 1px #dc2626; }
   .inv-badge.out { background: #fee2e2; color: #991b1b; }
   .inv-badge.offcut { background: #cffafe; color: #155e75; }
+  .inv-badge.patti { background: #fef3c7; color: #92400e; }
   .inv-actions { display: flex; gap: 6px; }
   /* Grouped card — one paper with multiple brand variants. Vertical
      layout: header (paper + total), then one row per brand below. */
@@ -1821,6 +1822,8 @@
   }
   /* Inventory Offcut only: the MIL toggle's shape in the offcut cyan (+ Add Offcut). */
   .jr-mil-whole-toggle.inv-offcut-whole-toggle { background:#cffafe; border-color:#67e8f9; color:#155e75; box-shadow:0 2px 7px rgba(8,145,178,.14); white-space:nowrap; }
+  .jr-mil-whole-toggle.inv-patti-whole-toggle { background:#fef3c7; border-color:#fcd34d; color:#92400e; box-shadow:0 2px 7px rgba(217,119,6,.14); white-space:nowrap; }
+  .jr-mil-whole-toggle.inv-patti-whole-toggle.is-on { background:#d97706; border-color:#b45309; color:#fff; box-shadow:0 0 0 3px rgba(217,119,6,.18), 0 4px 12px rgba(180,83,9,.28); }
   .jr-mil-whole-toggle.inv-offcut-whole-toggle.is-on { background:#0891b2; border-color:#0e7490; color:#fff; box-shadow:0 0 0 3px rgba(8,145,178,.18), 0 4px 12px rgba(14,116,144,.28); }
   .jr-mil-whole-toggle.is-on {
     background:#7c3aed; border-color:#6d28d9; color:#fff;
@@ -4240,6 +4243,7 @@ td.jc-details-cell > input[type="text"] { padding-right: 20px; }
   <div class="jobs-hero-row">
     <div class="stats-row" id="inv-stats-row"></div>
     <div class="jobs-hero-actions">
+      <button class="btn" id="inv-patti-btn" style="display:none;background:#d97706;border-color:#b45309;color:#fff;font-weight:700;" onclick="openInvAddPatti()" title="Paper offcut kept as Patti stock - paper only">+ Add Patti</button>
       <button class="btn btn-primary" id="inv-new-btn" style="display:none;" onclick="openInvAdd()">+ New Paper</button>
     </div>
   </div>
@@ -4265,6 +4269,11 @@ td.jc-details-cell > input[type="text"] { padding-right: 20px; }
     <label class="jr-mil-whole-toggle whole-toggle inv-offcut-whole-toggle" id="inv-offcut-toggle" title="Show only offcut items">
       <input class="jr-mil-toggle-input" type="checkbox" id="inv-offcut-only" onchange="setInvOffcutFilter(this.checked ? 'offcut' : '')">
       <span class="whole-toggle-text">&#9986;&#65039; Offcut only</span>
+    </label>
+    <!-- Patti only (owner, 2026-12-12): paper offcut kept as Patti items. -->
+    <label class="jr-mil-whole-toggle whole-toggle inv-patti-whole-toggle" id="inv-patti-toggle" title="Show only Patti items (paper)">
+      <input class="jr-mil-toggle-input" type="checkbox" id="inv-patti-only" onchange="setInvOffcutFilter(this.checked ? 'patti' : '')">
+      <span class="whole-toggle-text">&#128220; Patti only</span>
     </label>
     <!-- Pending Stock toggle: switches the list below from inventory items
          to the queue of jobs waiting for stock to be issued. Highlighted
@@ -5141,6 +5150,11 @@ const PAPER_TYPES_REAM = new Set(['art paper', 'off-white', 'offset paper']);
 function isReamPaper(paperType) { const t = String(paperType || '').toLowerCase().trim(); return PAPER_TYPES_REAM.has(t) || /\bpaper\b/.test(t); }
 function packetSize(paperType)  { return isReamPaper(paperType) ? 500 : 100; }
 function packetUnitLabel(paperType) { return isReamPaper(paperType) ? 'Reams' : 'Packets'; }
+// Patti (owner, 2026-12-12): an offcut item of PAPER is Patti - the old offcut system, kept for paper (art paper is
+// hard to count) and in the PM's hands. Board offcut is the OFFCUT tag from the Offcut / Returns queue.
+function isPattiItem(it) { return !!(it && it.is_offcut && isReamPaper(it.paper_type)); }
+function offcutWordOf(it) { return isPattiItem(it) ? 'PATTI' : 'OFFCUT'; }
+const PATTI_TAG_HTML = '<span style="display:inline-block;background:#fef3c7;color:#92400e;box-shadow:inset 0 0 0 1px #fcd34d;font-size:9px;padding:1px 5px;border-radius:6px;margin-left:6px;font-weight:700;">PATTI</span>';
 // A job's paper type for the reports: the linked item, else the job's own
 // paper fields, else a single ticked Paper Type on the job card. '' if none.
 function jobPaperTypeForReports(j, invItem) {
@@ -6437,7 +6451,7 @@ function isClient()            { return hasRole('client'); }
 // canWriteJobs()/canWriteInventory() mean "holds Edit on ANY row of that group" so existing
 // write-area styling keeps working; each button then checks its own row.
 const JOB_WRITE_ROWS = ['job_btn_edit', 'job_btn_link', 'job_btn_block', 'job_btn_duplicate', 'job_btn_create_mil', 'job_btn_new_job', 'job_btn_stage_forward'];
-const INV_WRITE_ROWS = ['inv_btn_stock_in', 'inv_btn_stock_out', 'inv_btn_offcut_issuance', 'inv_btn_edit', 'inv_btn_delete', 'inv_btn_add_offcut', 'inv_btn_add_paper', 'inv_btn_add_import'];
+const INV_WRITE_ROWS = ['inv_btn_stock_in', 'inv_btn_stock_out', 'inv_btn_offcut_issuance', 'inv_btn_edit', 'inv_btn_delete', 'inv_btn_add_offcut', 'inv_btn_add_patti', 'inv_btn_add_paper', 'inv_btn_add_import'];
 function canWriteJobs()      { return isSuperAdmin() || JOB_WRITE_ROWS.some(k => hasPerm(k)); }
 function canEditJob()        { return isSuperAdmin() || hasPerm('job_btn_edit'); }
 function canLinkJob()        { return isSuperAdmin() || hasPerm('job_btn_link'); }
@@ -9504,6 +9518,8 @@ function setMode(m) {
   // ...and Inventory its + New Paper (owner, 2026-10-24).
   const invNewBtn = document.getElementById('inv-new-btn');
   if (invNewBtn) invNewBtn.style.display = (m === 'inventory' && seeBtn('inv_btn_add_paper')) ? '' : 'none';
+  const invPattiBtn = document.getElementById('inv-patti-btn');
+  if (invPattiBtn) invPattiBtn.style.display = (m === 'inventory' && seeBtn('inv_btn_add_patti')) ? '' : 'none';
   syncOffcutQueueBtns();
   if (m === 'jobs') {
     addBtn.style.display = 'none';
@@ -14276,6 +14292,11 @@ function syncInvOffcutToggle() {
   if (box) box.checked = on;
   const t = document.getElementById('inv-offcut-toggle');
   if (t) t.classList.toggle('is-on', on);
+  const pOn = invFilterOffcut === 'patti';
+  const pb = document.getElementById('inv-patti-only');
+  if (pb) pb.checked = pOn;
+  const pt = document.getElementById('inv-patti-toggle');
+  if (pt) pt.classList.toggle('is-on', pOn);
 }
 
 // ── Inventory rendering ──────────────────────────────────────
@@ -14294,9 +14315,10 @@ function getInventoryFiltered() {
     if (invFilterGsm  && (it.gsm||'')  !== invFilterGsm)  return false;
     // Offcut accepted from the Offcut queue tags its plain paper OFFCUT (offcut_tagged) till a Delivery comes in -
     // it counts as offcut here too (owner, 2026-12-11).
-    const isOffInv = !!(it.is_offcut || it.offcut_tagged);
-    if (invFilterOffcut === 'fresh'  && isOffInv)  return false;
+    const isOffInv = !!((it.is_offcut && !isPattiItem(it)) || it.offcut_tagged);
+    if (invFilterOffcut === 'fresh'  && (isOffInv || isPattiItem(it)))  return false;
     if (invFilterOffcut === 'offcut' && !isOffInv) return false;
+    if (invFilterOffcut === 'patti'  && !isPattiItem(it)) return false;
     const state = invStockState(it);
     if (invFilterStock === 'out' && state !== 'out') return false;
     return true;
@@ -14435,7 +14457,7 @@ function renderInvCardHtml(it) {
     // from the cut-sheets work — both can appear together.
     const stockBadge  = state === 'out' ? '<span class="inv-badge out">Out of Stock</span>' : '';
     // ...or offcut accepted into a normal paper from the Offcut queue, until a Delivery comes in (owner, 2026-12-11).
-    const offcutBadge = it.is_offcut    ? '<span class="inv-badge offcut">Offcut</span>'    : it.offcut_tagged ? '<span class="inv-badge offcut" title="Offcut from the Offcut queue is in this paper - the tag goes once a Delivery comes in">Offcut</span>' : '';
+    const offcutBadge = isPattiItem(it) ? '<span class="inv-badge patti">Patti</span>' : it.is_offcut    ? '<span class="inv-badge offcut">Offcut</span>'    : it.offcut_tagged ? '<span class="inv-badge offcut" title="Offcut from the Offcut queue is in this paper - the tag goes once a Delivery comes in">Offcut</span>' : '';
     const badge = offcutBadge + stockBadge;
     // Size + GSM live in a chip inline with the paper-type heading so they
     // get prominence as a primary identifier. The sub line below now only
@@ -14529,7 +14551,7 @@ function renderInvGroupCardHtml(items) {
   const allOut = items.every(it => invStockState(it) === 'out');
   const state  = allOut ? 'out' : 'ok';
   const stockBadge  = state === 'out' ? '<span class="inv-badge out">Out of Stock</span>' : '';
-  const offcutBadge = (rep.is_offcut || items.some(x => x.offcut_tagged)) ? '<span class="inv-badge offcut" title="Offcut from the Offcut queue is in this paper - the tag goes once a Delivery comes in">Offcut</span>' : '';
+  const offcutBadge = isPattiItem(rep) ? '<span class="inv-badge patti">Patti</span>' : (rep.is_offcut || items.some(x => x.offcut_tagged)) ? '<span class="inv-badge offcut" title="Offcut from the Offcut queue is in this paper - the tag goes once a Delivery comes in">Offcut</span>' : '';
   const badge = offcutBadge + stockBadge;
   const specStr = [rep.size, rep.gsm ? rep.gsm + ' gsm' : ''].filter(Boolean).map(esc).join(' · ');
   const specChip = specStr ? `<span class="inv-spec-chip">${specStr}</span>` : '';
@@ -14661,7 +14683,7 @@ function invJobWhere(j) {
 }
 // One paper as a label: type · size · gsm.
 function invPaperText(it) {
-  return it ? `${it.is_offcut ? 'OFFCUT · ' : ''}${it.paper_type}${it.size ? ' · ' + it.size : ''}${it.gsm ? ' · ' + it.gsm + 'gsm' : ''}` : '';
+  return it ? `${it.is_offcut ? offcutWordOf(it) + ' · ' : ''}${it.paper_type}${it.size ? ' · ' + it.size : ''}${it.gsm ? ' · ' + it.gsm + 'gsm' : ''}` : '';
 }
 // Paper / packets edits of the searched jobs (owner, 2026-10-29), fetched in
 // one call a moment after typing stops and kept for a minute.
@@ -15495,6 +15517,88 @@ async function saveInvAdd() {
   showSaving(false);
 }
 
+// + Add Patti (owner, 2026-12-12): the old + Add Offcut, for paper only - a Patti item (is_offcut) of its paper, size
+// and gsm, with its opening as Left over (from a job) or Adjustment. In the PM's hands (inv_btn_add_patti).
+function openInvAddPatti() {
+  if (!(isSuperAdmin() || hasPerm('inv_btn_add_patti'))) { notify('Add Patti is not on for you in the Access Register.'); return; }
+  const types = PAPER_TYPES.filter(t => isReamPaper(t));
+  const defaultPaperType = types.includes('art paper') ? 'art paper' : (types[0] || '');
+  openModal(`<div class="modal" onclick="event.stopPropagation()">
+    <h2 style="color:#92400e;">Add Patti</h2>
+    <div style="margin:-4px 0 12px;padding:8px 12px;background:#fef3c7;border:1px solid #fcd34d;border-radius:8px;font-size:12px;color:#92400e;">
+      Paper only (reams). A Patti item of its own - kept apart from fresh paper and from board offcut, which comes off job cards through the Offcut queue.
+    </div>
+    ${invDatalistsHtml()}
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">Paper Type *</label>
+        ${invComboHtml({ id: 'inv-paper-type', options: types, value: defaultPaperType, placeholder: 'e.g. art paper', onChange: 'invOpeningSync();' })}
+      </div>
+      <div class="form-group">
+        <label class="form-label">Brand</label>
+        ${invComboHtml({ id: 'inv-brand', options: invDistinct('brand'), placeholder: 'New brand (e.g. Century)', manageField: 'brand' })}
+      </div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">Size (patti) *</label><input type="text" id="inv-size" class="lc-input" list="inv-sizes" placeholder="e.g. 23x8"></div>
+      <div class="form-group"><label class="form-label">GSM</label><input type="text" id="inv-gsm" list="inv-gsms" placeholder="e.g. 80"></div>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Supplier</label>
+      ${invComboHtml({ id: 'inv-supplier', options: invDistinct('supplier'), placeholder: 'New supplier', manageField: 'supplier' })}
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label" id="inv-opening-packets-label">Opening &mdash; Reams</label>
+        <input type="number" id="inv-opening-packets" placeholder="0" min="0" step="any" oninput="invOpeningSync('packets')">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Opening &mdash; Sheets</label>
+        <input type="number" id="inv-opening" placeholder="0" min="0" oninput="invOpeningSync('sheets')">
+      </div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">Reason</label>
+        <select id="inv-open-reason" onchange="offcutJobBoxSync('inv-open-reason', 'inv-open-job-wrap')" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:#fff;">${STOCK_IN_REASONS.offcut.map(([v, l], i) => `<option value="${v}"${i === 0 ? ' selected' : ''}>${l}</option>`).join('')}</select>
+      </div>
+      ${offcutJobBoxHtml('inv-open-job-wrap', 'inv-open-job')}
+    </div>
+    <div class="form-group"><label class="form-label">Notes</label><input type="text" id="inv-opening-notes" placeholder="optional"></div>
+    <div class="modal-actions">
+      <button class="btn" onclick="closeModal()">Cancel</button>
+      <button class="btn btn-primary" style="background:#d97706;border-color:#b45309;color:#fff;" onclick="saveInvAddPatti()">Add Patti</button>
+    </div>
+  </div>`);
+  invOpeningSync();
+}
+async function saveInvAddPatti() {
+  const data = {
+    paper_type: (document.getElementById('inv-paper-type').value || '').trim(),
+    size:       document.getElementById('inv-size').value.trim(),
+    gsm:        document.getElementById('inv-gsm').value.trim(),
+    brand:      (document.getElementById('inv-brand').value || '').trim(),
+    supplier:   (document.getElementById('inv-supplier').value || '').trim(),
+    opening_balance: parseInt(document.getElementById('inv-opening').value, 10) || 0,
+    opening_notes:   document.getElementById('inv-opening-notes').value.trim(),
+    is_offcut: true,
+    opening_reason: (document.getElementById('inv-open-reason') || {}).value || 'left-over',
+    opening_job: String((document.getElementById('inv-open-job') || {}).value || '').trim().replace(/^E-?\s*/i, ''),
+  };
+  if (!data.paper_type) { await alertDialog({ title: 'Paper type is required', kind: 'warn' }); return; }
+  if (!isReamPaper(data.paper_type)) { await alertDialog({ title: 'Patti is for paper only', message: 'Board offcut comes off job cards through the Offcut queue.', kind: 'warn' }); return; }
+  if (!data.size)       { await alertDialog({ title: 'Patti size is required', kind: 'warn' }); return; }
+  if (data.opening_balance > 0 && data.opening_reason === 'left-over' && !/^\d+$/.test(data.opening_job)) {
+    await alertDialog({ title: 'Enter the job number', message: 'Left over: type the E-number of the job it was left over from (e.g. 1007).', kind: 'warn' }); return;
+  }
+  showSaving(true);
+  try {
+    const saved = await api('POST', '/api/inventory', data);
+    await loadInventory();
+    closeModal();
+    notify(saved && saved.restored ? 'Deleted Patti item brought back, with its history' : 'Patti item added');
+  } catch (e) { notify('Error: ' + e.message); }
+  showSaving(false);
+}
+
 async function openInvEdit(id) {
   // Refresh inventory before showing the edit form so the "Was:" value
   // reflects the real current balance, not a stale cached one. Without
@@ -15710,7 +15814,7 @@ async function deleteInvItem(id) {
 
 // Stock reasons (owner, 2026-11-11), in the owner's order - paper and offcut each have their own.
 const STOCK_OUT_REASONS = {
-  paper:  [['job-card', 'Job Card (pending)'], ['manual-job-card', 'Manual Job Card'], ['offcut', 'Offcut'], ['proofing', 'Proofing'], ['sold', 'Sold'], ['damaged', 'Damaged'], ['adjustment', 'Adjustment']],
+  paper:  [['job-card', 'Job Card (pending)'], ['manual-job-card', 'Manual Job Card'], ['offcut', 'Patti'], ['proofing', 'Proofing'], ['sold', 'Sold'], ['damaged', 'Damaged'], ['adjustment', 'Adjustment']],
   offcut: [['manual-job-card', 'Manual Job Card'], ['job-card', 'Job Card (pending)'], ['proofing', 'Proofing'], ['damaged', 'Damaged'], ['adjustment', 'Adjustment']],
 };
 const STOCK_IN_REASONS = {
@@ -15718,8 +15822,9 @@ const STOCK_IN_REASONS = {
   offcut: [['left-over', 'Left over'], ['adjustment', 'Adjustment']],
 };
 // <option>s for a paper (it.is_offcut picks the offcut list); the first one is chosen.
+// "Patti" (moving paper into its Patti item, the old Offcut reason - owner, 2026-12-12) is for paper only.
 function stockReasonOptionsHtml(lists, it) {
-  return lists[it && it.is_offcut ? 'offcut' : 'paper'].map(([v, l], i) => `<option value="${v}"${i === 0 ? ' selected' : ''}>${l}</option>`).join('');
+  return lists[it && it.is_offcut ? 'offcut' : 'paper'].filter(([v]) => !(v === 'offcut' && it && !isReamPaper(it.paper_type))).map(([v, l], i) => `<option value="${v}"${i === 0 ? ' selected' : ''}>${l}</option>`).join('');
 }
 function openInvAddStock(id) {
   const it = inventoryAll.find(x => x.id === id); if (!it) return;
@@ -29313,7 +29418,7 @@ function renderTrashPapers() {
     const unit = packetUnitLabel(r.paper_type).toLowerCase();
     const bal = (parseFloat(r.current_balance) || 0) / packetSize(r.paper_type || '');
     return `<tr class="row-hover-red" style="border-bottom:1px solid var(--border);">
-      <td ${tdL} style="font-weight:700;">${esc(r.paper_type || '—')}${r.is_offcut ? ' <span style="font-size:10px;color:#155e75;">OFFCUT</span>' : ''}</td>
+      <td ${tdL} style="font-weight:700;">${esc(r.paper_type || '—')}${r.is_offcut ? (isReamPaper(r.paper_type) ? ' <span style="font-size:10px;color:#92400e;">PATTI</span>' : ' <span style="font-size:10px;color:#155e75;">OFFCUT</span>') : ''}</td>
       <td ${tdL}>${esc(r.size || '—')}</td>
       <td ${tdR}>${esc(r.gsm || '—')}</td>
       <td ${tdL}>${esc(r.brand || '—')}</td>
@@ -41942,7 +42047,7 @@ async function oqPickPaper(qid, selectFn) {
 }
 function paperPickerHit(it, q) {
   if (!q) return true;
-  return searchMatch(`${it.paper_type || ''} ${it.size || ''} ${it.gsm || ''} ${it.gsm ? it.gsm + 'gsm' : ''} ${it.brand || ''} ${it.supplier || ''} ${it.is_offcut ? 'offcut' : 'fresh'}`, q);
+  return searchMatch(`${it.paper_type || ''} ${it.size || ''} ${it.gsm || ''} ${it.gsm ? it.gsm + 'gsm' : ''} ${it.brand || ''} ${it.supplier || ''} ${it.is_offcut ? 'offcut' : 'fresh'} ${isPattiItem(it) ? 'patti' : ''}`, q);
 }
 // Group key used everywhere in the picker + the availability hint.
 function paperGroupKey(it) {
@@ -41956,7 +42061,7 @@ function paperGroupMembers(it) {
 }
 // Group-only label — no brand shown. Prefixed OFFCUT · for cut leftovers.
 function paperGroupLabel(it) {
-  const prefix = it.is_offcut ? 'OFFCUT · ' : '';
+  const prefix = it.is_offcut ? offcutWordOf(it) + ' · ' : '';
   return `${prefix}${it.paper_type}${it.size?' · '+it.size:''}${it.gsm?' · '+it.gsm+'gsm':''}`;
 }
 // 2nd-paper picker: parallel of the primary picker. Only rendered when
@@ -42246,7 +42351,7 @@ function paperFilter2() {
       : true;   // no primary yet → just size
     const isMatchingOffcut2 = rep.is_offcut && wantedSizes2.size > 0 && wantedSizes2.has((rep.size || '').toLowerCase()) && paperMatches2;
     const offcutBg = isMatchingOffcut2 ? 'background:#dbeafe;' : '';
-    const offcutTag = (rep.is_offcut || items.some(x => x.offcut_tagged)) ? '<span style="display:inline-block;background:#cffafe;color:#155e75;box-shadow:inset 0 0 0 1px #67e8f9;font-size:9px;padding:1px 5px;border-radius:6px;margin-left:6px;font-weight:700;">OFFCUT</span>' : '';
+    const offcutTag = isPattiItem(rep) ? PATTI_TAG_HTML : (rep.is_offcut || items.some(x => x.offcut_tagged)) ? '<span style="display:inline-block;background:#cffafe;color:#155e75;box-shadow:inset 0 0 0 1px #67e8f9;font-size:9px;padding:1px 5px;border-radius:6px;margin-left:6px;font-weight:700;">OFFCUT</span>' : '';
     return `<div class="${cls}" style="${offcutBg}" onclick="paperSelect2(${rep.id})">
       <span>${esc(paperGroupLabel(rep))}${offcutTag}</span>
       <span class="combo-bal">${totalSheets.toLocaleString()} sheets</span>
@@ -42301,7 +42406,7 @@ function paperFilter3() {
       : true;
     const isMatchingOffcut3 = rep.is_offcut && wantedSizes3.size > 0 && wantedSizes3.has((rep.size || '').toLowerCase()) && paperMatches3;
     const offcutBg = isMatchingOffcut3 ? 'background:#dbeafe;' : '';
-    const offcutTag = (rep.is_offcut || items.some(x => x.offcut_tagged)) ? '<span style="display:inline-block;background:#cffafe;color:#155e75;box-shadow:inset 0 0 0 1px #67e8f9;font-size:9px;padding:1px 5px;border-radius:6px;margin-left:6px;font-weight:700;">OFFCUT</span>' : '';
+    const offcutTag = isPattiItem(rep) ? PATTI_TAG_HTML : (rep.is_offcut || items.some(x => x.offcut_tagged)) ? '<span style="display:inline-block;background:#cffafe;color:#155e75;box-shadow:inset 0 0 0 1px #67e8f9;font-size:9px;padding:1px 5px;border-radius:6px;margin-left:6px;font-weight:700;">OFFCUT</span>' : '';
     return `<div class="${cls}" style="${offcutBg}" onclick="paperSelect3(${rep.id})">
       <span>${esc(paperGroupLabel(rep))}${offcutTag}</span>
       <span class="combo-bal">${totalSheets.toLocaleString()} sheets</span>
@@ -42409,7 +42514,7 @@ function paperFilter() {
     // means "this is a reusable leftover of the paper you're setting up".
     const isMatchingOffcut = rep.is_offcut && wantedSizesPrimary.size > 0 && wantedSizesPrimary.has((rep.size || '').toLowerCase());
     const offcutBg = isMatchingOffcut ? 'background:#dbeafe;' : '';
-    const offcutTag = (rep.is_offcut || items.some(x => x.offcut_tagged)) ? '<span style="display:inline-block;background:#cffafe;color:#155e75;box-shadow:inset 0 0 0 1px #67e8f9;font-size:9px;padding:1px 5px;border-radius:6px;margin-left:6px;font-weight:700;">OFFCUT</span>' : '';
+    const offcutTag = isPattiItem(rep) ? PATTI_TAG_HTML : (rep.is_offcut || items.some(x => x.offcut_tagged)) ? '<span style="display:inline-block;background:#cffafe;color:#155e75;box-shadow:inset 0 0 0 1px #67e8f9;font-size:9px;padding:1px 5px;border-radius:6px;margin-left:6px;font-weight:700;">OFFCUT</span>' : '';
     return `<div class="${cls}" style="${offcutBg}" onclick="paperSelect(${rep.id})">
       <span>${esc(paperGroupLabel(rep))}${offcutTag}${brandNote}</span>
       <span class="combo-bal">${totalSheets.toLocaleString()} sheets</span>
@@ -44480,19 +44585,22 @@ function buildPrintCard(j) {
   // paper - not only shown by the underline, which is easy to miss on the
   // floor (owner, 2026-10-13). Boxed in black so it prints in mono too.
   const offcutTagPrint = '<span style="display:inline-block;border:1.5px solid #000;border-radius:3px;padding:0 4px;margin-right:4px;font-weight:800;color:#000;letter-spacing:.04em;text-decoration:none;">OFFCUT</span>';
-  const offcutPaperPrint = (label) => `${offcutTagPrint}<span style="${offcutStylePrint}">${v(String(label || '').replace(/^OFFCUT\s*·\s*/i, ''))}</span>`;
+  // A Patti paper prints PATTI in the box (owner, 2026-12-12).
+  const pattiP = { p: isPattiItem(invItem), s: isPattiItem(secItemPrint), t: isPattiItem(thirdItemPrint) };
+  const tagWordP = (html, patti) => patti ? html.replace('>OFFCUT<', '>PATTI<') : html;
+  const offcutPaperPrint = (label, patti) => `${tagWordP(offcutTagPrint, patti)}<span style="${offcutStylePrint}">${v(String(label || '').replace(/^(OFFCUT|PATTI)\s*·\s*/i, ''))}</span>`;
   // The 2nd and 3rd paper print in the job card's green (owner, 2026-10-21):
   // their cells, their text and their packets in the Packets cell.
   const EXTRA_GREEN = '#166534';
   const extraCellStyle = 'background:#dcfce7;-webkit-print-color-adjust:exact;print-color-adjust:exact;';
-  const extraPaperPrint = (label, isOff) => isOff
-    ? `${offcutTagPrint}<span style="${offcutStylePrint}color:${EXTRA_GREEN};text-decoration-color:${EXTRA_GREEN};">${v(String(label || '').replace(/^OFFCUT\s*·\s*/i, ''))}</span>`
+  const extraPaperPrint = (label, isOff, patti) => isOff
+    ? `${tagWordP(offcutTagPrint, patti)}<span style="${offcutStylePrint}color:${EXTRA_GREEN};text-decoration-color:${EXTRA_GREEN};">${v(String(label || '').replace(/^(OFFCUT|PATTI)\s*·\s*/i, ''))}</span>`
     : `<span style="color:${EXTRA_GREEN};">${v(label)}</span>`;
   const extraPkts = (n, isOff) => `<span style="color:${EXTRA_GREEN};font-weight:800;${isOff ? `text-decoration:underline;text-decoration-color:${EXTRA_GREEN};text-decoration-thickness:2px;text-underline-offset:2px;` : ''}">${n}</span>`;
   const paperCellHtml = (() => {
-    const primaryHtml = primaryIsOffcutP ? offcutPaperPrint(paperBrandCombined) : v(paperBrandCombined);
+    const primaryHtml = primaryIsOffcutP ? offcutPaperPrint(paperBrandCombined, pattiP.p) : v(paperBrandCombined);
     if (!secondaryPaperLabel) return primaryHtml;
-    const secondaryHtml = secondaryIsOffcutP ? offcutPaperPrint(secondaryPaperLabel) : v(secondaryPaperLabel);
+    const secondaryHtml = secondaryIsOffcutP ? offcutPaperPrint(secondaryPaperLabel, pattiP.s) : v(secondaryPaperLabel);
     return `${primaryHtml} &#124; ${secondaryHtml}`;
   })();
   // Packets: "primary_pkts | secondary_pkts" when secondary is set. The
@@ -44969,11 +45077,11 @@ function buildPrintCard(j) {
         ${(() => {
           // MRP is one column (owner, 2026-10-21), so the papers get four:
           // the main paper alone, main + 2nd Paper, or main + 2nd + 3rd Paper.
-          const primaryOnlyHtml = (primaryIsOffcutP ? offcutPaperPrint(paperBrandCombined) : v(paperBrandCombined)) + fromNoteP(fromP.p);
+          const primaryOnlyHtml = (primaryIsOffcutP ? offcutPaperPrint(paperBrandCombined, pattiP.p) : v(paperBrandCombined)) + fromNoteP(fromP.p);
           if (!secondaryPaperLabel) {
             return `<td colspan="4"><div class="pc-label">Paper &mdash; Brand</div><div class="pc-value pc-brand">${primaryOnlyHtml}</div></td>`;
           }
-          const secondaryHtml = extraPaperPrint(secondaryPaperLabel, secondaryIsOffcutP) + fromNoteP(fromP.s);
+          const secondaryHtml = extraPaperPrint(secondaryPaperLabel, secondaryIsOffcutP, pattiP.s) + fromNoteP(fromP.s);
           const extraLabel = (t) => `<div class="pc-label" style="color:${EXTRA_GREEN};font-weight:700;">${t}</div>`;
           if (!thirdPaperLabel) {
             return `
@@ -44981,7 +45089,7 @@ function buildPrintCard(j) {
             <td colspan="1" style="${extraCellStyle}">${extraLabel('2nd Paper')}<div class="pc-value pc-brand">${secondaryHtml}</div></td>
           `;
           }
-          const thirdHtml = extraPaperPrint(thirdPaperLabel, thirdIsOffcutP) + fromNoteP(fromP.t);
+          const thirdHtml = extraPaperPrint(thirdPaperLabel, thirdIsOffcutP, pattiP.t) + fromNoteP(fromP.t);
           return `
             <td colspan="2"><div class="pc-label">Paper &mdash; Brand</div><div class="pc-value pc-brand">${primaryOnlyHtml}</div></td>
             <td colspan="1" style="${extraCellStyle}">${extraLabel('2nd Paper')}<div class="pc-value pc-brand">${secondaryHtml}</div></td>
@@ -50372,6 +50480,7 @@ const ACC_INVENTORY_TAB_ROWS = [
   { key: 'inv_btn_edit',            type: 'action' },
   { key: 'inv_btn_delete',          type: 'action' },
   { key: 'inv_btn_offcut_queue_accept', type: 'action' },
+  { key: 'inv_btn_add_patti', type: 'action' },
   { key: 'inv_btn_add_paper',       type: 'action' },
   { key: 'inv_btn_add_import',      type: 'action' },
   { key: 'inv_btn_reverse',         type: 'action-30day' },
