@@ -927,6 +927,27 @@ const CHART_SEED = [
   ['12108', 'Al-Barka Bank',          '121', false, null],
   ['12109', 'Bank Al-Falah',          '121', false, null],
 ];
+// The offcut_paper column, the paper items' unique key with it, and any Access Register row not saved yet (its
+// defaults only - a saved row is never changed). Cheap: the index is rebuilt only when it lacks offcut_paper.
+async function ensureOffcutPaperSchema(sql) {
+  await sql`ALTER TABLE inventory_items ADD COLUMN IF NOT EXISTS offcut_paper BOOLEAN NOT NULL DEFAULT false`;
+  const [ix] = await sql`SELECT indexdef FROM pg_indexes WHERE indexname = 'inventory_items_unique_idx'`;
+  if (!ix || !/offcut_paper/.test(ix.indexdef || '')) {
+    await sql`DROP INDEX IF EXISTS inventory_items_unique_idx`;
+    await sql`CREATE UNIQUE INDEX IF NOT EXISTS inventory_items_unique_idx
+      ON inventory_items (paper_type, COALESCE(size,''), COALESCE(gsm,''), COALESCE(brand,''), is_offcut, offcut_paper)`;
+  }
+  const keys = [], roles = [], levels = [];
+  for (const [key, def] of Object.entries(ROLE_PERMISSION_DEFAULTS)) {
+    for (const [role, level] of Object.entries(def.levels || {})) { keys.push(key); roles.push(role); levels.push(level); }
+  }
+  const [rp] = await sql`SELECT to_regclass('role_permissions') AS t`;
+  if (rp && rp.t && keys.length) {
+    await sql`INSERT INTO role_permissions (permission_key, role, level)
+      SELECT * FROM unnest(${keys}::text[], ${roles}::text[], ${levels}::text[])
+      ON CONFLICT (permission_key, role) DO NOTHING`;
+  }
+}
 async function initDb() {
   try {
     const sql = getDb();
@@ -934,6 +955,9 @@ async function initDb() {
     // marker, but CREATE TABLE IF NOT EXISTS is idempotent so it's cheap
     // on warm DBs (one roundtrip vs. the ~30 we'd otherwise run).
     await sql`CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT)`;
+    // Every start, before the fast path (2026-12-12): what the Patti / Offcut paper work needs. The full set-up below
+    // stops at its first failing statement without saying so to the app, which left offcut_paper missing.
+    try { await ensureOffcutPaperSchema(sql); } catch (e) { console.error('Offcut paper schema:', e.message); }
     const cur = await sql`SELECT value FROM schema_meta WHERE key = 'schema_version'`;
     if (cur.length && cur[0].value === SCHEMA_VERSION) return;
     // Single-row counter for shade-card Delivery Challan numbers
