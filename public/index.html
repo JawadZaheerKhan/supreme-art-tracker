@@ -51128,15 +51128,18 @@ function renderAccessRegisterHtml(matrixData) {
   `;
 }
 
-function openInviteUser() {
+// preset: roles ticked to start with (Design Tasks' + Add Designer opens it with ['design'], owner 2026-12-13).
+function openInviteUser(preset) {
+  const pre = Array.isArray(preset) && preset.length ? preset : null;
   openModal(`<div class="modal" onclick="event.stopPropagation()">
-    <h2>Invite User</h2>
+    <h2>${pre && pre.includes('design') ? 'Add a Designer' : 'Invite User'}</h2>
+    ${pre && pre.includes('design') ? '<div style="font-size:12.5px;color:var(--text2);margin:-4px 0 10px;">Type the designer\'s own Gmail. They sign in with it, and their name comes from that Google account. Their task list shows on Design Tasks straight away.</div>' : ''}
     <div class="form-group"><label class="form-label">Email *</label><input type="email" id="invite-email" placeholder="someone@gmail.com"></div>
     <div class="form-group"><label class="form-label">Roles <span style="font-weight:400;color:var(--text2);">(pick one or more — access combines)</span></label>
       <div id="invite-roles" style="display:flex;flex-direction:column;gap:6px;">
-        ${(isSuperAdmin() ? [['super_admin','Super Admin',false]] : []).concat([['production_manager','Production Manager',true],['store_manager','Store Manager',false],['finance','Finance (view-only + delivery ledger)',false],['operator','Operator (Station only)',false],['ceo','CEO (view-only)',false],['procurement','Procurement (Carton Shippers only)',false],['design','Design (adds products and their details - no rates)',false],['admin','Admin',false],['client','Client (external — sees only the portal)',false]]).map(([r,lbl,def]) => `
+        ${(isSuperAdmin() ? [['super_admin','Super Admin',false]] : []).concat([['production_manager','Production Manager',true],['store_manager','Store Manager',false],['finance','Finance (view-only + delivery ledger)',false],['operator','Operator (Station only)',false],['ceo','CEO (view-only)',false],['procurement','Procurement (Carton Shippers only)',false],['design','Design (a designer: own list on Design Tasks; adds products and their details - no rates)',false],['admin','Admin',false],['client','Client (external — sees only the portal)',false]]).map(([r,lbl,def]) => `
           <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;">
-            <input type="checkbox" value="${r}" ${def?'checked':''} onchange="onInviteRolesChanged()"> ${lbl}
+            <input type="checkbox" value="${r}" ${(pre ? pre.includes(r) : def)?'checked':''} onchange="onInviteRolesChanged()"> ${lbl}
           </label>`).join('')}
       </div>
     </div>
@@ -51175,8 +51178,9 @@ async function saveInvite() {
   showSaving(true);
   try {
     await api('POST', '/api/users', payload);
-    await loadUsersAndAudit();
-    closeModal(); notify('User invited');
+    try { await loadUsersAndAudit(); } catch (e) { /* the Users tab redraws when opened */ }
+    closeModal(); notify(roles.includes('design') ? 'Designer added' : 'User invited');
+    if (mode === 'design-tasks' && typeof enterDesignTasks === 'function') enterDesignTasks();
   } catch(e) { notify('Error: ' + e.message); }
   showSaving(false);
 }
@@ -52426,6 +52430,6 @@ window.addEventListener('focus', () => sessionCheck(true));
 init();
 </script>
 <!-- Design Tasks tab (owner, 2026-12-13). Bump ?v= when the file changes: static files are cached for a day. -->
-<script src="/design-tasks.js?v=1"></script>
+<script src="/design-tasks.js?v=2"></script>
 </body>
 </html>

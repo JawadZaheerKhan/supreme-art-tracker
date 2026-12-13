@@ -101,6 +101,7 @@ function dtRender() {
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button class="btn" style="font-weight:700;border-color:${DT_BRAND};color:${DT_BRAND};background:#fff;" onclick="${dt.view === 'history' ? 'dtPrintHistory()' : 'dtOpenPrint()'}" title="Print in the Design Task Assignment form layout">&#128424; Print Form</button>
         <button class="btn" onclick="printDesignForm()" title="The blank paper form">Blank Form</button>
+        ${dt.can.assign ? `<button class="btn" onclick="dtOpenDesigners()" title="Who is on the designers' lists - add a designer">&#128101; Designers (${dt.designers.length})</button>` : ''}
         ${addBtn}
       </div>
     </div>`;
@@ -120,7 +121,7 @@ function dtSortOpen(a, b) {
 }
 function dtBoardHtml() {
   const today = dtToday();
-  if (!dt.designers.length) return `<div class="empty" style="padding:30px;">No designers yet. Give the two designers the <b>Design</b> role in Users, and their lists show here.</div>`;
+  if (!dt.designers.length) return `<div class="empty" style="padding:30px;">No designers yet.${dtCanAddDesigner() ? ` <button class="btn btn-primary btn-sm" onclick="dtAddDesigner()">+ Add Designer</button>` : ' Ask the admin to add them in Users with the <b>Design</b> role.'}</div>`;
   // Mine first for a designer.
   const ds = [...dt.designers].sort((a, b) => (Number(b.id) === Number(dt.me)) - (Number(a.id) === Number(dt.me)));
   const known = new Set(ds.map(d => Number(d.id)));
@@ -203,6 +204,28 @@ async function dtSetStatus(id, status) {
   if (mode === 'design-tasks') dtRender();
 }
 
+// ── Designers: the users holding the Design role (owner, 2026-12-13: kept in Users, added from here too) ──
+function dtCanAddDesigner() { return typeof isSuperAdmin === 'function' && (isSuperAdmin() || hasPerm('user_btn_invite')); }
+function dtAddDesigner() { if (typeof openInviteUser === 'function') openInviteUser(['design']); }
+function dtOpenDesigners() {
+  const canAdd = dtCanAddDesigner();
+  const canUsers = typeof tabAllowed === 'function' && tabAllowed('users');
+  openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:480px;">
+    <h2>&#128101; Designers</h2>
+    <div style="font-size:12.5px;color:var(--text2);margin-bottom:10px;">A designer is a user with the <b>Design</b> role. Each one signs in with their <b>own</b> Google account and gets their own list here. Their name comes from that Google account.</div>
+    ${dt.designers.length ? dt.designers.map(d => `<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--border);">
+        ${d.picture ? `<img src="${esc(d.picture)}" alt="" style="width:26px;height:26px;border-radius:50%;" referrerpolicy="no-referrer">` : `<div style="width:26px;height:26px;border-radius:50%;background:${DT_BRAND};color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:12px;">${esc((d.name || '?')[0].toUpperCase())}</div>`}
+        <b>${esc(d.name)}</b></div>`).join('') : '<div style="color:var(--text3);font-size:13px;">No designers yet.</div>'}
+    <div style="font-size:12px;color:var(--text2);margin-top:10px;">To take someone off the list, untick <b>Design</b> on their card in Users. Their old tasks stay in History.</div>
+    <div class="modal-actions" style="flex-wrap:wrap;">
+      ${canUsers ? `<button class="btn" style="margin-right:auto;" onclick="closeModal(); setMode('users')">Open Users</button>` : ''}
+      <button class="btn" onclick="closeModal()">Close</button>
+      ${canAdd ? `<button class="btn btn-primary" onclick="dtAddDesigner()">+ Add Designer</button>` : ''}
+    </div>
+  </div>`);
+}
+function dtDesignerPicked(sel) { if (sel.value === '__add') { sel.value = ''; dtAddDesigner(); } }
+
 // ── new task / edit form ──
 function dtJobOptions() {
   const list = (typeof jobs !== 'undefined' && Array.isArray(jobs) ? jobs : []).filter(j => j && j.id && !j.deleted_at)
@@ -233,7 +256,7 @@ function dtFormHtml(t, opts) {
   const dis = full ? '' : ' disabled';
   const radio = (name, val, label, cur) => `<label style="display:inline-flex;align-items:center;gap:4px;margin-right:12px;font-size:13px;cursor:pointer;"><input type="radio" name="${name}" value="${val}"${cur === val ? ' checked' : ''}${dis}> ${label}</label>`;
   const designerSel = pm
-    ? `<div class="form-group"><label class="form-label">Designer *</label><select id="dt-f-designer"><option value="">Pick the designer…</option>${dt.designers.map(d => `<option value="${d.id}"${Number(d.id) === Number(t.designer_id) ? ' selected' : ''}>${esc(d.name)}</option>`).join('')}</select></div>`
+    ? `<div class="form-group"><label class="form-label">Designer *</label><select id="dt-f-designer" onchange="dtDesignerPicked(this)" style="width:100%;padding:9px 10px;border:1px solid var(--border);border-radius:8px;background:#fff;font-size:14px;"><option value="">Pick the designer…</option>${dt.designers.map(d => `<option value="${d.id}"${Number(d.id) === Number(t.designer_id) ? ' selected' : ''}>${esc(d.name)}</option>`).join('')}${dtCanAddDesigner() ? '<option value="__add">+ Add a designer…</option>' : ''}</select></div>`
     : `<div class="form-group"><label class="form-label">Designer</label><div style="padding:6px 0;font-weight:700;">${esc(t.designer_name || dtDesignerName(dt.me) || 'Me')}</div></div>`;
   return `
     <datalist id="dt-jobs-dl">${full ? dtJobOptions() : ''}</datalist>
