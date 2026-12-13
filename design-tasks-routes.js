@@ -161,6 +161,14 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
     const rows = await sql`SELECT id, role, roles, blocked_at FROM users`;
     return rows.filter(u => !u.blocked_at && (Array.isArray(u.roles) && u.roles.length ? u.roles : [u.role]).includes('design')).map(u => u.id);
   }
+  // Everyone who can open the Design Tasks tab (PM, admins, CEO, the designers' login...).
+  async function viewerUserIds(sql) {
+    const rows = await sql`SELECT id, role, roles, blocked_at FROM users`;
+    return rows.filter(u => !u.blocked_at).filter(u => {
+      const roles = Array.isArray(u.roles) && u.roles.length ? u.roles : [u.role];
+      return canSee({ ...u, roles });
+    }).map(u => u.id);
+  }
   // A push to the designer's own phones / laptops when the PM gives them a task or sends one back. Best effort.
   async function pushToUser(sql, userId, title, body, tag) {
     try {
@@ -428,6 +436,14 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
           status = ${next.status}, completed_date = ${next.completed_date}, remarks = ${next.remarks}, updated_at = NOW()
         WHERE id = ${t.id} RETURNING *`;
       await addNote(sql, req, t.id, 'status', changes.join(' · '));
+      // Owner, 2026-12-13: a task ticked done alerts everyone who can see Design Tasks (PM, CEO, admins...).
+      if (row.status === 'done' && t.status !== 'done') {
+        const late = row.target_date && row.completed_date > row.target_date
+          ? Math.round((Date.parse(row.completed_date + 'T00:00:00Z') - Date.parse(row.target_date + 'T00:00:00Z')) / 864e5) : 0;
+        const title = `\u2705 ${row.designer_name} finished a design task`;
+        const body = `${jobLabel(row)}${row.company ? ' · ' + row.company : ''}${late ? ` · ${late} day${late === 1 ? '' : 's'} late` : ''}`;
+        for (const uid of await viewerUserIds(sql)) await pushToUser(sql, uid, title, body, 'dtask:' + row.id);
+      }
       await logAudit(sql, req, { action: 'design_task.update', entityType: 'design_task', entityId: t.id, summary: `Design task ${jobLabel(row)} (${row.designer_name}): ${changes.join(' · ')}` });
       res.json(row);
     } catch (err) { fail(res, err); }
