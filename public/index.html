@@ -4135,6 +4135,7 @@ td.jc-details-cell > input[type="text"] { padding-right: 20px; }
   </div>
   <div class="mode-switch" id="mode-switch">
     <button class="mode-btn active" data-mode="jobs" id="mode-jobs-btn" onclick="setMode('jobs')">Jobs</button>
+    <button class="mode-btn" data-mode="design-tasks" id="mode-design-tasks-btn" onclick="setMode('design-tasks')" style="display:none;">&#127912; Design Tasks</button>
     <button class="mode-btn" data-mode="dashboard" id="mode-dashboard-btn" onclick="setMode('dashboard')" style="display:none;">&#128202; Dashboard</button>
     <button class="mode-btn products-tab-only" data-mode="products" id="mode-products-btn" onclick="setMode('products')">Product Rate</button>
     <button class="mode-btn" data-mode="inventory" id="mode-inventory-btn" onclick="setMode('inventory')">Inventory</button>
@@ -4295,6 +4296,9 @@ td.jc-details-cell > input[type="text"] { padding-right: 20px; }
   </div>
   <div class="inventory-list" id="inventory-list"></div>
 </div>
+
+<!-- Design Tasks (owner, 2026-12-13): the PM's task lists for the designers - drawn by public/design-tasks.js. -->
+<div class="main" id="design-tasks-mode" style="display:none;"></div>
 
 <div class="main" id="products-mode" style="display:none;">
   <div id="products-return-bar" style="display:none;"></div>
@@ -7327,6 +7331,7 @@ function syncTopTabs() {
   };
   showTab('mode-jobs-btn', 'jobs');
   showTab('mode-dashboard-btn', 'dashboard');
+  showTab('mode-design-tasks-btn', 'design-tasks');
   showTab('mode-products-btn', 'products');
   showTab('mode-inventory-btn', 'inventory');
   showTab('mode-store-btn', 'store');
@@ -7346,6 +7351,7 @@ function tabAllowed(m) {
   switch (m) {
     case 'jobs':        return hasPerm('job_tab_access', 'view');
     case 'products':    return hasPerm('products_tab_access', 'view');
+    case 'design-tasks': return hasPerm('design_tasks_tab_access', 'view') && typeof enterDesignTasks === 'function';
     case 'inventory':   return hasPerm('inventory_tab_access', 'view');
     case 'reports':     return hasPerm('reports_tab_access', 'view');
     case 'stickers':    return hasPerm('job_btn_stickers', 'view');
@@ -7361,7 +7367,7 @@ function tabAllowed(m) {
     default:            return true;
   }
 }
-const TAB_ORDER = ['jobs', 'dashboard', 'products', 'inventory', 'carton-shippers', 'plates', 'store', 'reports', 'stickers', 'station', 'users', 'client-view'];
+const TAB_ORDER = ['jobs', 'design-tasks', 'dashboard', 'products', 'inventory', 'carton-shippers', 'plates', 'store', 'reports', 'stickers', 'station', 'users', 'client-view'];
 function firstAllowedTab() { return TAB_ORDER.find(tabAllowed) || 'jobs'; }
 // ── CEO Dashboard ─────────────────────────────────────────────────
 // Owner, 2026-10-09: one place where the CEO sees everything, in small
@@ -9499,6 +9505,8 @@ function setMode(m) {
   requestAnimationFrame(() => syncFlowingTabIndicator('mode-switch'));
   document.getElementById('jobs-mode').style.display      = m === 'jobs' ? 'block' : 'none';
   document.getElementById('products-mode').style.display  = m === 'products' ? 'block' : 'none';
+  const dtEl = document.getElementById('design-tasks-mode');
+  if (dtEl) dtEl.style.display = m === 'design-tasks' ? 'block' : 'none';
   document.getElementById('inventory-mode').style.display = m === 'inventory' ? 'block' : 'none';
   const cartonEl = document.getElementById('carton-shippers-mode');
   if (cartonEl) cartonEl.style.display = m === 'carton-shippers' ? 'block' : 'none';
@@ -9544,6 +9552,11 @@ function setMode(m) {
     if (refreshBtn) refreshBtn.style.display = '';
     render();
     loadDailyStats();   // fills the Daily Printed UC Qty card
+  } else if (m === 'design-tasks') {
+    addBtn.style.display = 'none';
+    exportBtn.style.display = 'none';
+    if (refreshBtn) refreshBtn.style.display = 'none';
+    enterDesignTasks();
   } else if (m === 'products') {
     addBtn.style.display = 'none';
     exportBtn.style.display = 'none';
@@ -11248,6 +11261,8 @@ function notiOpenTag(tag) {
     if (notiAtStation() && typeof stationHasQa === 'function' && stationHasQa()) return stationOpenPending();
     return notiInfo(`E-${id} is waiting for QA`, `Finished on ${p[1]}. QA clears the line at the Station with the QA PIN.`);
   }
+  // A design task given / sent back (owner, 2026-12-13): open it on the Design Tasks tab.
+  if (p[0] === 'dtask' && Number.isFinite(id) && typeof dtOpenTask === 'function') { setMode('design-tasks'); setTimeout(() => dtOpenTask(id), 300); return; }
   if (!Number.isFinite(id)) { if (!notiAtStation()) setMode('jobs'); return; }
   if (notiAtStation()) return notiInfo(`E-${id}`, 'Open the app on a computer to see this job.');
   setMode('jobs');
@@ -50730,6 +50745,7 @@ window.addEventListener('message', async event => {
 let _accRegTab = 'jobs';
 const ACC_REG_TABS = [
   ['jobs', 'Jobs'],
+  ['design-tasks', 'Design Tasks'],
   ['dashboard', 'Dashboard'],
   ['products', 'Products'],
   ['inventory', 'Inventory'],
@@ -50919,6 +50935,12 @@ const ACC_DASHBOARD_TAB_ROWS = [
   { key: 'dashboard_tab_access', type: 'tab' },
   { key: 'dash_btn_ignore_warning', type: 'action' },
 ];
+// Design Tasks (owner, 2026-12-13).
+const ACC_DESIGN_TASKS_TAB_ROWS = [
+  { key: 'design_tasks_tab_access', type: 'tab' },
+  { key: 'design_tasks_assign',     type: 'action' },
+  { key: 'design_tasks_work',       type: 'action' },
+];
 const ACC_CLIENT_VIEW_TAB_ROWS = [
   { key: 'client_view_preview', type: 'tab' },
 ];
@@ -50926,7 +50948,7 @@ const ACC_CLIENT_VIEW_TAB_ROWS = [
 // matching ROLE_PERMISSION_DEFAULTS block server-side) when a new tab
 // gets built — everything else (rendering, click-to-cycle, tab switcher)
 // already works generically off this map.
-const ACC_TAB_ROWS = { dashboard: ACC_DASHBOARD_TAB_ROWS, jobs: ACC_JOBS_TAB_ROWS, products: ACC_PRODUCTS_TAB_ROWS, station: ACC_STATION_TAB_ROWS, inventory: ACC_INVENTORY_TAB_ROWS, 'carton-shippers': ACC_CARTON_TAB_ROWS, plates: ACC_PLATES_TAB_ROWS, store: ACC_STORE_TAB_ROWS, reports: ACC_REPORTS_TAB_ROWS, users: ACC_USERS_TAB_ROWS, 'client-view': ACC_CLIENT_VIEW_TAB_ROWS };
+const ACC_TAB_ROWS = { dashboard: ACC_DASHBOARD_TAB_ROWS, jobs: ACC_JOBS_TAB_ROWS, 'design-tasks': ACC_DESIGN_TASKS_TAB_ROWS, products: ACC_PRODUCTS_TAB_ROWS, station: ACC_STATION_TAB_ROWS, inventory: ACC_INVENTORY_TAB_ROWS, 'carton-shippers': ACC_CARTON_TAB_ROWS, plates: ACC_PLATES_TAB_ROWS, store: ACC_STORE_TAB_ROWS, reports: ACC_REPORTS_TAB_ROWS, users: ACC_USERS_TAB_ROWS, 'client-view': ACC_CLIENT_VIEW_TAB_ROWS };
 // key -> row type, flattened across every built tab. Used by
 // cycleRolePermission to pick the 2-state or 3-state cycle for a click.
 const ACC_ROW_TYPE = Object.fromEntries(Object.values(ACC_TAB_ROWS).flat().map(r => [r.key, r.type]));
@@ -52403,5 +52425,7 @@ window.addEventListener('focus', () => sessionCheck(true));
 
 init();
 </script>
+<!-- Design Tasks tab (owner, 2026-12-13). Bump ?v= when the file changes: static files are cached for a day. -->
+<script src="/design-tasks.js?v=1"></script>
 </body>
 </html>
