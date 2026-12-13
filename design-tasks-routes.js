@@ -282,7 +282,10 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
     try {
       const sql = await db();
       const from = isoDate(req.query.from), to = isoDate(req.query.to);
-      const designer = parseInt(req.query.designer, 10) || null;
+      // Owner, 2026-12-13: a designer signed in with their PIN sees only their own tasks (lists, history, print).
+      const who = await pinUser(sql, req);
+      if (who.error) return res.json({ today: businessDateISO(), tasks: [], need_pin: true });
+      const designer = who.designer ? who.designer.id : (parseInt(req.query.designer, 10) || null);
       let rows;
       if (from || to) {
         const f = from || '0000-01-01', t = to || '9999-12-31';

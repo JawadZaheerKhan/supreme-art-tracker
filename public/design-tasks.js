@@ -59,6 +59,8 @@ function dtCanWorkOn(designerId) {
 }
 function dtCanEdit(t) { return !!t && dtCanWorkOn(t.designer_id); }
 function dtIsDesigner() { return dt.can.work; }
+// Owner, 2026-12-13: a designer signed in with their PIN sees only their own list.
+function dtVisible() { return dt.who && !dt.can.assign ? dt.designers.filter(d => String(d.id) === dtMineId()) : dt.designers; }
 function dtNeedPin() { return !dt.can.assign && dt.can.work && dt.pinsOn && !dt.who; }
 // Task changes from the designers' login carry the PIN; the server checks it.
 async function dtApi(method, url, body) {
@@ -76,7 +78,7 @@ function dtSetWho(w) {
   try { if (w) sessionStorage.setItem('sa_dt_who', JSON.stringify(w)); else sessionStorage.removeItem('sa_dt_who'); } catch (e) { /* private mode */ }
 }
 function dtSignOut(quiet) {
-  dtSetWho(null); dt.pinBuf = '';
+  dtSetWho(null); dt.pinBuf = ''; dt.tasks = []; dt.hist.rows = null;
   if (!quiet) notify('Signed out - enter a PIN');
   if (typeof mode !== 'undefined' && mode === 'design-tasks') dtRender();
 }
@@ -108,7 +110,10 @@ async function dtPinSubmit() {
     dt.pinBuf = ''; dt.tab = String(d.id);
     try { localStorage.setItem('sa_dt_tab', dt.tab); } catch (e) { /* private mode */ }
     notify(`Welcome, ${d.name}`);
+    dt.hist.rows = null; dt.hist.designer = '';
     dtRender();
+    await dtLoad(); if (dt.view === 'history') await dtLoadHistory();
+    if (mode === 'design-tasks') dtRender();
   } catch (e) {
     dt.pinBuf = '';
     const el = document.getElementById('design-tasks-mode');
@@ -117,7 +122,7 @@ async function dtPinSubmit() {
   }
 }
 document.addEventListener('keydown', e => {
-  if (typeof mode === 'undefined' || mode !== 'design-tasks' || !dtNeedPin() || dt.view !== 'board') return;
+  if (typeof mode === 'undefined' || mode !== 'design-tasks' || !dtNeedPin()) return;
   if (document.querySelector('#modal-root .overlay')) return;
   if (/^[0-9]$/.test(e.key)) { dtPinPress(e.key); e.preventDefault(); }
   else if (e.key === 'Backspace') { dtPinBack(); e.preventDefault(); }
@@ -132,7 +137,7 @@ async function dtLoad(force) {
   try {
     const [d, t] = await Promise.all([
       (!dt.designers.length || force) ? api('GET', '/api/design-tasks/designers') : null,
-      api('GET', '/api/design-tasks'),
+      dtApi('GET', '/api/design-tasks'),
     ]);
     if (d) {
       dt.designers = d.designers || []; dt.me = d.me; dt.can = d.can || dt.can; dt.today = d.today || dt.today; dt.pinsOn = !!d.pins_on;
@@ -189,7 +194,7 @@ function dtRender() {
   let body;
   if (dt.err && !dt.loaded) body = `<div class="empty" style="padding:30px;">${esc(dt.err)} <button class="btn btn-sm" onclick="enterDesignTasks()">Retry</button></div>`;
   else if (!dt.loaded) body = `<div class="empty" style="padding:30px;">Loading tasks…</div>`;
-  else if (dtNeedPin() && dt.view === 'board') body = dtPinPadHtml();
+  else if (dtNeedPin()) body = dtPinPadHtml();
   else body = dt.view === 'history' ? dtHistoryHtml() : dtBoardHtml();
   el.innerHTML = head + body;
 }
@@ -203,7 +208,7 @@ function dtSortOpen(a, b) {
 }
 // Which designer's list is open (owner, 2026-12-13: one sub-tab per designer). A designer starts on their own.
 function dtCurrentDesigner() {
-  const ids = dt.designers.map(d => String(d.id));
+  const ids = dtVisible().map(d => String(d.id));
   if (dt.tab && ids.includes(String(dt.tab))) return String(dt.tab);
   let saved = ''; try { saved = localStorage.getItem('sa_dt_tab') || ''; } catch (e) { /* private mode */ }
   dt.tab = ids.includes(saved) ? saved : (ids[0] || '');
@@ -226,7 +231,7 @@ function dtBoardHtml() {
   if (!dt.designers.length) return `<div class="empty" style="padding:30px;">No designers yet.${dtCanAddDesigner() ? ` <button class="btn btn-primary btn-sm" onclick="dtAddDesigner()">+ Add Designer</button>` : ' Ask the PM to add the designers\' names.'}</div>`;
   const cur = dtCurrentDesigner();
   const openOf = id => dt.tasks.filter(t => String(t.designer_id) === String(id) && t.status !== 'done');
-  const tabs = dt.designers.map(d => {
+  const tabs = dtVisible().map(d => {
     const open = openOf(d.id), late = open.filter(t => dtState(t).red).length;
     return `<button type="button" class="tab${String(d.id) === cur ? ' active' : ''}" onclick="dtSetTab('${d.id}')">${esc(d.name)} <span style="font-size:11px;opacity:.8;">${open.length}</span>${late ? ` <span style="background:#dc2626;color:#fff;border-radius:999px;padding:0 6px;font-size:10.5px;font-weight:800;">${late} late</span>` : ''}</button>`;
   }).join('');
@@ -510,7 +515,7 @@ async function dtLoadHistory() {
   h.loading = true;
   try {
     const q = new URLSearchParams({ from: h.from, to: h.to });
-    const r = await api('GET', '/api/design-tasks?' + q.toString());
+    const r = await dtApi('GET', '/api/design-tasks?' + q.toString());
     h.rows = r.tasks || [];
   } catch (e) { h.rows = []; notify('Error: ' + e.message); }
   h.loading = false;
@@ -540,7 +545,7 @@ function dtHistoryHtml() {
   const end = h.to > dtToday() ? dtToday() : h.to;
   const rows = dtHistFiltered().sort((a, b) => b.assigned_date.localeCompare(a.assigned_date) || b.id - a.id);
   // Per designer: how many, done, on time, late, open, average days taken.
-  const ds = h.designer ? dt.designers.filter(d => String(d.id) === String(h.designer)) : dt.designers;
+  const ds = h.designer ? dtVisible().filter(d => String(d.id) === String(h.designer)) : dtVisible();
   const sum = ds.map(d => {
     const mine = rows.filter(t => Number(t.designer_id) === Number(d.id));
     const st = mine.map(t => dtState(t, end));
@@ -575,7 +580,7 @@ function dtHistoryHtml() {
     }).join('')}</tbody></table></div>` : `<div class="empty" style="padding:30px;">No tasks in this period.</div>`;
   const sel = (k, opts) => `<select class="filter" onchange="dtSetHist('${k}', this.value)">${opts.map(([v, l]) => `<option value="${esc(v)}"${String(h[k]) === String(v) ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
   return `<div class="toolbar" style="flex-wrap:wrap;gap:8px;margin-bottom:10px;">
-      ${sel('designer', [['', 'Both designers'], ...dt.designers.map(d => [String(d.id), esc(d.name)])])}
+      ${sel('designer', [['', dt.who && !dt.can.assign ? esc(dt.who.name) : 'Both designers'], ...dtVisible().map(d => [String(d.id), esc(d.name)])])}
       <span style="display:inline-flex;gap:6px;align-items:center;"><input type="date" class="filter" value="${esc(h.from)}" onchange="dtSetHist('from', this.value)" style="padding:6px;"><span style="color:var(--text2);font-size:12px;">to</span><input type="date" class="filter" value="${esc(h.to)}" onchange="dtSetHist('to', this.value)" style="padding:6px;"></span>
       ${sel('status', [['', 'All tasks'], ['done', 'Done'], ['open', 'Not done'], ['late', 'Late'], ['urgent', 'Urgent']])}
       <div class="search-wrap"><input type="text" id="dt-h-q" placeholder="Search job, company, remarks…" value="${esc(h.q)}" oninput="clearTimeout(window._dtQ); const v=this.value; window._dtQ=setTimeout(()=>dtSetHist('q', v), 300);"><span class="search-icon">&#128269;</span></div>
@@ -587,7 +592,7 @@ function dtHistoryHtml() {
 
 // ── Print in the paper form's layout (PRD/DS/001, A4 landscape, 15 rows a page) ──
 function dtOpenPrint() {
-  const ds = dt.designers;
+  const ds = dtVisible();
   openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:420px;">
     <h2>&#128424; Print the task form</h2>
     <div class="form-group"><label class="form-label">Date</label><input type="date" id="dt-p-date" value="${esc(dtToday())}"></div>
@@ -601,11 +606,11 @@ async function dtPrintDay() {
   const who = (document.getElementById('dt-p-designer') || {}).value || '';
   showSaving(true);
   let tasks;
-  try { tasks = (await api('GET', '/api/design-tasks?' + new URLSearchParams({ from: day, to: day }).toString())).tasks || []; }
+  try { tasks = (await dtApi('GET', '/api/design-tasks?' + new URLSearchParams({ from: day, to: day }).toString())).tasks || []; }
   catch (e) { showSaving(false); notify('Error: ' + e.message); return; }
   showSaving(false);
   closeModal();
-  const ds = who ? dt.designers.filter(d => String(d.id) === who) : dt.designers;
+  const ds = who ? dtVisible().filter(d => String(d.id) === who) : dtVisible();
   const pages = ds.map(d => ({
     designer: d.name, dateText: fmtDMY(day), day,
     rows: tasks.filter(t => Number(t.designer_id) === Number(d.id)).sort((a, b) => (dtState(a, day).done - dtState(b, day).done) || dtSortOpen(a, b)),
@@ -617,7 +622,7 @@ function dtPrintHistory() {
   if (!h.rows) { notify('Loading - try again in a moment'); return; }
   const rows = dtHistFiltered().sort((a, b) => a.assigned_date.localeCompare(b.assigned_date) || a.id - b.id);
   const end = h.to > dtToday() ? dtToday() : h.to;
-  const ds = h.designer ? dt.designers.filter(d => String(d.id) === String(h.designer)) : dt.designers;
+  const ds = h.designer ? dtVisible().filter(d => String(d.id) === String(h.designer)) : dtVisible();
   const pages = ds.map(d => ({
     designer: d.name, dateText: h.from === h.to ? fmtDMY(h.from) : `${fmtDMY(h.from)} – ${fmtDMY(h.to)}`, day: end,
     rows: rows.filter(t => Number(t.designer_id) === Number(d.id)),
