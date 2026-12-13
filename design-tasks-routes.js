@@ -306,8 +306,11 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
           LIMIT 3000`;
       }
       const c = await taskCounts(sql, rows.map(r => r.id));
+      // Always the designer's current name (a rename also rewrites the tasks; this covers any that were missed).
+      const names = new Map((await sql`SELECT id, name FROM design_designers`).map(d => [d.id, d.name]));
       res.json({ today: businessDateISO(), tasks: rows.map(r => {
         const o = {}; for (const k of TASK_COLS.split(', ')) o[k] = r[k];
+        if (names.has(r.designer_id)) o.designer_name = names.get(r.designer_id);
         o.notes_n = c.notes.get(r.id) || 0; o.files_n = c.files.get(r.id) || 0;
         return o;
       }) });

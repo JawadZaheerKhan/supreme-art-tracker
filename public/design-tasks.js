@@ -369,7 +369,7 @@ async function dtSetPin(id, el) {
 async function dtRenameDesigner(id, el) {
   const name = String(el.value || '').trim();
   if (!name) return;
-  try { await api('PUT', `/api/design-tasks/designers/${id}`, { name }); notify('Name saved'); await dtLoad(true); if (mode === 'design-tasks') dtRender(); }
+  try { await api('PUT', `/api/design-tasks/designers/${id}`, { name }); notify('Name saved'); dt.hist.rows = null; await dtLoad(true); if (dt.view === 'history') await dtLoadHistory(); if (mode === 'design-tasks') dtRender(); }
   catch (e) { notify('Error: ' + e.message); }
 }
 async function dtRemoveDesigner(id) {
@@ -411,7 +411,7 @@ function dtFormHtml(t, opts) {
   const radio = (name, val, label, cur) => `<label style="display:inline-flex;align-items:center;gap:4px;margin-right:12px;font-size:13px;cursor:pointer;"><input type="radio" name="${name}" value="${val}"${cur === val ? ' checked' : ''}${dis}> ${label}</label>`;
   const designerSel = (pm || (dt.can.work && !dt.who))
     ? `<div class="form-group"><label class="form-label">Designer *</label><select id="dt-f-designer" onchange="dtDesignerPicked(this)" style="width:100%;padding:9px 10px;border:1px solid var(--border);border-radius:8px;background:#fff;font-size:14px;"><option value="">Pick the designer…</option>${dt.designers.map(d => `<option value="${d.id}"${Number(d.id) === Number(t.designer_id) ? ' selected' : ''}>${esc(d.name)}</option>`).join('')}${dtCanAddDesigner() ? '<option value="__add">+ Add a designer…</option>' : ''}</select></div>`
-    : `<div class="form-group"><label class="form-label">Designer</label><div style="padding:6px 0;font-weight:700;">${esc(t.designer_name || '')}</div></div>`;
+    : `<div class="form-group"><label class="form-label">Designer</label><div style="padding:6px 0;font-weight:700;">${esc(dtDesignerName(t.designer_id) || t.designer_name || '')}</div></div>`;
   return `
     <datalist id="dt-jobs-dl-m">${full ? dtJobOptions() : ''}</datalist>
     <input type="hidden" id="dt-f-jobid" value="${t.job_id || ''}">
@@ -471,7 +471,7 @@ function dtOpenTask(id) {
   const ownAdded = can && dt.can.work && Number(t.created_by_id) === Number(dt.me);
   const done = t.status === 'done';
   openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:640px;">
-    <h2>${can ? '&#9998; Edit task' : 'Task'} <span style="font-size:13px;color:var(--text2);font-weight:600;">${esc(t.designer_name)}</span></h2>
+    <h2>${can ? '&#9998; Edit task' : 'Task'} <span style="font-size:13px;color:var(--text2);font-weight:600;">${esc(dtDesignerName(t.designer_id) || t.designer_name)}</span></h2>
     ${dtFormHtml(t, { isNew: false })}
     ${can ? `<label style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px;margin:4px 0 6px;cursor:pointer;"><input type="checkbox" id="dt-f-done"${done ? ' checked' : ''} style="width:18px;height:18px;accent-color:#16a34a;"> Done${done ? ` <span style="font-weight:400;color:var(--text2);font-size:12.5px;">(${fmtDMY(t.completed_date)} - untick to put it back on the list)</span>` : ''}</label>` : ''}
     <div class="modal-actions" style="flex-wrap:wrap;">
@@ -523,7 +523,7 @@ async function dtLoadHistory() {
 function dtHistFiltered() {
   const h = dt.hist, q = h.q.trim().toLowerCase();
   return (h.rows || []).filter(t => {
-    if (h.designer && String(t.designer_id) !== String(h.designer)) return false;
+    if (String(t.designer_id) !== dtCurrentDesigner()) return false;   // owner, 2026-12-13: one tab per designer
     const s = dtState(t, h.to > dtToday() ? dtToday() : h.to);
     if (h.status === 'done' && !s.done) return false;
     if (h.status === 'open' && s.done) return false;
@@ -545,7 +545,10 @@ function dtHistoryHtml() {
   const end = h.to > dtToday() ? dtToday() : h.to;
   const rows = dtHistFiltered().sort((a, b) => b.assigned_date.localeCompare(a.assigned_date) || b.id - a.id);
   // Per designer: how many, done, on time, late, open, average days taken.
-  const ds = h.designer ? dtVisible().filter(d => String(d.id) === String(h.designer)) : dtVisible();
+  if (!dt.designers.length) return `<div class="empty" style="padding:30px;">No designers yet.</div>`;
+  const cur = dtCurrentDesigner();
+  const ds = dtVisible().filter(d => String(d.id) === cur);
+  const tabs = dtVisible().map(d => `<button type="button" class="tab${String(d.id) === cur ? ' active' : ''}" onclick="dtSetTab('${d.id}')">${esc(d.name)}</button>`).join('');
   const sum = ds.map(d => {
     const mine = rows.filter(t => Number(t.designer_id) === Number(d.id));
     const st = mine.map(t => dtState(t, end));
@@ -560,7 +563,7 @@ function dtHistoryHtml() {
   const td = 'padding:6px 8px;border-bottom:1px solid var(--border);font-size:12.5px;vertical-align:top;';
   const th = 'padding:6px 8px;border-bottom:2px solid var(--border);font-size:11.5px;text-align:left;white-space:nowrap;background:#f8fafc;position:sticky;top:0;';
   const table = rows.length ? `<div style="overflow:auto;max-height:65vh;border:1px solid var(--border);border-radius:10px;background:#fff;"><table style="width:100%;border-collapse:collapse;">
-    <thead><tr>${['Assigned', 'Job No.', 'Job Name', 'Company', 'Designer', 'By', 'Priority', 'Target', 'Completed', 'Days taken', 'Late', 'Status', 'Remarks'].map(x => `<th style="${th}">${x}</th>`).join('')}</tr></thead>
+    <thead><tr>${['Assigned', 'Job No.', 'Job Name', 'Company', 'By', 'Priority', 'Target', 'Completed', 'Days taken', 'Late', 'Status', 'Remarks'].map(x => `<th style="${th}">${x}</th>`).join('')}</tr></thead>
     <tbody>${rows.map(t => {
       const s = dtState(t, end);
       return `<tr onclick="dtOpenTask(${t.id})" style="cursor:pointer;${s.red ? 'background:#fef2f2;' : ''}">
@@ -568,7 +571,6 @@ function dtHistoryHtml() {
         <td style="${td}white-space:nowrap;font-weight:700;">${esc(dtJobNo(t))}</td>
         <td style="${td}">${esc(t.job_name)}</td>
         <td style="${td}">${esc(t.company)}</td>
-        <td style="${td}white-space:nowrap;">${esc(t.designer_name)}</td>
         <td style="${td}">${(DT_BY.find(b => b[0] === t.assigned_by) || [, ''])[1]}</td>
         <td style="${td}">${t.priority === 'urgent' ? '<b style="color:#b91c1c;">URGENT</b>' : ''}</td>
         <td style="${td}white-space:nowrap;">${fmtDMY(t.target_date)}</td>
@@ -579,13 +581,13 @@ function dtHistoryHtml() {
         <td style="${td}">${esc(t.remarks)}</td></tr>`;
     }).join('')}</tbody></table></div>` : `<div class="empty" style="padding:30px;">No tasks in this period.</div>`;
   const sel = (k, opts) => `<select class="filter" onchange="dtSetHist('${k}', this.value)">${opts.map(([v, l]) => `<option value="${esc(v)}"${String(h[k]) === String(v) ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
-  return `<div class="toolbar" style="flex-wrap:wrap;gap:8px;margin-bottom:10px;">
-      ${sel('designer', [['', dt.who && !dt.can.assign ? esc(dt.who.name) : 'Both designers'], ...dtVisible().map(d => [String(d.id), esc(d.name)])])}
+  return `<div class="tabs" style="margin:0 0 10px;">${tabs}</div>
+    <div class="toolbar" style="flex-wrap:wrap;gap:8px;margin-bottom:10px;">
       <span style="display:inline-flex;gap:6px;align-items:center;"><input type="date" class="filter" value="${esc(h.from)}" onchange="dtSetHist('from', this.value)" style="padding:6px;"><span style="color:var(--text2);font-size:12px;">to</span><input type="date" class="filter" value="${esc(h.to)}" onchange="dtSetHist('to', this.value)" style="padding:6px;"></span>
       ${sel('status', [['', 'All tasks'], ['done', 'Done'], ['open', 'Not done'], ['late', 'Late'], ['urgent', 'Urgent']])}
       <div class="search-wrap"><input type="text" id="dt-h-q" placeholder="Search job, company, remarks…" value="${esc(h.q)}" oninput="clearTimeout(window._dtQ); const v=this.value; window._dtQ=setTimeout(()=>dtSetHist('q', v), 300);"><span class="search-icon">&#128269;</span></div>
     </div>
-    <div style="font-size:12px;color:var(--text2);margin-bottom:8px;">Every task that was on a designer's list between ${fmtDMY(h.from)} and ${fmtDMY(h.to)}. Late = days past the target date (to the day it was done, or to today if still open).</div>
+    <div style="font-size:12px;color:var(--text2);margin-bottom:8px;">Every task that was on ${esc(ds[0] ? ds[0].name : '')}'s list between ${fmtDMY(h.from)} and ${fmtDMY(h.to)}. Late = days past the target date (to the day it was done, or to today if still open).</div>
     <div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px;">${sum}</div>
     ${table}`;
 }
@@ -596,7 +598,7 @@ function dtOpenPrint() {
   openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:420px;">
     <h2>&#128424; Print the task form</h2>
     <div class="form-group"><label class="form-label">Date</label><input type="date" id="dt-p-date" value="${esc(dtToday())}"></div>
-    <div class="form-group"><label class="form-label">Designer</label><select id="dt-p-designer"><option value="">Both designers (one page each)</option>${ds.map(d => `<option value="${d.id}">${esc(d.name)}</option>`).join('')}</select></div>
+    <div class="form-group"><label class="form-label">Designer</label><select id="dt-p-designer"><option value="">Both designers (one page each)</option>${ds.map(d => `<option value="${d.id}"${String(d.id) === dtCurrentDesigner() ? ' selected' : ''}>${esc(d.name)}</option>`).join('')}</select></div>
     <div style="font-size:12px;color:var(--text2);">Prints every task on the designer's list that day: the ones still open (carried over, with how many days late in Remarks) and the ones finished that day, ticked Done.</div>
     <div class="modal-actions"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn btn-primary" onclick="dtPrintDay()">Print</button></div>
   </div>`);
@@ -622,7 +624,7 @@ function dtPrintHistory() {
   if (!h.rows) { notify('Loading - try again in a moment'); return; }
   const rows = dtHistFiltered().sort((a, b) => a.assigned_date.localeCompare(b.assigned_date) || a.id - b.id);
   const end = h.to > dtToday() ? dtToday() : h.to;
-  const ds = h.designer ? dtVisible().filter(d => String(d.id) === String(h.designer)) : dtVisible();
+  const ds = dtVisible().filter(d => String(d.id) === dtCurrentDesigner());
   const pages = ds.map(d => ({
     designer: d.name, dateText: h.from === h.to ? fmtDMY(h.from) : `${fmtDMY(h.from)} – ${fmtDMY(h.to)}`, day: end,
     rows: rows.filter(t => Number(t.designer_id) === Number(d.id)),
