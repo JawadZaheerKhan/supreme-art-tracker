@@ -103,7 +103,10 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
           deleted_at TIMESTAMPTZ,
           deleted_by TEXT
         )`;
-      if (!m || m.value !== 'v2') {
+      // v3 (owner, 2026-12-13): each designer name can have a 3-digit PIN, like the operators' codes. On the shared
+      // design login the designer types it, and their own list opens.
+      await sql`ALTER TABLE design_designers ADD COLUMN IF NOT EXISTS pin TEXT`;
+      if (!m || (m.value !== 'v2' && m.value !== 'v3')) {
         const [{ n }] = await sql`SELECT COUNT(*)::int AS n FROM design_designers`;
         if (!n) {
           const olds = await sql`SELECT designer_id, MAX(designer_name) AS name FROM design_tasks WHERE designer_id IS NOT NULL GROUP BY designer_id ORDER BY designer_id`;
@@ -116,7 +119,7 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
           }
         }
       }
-      await sql`INSERT INTO schema_meta (key, value) VALUES ('design_tasks_schema', 'v2')
+      await sql`INSERT INTO schema_meta (key, value) VALUES ('design_tasks_schema', 'v3')
                 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`;
     })().catch(e => { schemaReady = null; throw e; });
     return schemaReady;
@@ -175,14 +178,44 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
     } catch (e) { console.error('design-tasks push:', e.message); }
   }
   const jobLabel = t => [t.job_no, t.job_name].filter(Boolean).join(' · ') || ('Task #' + t.id);
+  const cleanPin = v => { const s = String(v == null ? '' : v).trim(); return /^\d{3}$/.test(s) ? s : null; };
+  // Who is working on the shared design login. Once any designer has a PIN, the designers' login must send one
+  // (X-Designer-Pin header, or designer_pin in the body / query) and may change only that designer's tasks.
+  // The PM is never asked. Returns { designer } or { error, status }.
+  async function pinUser(sql, req) {
+    if (canAssign(req.user)) return { designer: null };
+    const [{ n }] = await sql`SELECT COUNT(*)::int AS n FROM design_designers WHERE deleted_at IS NULL AND pin IS NOT NULL AND pin <> ''`;
+    if (!n) return { designer: null };
+    const pin = cleanPin(req.headers['x-designer-pin'] || (req.body && req.body.designer_pin) || (req.query && req.query.designer_pin));
+    const [d] = pin ? await sql`SELECT id, name FROM design_designers WHERE deleted_at IS NULL AND pin = ${pin}` : [];
+    if (!d) return { status: 403, error: 'Enter your designer PIN first.' };
+    return { designer: d };
+  }
+  async function pinTaken(sql, pin, exceptId) {
+    const [x] = await sql`SELECT name FROM design_designers WHERE deleted_at IS NULL AND pin = ${pin} AND id <> ${exceptId || 0}`;
+    return x ? x.name : '';
+  }
 
   // The designers: the names list the PM keeps (owner, 2026-12-13: the two designers share one login).
   app.get('/api/design-tasks/designers', gate(canSee), async (req, res) => {
     try {
       const sql = await db();
-      const list = await sql`SELECT id, name FROM design_designers WHERE deleted_at IS NULL ORDER BY sort, id`;
-      res.json({ designers: list, me: req.user.id || null, today: businessDateISO(),
-        can: { assign: canAssign(req.user), work: canWork(req.user) } });
+      const rows = await sql`SELECT id, name, pin FROM design_designers WHERE deleted_at IS NULL ORDER BY sort, id`;
+      const pm = canAssign(req.user);
+      // Only the PM sees the PINs.
+      const list = rows.map(r => pm ? { id: r.id, name: r.name, pin: r.pin || '' } : { id: r.id, name: r.name, has_pin: !!r.pin });
+      res.json({ designers: list, me: req.user.id || null, today: businessDateISO(), pins_on: rows.some(r => !!r.pin),
+        can: { assign: pm, work: canWork(req.user) } });
+    } catch (err) { fail(res, err); }
+  });
+  // The PIN pad on the shared design login: which designer is this?
+  app.post('/api/design-tasks/designers/verify', gate(canSee), async (req, res) => {
+    try {
+      const sql = await db();
+      const pin = cleanPin(req.body && req.body.pin);
+      const [d] = pin ? await sql`SELECT id, name FROM design_designers WHERE deleted_at IS NULL AND pin = ${pin}` : [];
+      if (!d) return res.status(400).json({ error: 'PIN not recognised' });
+      res.json(d);
     } catch (err) { fail(res, err); }
   });
   app.post('/api/design-tasks/designers', gate(canAssign), async (req, res) => {
@@ -192,7 +225,11 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
       if (!name) return res.status(400).json({ error: 'Type the designer\'s name.' });
       const [dup] = await sql`SELECT id FROM design_designers WHERE deleted_at IS NULL AND lower(name) = lower(${name})`;
       if (dup) return res.status(400).json({ error: 'That name is already on the list.' });
-      const [d] = await sql`INSERT INTO design_designers (name, sort, created_by) VALUES (${name}, (SELECT COALESCE(MAX(sort), 0) + 1 FROM design_designers), ${actor(req)}) RETURNING id, name`;
+      const rawPin = String((req.body && req.body.pin) || '').trim();
+      const pin = rawPin ? cleanPin(rawPin) : null;
+      if (rawPin && !pin) return res.status(400).json({ error: 'The PIN is 3 digits.' });
+      if (pin) { const who = await pinTaken(sql, pin, 0); if (who) return res.status(400).json({ error: `${who} already has that PIN.` }); }
+      const [d] = await sql`INSERT INTO design_designers (name, pin, sort, created_by) VALUES (${name}, ${pin}, (SELECT COALESCE(MAX(sort), 0) + 1 FROM design_designers), ${actor(req)}) RETURNING id, name, pin`;
       await logAudit(sql, req, { action: 'design_designer.create', entityType: 'design_designer', entityId: d.id, summary: `Designer added: ${d.name}` });
       res.json(d);
     } catch (err) { fail(res, err); }
@@ -202,11 +239,25 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
       const sql = await db();
       const d = await designerOf(sql, parseInt(req.params.id, 10));
       if (!d) return res.status(404).json({ error: 'Designer not found' });
-      const name = txt(req.body && req.body.name, 60);
-      if (!name) return res.status(400).json({ error: 'Type the designer\'s name.' });
-      const [row] = await sql`UPDATE design_designers SET name = ${name} WHERE id = ${d.id} RETURNING id, name`;
-      await sql`UPDATE design_tasks SET designer_name = ${name} WHERE designer_id = ${d.id}`;
-      await logAudit(sql, req, { action: 'design_designer.rename', entityType: 'design_designer', entityId: d.id, summary: `Designer renamed: ${d.name} → ${name}` });
+      const b = req.body || {};
+      if ('pin' in b) {
+        const raw = String(b.pin || '').trim();
+        const pin = raw ? cleanPin(raw) : null;
+        if (raw && !pin) return res.status(400).json({ error: 'The PIN is 3 digits.' });
+        if (pin) { const who = await pinTaken(sql, pin, d.id); if (who) return res.status(400).json({ error: `${who} already has that PIN.` }); }
+        await sql`UPDATE design_designers SET pin = ${pin} WHERE id = ${d.id}`;
+        await logAudit(sql, req, { action: 'design_designer.pin', entityType: 'design_designer', entityId: d.id, summary: `Designer PIN ${pin ? 'set' : 'cleared'}: ${d.name}` });
+      }
+      if ('name' in b) {
+        const name = txt(b.name, 60);
+        if (!name) return res.status(400).json({ error: 'Type the designer\'s name.' });
+        if (name !== d.name) {
+          await sql`UPDATE design_designers SET name = ${name} WHERE id = ${d.id}`;
+          await sql`UPDATE design_tasks SET designer_name = ${name} WHERE designer_id = ${d.id}`;
+          await logAudit(sql, req, { action: 'design_designer.rename', entityType: 'design_designer', entityId: d.id, summary: `Designer renamed: ${d.name} → ${name}` });
+        }
+      }
+      const [row] = await sql`SELECT id, name, pin FROM design_designers WHERE id = ${d.id}`;
       res.json(row);
     } catch (err) { fail(res, err); }
   });
@@ -294,16 +345,19 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
     try {
       const sql = await db();
       const pm = canAssign(req.user);
+      const who = await pinUser(sql, req);
+      if (who.error) return res.status(who.status).json({ error: who.error, need_pin: true });
       const f = readFields(req.body, { forAssign: pm });
       if (!f.job_no && !f.job_name) return res.status(400).json({ error: 'Pick a job, or type the job name.' });
-      const d = await designerOf(sql, parseInt(req.body && req.body.designer_id, 10));
+      // A designer signed in with their PIN adds to their own list only.
+      const d = who.designer || await designerOf(sql, parseInt(req.body && req.body.designer_id, 10));
       if (!d) return res.status(400).json({ error: 'Pick the designer.' });
       const assigned = isoDate(req.body && req.body.assigned_date) || businessDateISO();
       const [t] = await sql`
         INSERT INTO design_tasks (job_id, job_no, job_name, company, designer_id, designer_name, assigned_by, priority,
                                   assigned_date, target_date, status, remarks, created_by, created_by_id)
         VALUES (${f.job_id}, ${f.job_no}, ${f.job_name}, ${f.company}, ${d.id}, ${d.name}, ${f.assigned_by}, ${f.priority},
-                ${assigned}, ${f.target_date}, 'todo', ${f.remarks}, ${actor(req)}, ${req.user.id || null})
+                ${assigned}, ${f.target_date}, 'todo', ${f.remarks}, ${who.designer ? who.designer.name : actor(req)}, ${req.user.id || null})
         RETURNING *`;
       const self = !pm;
       await addNote(sql, req, t.id, 'status', self ? 'Added this task to their list' : `Assigned to ${t.designer_name}`);
@@ -323,6 +377,9 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
       if (!t) return res.status(404).json({ error: 'Task not found' });
       if (!canEditTask(req.user, t)) return res.status(403).json({ error: 'Only the PM or this task\'s designer can change it.' });
       const pm = canAssign(req.user);
+      const who = await pinUser(sql, req);
+      if (who.error) return res.status(who.status).json({ error: who.error, need_pin: true });
+      if (who.designer && Number(t.designer_id) !== Number(who.designer.id)) return res.status(403).json({ error: `This is ${t.designer_name}'s task - only ${t.designer_name} or the PM can change it.` });
       const ownAdded = true;   // one shared designers' login: they may edit every field of a task
       const b = req.body || {};
       const next = { ...t };
@@ -349,7 +406,7 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
           const a = isoDate(b.assigned_date);
           if (a && a !== t.assigned_date) { next.assigned_date = a; changes.push(`assigned date: ${a}`); }
         }
-        if ('designer_id' in b && Number(b.designer_id) !== Number(t.designer_id)) {
+        if ('designer_id' in b && b.designer_id && !who.designer && Number(b.designer_id) !== Number(t.designer_id)) {
           const d = await designerOf(sql, parseInt(b.designer_id, 10));
           if (!d) return res.status(400).json({ error: 'Pick the designer.' });
           next.designer_id = d.id; next.designer_name = d.name;
@@ -459,7 +516,9 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
       const t = await getTask(sql, parseInt(req.params.id, 10));
       if (!t) return res.status(404).json({ error: 'Task not found' });
       // The designers may remove only a task they added; the PM any task.
-      const ownAdded = Number(t.created_by_id) === Number(req.user.id);
+      const who = await pinUser(sql, req);
+      if (who.error) return res.status(who.status).json({ error: who.error, need_pin: true });
+      const ownAdded = Number(t.created_by_id) === Number(req.user.id) && (!who.designer || Number(t.designer_id) === Number(who.designer.id));
       if (!canAssign(req.user) && !(canWork(req.user) && ownAdded)) return res.status(403).json({ error: 'Only the PM can remove a task the PM gave.' });
       await sql`UPDATE design_tasks SET deleted_at = NOW(), deleted_by = ${actor(req)} WHERE id = ${t.id}`;
       await logAudit(sql, req, { action: 'design_task.delete', entityType: 'design_task', entityId: t.id, summary: `Design task removed: ${jobLabel(t)} (${t.designer_name})` });

@@ -23,7 +23,9 @@ const DT_BRAND = '#9b2743';
 const dt = {
   view: (() => { try { return localStorage.getItem('sa_dt_view') === 'history' ? 'history' : 'board'; } catch (e) { return 'board'; } })(),
   designers: [], tasks: [], today: '', me: null, can: { assign: false, work: false },
-  loaded: false, loading: false, err: '', timer: null, tab: '',
+  loaded: false, loading: false, err: '', timer: null, tab: '', pinsOn: false, pinBuf: '',
+  // The designer signed in with their PIN on the shared design login (owner, 2026-12-13), kept for this browser tab.
+  who: (() => { try { return JSON.parse(sessionStorage.getItem('sa_dt_who') || 'null'); } catch (e) { return null; } })(),
   hist: { from: '', to: '', designer: '', status: '', q: '', rows: null, loading: false },
 };
 
@@ -47,9 +49,80 @@ function dtState(t, day) {
 }
 function dtJobNo(t) { return t.job_no || (t.job_id ? 'E-' + t.job_id : ''); }
 function dtDesignerName(id) { const d = dt.designers.find(x => Number(x.id) === Number(id)); return d ? d.name : ''; }
-// The two designers share one login (owner, 2026-12-13), so that login works on every designer's list.
-function dtCanEdit(t) { return dt.can.assign || dt.can.work; }
+// The designers share one login (owner, 2026-12-13). Once the PM gives them PINs, the app asks "who are you" on that
+// login; the designer then changes only their own list and can still look at the other lists.
+function dtMineId() { return dt.who ? String(dt.who.id) : ''; }
+function dtCanWorkOn(designerId) {
+  if (dt.can.assign) return true;
+  if (!dt.can.work) return false;
+  return dt.who ? String(designerId) === dtMineId() : !dt.pinsOn;
+}
+function dtCanEdit(t) { return !!t && dtCanWorkOn(t.designer_id); }
 function dtIsDesigner() { return dt.can.work; }
+function dtNeedPin() { return !dt.can.assign && dt.can.work && dt.pinsOn && !dt.who; }
+// Task changes from the designers' login carry the PIN; the server checks it.
+async function dtApi(method, url, body) {
+  const pin = !dt.can.assign && dt.who ? dt.who.pin : '';
+  if (pin && (method === 'GET' || method === 'DELETE')) url += (url.includes('?') ? '&' : '?') + 'designer_pin=' + encodeURIComponent(pin);
+  else if (pin) body = { ...(body || {}), designer_pin: pin };
+  try { return await api(method, url, body); }
+  catch (e) {
+    if (/designer PIN/i.test(e.message || '')) { dtSignOut(true); }
+    throw e;
+  }
+}
+function dtSetWho(w) {
+  dt.who = w;
+  try { if (w) sessionStorage.setItem('sa_dt_who', JSON.stringify(w)); else sessionStorage.removeItem('sa_dt_who'); } catch (e) { /* private mode */ }
+}
+function dtSignOut(quiet) {
+  dtSetWho(null); dt.pinBuf = '';
+  if (!quiet) notify('Signed out - enter a PIN');
+  if (typeof mode !== 'undefined' && mode === 'design-tasks') dtRender();
+}
+function dtPinPadHtml(shake) {
+  const dots = [0, 1, 2].map(i => `<span class="pin-dot ${i < dt.pinBuf.length ? 'filled' : ''}"></span>`).join('');
+  const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'clear', '0', 'enter'].map(k =>
+    k === 'clear' ? `<button class="pin-key pin-fn" onclick="dtPinBack()">&#9003;</button>`
+      : k === 'enter' ? `<button class="pin-key pin-fn" onclick="dtPinSubmit()">&#8629;</button>`
+        : `<button class="pin-key" onclick="dtPinPress('${k}')">${k}</button>`).join('');
+  return `<div class="station-pin${shake ? ' shake' : ''}" style="display:flex;flex-direction:column;align-items:center;gap:14px;padding:30px 10px;">
+      <div style="font-size:20px;font-weight:800;color:${DT_BRAND};">&#127912; Who is working?</div>
+      <div style="color:var(--text2);font-size:14px;">Enter your 3-digit designer PIN to open your task list</div>
+      <div class="pin-dots">${dots}</div>
+      <div class="pin-grid">${keys}</div>
+    </div>`;
+}
+function dtPinPress(k) {
+  if (dt.pinBuf.length >= 3) return;
+  dt.pinBuf += k; dtRender();
+  if (dt.pinBuf.length === 3) setTimeout(dtPinSubmit, 120);
+}
+function dtPinBack() { dt.pinBuf = dt.pinBuf.slice(0, -1); dtRender(); }
+async function dtPinSubmit() {
+  if (dt.pinBuf.length !== 3) return;
+  const pin = dt.pinBuf;
+  try {
+    const d = await api('POST', '/api/design-tasks/designers/verify', { pin });
+    dtSetWho({ id: d.id, name: d.name, pin });
+    dt.pinBuf = ''; dt.tab = String(d.id);
+    try { localStorage.setItem('sa_dt_tab', dt.tab); } catch (e) { /* private mode */ }
+    notify(`Welcome, ${d.name}`);
+    dtRender();
+  } catch (e) {
+    dt.pinBuf = '';
+    const el = document.getElementById('design-tasks-mode');
+    dtRender(); if (el) { const p = el.querySelector('.station-pin'); if (p) p.classList.add('shake'); }
+    notify(e.message || 'PIN not recognised');
+  }
+}
+document.addEventListener('keydown', e => {
+  if (typeof mode === 'undefined' || mode !== 'design-tasks' || !dtNeedPin() || dt.view !== 'board') return;
+  if (document.querySelector('#modal-root .overlay')) return;
+  if (/^[0-9]$/.test(e.key)) { dtPinPress(e.key); e.preventDefault(); }
+  else if (e.key === 'Backspace') { dtPinBack(); e.preventDefault(); }
+  else if (e.key === 'Enter') { dtPinSubmit(); e.preventDefault(); }
+});
 function dtQ(v) { return esc(v).replace(/'/g, '&#39;'); }
 
 // ── loading ──
@@ -61,7 +134,11 @@ async function dtLoad(force) {
       (!dt.designers.length || force) ? api('GET', '/api/design-tasks/designers') : null,
       api('GET', '/api/design-tasks'),
     ]);
-    if (d) { dt.designers = d.designers || []; dt.me = d.me; dt.can = d.can || dt.can; dt.today = d.today || dt.today; }
+    if (d) {
+      dt.designers = d.designers || []; dt.me = d.me; dt.can = d.can || dt.can; dt.today = d.today || dt.today; dt.pinsOn = !!d.pins_on;
+      // The signed-in designer was removed, or the PINs were all cleared: forget them.
+      if (dt.who && (dt.can.assign || !dt.pinsOn || !dt.designers.some(x => String(x.id) === dtMineId()))) dtSetWho(null);
+    }
     dt.tasks = t.tasks || []; dt.today = t.today || dt.today;
     dt.loaded = true; dt.err = '';
   } catch (e) { dt.err = e.message || 'Could not load the tasks'; }
@@ -94,13 +171,15 @@ function dtRender() {
   const sub = [['board', '&#128203; Task Lists'], ['history', '&#128344; History']].map(([k, l]) =>
     `<button type="button" class="tab${dt.view === k ? ' active' : ''}" onclick="dtSetView('${k}')">${l}</button>`).join('');
   const addBtn = dt.can.assign ? `<button class="btn btn-primary" onclick="dtGoAdd()">+ Assign Task</button>`
-    : (dtIsDesigner() ? `<button class="btn btn-primary" onclick="dtGoAdd(true)">+ Add Task</button>` : '');
+    : (dtIsDesigner() && !dtNeedPin() ? `<button class="btn btn-primary" onclick="dtGoAdd(true)">+ Add Task</button>` : '');
+  const whoChip = dt.who && !dt.can.assign ? `<span style="display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;background:#fff;border:1px solid var(--border);font-size:13px;">&#128100; <b>${esc(dt.who.name)}</b> <button class="btn btn-sm" onclick="dtSignOut()" title="Another designer: enter their PIN">Switch</button></span>` : '';
   const head = `<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin:4px 0 12px;">
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
         <div style="font-size:20px;font-weight:800;color:${DT_BRAND};">&#127912; Design Tasks</div>
         <div class="tabs" style="margin:0;">${sub}</div>
       </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        ${whoChip}
         <button class="btn" style="font-weight:700;border-color:${DT_BRAND};color:${DT_BRAND};background:#fff;" onclick="${dt.view === 'history' ? 'dtPrintHistory()' : 'dtOpenPrint()'}" title="Print in the Design Task Assignment form layout">&#128424; Print Form</button>
         <button class="btn" onclick="printDesignForm()" title="The blank paper form">Blank Form</button>
         ${dt.can.assign ? `<button class="btn" onclick="dtOpenDesigners()" title="Who is on the designers' lists - add a designer">&#128101; Designers (${dt.designers.length})</button>` : ''}
@@ -110,6 +189,7 @@ function dtRender() {
   let body;
   if (dt.err && !dt.loaded) body = `<div class="empty" style="padding:30px;">${esc(dt.err)} <button class="btn btn-sm" onclick="enterDesignTasks()">Retry</button></div>`;
   else if (!dt.loaded) body = `<div class="empty" style="padding:30px;">Loading tasks…</div>`;
+  else if (dtNeedPin() && dt.view === 'board') body = dtPinPadHtml();
   else body = dt.view === 'history' ? dtHistoryHtml() : dtBoardHtml();
   el.innerHTML = head + body;
 }
@@ -131,6 +211,7 @@ function dtCurrentDesigner() {
 }
 // + Assign Task / + Add Task: to the green row of the list (a designer: their own list).
 function dtGoAdd(own) {
+  if (dt.who && !dt.can.assign) { dt.tab = dtMineId(); try { localStorage.setItem('sa_dt_tab', dt.tab); } catch (e) { /* private mode */ } }
   if (dt.view !== 'board') dtSetView('board'); else dtRender();
   setTimeout(() => { const el = document.getElementById('dt-n-jobno'); if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.focus(); } }, 60);
 }
@@ -151,8 +232,7 @@ function dtBoardHtml() {
   }).join('');
   const d = dt.designers.find(x => String(x.id) === cur);
   const rows = openOf(cur).sort(dtSortOpen);
-  const mine = true;
-  const canAdd = dt.can.assign || (mine && dt.can.work);
+  const canAdd = dtCanWorkOn(cur);
   const addBtn = '';
   const th = 'padding:8px 6px;border:1px solid var(--border);font-size:11.5px;color:' + DT_BRAND + ';background:#fff7f8;text-align:center;white-space:nowrap;';
   const td = 'padding:6px;border:1px solid var(--border);font-size:13px;vertical-align:middle;';
@@ -201,6 +281,7 @@ function dtBoardHtml() {
     : `<div class="empty" style="padding:30px;background:#fff;border:1px solid var(--border);border-radius:10px;">No open tasks for ${esc(d.name)} &#127881;</div>`;
   return `<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:10px;">
       <div class="tabs" style="margin:0;">${tabs}</div>${addBtn}</div>
+    ${dt.who && !canAdd ? `<div style="font-size:12.5px;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:6px 10px;margin-bottom:8px;">You are looking at ${esc(d.name)}'s list. Only ${esc(d.name)} or the PM can change it.</div>` : ''}
     <div style="font-size:12px;color:var(--text2);margin-bottom:8px;">Not done today? It stays here tomorrow. <b>Delay</b> = days on the list; <b style="color:#dc2626;">Late</b> = days past the target date. Tick <b>Done</b> and the task moves to History. Click a row to edit it.</div>
     ${table}`;
 }
@@ -213,7 +294,7 @@ async function dtAddRow() {
   if (!b.job_no && !b.job_name) { notify('Type the Job No. or the job name first'); const el = document.getElementById('dt-n-jobno'); if (el) el.focus(); return; }
   showSaving(true);
   try {
-    await api('POST', '/api/design-tasks', b);
+    await dtApi('POST', '/api/design-tasks', b);
     notify('Task added');
     await dtLoad();
     if (mode === 'design-tasks') { dtRender(); const el = document.getElementById('dt-n-jobno'); if (el) el.focus(); }
@@ -224,7 +305,7 @@ async function dtSaveRemarks(id, el) {
   const t = dt.tasks.find(x => x.id === id);
   const v = String(el.value || '').trim();
   if (!t || v === (t.remarks || '')) return;
-  try { const row = await api('PUT', `/api/design-tasks/${id}`, { remarks: v }); Object.assign(t, row); notify('Remarks saved'); }
+  try { const row = await dtApi('PUT', `/api/design-tasks/${id}`, { remarks: v }); Object.assign(t, row); notify('Remarks saved'); }
   catch (e) { notify('Error: ' + e.message); el.value = t.remarks || ''; }
 }
 async function dtTick(id, el) {
@@ -233,7 +314,7 @@ async function dtTick(id, el) {
   el.disabled = true;
   showSaving(true);
   try {
-    const row = await api('PUT', `/api/design-tasks/${id}`, { status: 'done' });
+    const row = await dtApi('PUT', `/api/design-tasks/${id}`, { status: 'done' });
     Object.assign(t, row);
     notify(`${dtJobNo(t) || 'Task'} done - moved to History`);
     dt.hist.rows = null;
@@ -249,13 +330,14 @@ function dtOpenDesigners(focusAdd) {
   const can = dtCanAddDesigner();
   openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:460px;">
     <h2>&#128101; Designers</h2>
-    <div style="font-size:12.5px;color:var(--text2);margin-bottom:10px;">Each name gets its own tab with its own task list. The designers all sign in with the same Design login.</div>
+    <div style="font-size:12.5px;color:var(--text2);margin-bottom:10px;">Each name gets its own tab with its own task list. The designers all sign in with the same Design login; give each a <b>3-digit PIN</b> and the app asks for it there, then opens that designer's own list.</div>
     ${dt.designers.length ? dt.designers.map(d => `<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--border);">
         <div style="width:26px;height:26px;border-radius:50%;background:${DT_BRAND};color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:12px;flex:none;">${esc((d.name || '?')[0].toUpperCase())}</div>
         ${can ? `<input type="text" value="${esc(d.name)}" maxlength="60" onchange="dtRenameDesigner(${d.id}, this)" style="flex:1;padding:6px 8px;border:1px solid var(--border);border-radius:6px;font-weight:700;">
+          <input type="text" inputmode="numeric" maxlength="3" placeholder="PIN" title="3-digit PIN"  value="${esc(d.pin || '')}" onchange="dtSetPin(${d.id}, this)" style="width:62px;padding:6px 8px;border:1px solid var(--border);border-radius:6px;text-align:center;letter-spacing:2px;">
           <button class="btn btn-sm" title="Take off the list" style="color:#b91c1c;" onclick="dtRemoveDesigner(${d.id})">&times;</button>` : `<b>${esc(d.name)}</b>`}</div>`).join('') : '<div style="color:var(--text3);font-size:13px;">No designers yet.</div>'}
-    ${can ? `<div style="display:flex;gap:6px;margin-top:12px;"><input type="text" id="dt-new-designer" maxlength="60" placeholder="Designer's name" onkeydown="if(event.key==='Enter'){event.preventDefault();dtSaveDesigner();}" style="flex:1;padding:8px 10px;border:1px solid var(--border);border-radius:6px;"><button class="btn btn-primary" onclick="dtSaveDesigner()">+ Add</button></div>
-      <div style="font-size:11.5px;color:var(--text3);margin-top:6px;">Renaming changes the name on all their tasks. Removing takes the tab away; their done tasks stay in History.</div>` : ''}
+    ${can ? `<div style="display:flex;gap:6px;margin-top:12px;"><input type="text" id="dt-new-designer" maxlength="60" placeholder="Designer's name" onkeydown="if(event.key==='Enter'){event.preventDefault();dtSaveDesigner();}" style="flex:1;padding:8px 10px;border:1px solid var(--border);border-radius:6px;"><input type="text" inputmode="numeric" maxlength="3" placeholder="PIN" title="3-digit PIN" id="dt-new-pin" value="" onkeydown="if(event.key==='Enter'){event.preventDefault();dtSaveDesigner();}" style="width:62px;padding:6px 8px;border:1px solid var(--border);border-radius:6px;text-align:center;letter-spacing:2px;"><button class="btn btn-primary" onclick="dtSaveDesigner()">+ Add</button></div>
+      <div style="font-size:11.5px;color:var(--text3);margin-top:6px;">Change a name or PIN and click away to save it; an empty PIN means no PIN. Renaming changes the name on all their tasks. Removing takes the tab away; their done tasks stay in History.</div>` : ''}
     <div class="modal-actions"><button class="btn" onclick="closeModal()">Close</button></div>
   </div>`);
   if (focusAdd) setTimeout(() => { const el = document.getElementById('dt-new-designer'); if (el) el.focus(); }, 50);
@@ -265,11 +347,19 @@ async function dtSaveDesigner() {
   const name = String((el || {}).value || '').trim();
   if (!name) { if (el) el.focus(); return; }
   try {
-    const d = await api('POST', '/api/design-tasks/designers', { name });
+    const pin = String((document.getElementById('dt-new-pin') || {}).value || '').trim();
+    if (pin && !/^\d{3}$/.test(pin)) { notify('The PIN is 3 digits'); return; }
+    const d = await api('POST', '/api/design-tasks/designers', { name, pin });
     notify(`${d.name} added`);
     await dtLoad(true); dt.tab = String(d.id);
     dtOpenDesigners(true); if (mode === 'design-tasks') dtRender();
   } catch (e) { notify('Error: ' + e.message); }
+}
+async function dtSetPin(id, el) {
+  const pin = String(el.value || '').trim();
+  if (pin && !/^\d{3}$/.test(pin)) { notify('The PIN is 3 digits'); el.focus(); return; }
+  try { await api('PUT', `/api/design-tasks/designers/${id}`, { pin }); notify(pin ? 'PIN saved' : 'PIN cleared'); await dtLoad(true); if (mode === 'design-tasks') dtRender(); }
+  catch (e) { notify('Error: ' + e.message); }
 }
 async function dtRenameDesigner(id, el) {
   const name = String(el.value || '').trim();
@@ -314,7 +404,7 @@ function dtFormHtml(t, opts) {
   const full = opts.isNew || pm || dt.can.work;
   const dis = full ? '' : ' disabled';
   const radio = (name, val, label, cur) => `<label style="display:inline-flex;align-items:center;gap:4px;margin-right:12px;font-size:13px;cursor:pointer;"><input type="radio" name="${name}" value="${val}"${cur === val ? ' checked' : ''}${dis}> ${label}</label>`;
-  const designerSel = (pm || dt.can.work)
+  const designerSel = (pm || (dt.can.work && !dt.who))
     ? `<div class="form-group"><label class="form-label">Designer *</label><select id="dt-f-designer" onchange="dtDesignerPicked(this)" style="width:100%;padding:9px 10px;border:1px solid var(--border);border-radius:8px;background:#fff;font-size:14px;"><option value="">Pick the designer…</option>${dt.designers.map(d => `<option value="${d.id}"${Number(d.id) === Number(t.designer_id) ? ' selected' : ''}>${esc(d.name)}</option>`).join('')}${dtCanAddDesigner() ? '<option value="__add">+ Add a designer…</option>' : ''}</select></div>`
     : `<div class="form-group"><label class="form-label">Designer</label><div style="padding:6px 0;font-weight:700;">${esc(t.designer_name || '')}</div></div>`;
   return `
@@ -358,7 +448,7 @@ async function dtSaveNew(again) {
   if (!b.job_no && !b.job_name) { await alertDialog({ title: 'Pick a job', message: 'Pick the Job No. from the list, or type the job name.', kind: 'warn' }); return; }
   showSaving(true);
   try {
-    await api('POST', '/api/design-tasks', b);
+    await dtApi('POST', '/api/design-tasks', b);
     notify(dt.can.assign ? 'Task assigned' : 'Task added');
     await dtLoad();
     if (again) dtOpenNew(b.designer_id); else closeModal();
@@ -373,7 +463,7 @@ function dtOpenTask(id) {
   const t = dtFindTask(id);
   if (!t) return;
   const can = dtCanEdit(t);
-  const ownAdded = dt.can.work && Number(t.created_by_id) === Number(dt.me);
+  const ownAdded = can && dt.can.work && Number(t.created_by_id) === Number(dt.me);
   const done = t.status === 'done';
   openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:640px;">
     <h2>${can ? '&#9998; Edit task' : 'Task'} <span style="font-size:13px;color:var(--text2);font-weight:600;">${esc(t.designer_name)}</span></h2>
@@ -396,7 +486,7 @@ async function dtSaveEdit(id) {
   }
   showSaving(true);
   try {
-    await api('PUT', `/api/design-tasks/${id}`, b);
+    await dtApi('PUT', `/api/design-tasks/${id}`, b);
     closeModal(); notify(b.status === 'done' ? 'Done - moved to History' : b.status === 'todo' ? 'Back on the list' : 'Saved');
     await dtLoad(); if (dt.view === 'history') await dtLoadHistory(); else dt.hist.rows = null;
     if (mode === 'design-tasks') dtRender();
@@ -406,7 +496,7 @@ async function dtSaveEdit(id) {
 async function dtDeleteTask(id) {
   if (!(await confirmDialog({ title: 'Remove this task?', message: 'It leaves the list and the history. The Activity Log keeps a record.', danger: true, confirmText: 'Remove' }))) { dtOpenTask(id); return; }
   showSaving(true);
-  try { await api('DELETE', `/api/design-tasks/${id}`); notify('Task removed'); closeModal(); await dtLoad(); if (dt.view === 'history') await dtLoadHistory(); dtRender(); }
+  try { await dtApi('DELETE', `/api/design-tasks/${id}`); notify('Task removed'); closeModal(); await dtLoad(); if (dt.view === 'history') await dtLoadHistory(); dtRender(); }
   catch (e) { notify('Error: ' + e.message); }
   showSaving(false);
 }
