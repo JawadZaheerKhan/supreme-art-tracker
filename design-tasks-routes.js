@@ -8,7 +8,9 @@
 // Who may do what (Access Register, Design Tasks tab):
 //   design_tasks_tab_access - see the tab (both designers' lists and the history)
 //   design_tasks_assign     - PM: assign, edit, delete any task, send back for changes
-//   design_tasks_work       - designer: add own tasks, change status / notes / files on own tasks
+//   design_tasks_work       - the designers' login: add tasks, remarks, tick done (any designer's list)
+// Designers (owner, 2026-12-13): both designers share ONE login, so a designer is a NAME on a list the PM keeps
+// (design_designers), not a user. A task's designer_id is that list's id.
 'use strict';
 
 module.exports = function registerDesignTaskRoutes(app, deps) {
@@ -23,8 +25,8 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
   const canSee = u => isSA(u) || userHasBtn(u, 'design_tasks_tab_access', 'view');
   const canAssign = u => isSA(u) || userHasBtn(u, 'design_tasks_assign');
   const canWork = u => isSA(u) || userHasBtn(u, 'design_tasks_work');
-  // A designer works on their own tasks; the PM on every task.
-  const canEditTask = (u, t) => canAssign(u) || (canWork(u) && t && Number(t.designer_id) === Number(u.id));
+  // The designers share one login, so the designers' login works on every designer's tasks; the PM too.
+  const canEditTask = (u, t) => !!t && (canAssign(u) || canWork(u));
   const actor = req => String((req.user && req.user.name) || (req.user && req.user.email) || 'Someone');
   const txt = (v, max = 300) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, max);
   const longTxt = (v, max = 2000) => String(v == null ? '' : v).trim().slice(0, max);
@@ -37,7 +39,7 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
       const sql = getDb();
       await sql`CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT)`;
       const [m] = await sql`SELECT value FROM schema_meta WHERE key = 'design_tasks_schema'`;
-      if (m && m.value === 'v1') return;
+      if (m && m.value === 'v2') return;
       await sql`
         CREATE TABLE IF NOT EXISTS design_tasks (
           id             SERIAL PRIMARY KEY,
@@ -90,7 +92,31 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
           deleted_at TIMESTAMPTZ
         )`;
       await sql`CREATE INDEX IF NOT EXISTS design_task_files_task_idx ON design_task_files (task_id)`;
-      await sql`INSERT INTO schema_meta (key, value) VALUES ('design_tasks_schema', 'v1')
+      // v2: the designer names list. Tasks made in v1 pointed at a user: each such designer becomes a name, once.
+      await sql`
+        CREATE TABLE IF NOT EXISTS design_designers (
+          id         SERIAL PRIMARY KEY,
+          name       TEXT NOT NULL,
+          sort       INTEGER NOT NULL DEFAULT 0,
+          created_by TEXT,
+          created_at TIMESTAMPTZ DEFAULT NOW(),
+          deleted_at TIMESTAMPTZ,
+          deleted_by TEXT
+        )`;
+      if (!m || m.value !== 'v2') {
+        const [{ n }] = await sql`SELECT COUNT(*)::int AS n FROM design_designers`;
+        if (!n) {
+          const olds = await sql`SELECT designer_id, MAX(designer_name) AS name FROM design_tasks WHERE designer_id IS NOT NULL GROUP BY designer_id ORDER BY designer_id`;
+          if (olds.length) {
+            await sql`UPDATE design_tasks SET designer_id = -designer_id WHERE designer_id > 0`;
+            for (const o of olds) {
+              const [d] = await sql`INSERT INTO design_designers (name, created_by) VALUES (${o.name || 'Designer'}, 'from v1') RETURNING id`;
+              await sql`UPDATE design_tasks SET designer_id = ${d.id} WHERE designer_id = ${-o.designer_id}`;
+            }
+          }
+        }
+      }
+      await sql`INSERT INTO schema_meta (key, value) VALUES ('design_tasks_schema', 'v2')
                 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`;
     })().catch(e => { schemaReady = null; throw e; });
     return schemaReady;
@@ -123,10 +149,14 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
               VALUES (${taskId}, ${kind}, ${text}, ${fileId || null}, ${actor(req)}, ${req.user.id || null})`;
   }
   async function designerOf(sql, id) {
-    const [u] = await sql`SELECT id, name, email, role, roles, blocked_at FROM users WHERE id = ${id}`;
-    if (!u) return null;
-    const roles = Array.isArray(u.roles) && u.roles.length ? u.roles : [u.role];
-    return roles.includes('design') ? u : null;
+    if (!id) return null;
+    const [d] = await sql`SELECT id, name FROM design_designers WHERE id = ${id} AND deleted_at IS NULL`;
+    return d || null;
+  }
+  // Every user with the Design role (the designers' shared login) - for the push alert.
+  async function designUserIds(sql) {
+    const rows = await sql`SELECT id, role, roles, blocked_at FROM users`;
+    return rows.filter(u => !u.blocked_at && (Array.isArray(u.roles) && u.roles.length ? u.roles : [u.role]).includes('design')).map(u => u.id);
   }
   // A push to the designer's own phones / laptops when the PM gives them a task or sends one back. Best effort.
   async function pushToUser(sql, userId, title, body, tag) {
@@ -146,15 +176,51 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
   }
   const jobLabel = t => [t.job_no, t.job_name].filter(Boolean).join(' · ') || ('Task #' + t.id);
 
-  // The designers: every user holding the Design role who is not blocked.
+  // The designers: the names list the PM keeps (owner, 2026-12-13: the two designers share one login).
   app.get('/api/design-tasks/designers', gate(canSee), async (req, res) => {
     try {
       const sql = await db();
-      const rows = await sql`SELECT id, name, email, picture, role, roles, blocked_at FROM users ORDER BY created_at ASC, id ASC`;
-      const list = rows.filter(u => !u.blocked_at && (Array.isArray(u.roles) && u.roles.length ? u.roles : [u.role]).includes('design'))
-        .map(u => ({ id: u.id, name: u.name || String(u.email || '').split('@')[0], picture: u.picture || null }));
+      const list = await sql`SELECT id, name FROM design_designers WHERE deleted_at IS NULL ORDER BY sort, id`;
       res.json({ designers: list, me: req.user.id || null, today: businessDateISO(),
         can: { assign: canAssign(req.user), work: canWork(req.user) } });
+    } catch (err) { fail(res, err); }
+  });
+  app.post('/api/design-tasks/designers', gate(canAssign), async (req, res) => {
+    try {
+      const sql = await db();
+      const name = txt(req.body && req.body.name, 60);
+      if (!name) return res.status(400).json({ error: 'Type the designer\'s name.' });
+      const [dup] = await sql`SELECT id FROM design_designers WHERE deleted_at IS NULL AND lower(name) = lower(${name})`;
+      if (dup) return res.status(400).json({ error: 'That name is already on the list.' });
+      const [d] = await sql`INSERT INTO design_designers (name, sort, created_by) VALUES (${name}, (SELECT COALESCE(MAX(sort), 0) + 1 FROM design_designers), ${actor(req)}) RETURNING id, name`;
+      await logAudit(sql, req, { action: 'design_designer.create', entityType: 'design_designer', entityId: d.id, summary: `Designer added: ${d.name}` });
+      res.json(d);
+    } catch (err) { fail(res, err); }
+  });
+  app.put('/api/design-tasks/designers/:id(\\d+)', gate(canAssign), async (req, res) => {
+    try {
+      const sql = await db();
+      const d = await designerOf(sql, parseInt(req.params.id, 10));
+      if (!d) return res.status(404).json({ error: 'Designer not found' });
+      const name = txt(req.body && req.body.name, 60);
+      if (!name) return res.status(400).json({ error: 'Type the designer\'s name.' });
+      const [row] = await sql`UPDATE design_designers SET name = ${name} WHERE id = ${d.id} RETURNING id, name`;
+      await sql`UPDATE design_tasks SET designer_name = ${name} WHERE designer_id = ${d.id}`;
+      await logAudit(sql, req, { action: 'design_designer.rename', entityType: 'design_designer', entityId: d.id, summary: `Designer renamed: ${d.name} → ${name}` });
+      res.json(row);
+    } catch (err) { fail(res, err); }
+  });
+  // Off the list: their tab goes; their tasks stay in History. Open tasks must be moved or done first.
+  app.delete('/api/design-tasks/designers/:id(\\d+)', gate(canAssign), async (req, res) => {
+    try {
+      const sql = await db();
+      const d = await designerOf(sql, parseInt(req.params.id, 10));
+      if (!d) return res.status(404).json({ error: 'Designer not found' });
+      const [{ n }] = await sql`SELECT COUNT(*)::int AS n FROM design_tasks WHERE designer_id = ${d.id} AND deleted_at IS NULL AND status <> 'done'`;
+      if (n) return res.status(400).json({ error: `${d.name} still has ${n} open task${n === 1 ? '' : 's'}. Tick them done or move them to another designer first.` });
+      await sql`UPDATE design_designers SET deleted_at = NOW(), deleted_by = ${actor(req)} WHERE id = ${d.id}`;
+      await logAudit(sql, req, { action: 'design_designer.delete', entityType: 'design_designer', entityId: d.id, summary: `Designer removed: ${d.name}` });
+      res.json({ ok: true });
     } catch (err) { fail(res, err); }
   });
 
@@ -230,22 +296,20 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
       const pm = canAssign(req.user);
       const f = readFields(req.body, { forAssign: pm });
       if (!f.job_no && !f.job_name) return res.status(400).json({ error: 'Pick a job, or type the job name.' });
-      let designerId = pm ? parseInt(req.body && req.body.designer_id, 10) : req.user.id;
-      if (!pm && !designerId) return res.status(400).json({ error: 'Not signed in as a designer.' });
-      const d = designerId ? await designerOf(sql, designerId) : null;
-      if (!d) return res.status(400).json({ error: pm ? 'Pick the designer.' : 'Only a designer (Design role) can add a task to their own list.' });
+      const d = await designerOf(sql, parseInt(req.body && req.body.designer_id, 10));
+      if (!d) return res.status(400).json({ error: 'Pick the designer.' });
       const assigned = isoDate(req.body && req.body.assigned_date) || businessDateISO();
       const [t] = await sql`
         INSERT INTO design_tasks (job_id, job_no, job_name, company, designer_id, designer_name, assigned_by, priority,
                                   assigned_date, target_date, status, remarks, created_by, created_by_id)
-        VALUES (${f.job_id}, ${f.job_no}, ${f.job_name}, ${f.company}, ${d.id}, ${d.name || d.email || ''}, ${f.assigned_by}, ${f.priority},
+        VALUES (${f.job_id}, ${f.job_no}, ${f.job_name}, ${f.company}, ${d.id}, ${d.name}, ${f.assigned_by}, ${f.priority},
                 ${assigned}, ${f.target_date}, 'todo', ${f.remarks}, ${actor(req)}, ${req.user.id || null})
         RETURNING *`;
-      const self = Number(d.id) === Number(req.user.id);
+      const self = !pm;
       await addNote(sql, req, t.id, 'status', self ? 'Added this task to their list' : `Assigned to ${t.designer_name}`);
       await logAudit(sql, req, { action: 'design_task.create', entityType: 'design_task', entityId: t.id,
         summary: `Design task ${self ? 'added' : 'assigned to ' + t.designer_name}: ${jobLabel(t)}${t.priority === 'urgent' ? ' (URGENT)' : ''}` });
-      if (!self) await pushToUser(sql, d.id, t.priority === 'urgent' ? 'URGENT design task' : 'New design task', `${jobLabel(t)}${t.target_date ? ' · target ' + t.target_date.split('-').reverse().join('/') : ''}`, 'dtask:' + t.id);
+      if (!self) for (const uid of await designUserIds(sql)) await pushToUser(sql, uid, t.priority === 'urgent' ? `URGENT design task for ${d.name}` : `New design task for ${d.name}`, `${jobLabel(t)}${t.target_date ? ' · target ' + t.target_date.split('-').reverse().join('/') : ''}`, 'dtask:' + t.id);
       res.json(t);
     } catch (err) { fail(res, err); }
   });
@@ -259,7 +323,7 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
       if (!t) return res.status(404).json({ error: 'Task not found' });
       if (!canEditTask(req.user, t)) return res.status(403).json({ error: 'Only the PM or this task\'s designer can change it.' });
       const pm = canAssign(req.user);
-      const ownAdded = Number(t.created_by_id) === Number(req.user.id);
+      const ownAdded = true;   // one shared designers' login: they may edit every field of a task
       const b = req.body || {};
       const next = { ...t };
       const changes = [];
@@ -285,10 +349,10 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
           const a = isoDate(b.assigned_date);
           if (a && a !== t.assigned_date) { next.assigned_date = a; changes.push(`assigned date: ${a}`); }
         }
-        if (pm && 'designer_id' in b && Number(b.designer_id) !== Number(t.designer_id)) {
+        if ('designer_id' in b && Number(b.designer_id) !== Number(t.designer_id)) {
           const d = await designerOf(sql, parseInt(b.designer_id, 10));
           if (!d) return res.status(400).json({ error: 'Pick the designer.' });
-          next.designer_id = d.id; next.designer_name = d.name || d.email || '';
+          next.designer_id = d.id; next.designer_name = d.name;
           changes.push(`Moved to ${next.designer_name}`);
         }
       }
@@ -302,7 +366,6 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
         WHERE id = ${t.id} RETURNING *`;
       await addNote(sql, req, t.id, 'status', changes.join(' · '));
       await logAudit(sql, req, { action: 'design_task.update', entityType: 'design_task', entityId: t.id, summary: `Design task ${jobLabel(row)} (${row.designer_name}): ${changes.join(' · ')}` });
-      if (next.designer_id !== t.designer_id && Number(next.designer_id) !== Number(req.user.id)) await pushToUser(sql, next.designer_id, 'Design task moved to you', jobLabel(row), 'dtask:' + t.id);
       res.json(row);
     } catch (err) { fail(res, err); }
   });
@@ -318,7 +381,7 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
       const [row] = await sql`UPDATE design_tasks SET status = 'changes', completed_date = NULL, sent_back = sent_back + 1, updated_at = NOW() WHERE id = ${t.id} RETURNING *`;
       await addNote(sql, req, t.id, 'sendback', reason);
       await logAudit(sql, req, { action: 'design_task.send_back', entityType: 'design_task', entityId: t.id, summary: `Design task sent back to ${t.designer_name}: ${jobLabel(t)} - ${reason}` });
-      await pushToUser(sql, t.designer_id, 'Design task sent back for changes', `${jobLabel(t)} - ${reason.slice(0, 120)}`, 'dtask:' + t.id);
+      for (const uid of await designUserIds(sql)) await pushToUser(sql, uid, `Design task sent back to ${t.designer_name}`, `${jobLabel(t)} - ${reason.slice(0, 120)}`, 'dtask:' + t.id);
       res.json(row);
     } catch (err) { fail(res, err); }
   });
@@ -395,7 +458,8 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
       const sql = await db();
       const t = await getTask(sql, parseInt(req.params.id, 10));
       if (!t) return res.status(404).json({ error: 'Task not found' });
-      const ownAdded = Number(t.created_by_id) === Number(req.user.id) && Number(t.designer_id) === Number(req.user.id);
+      // The designers may remove only a task they added; the PM any task.
+      const ownAdded = Number(t.created_by_id) === Number(req.user.id);
       if (!canAssign(req.user) && !(canWork(req.user) && ownAdded)) return res.status(403).json({ error: 'Only the PM can remove a task the PM gave.' });
       await sql`UPDATE design_tasks SET deleted_at = NOW(), deleted_by = ${actor(req)} WHERE id = ${t.id}`;
       await logAudit(sql, req, { action: 'design_task.delete', entityType: 'design_task', entityId: t.id, summary: `Design task removed: ${jobLabel(t)} (${t.designer_name})` });
