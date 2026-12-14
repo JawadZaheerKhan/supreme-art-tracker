@@ -26174,18 +26174,20 @@ function buildSaleReportRows(tabOverride) {
       const rowIssuedPackets = F.sheetUnit ? (fig.sheetsPackets || 0) : rowPackets;
       const rowIssuedKg = (rowIssuedPackets > 0 && packKg !== null) ? rowIssuedPackets * packKg : null;
       // Wastage Sheets = printed sheets (wastage ÷ ups). Wastage Weight is
-      // those sheets weighed at the SHEET SIZE's Packet/KG, no cut division
+      // those sheets weighed at the SHEET SIZE's Packet/KG, divided by the cut
       // (owner's rule, E-586: 316.7 ÷ 100 × 14.63 = 46.34 kg):
-      //   Wastage Weight = Wastage Sheets ÷ sheets-per-packet × Packet/KG.
+      //   Wastage Weight = Wastage Sheets ÷ cut ÷ sheets-per-packet × Packet/KG.
       const rowWastagePrinted = (rowWastage !== null && upsNum > 0) ? rowWastage / upsNum : null;
       // Labels / Leaflets: Wastage Sheets in WHOLE sheets - the printed
       // pieces divided by the cut (10.3 at 1/4 = 2.575; owner, 2026-10-06).
       // Wastage Weight is the owner's formula (2026-10-07):
       //   Wastage Sheets / 500 x Packet/KG / cut
       // (E-637: 148.125 / 500 x 14.6903 / 2 = 2.176 kg).
-      // Boxes keep the owner's no-cut rule above.
+      // Boxes (owner, 2026-12-14): Wastage Sheets stays the printed (cut)
+      // sheets, but they are weighed as RAW sheets - divided by the cut -
+      // the same way Packets Issued counts them (E-1409, 1/4 cut: 31.25%, not 125%).
       const rowWastageSheets  = (rowWastagePrinted !== null && F.sheetUnit) ? rowWastagePrinted / F.cutPieces : rowWastagePrinted;
-      const rowWastagePackets = (rowWastageSheets !== null && psJob > 0) ? (F.sheetUnit ? rowWastageSheets / F.cutPieces : rowWastagePrinted) / psJob : null;
+      const rowWastagePackets = (rowWastageSheets !== null && psJob > 0) ? rowWastageSheets / (F.cutPieces || 1) / psJob : null;
       const rowWastageKg      = (rowWastagePackets !== null && packKg !== null) ? rowWastagePackets * packKg : null;
       // Wastage KGs % = Wastage Weight x 100 / this row's Packets Issued
       // Weight - always the same row's figures, box / labels / leaflets alike
