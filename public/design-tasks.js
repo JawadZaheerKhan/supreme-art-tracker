@@ -300,7 +300,8 @@ async function dtAddRow() {
   const b = { job_id: parseInt(v('dt-n-jobid'), 10) || null, job_no: v('dt-n-jobno'), job_name: v('dt-n-jobname'), company: v('dt-n-company'), description: v('dt-n-desc'),
     assigned_by: v('dt-n-by'), priority: v('dt-n-pri'), target_date: v('dt-n-target'), remarks: v('dt-n-remarks') };
   b.designer_id = Number(dtCurrentDesigner());
-  if (!b.job_no && !b.job_name) { notify('Type the Job No. or the job name first'); const el = document.getElementById('dt-n-jobno'); if (el) el.focus(); return; }
+  // Owner, 2026-12-14: the job is optional; a task needs a job or a description.
+  if (!b.job_no && !b.job_name && !b.description) { notify('Type a job or a description first'); const el = document.getElementById('dt-n-desc'); if (el) el.focus(); return; }
   showSaving(true);
   try {
     await dtApi('POST', '/api/design-tasks', b);
@@ -423,7 +424,7 @@ function dtFormHtml(t, opts) {
       <div class="form-group"><label class="form-label">Job No.</label><input type="text" id="dt-f-jobno" list="dt-jobs-dl-m" value="${esc(dtJobNo(t))}" placeholder="E-1234 - pick or type" onchange="dtJobPicked()" autocomplete="off"${dis}>
         <div id="dt-f-jobhint" style="font-size:11.5px;color:var(--text2);margin-top:2px;"></div></div>
       ${designerSel}
-      <div class="form-group"><label class="form-label">Job Name *</label><input type="text" id="dt-f-jobname" value="${esc(t.job_name || '')}" maxlength="200"${dis}></div>
+      <div class="form-group"><label class="form-label">Job Name</label><input type="text" id="dt-f-jobname" value="${esc(t.job_name || '')}" maxlength="200"${dis}></div>
       <div class="form-group"><label class="form-label">Company</label><input type="text" id="dt-f-company" value="${esc(t.company || '')}" maxlength="120"${dis}></div>
       <div class="form-group"><label class="form-label">Assigned By</label><div>${DT_BY.map(([k, l]) => radio('dt-f-by', k, l, t.assigned_by || (pm ? 'pm' : 'client'))).join('')}</div></div>
       <div class="form-group"><label class="form-label">Priority</label><div>${radio('dt-f-pri', 'normal', 'Normal', t.priority || 'normal')}${radio('dt-f-pri', 'urgent', '<b style="color:#b91c1c;">URGENT</b>', t.priority || 'normal')}</div></div>
@@ -455,7 +456,7 @@ function dtOpenNew(designerId) {
 async function dtSaveNew(again) {
   const b = dtReadForm();
   if (dt.can.assign && !b.designer_id) { await alertDialog({ title: 'Pick the designer', kind: 'warn' }); return; }
-  if (!b.job_no && !b.job_name) { await alertDialog({ title: 'Pick a job', message: 'Pick the Job No. from the list, or type the job name.', kind: 'warn' }); return; }
+  if (!b.job_no && !b.job_name && !b.description) { await alertDialog({ title: 'Nothing to add', message: 'Type a job or a description.', kind: 'warn' }); return; }
   showSaving(true);
   try {
     await dtApi('POST', '/api/design-tasks', b);

@@ -187,7 +187,7 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
       if (gone.length) await sql`DELETE FROM push_subs WHERE id = ANY(${gone})`;
     } catch (e) { console.error('design-tasks push:', e.message); }
   }
-  const jobLabel = t => [t.job_no, t.job_name].filter(Boolean).join(' · ') || ('Task #' + t.id);
+  const jobLabel = t => [t.job_no, t.job_name].filter(Boolean).join(' · ') || String(t.description || '').slice(0, 80) || ('Task #' + t.id);
   const cleanPin = v => { const s = String(v == null ? '' : v).trim(); return /^\d{3}$/.test(s) ? s : null; };
   // Who is working on the shared design login. Once any designer has a PIN, the designers' login must send one
   // (X-Designer-Pin header, or designer_pin in the body / query) and may change only that designer's tasks.
@@ -365,7 +365,8 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
       const who = await pinUser(sql, req);
       if (who.error) return res.status(who.status).json({ error: who.error, need_pin: true });
       const f = readFields(req.body, { forAssign: pm });
-      if (!f.job_no && !f.job_name) return res.status(400).json({ error: 'Pick a job, or type the job name.' });
+      // Owner, 2026-12-14: the job is optional - a task may be just a description.
+      if (!f.job_no && !f.job_name && !f.description) return res.status(400).json({ error: 'Type a job or a description.' });
       // A designer signed in with their PIN adds to their own list only.
       const d = who.designer || await designerOf(sql, parseInt(req.body && req.body.designer_id, 10));
       if (!d) return res.status(400).json({ error: 'Pick the designer.' });
@@ -430,7 +431,7 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
           changes.push(`Moved to ${next.designer_name}`);
         }
       }
-      if (!next.job_no && !next.job_name) return res.status(400).json({ error: 'A task needs a job.' });
+      if (!next.job_no && !next.job_name && !next.description) return res.status(400).json({ error: 'A task needs a job or a description.' });
       if (!changes.length) return res.json(t);
       const [row] = await sql`
         UPDATE design_tasks SET job_id = ${next.job_id}, job_no = ${next.job_no}, job_name = ${next.job_name}, company = ${next.company}, description = ${next.description},
