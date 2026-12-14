@@ -1782,20 +1782,23 @@
     pointer-events: none;
   }
   .jr-mode-slider {
-    position:relative; display:grid; grid-template-columns:1fr 1fr 1fr;
-    min-width:252px; padding:3px; overflow:hidden;
+    position:relative; display:grid; grid-template-columns:1fr 1fr 1fr 1fr;
+    min-width:320px; padding:3px; overflow:hidden;
     background:#fff; border:1px solid #d8c5c5; border-radius:10px;
     box-shadow:0 2px 8px rgba(91,33,33,.12);
   }
   .jr-mode-slider::before {
     content:""; position:absolute; top:3px; bottom:3px; left:3px;
-    width:calc((100% - 6px) / 3); border-radius:7px; background:#A32D2D;
+    width:calc((100% - 6px) / 4); border-radius:7px; background:#A32D2D;
     box-shadow:0 2px 7px rgba(0,0,0,.24);
     transform:translateX(0);
     transition:transform .38s cubic-bezier(.34,1.2,.64,1);
   }
-  .jr-mode-slider.mode-ready::before { transform:translateX(100%); }
-  .jr-mode-slider.mode-created::before { transform:translateX(200%); }
+  .jr-mode-slider.mode-delivered::before { transform:translateX(100%); }
+  .jr-mode-slider.mode-ready::before { transform:translateX(200%); }
+  .jr-mode-slider.mode-created::before { transform:translateX(300%); }
+  /* Jobs Report Wastage UPS: the missing (unrecorded) part, kept out of the figure (owner, 2026-12-14). */
+  .jr-missing { display:inline-block; margin-top:2px; background:#fef08a; color:#713f12; border:1px solid #eab308; border-radius:4px; padding:0 5px; font-size:11px; font-weight:800; white-space:nowrap; }
   /* MIL Products report tab: MIL purple (owner, 2026-10-12). */
   .rsb-item.rsb-item-mil { color:#6d28d9; font-weight:600; }
   .rsb-item.rsb-item-mil.active { background:#7c3aed; color:#fff; }
@@ -21644,9 +21647,11 @@ function openJobsReportPage() {
   openReportsGroup('jobs-group');
 }
 
-function jrSortKey() { return jobsReportState.sortBy || (jobsReportState.mode === 'created' ? 'created' : jobsReportState.mode === 'ready' ? 'ready' : 'delivered'); }
+function jrSortKey() { return jobsReportState.sortBy || (jobsReportState.mode === 'created' || jobsReportState.mode === 'all' ? 'created' : jobsReportState.mode === 'ready' ? 'ready' : 'delivered'); }
 // 'delivered' | 'ready' | 'created', as a word for the count line and messages.
-function jrModeWord() { return jobsReportState.mode === 'created' ? 'created' : jobsReportState.mode === 'ready' ? 'ready' : 'delivered'; }
+function jrModeWord() { return jobsReportState.mode === 'created' ? 'created' : jobsReportState.mode === 'ready' ? 'ready' : jobsReportState.mode === 'all' ? 'ready / delivered' : 'delivered'; }
+// The Ready / Delivered date cell in All mode: the delivery dates, else "Ready dd/mm/yyyy".
+function jrAllDateText(r) { return r.deliveredAt || (r.readyAt ? 'Ready ' + r.readyAt : ''); }
 // The Ready view's jobs: at Ready to Deliver (partly shipped ones too), and
 // partly ready while still in production (owner, 2026-10-23).
 function jrIsReadyJob(j) { return !!j && ((j.stage_index || 0) === 6 || isPartialReady(j)); }
@@ -21756,7 +21761,8 @@ function openJobsReport() {
   const mode = jobsReportState.mode || 'delivered';
   const scopeJobs = mode === 'delivered'
     ? jobs.filter(j => (j.stage_index || 0) === STAGES.length - 1)
-    : mode === 'ready' ? jobs.filter(jrIsReadyJob) : jobs;
+    : mode === 'ready' ? jobs.filter(jrIsReadyJob)
+    : mode === 'all' ? jobs.filter(j => jrIsReadyJob(j) || (j.stage_index || 0) === STAGES.length - 1 || (Array.isArray(j.deliveries) && j.deliveries.length)) : jobs;
   const clients = [...new Set(scopeJobs.map(j => j.client).filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b)));
   const modeLabel = mode === 'delivered' ? 'Delivered' : mode === 'ready' ? 'Ready' : 'Created';
   pane.innerHTML = `
@@ -21916,7 +21922,8 @@ function setJrShadeOnly(v) {
 }
 // Flip between Delivered, Ready and every Created job. Re-renders the whole
 // pane so the header/labels/company dropdown all reflect the new mode.
-const JR_MODES = [['delivered', 'Delivered'], ['ready', 'Ready'], ['created', 'Created']];
+// All (owner, 2026-12-14): Ready and Delivered jobs together, one row per job.
+const JR_MODES = [['all', 'All'], ['delivered', 'Delivered'], ['ready', 'Ready'], ['created', 'Created']];
 function jrModeSliderHtml(mode) {
   return `<div class="jr-mode-slider mode-${mode}">${JR_MODES.map(([k, l]) => `<button class="jr-mode-toggle-btn ${mode === k ? 'is-selected' : ''}" onclick="setJrMode('${k}')">${l}</button>`).join('')}</div>`;
 }
@@ -22120,6 +22127,7 @@ function buildJobsReportRows() {
   const { client, dfrom, dto, q, poSearch, challanSearch, mode, milOnly, shadeOnly } = jobsReportState;
   const isCreatedMode = mode === 'created';
   const isReadyMode = mode === 'ready';
+  const isAllMode = mode === 'all';             // Ready + Delivered, one row per job
   const lastStageIdx = STAGES.length - 1;       // Delivered
   // Search: "59" or "e-59" matches the job number; anything else matches
   // the job name (case-insensitive substring).
@@ -22145,9 +22153,11 @@ function buildJobsReportRows() {
     // so the owner can tell at a glance which ones still owe cartons.
     const deliveriesList = Array.isArray(j.deliveries) ? j.deliveries : [];
     const hasAnyShipment = deliveriesList.length > 0;
-    if (isReadyMode) { if (!jrIsReadyJob(j)) continue; }
+    const isReadyJob = jrIsReadyJob(j);
+    if (isReadyMode) { if (!isReadyJob) continue; }
+    else if (isAllMode) { if (!isReadyJob && (j.stage_index || 0) !== lastStageIdx && !hasAnyShipment) continue; }
     else if (!isCreatedMode && (j.stage_index || 0) !== lastStageIdx && !hasAnyShipment) continue;
-    const readyDates = isReadyMode ? jrReadyDates(j) : [];
+    const readyDates = (isReadyMode || isAllMode) ? jrReadyDates(j) : [];
     if (client && j.client !== client) continue;
     if (milOnly && !j.stock_group_name) continue;
     if (jobsReportState.milGroup && j.stock_group_name !== jobsReportState.milGroup) continue;
@@ -22182,7 +22192,10 @@ function buildJobsReportRows() {
       let refMs = NaN;
       if (isCreatedMode) {
         if (j.created_at) refMs = new Date(j.created_at).getTime();
-      } else if (isReadyMode) {
+      } else if (isAllMode && (readyDates.some(d => jrInRange(d.ms)) || deliveriesList.some(d => jrInRange(deliveryEntryMs(d))))) {
+        // All: in the window when any ready date or any delivery is.
+        refMs = [...readyDates.map(d => d.ms), ...deliveriesList.map(deliveryEntryMs)].find(jrInRange);
+      } else if (isReadyMode || (isAllMode && isReadyJob && !hasAnyShipment)) {
         // In the window when ANY of its ready dates is.
         const hit = readyDates.map(d => d.ms).find(jrInRange);
         if (hit === undefined) continue;
@@ -22320,7 +22333,7 @@ function buildJobsReportRows() {
     // search value from a prior Delivered-mode visit would keep silently
     // filtering Created mode too, since the state isn't cleared on toggle
     // (same as every other Jobs Report filter).
-    if (!isCreatedMode && !isReadyMode) {
+    if (!isCreatedMode && !isReadyMode && !isAllMode) {
       if (poSearchNorm      && !searchMatch(poNoJoined, poSearchNorm))    searchHit = false;
       if (challanSearchNorm && !searchMatch(challans, challanSearchNorm)) searchHit = false;
     }
@@ -22335,10 +22348,16 @@ function buildJobsReportRows() {
     // Ready view: what is ready and not shipped yet (QC's Ready qty, else
     // Pasting's for a partly-ready job), and whether it is only partly ready.
     const readyLeft = Math.max(0, (earlyReadyTotal(j) || 0) - (totalDeliveredCartons(j) || 0));
-    const partialReady = isReadyMode && (j.stage_index || 0) < 6;
+    const readyRow = isReadyMode || (isAllMode && isReadyJob);
+    const partialReady = readyRow && (j.stage_index || 0) < 6;
     // Checked: QC's Ready to Delivery Qty is recorded (the PM went over
     // Pasting's figure and saved it there) - its job number reads green.
-    const readyConfirmed = isReadyMode && (readyCartonsTotal(j) || 0) > 0;
+    const readyConfirmed = readyRow && (readyCartonsTotal(j) || 0) > 0;
+    // Missing (owner, 2026-12-14): the job tile's missing-quantity check. It is part of the Wastage UPS figure but no
+    // one wrote it as waste, so the report shows it apart: Wastage UPS = recorded wastage, "N missing" under it.
+    // Extra is not shown here.
+    let mqJR = null; try { mqJR = jobMissingQty(j); } catch (e) { mqJR = null; }
+    const missingJR = mqJR && mqJR.state === 'miss' ? Math.round(mqJR.missing) : 0;
     // Linked-delivery partner — set on any delivery entry recorded via
     // "Deliver Linked Jobs". Used below to merge this job's row with its
     // partner's row into one combined line (only when BOTH rows survive
@@ -22379,8 +22398,9 @@ function buildJobsReportRows() {
       // job - PO fully delivered or Finalized - has its leftover counted as
       // wastage, so nothing of it stays Ready.
       wastage: SF.jobWastageAll,
-      readyQty: isReadyMode ? readyLeft : (SF.closed ? 0 : readyQty),
-      readyNow: isReadyMode ? readyLeft : (SF.closed ? 0 : readyQty),   // current remainder - the footer's figure
+      missing: missingJR,
+      readyQty: readyRow ? readyLeft : (SF.closed ? 0 : readyQty),
+      readyNow: readyRow ? readyLeft : (SF.closed ? 0 : readyQty),   // current remainder - the footer's figure
       readyTotalAll: SF.closed ? SF.deliveredTotal : readyTotalJR, // per-shipment "ready as of" math below
       milQty,
       packets,
@@ -22497,6 +22517,7 @@ function buildJobsReportRows() {
         isPartial: sorted.some(b => b.isPartial),
         isLate: sorted.some(b => b.isLate),
         wastage: sorted.every(b => b.wastage == null) ? null : sorted.reduce((s, b) => s + (b.wastage || 0), 0),
+        missing: sorted.reduce((s, b) => s + (b.missing || 0), 0),
         readyQty: sorted.reduce((s, b) => s + (+b.readyQty || 0), 0),
         milQty: sorted[0].milQty,
         packets: sorted.reduce((s, b) => s + (+b.packets || 0), 0),
@@ -22560,7 +22581,7 @@ function buildJobsReportRows() {
   // repeat on each of a job's rows exactly as they do there — the footer
   // counts them once per job, see renderJobsReport. Created mode has no
   // shipments to speak of, and a job with none keeps its single row.
-  if (isCreatedMode || isReadyMode) return withMilMerge.filter(r => r.searchHit).filter(jrRowPassesColFilters);   // one row per job
+  if (isCreatedMode || isReadyMode || isAllMode) return withMilMerge.filter(r => r.searchHit).filter(jrRowPassesColFilters);   // one row per job
   const numQty = (v) => parseFloat(String(v ?? '').replace(/[^0-9.\-]/g, '')) || 0;
   const perShipment = [];
   for (const r of withMilMerge) {
@@ -22618,6 +22639,7 @@ function buildJobsReportRows() {
         // delivery's own figures - the same as the Sale Report's row.
         cartonQty:    s.uc,
         wastage:      s.wastage,
+        missing:      i === list.length - 1 ? r.missing : 0,   // the job's missing rides its last delivery, like its wastage
         // Ready Qty AS OF that delivery: produced total minus everything
         // delivered up to and including this row (E-146: 24,400 − 6,000 =
         // 18,400 on the first row, then 10,900) - not today's remainder
@@ -22838,7 +22860,8 @@ function renderJobsReport() {
       deliveredQty: a.deliveredQty + (+r.deliveredQty || 0),
       // Wastage sits on exactly one row per job now (its last delivery),
       // MIL included - a plain per-row sum is the honest total.
-      wastage:      a.wastage      + (+r.wastage || 0),
+      wastage:      a.wastage      + (+r.wastage || 0) - (+r.missing || 0),
+      missing:      a.missing      + (+r.missing || 0),
       // Per-shipment rows carry the HISTORIC remainder; the footer wants
       // what is on the shelf now, counted once per job.
       readyQty:     a.readyQty     + once(r.readyNow != null ? r.readyNow : r.readyQty, 'readyNow'),
@@ -22852,7 +22875,7 @@ function renderJobsReport() {
       sheetsPackets: a.sheetsPackets + (r.packetsUnit === 'sheets' ? numCell(r.packets) + jrExtraTotalPackets(r) : 0),
       weightKg:      a.weightKg      + (+r.weightKg || 0),
     };
-  }, { poQty: 0, milQty: 0, cartonQty: 0, deliveredQty: 0, wastage: 0, readyQty: 0, readyShipped: 0, packets: 0, sheetsCount: 0, sheetsPackets: 0, weightKg: 0 });
+  }, { poQty: 0, milQty: 0, cartonQty: 0, deliveredQty: 0, wastage: 0, missing: 0, readyQty: 0, readyShipped: 0, packets: 0, sheetsCount: 0, sheetsPackets: 0, weightKg: 0 });
   const fmtKg = v => (v == null || !(+v > 0)) ? '—' : (+v).toLocaleString('en-IN', { maximumFractionDigits: 2 }) + ' kg';
   const tbody = rows.map(r => {
     // Wastage (carton qty − ready qty) is just a tracking number, not a
@@ -22864,9 +22887,9 @@ function renderJobsReport() {
     // Wastage, even once a job is finalized as delivered.
     const wastageCell = (r.stockGroupName && r.wastage === null)
       ? `<td style="padding:8px 10px;text-align:right;font-weight:800;color:#7c3aed;">MIL</td>`
-      : (r.wastage === null
+      : (r.wastage === null && !(+r.missing > 0)
           ? '<td ' + tdR + '>—</td>'
-          : `<td style="padding:8px 10px;text-align:right;font-weight:600;">${fmt(r.wastage)}</td>`);
+          : `<td style="padding:8px 10px;text-align:right;font-weight:600;">${r.wastage === null ? '—' : fmt(+r.wastage - (+r.missing || 0))}${+r.missing > 0 ? `<br><span class="jr-missing" title="Missing: expected from issued sheets, recorded wastage and ups, less Ready / delivered - not counted in Wastage UPS">${fmt(r.missing)} missing</span>` : ''}</td>`);
     // A Ready balance that LATER shipments took out reads "shipped" (all of
     // it) or "X shipped" (part) - also when those shipments fall outside the
     // date filter - and a click jumps to the next shipment of the job.
@@ -22907,8 +22930,8 @@ function renderJobsReport() {
       <td ${td}>${idCell}</td>
       <td ${td}>${esc(r.name)}${r.isShadeCard ? ' <span style="display:inline-block;background:#dcfce7;color:#166534;font-weight:800;font-size:9px;letter-spacing:0.04em;text-transform:uppercase;padding:1px 6px;border-radius:999px;vertical-align:middle;white-space:nowrap;">&#127912; Shade Card</span>' : ''}</td>
       <td ${tdN}>${esc(r.createdAt)}</td>
-      ${jobsReportState.mode === 'ready'
-        ? `<td style="padding:8px 10px;max-width:180px;white-space:normal;word-break:break-word;font-size:11.5px;line-height:1.5;" title="${r.partialReady ? 'Partly ready - still in production' : 'When it got ready'}">${esc(r.readyAt)}</td>`
+      ${jobsReportState.mode === 'ready' || (jobsReportState.mode === 'all' && !r.deliveredAt)
+        ? `<td style="padding:8px 10px;max-width:180px;white-space:normal;word-break:break-word;font-size:11.5px;line-height:1.5;" title="${r.partialReady ? 'Partly ready - still in production' : 'When it got ready'}">${jobsReportState.mode === 'all' ? esc(jrAllDateText(r)) : esc(r.readyAt)}</td>`
         : `<td style="padding:8px 10px;max-width:180px;white-space:normal;word-break:break-word;font-size:11.5px;line-height:1.5;${r.isLate?'color:#dc2626;font-weight:600;':''}" title="${r.isLate?'Delivered after the deadline':''}">${esc(r.deliveredAt)}</td>`}
       <td ${td}>${esc(r.client)}</td>
       <td ${wrapTd(160)}>${esc(r.poNo)}</td>
@@ -22965,7 +22988,7 @@ function renderJobsReport() {
           <th ${th}>${jrColSearchHeaderHtml('job', 'Job ID')}</th>
           <th ${th}>${jrColSearchHeaderHtml('name', 'Job Name')}</th>
           <th ${th}>${jrColSearchHeaderHtml('created', 'Created')}</th>
-          <th ${th}>${jobsReportState.mode === 'ready' ? jrColSearchHeaderHtml('ready', 'Ready') : jrColSearchHeaderHtml('delivered', 'Delivered')}</th>
+          <th ${th}>${jobsReportState.mode === 'ready' ? jrColSearchHeaderHtml('ready', 'Ready') : jobsReportState.mode === 'all' ? jrColSearchHeaderHtml('delivered', 'Ready / Delivered') : jrColSearchHeaderHtml('delivered', 'Delivered')}</th>
           <th ${th}>${jrColHeaderHtml('client', 'Company')}</th>
           <th ${th}>${jrColSearchHeaderHtml('po', 'PO No.')}</th>
           <th ${th}>${jrColSearchHeaderHtml('batch', 'Batch No.')}</th>
@@ -22997,7 +23020,7 @@ function renderJobsReport() {
           <td style="padding:8px 10px;text-align:right;">${fmt(totals.poQty + oldQty)}</td>
           <td style="padding:8px 10px;text-align:right;">${fmt(totals.cartonQty)}</td>
           <td style="padding:8px 10px;text-align:right;">${fmt(totals.deliveredQty + oldQty)}</td>
-          <td style="padding:8px 10px;text-align:right;">${fmt(totals.wastage)}</td>
+          <td style="padding:8px 10px;text-align:right;">${fmt(totals.wastage)}${totals.missing > 0 ? `<br><span class="jr-missing">${fmt(totals.missing)} missing</span>` : ''}</td>
           <td style="padding:8px 10px;text-align:right;white-space:nowrap;" title="Black: still on the shelf now. Green: the shipped Ready figures shown on the rows, added up.">${fmt(totals.readyQty)}${totals.readyShipped > 0 ? ` <span style="color:#166534;font-weight:700;">(${fmt(totals.readyShipped)} shipped)</span>` : ''}</td>
           <td style="padding:8px 10px;text-align:right;">${[totals.packets ? fmt(totals.packets) + (totals.sheetsCount ? ' pkts' : '') : '', totals.sheetsCount ? `${fmt(totals.sheetsCount)} sheets (${fmt(totals.sheetsPackets)} pkts)` : ''].filter(Boolean).join(' + ')}</td>
           <td style="padding:8px 10px;text-align:right;white-space:nowrap;">${totals.weightKg ? fmtKg(totals.weightKg) : ''}</td>
@@ -23018,9 +23041,10 @@ async function exportJobsReport() {
   if (!rows.length) { notify('Nothing to export — empty filter result.'); return; }
   const milMode = !!jobsReportState.milOnly;
   const readyMode = jobsReportState.mode === 'ready';
-  const header = ['Job ID', 'Job Name', 'Created', readyMode ? 'Ready' : 'Delivered', 'Company', 'PO No.', 'Batch No.', 'Invoice No.',
+  const allMode = jobsReportState.mode === 'all';
+  const header = ['Job ID', 'Job Name', 'Created', readyMode ? 'Ready' : allMode ? 'Ready / Delivered' : 'Delivered', 'Company', 'PO No.', 'Batch No.', 'Invoice No.',
     ...(milMode ? ['Mil Qty'] : []),
-    'PO Qty', 'Printed UC Qty', 'Delivered Qty', 'Wastage UPS', 'Ready Qty', 'Packets / Sheets', 'Weight (kg)', 'Paper', 'Batch', 'Machine', 'Time', 'Coatings', 'Colors', 'Plates'];
+    'PO Qty', 'Printed UC Qty', 'Delivered Qty', 'Wastage UPS', 'Missing UPS', 'Ready Qty', 'Packets / Sheets', 'Weight (kg)', 'Paper', 'Batch', 'Machine', 'Time', 'Coatings', 'Colors', 'Plates'];
   const aoa = reportExcelAoa(header);
   for (const r of rows) {
     // Suffix "(PARTIAL)" on the delivered qty for partial rows so a
@@ -23034,7 +23058,7 @@ async function exportJobsReport() {
       r.idDisplay || ('E-' + r.id),
       nameCell,
       r.createdAt,
-      readyMode ? `${r.readyAt}${r.partialReady ? ' (PARTLY READY)' : ''}` : r.deliveredAt,
+      readyMode ? `${r.readyAt}${r.partialReady ? ' (PARTLY READY)' : ''}` : allMode ? jrAllDateText(r) : r.deliveredAt,
       r.client,
       r.poNo,
       r.batchNo || '',
@@ -23043,7 +23067,8 @@ async function exportJobsReport() {
       r.poQty,
       r.cartonQty,
       deliveredCell,
-      r.wastage === null ? (r.stockGroupName ? 'MIL' : '') : r.wastage,
+      r.wastage === null ? (r.stockGroupName ? 'MIL' : '') : r.wastage - (+r.missing || 0),
+      +r.missing > 0 ? +r.missing : '',
       r.readyQty,
       // Same as the Sale Report's Excel: packets, or sheets for Labels / Leaflets.
       (() => { const v = r.packetsUnit === 'sheets' ? (+r.packetsShown || 0) + jrExtraTotalSheets(r) : (+r.packets || 0) + jrExtraTotalPackets(r); return v ? +(+v).toFixed(2) : ''; })(),
@@ -23852,7 +23877,7 @@ async function exportJrMil() {
 function jobsReportScope(jobCount, rowCount) {
   const s = jobsReportState;
   return [
-    s.mode === 'created' ? 'Created' : s.mode === 'ready' ? 'Ready (green = ticked, record delivery; cream = partly ready)' : 'Delivered',
+    s.mode === 'created' ? 'Created' : s.mode === 'ready' ? 'Ready (green = ticked, record delivery; cream = partly ready)' : s.mode === 'all' ? 'All (Ready + Delivered)' : 'Delivered',
     s.client || 'All companies',
     (s.tab && s.tab !== 'all') ? ((JOBS_REPORT_TABS().find(t => t.key === s.tab) || {}).label || s.tab) : '',
     s.milOnly ? 'MIL only' : '',
@@ -23884,7 +23909,7 @@ function printJobsReport() {
     <td ${tdL}>${r.readyConfirmed ? `<b style="color:#166534;">${esc(r.idDisplay || 'E-' + r.id)}</b>` : esc(r.idDisplay || 'E-' + r.id)}</td>
     <td ${tdL}>${esc(r.name)}${r.isShadeCard ? ' <b>(Shade Card)</b>' : ''}</td>
     <td ${tdL}>${esc(r.createdAt)}</td>
-    <td ${tdL}>${esc(readyMode ? r.readyAt : r.deliveredAt)}</td>
+    <td ${tdL}>${esc(readyMode ? r.readyAt : jobsReportState.mode === 'all' ? jrAllDateText(r) : r.deliveredAt)}</td>
     <td ${tdL}>${esc(r.client)}</td>
     <td ${tdL}>${esc(r.poNo)}</td>
     <td ${tdL}>${esc(r.batchNo || '')}</td>
@@ -23893,7 +23918,7 @@ function printJobsReport() {
     <td style="border:1px solid #000;padding:4px;text-align:right;">${esc(r.poQty)}</td>
     <td ${tdR}>${ucWithJobTotal(r.cartonQty, r.jobUc, fmt, false)}</td>
     <td style="border:1px solid #000;padding:4px;text-align:right;${deliveredStyle}">${esc(r.deliveredQty)}${(r.isShadeCard && r.deliveredQty !== '') ? ' copies' : ''}</td>
-    <td ${tdR}>${(r.stockGroupName && r.wastage === null) ? '<b style="color:#7c3aed;">MIL</b>' : (r.wastage === null ? '—' : fmt(r.wastage))}</td>
+    <td ${tdR}>${(r.stockGroupName && r.wastage === null) ? '<b style="color:#7c3aed;">MIL</b>' : (r.wastage === null ? '—' : fmt(r.wastage - (+r.missing || 0)))}${+r.missing > 0 ? `<br><b>${fmt(r.missing)} missing</b>` : ''}</td>
     <td ${tdR}>${fmt(r.readyQty)}${(+r.readyQty > 0 && +r.readyShipped > 0 && !r._merged) ? (+r.readyShipped >= +r.readyQty - 0.5 ? ' (shipped)' : ` (${fmt(r.readyShipped)} shipped)`) : ''}</td>
     <td ${tdR}>${r.paperParts ? jrPacketsCellHtml(r, fmt) : (r.packetsUnit === 'sheets' ? shipmentPacketsText(r.packets, 'sheets', r.packetsShown, fmt) : fmt(r.packets))}</td>
     <td ${tdR}>${r.weightKg ? (+r.weightKg).toLocaleString('en-IN', { maximumFractionDigits: 2 }) + ' kg' : '—'}</td>
@@ -23918,7 +23943,7 @@ function printJobsReport() {
           <th ${tdL}>Job ID</th>
           <th ${tdL}>Job Name</th>
           <th ${tdL}>Created</th>
-          <th ${tdL}>${jobsReportState.mode === 'ready' ? 'Ready' : 'Delivered'}</th>
+          <th ${tdL}>${jobsReportState.mode === 'ready' ? 'Ready' : jobsReportState.mode === 'all' ? 'Ready / Delivered' : 'Delivered'}</th>
           <th ${tdL}>Company</th>
           <th ${tdL}>PO No.</th>
           <th ${tdL}>Batch No.</th>
