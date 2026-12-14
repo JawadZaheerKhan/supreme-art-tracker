@@ -755,6 +755,9 @@ const ROLE_PERMISSION_DEFAULTS = {
   design_tasks_tab_access: { label: 'Design Tasks tab — see both designers\' task lists and the history, and print the form', levels: { admin: 'view', production_manager: 'view', ceo: 'view', design: 'view' } },
   design_tasks_assign:     { label: 'Design Tasks — assign a task to a designer, edit / remove any task, send a task back for changes', levels: { admin: 'yes', production_manager: 'yes' } },
   design_tasks_work:       { label: 'Design Tasks — a designer: add tasks to their own list, change status, notes and files on their own tasks', levels: { design: 'yes' } },
+  // PO Register (owner, 2026-12-14): every PO line by company, and its job card - see po-register-routes.js.
+  po_register_tab_access: { label: 'PO Register tab — see the PO lines by company, their job cards and delivery colours', levels: { admin: 'view', production_manager: 'view', ceo: 'view' } },
+  po_register_edit:       { label: 'PO Register — add / edit / remove a PO line, make its job card, write a missing P.O. No., rename a company tab', levels: { admin: 'yes', production_manager: 'yes' } },
   die_btn_edit:         { label: 'Dies — + New Die, edit / remove a die (size and the products it cuts), mark a product\'s die old', levels: { admin: 'yes', production_manager: 'yes', design: 'yes' } },
   products_btn_rate:    { label: 'Rate — edit a Product Rate tile\'s default Rate, and use its "+" (fold another product in)', levels: { finance: 'yes', ceo: 'view' } },
   products_btn_revenue: { label: 'Revenue / Avg Rate — see those two stats on a Product Rate tile', levels: { ceo: 'view', finance: 'view' } },
@@ -19239,6 +19242,8 @@ app.get('/api/admin/transfer-stats', async (req, res) => {
 
 // Design Tasks (owner, 2026-12-13): the PM gives the designers their tasks; see design-tasks-routes.js.
 require('./design-tasks-routes')(app, { getDb, dbReady, logAudit, userHasBtn, userHasRole, requireAuth, businessDateISO, webPush });
+// PO Register (owner, 2026-12-14): the PM's PO lines by company; see po-register-routes.js.
+require('./po-register-routes')(app, { getDb, dbReady, logAudit, userHasBtn, userHasRole, requireAuth });
 // The Store - moved from the ERP (owner, 2026-11-24): its own routes and tables, see store-routes.js.
 const storeApi = require('./store-routes')(app, { getDb, dbReady, logAudit, userHasBtn, userHasRole, requireAuth, neon,
   // Carton Shippers in the Store (owner, 2026-11-24): rebuilt after a Copy from ERP; a carton entry reversed from the Store

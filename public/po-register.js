@@ -1,0 +1,400 @@
+// ── PO Register tab (owner, 2026-12-14) ─────────────────────────────────────────────────────────────────────────────
+// The PM writes each PO line as it comes: company, product, P.O. No., PO qty, delivery date. One sub-tab per company
+// (a short name: "Global Pharmaceuticals" is "Global Pharma"; the PM can rename a tab), plus All. "Make Job Card" opens
+// a new job card filled like Duplicate - from the product's latest job card - with the P.O. No., PO qty and delivery
+// date in; the job card then belongs to that line. Colours: white = no job card yet, blue = job card made, yellow =
+// partly delivered (the app's usual rule), green = delivered; a delivery date that has passed before delivery is red.
+// Many lines share one P.O. No. (they show together), and one line may need several job cards (a split).
+// A job card made without a PO line shows here by itself; one with no P.O. No. is under "No PO number", where the PM
+// writes it and it goes onto the job card. Jobs already delivered before the register started are not shown.
+// Server side: po-register-routes.js. Uses the page's helpers (api, esc, fmtDMY, openModal, closeModal, notify,
+// confirmDialog, promptDialog, showSaving, jobs, isDone, isPartialDelivery, totalDeliveredCartons, openEdit, openAdd,
+// openDuplicateJob, localDateISO).
+'use strict';
+
+const PO_BRAND = '#9b2743';
+const PO_STATUS = {
+  open:    { label: 'No job card yet',  bg: '#ffffff', fg: '#475569', chip: '#f1f5f9' },
+  made:    { label: 'Job card made',    bg: '#eff6ff', fg: '#1d4ed8', chip: '#dbeafe' },
+  partial: { label: 'Partly delivered', bg: '#fefce8', fg: '#a16207', chip: '#fef08a' },
+  done:    { label: 'Delivered',        bg: '#f0fdf4', fg: '#15803d', chip: '#bbf7d0' },
+};
+const PO_FILTERS = [
+  ['all', 'All'], ['open', 'No job card yet'], ['made', 'Job card made'], ['partial', 'Partly delivered'],
+  ['done', 'Delivered'], ['late', 'Past delivery date'], ['nopo', 'No PO number'],
+];
+
+const po = {
+  entries: [], from: null, shortMap: {}, canEdit: false, loaded: false, loading: false, err: '',
+  tab: (() => { try { return localStorage.getItem('sa_po_tab') || 'all'; } catch (e) { return 'all'; } })(),
+  filter: 'all', q: '',
+};
+
+// ── names ──
+function poNorm(s) { return String(s == null ? '' : s).replace(/\s+/g, ' ').trim().toLowerCase(); }
+// Owner, 2026-12-14: "Global Pharmaceuticals" -> "Global Pharma", "Global Pakistan" -> "Global Pak",
+// "Ferozsons Laboratories" -> "Ferozsons"; (Pvt) / Ltd / Limited and the like are left off.
+function poAutoShort(full) {
+  const orig = String(full == null ? '' : full).replace(/\s+/g, ' ').trim();
+  let s = orig
+    .replace(/\((pvt|private)\.?\)/ig, ' ')
+    .replace(/\b(pvt|private|limited|ltd|llc|inc|co|company)\b\.?/ig, ' ')
+    .replace(/\bpharma(ceuticals?)?\b/ig, 'Pharma')
+    .replace(/\bpakistan\b/ig, 'Pak')
+    .replace(/\b(laborator(y|ies)|labs?)\b\.?/ig, ' ')
+    .replace(/[()]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/^[\s,.&\-]+|[\s,.&\-]+$/g, '');
+  return s || orig;
+}
+function poShort(full) { return po.shortMap[poNorm(full)] || poAutoShort(full); }
+function poTabKey(full) { return poNorm(poShort(full)); }
+function poNum(v) { const n = parseFloat(String(v == null ? '' : v).replace(/[^0-9.\-]/g, '')); return Number.isFinite(n) ? n : 0; }
+function poFmt(n) { return (Math.round(n * 100) / 100).toLocaleString(); }
+function poToday() { return typeof localDateISO === 'function' ? localDateISO() : new Date().toISOString().slice(0, 10); }
+
+// ── the rows: PO lines with their job cards, then job cards with no PO line ──
+function poJobsAll() {
+  return (typeof jobs !== 'undefined' && Array.isArray(jobs)) ? jobs.filter(j => j && !j.deleted_at && !j.is_shade_card) : [];
+}
+function poJobSince(j, fromMs) {
+  if (!fromMs) return true;
+  if (j.created_at && Date.parse(j.created_at) >= fromMs) return true;
+  return (Array.isArray(j.deliveries) ? j.deliveries : []).some(d => d && d.date && Date.parse(d.date) >= fromMs - 864e5);
+}
+function poRows() {
+  const all = poJobsAll();
+  const byId = new Map(all.map(j => [Number(j.id), j]));
+  const taken = new Set();
+  const rows = po.entries.map(e => {
+    const ids = (Array.isArray(e.job_ids) ? e.job_ids : []).map(Number).filter(id => byId.has(id) && !taken.has(id));
+    ids.forEach(id => taken.add(id));
+    return { kind: 'entry', id: 'e' + e.id, e, jobs: ids.map(id => byId.get(id)) };
+  });
+  // A job card made the usual way, same company, product and P.O. No., belongs to that line.
+  for (const r of rows) {
+    if (!r.e.po_no) continue;
+    for (const j of all) {
+      if (taken.has(Number(j.id))) continue;
+      if (poNorm(j.ref) === poNorm(r.e.po_no) && poNorm(j.client) === poNorm(r.e.company) && poNorm(j.name) === poNorm(r.e.product)) {
+        r.jobs.push(j); taken.add(Number(j.id));
+      }
+    }
+  }
+  const fromMs = po.from ? Date.parse(po.from) : 0;
+  for (const j of all) {
+    if (taken.has(Number(j.id))) continue;
+    if (isDone(j) && !poJobSince(j, fromMs)) continue;   // delivered before the register started
+    rows.push({ kind: 'job', id: 'j' + j.id, j, jobs: [j] });
+  }
+  for (const r of rows) poFill(r);
+  return rows;
+}
+function poFill(r) {
+  const src = r.kind === 'entry'
+    ? { company: r.e.company, product: r.e.product, po_no: r.e.po_no, qty: r.e.po_qty, date: r.e.delivery_date || '' }
+    : { company: r.j.client, product: r.j.name, po_no: r.j.ref, qty: r.j.qty, date: r.j.deadline || '' };
+  Object.assign(r, src);
+  r.po_no = String(r.po_no || '').trim();
+  r.delivered = r.jobs.reduce((a, j) => a + totalDeliveredCartons(j), 0);
+  const qty = poNum(r.qty);
+  if (!r.jobs.length) r.status = 'open';
+  else if (r.jobs.every(j => isDone(j)) || (qty > 0 && r.delivered >= qty)) r.status = 'done';
+  else if (r.delivered > 0 || r.jobs.some(j => isPartialDelivery(j) || isDone(j))) r.status = 'partial';
+  else r.status = 'made';
+  r.late = r.status !== 'done' && !!r.date && r.date < poToday();
+  r.tab = poTabKey(r.company);
+}
+function poMatches(r, f) {
+  if (f === 'all') return true;
+  if (f === 'late') return r.late;
+  if (f === 'nopo') return !r.po_no;
+  return r.status === f;
+}
+
+// ── loading ──
+async function poLoad() {
+  if (po.loading) return;
+  po.loading = true;
+  try {
+    const d = await api('GET', '/api/po-register');
+    po.entries = d.entries || []; po.from = d.from || null; po.shortMap = d.short_names || {};
+    po.canEdit = !!d.can_edit; po.loaded = true; po.err = '';
+  } catch (e) { po.err = e.message || 'Could not load the PO Register'; }
+  po.loading = false;
+}
+async function enterPoRegister() {
+  poRender();
+  try { if (typeof fetchJobsSynced === 'function' && typeof jobsSyncAt !== 'undefined' && jobsSyncAt) await fetchJobsSynced(false); } catch (e) { /* the list on hand is used */ }
+  await poLoad();
+  if (typeof mode === 'undefined' || mode === 'po-register') poRender();
+}
+
+// ── the tab ──
+function poSetTab(k) { po.tab = k; try { localStorage.setItem('sa_po_tab', k); } catch (e) { /* private mode */ } poRender(); }
+function poSetFilter(f) { po.filter = f; poRender(); }
+function poSearch(v) { po.q = v; poRenderBody(); }
+
+function poRender() {
+  const el = document.getElementById('po-register-mode');
+  if (!el) return;
+  if (!po.loaded) {
+    el.innerHTML = po.err
+      ? `<div class="empty" style="padding:30px;">${esc(po.err)} <button class="btn btn-sm" onclick="enterPoRegister()">Retry</button></div>`
+      : `<div class="empty" style="padding:30px;">Loading the PO Register…</div>`;
+    return;
+  }
+  const rows = poRows();
+  // Company tabs: only companies with something here, A-Z by short name.
+  const tabs = new Map();
+  for (const r of rows) {
+    if (!r.company) continue;
+    const t = tabs.get(r.tab) || { key: r.tab, label: poShort(r.company), fulls: new Set(), n: 0, open: 0 };
+    t.fulls.add(String(r.company).trim()); t.n++; if (r.status !== 'done') t.open++;
+    tabs.set(r.tab, t);
+  }
+  if (po.tab !== 'all' && !tabs.has(po.tab)) po.tab = 'all';
+  const tabList = [...tabs.values()].sort((a, b) => a.label.localeCompare(b.label));
+  const tabBtn = (key, label, n, title) => `<button type="button" class="tab${po.tab === key ? ' active' : ''}" data-k="${esc(key)}" onclick="poSetTab(this.dataset.k)" title="${esc(title || '')}">${esc(label)} <span style="opacity:.7;font-size:11px;">${n}</span></button>`;
+  const tabsHtml = tabBtn('all', 'All', rows.length, 'Every company')
+    + tabList.map(t => tabBtn(t.key, t.label, t.n, [...t.fulls].join(' / '))).join('');
+  const inTab = rows.filter(r => po.tab === 'all' || r.tab === po.tab);
+  const chips = PO_FILTERS.map(([k, l]) => {
+    const n = inTab.filter(r => poMatches(r, k)).length;
+    const st = PO_STATUS[k];
+    const dot = st ? `<span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${st.chip};border:1px solid ${st.fg};margin-right:5px;"></span>`
+      : k === 'late' ? `<span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:#fecaca;border:1px solid #b91c1c;margin-right:5px;"></span>` : '';
+    return `<button type="button" class="tab${po.filter === k ? ' active' : ''}" onclick="poSetFilter('${k}')">${dot}${l} <span style="opacity:.7;font-size:11px;">${n}</span></button>`;
+  }).join('');
+  const cur = tabs.get(po.tab);
+  const renameBtn = po.canEdit && cur
+    ? `<button class="btn btn-sm" onclick="poRenameTab()" title="Change this tab's short name (${esc([...cur.fulls].join(' / '))})">&#9998; Rename tab</button>` : '';
+  el.innerHTML = `
+    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin:4px 0 10px;">
+      <div style="font-size:20px;font-weight:800;color:${PO_BRAND};">&#128209; PO Register</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <input type="search" id="po-q" value="${esc(po.q)}" oninput="poSearch(this.value)" placeholder="Search PO No., product, job no." style="padding:7px 10px;border:1px solid var(--border);border-radius:8px;min-width:240px;font-family:var(--font);">
+        ${renameBtn}
+        ${po.canEdit ? `<button class="btn btn-primary" onclick="poOpenEntry()">+ Add PO</button>` : ''}
+      </div>
+    </div>
+    <div class="tabs" style="flex-wrap:wrap;gap:6px;margin:0 0 10px;">${tabsHtml}</div>
+    <div class="tabs" style="flex-wrap:wrap;gap:6px;margin:0 0 12px;">${chips}</div>
+    <div id="po-body"></div>`;
+  poRenderBody(rows);
+}
+
+function poRenderBody(rowsIn) {
+  const body = document.getElementById('po-body');
+  if (!body) return;
+  const rows = rowsIn || poRows();
+  const q = poNorm(po.q);
+  const list = rows.filter(r => (po.tab === 'all' || r.tab === po.tab) && poMatches(r, po.filter)
+    && (!q || [r.po_no, r.product, r.company, ...r.jobs.map(j => 'e-' + j.id)].some(v => poNorm(v).includes(q))));
+  if (!list.length) {
+    body.innerHTML = `<div class="empty" style="padding:30px;">${po.entries.length || rows.length ? 'Nothing here.' : 'No PO lines yet - "+ Add PO" writes the first.'}</div>`;
+    return;
+  }
+  // Lines of one P.O. No. together; open POs first by the nearest delivery date, delivered ones last.
+  const groups = new Map();
+  for (const r of list) {
+    const k = r.po_no ? 'po:' + poNorm(r.company) + '|' + poNorm(r.po_no) : 'row:' + r.id;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(r);
+  }
+  const gKey = g => {
+    const open = g.filter(r => r.status !== 'done');
+    const date = open.map(r => r.date).filter(Boolean).sort()[0] || '9999-99-99';
+    return [open.length ? 0 : 1, date, g[0].po_no || '~'];
+  };
+  const sorted = [...groups.values()].map(g => ({ g, k: gKey(g) })).sort((a, b) =>
+    a.k[0] - b.k[0] || a.k[1].localeCompare(b.k[1]) || a.k[2].localeCompare(b.k[2])).map(x => x.g);
+  const showCo = po.tab === 'all';
+  const th = s => `<th style="text-align:left;padding:8px 10px;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--text2);border-bottom:2px solid var(--border);white-space:nowrap;">${s}</th>`;
+  let html = `<div style="overflow-x:auto;background:#fff;border:1px solid var(--border);border-radius:10px;">
+    <table style="width:100%;border-collapse:collapse;font-size:13px;">
+      <thead><tr>${th('P.O. No.')}${showCo ? th('Company') : ''}${th('Product')}${th('PO Qty')}${th('Delivery Date')}${th('Job Card')}${th('Delivered')}${th('Status')}${po.canEdit ? th('') : ''}</tr></thead><tbody>`;
+  for (const g of sorted) {
+    g.forEach((r, i) => { html += poRowHtml(r, i, g.length, showCo); });
+  }
+  html += `</tbody></table></div>`;
+  body.innerHTML = html;
+}
+
+function poRowHtml(r, i, n, showCo) {
+  const st = PO_STATUS[r.status];
+  const td = (s, extra) => `<td style="padding:8px 10px;vertical-align:top;${extra || ''}">${s}</td>`;
+  const top = i === 0 ? 'border-top:2px solid var(--border);' : 'border-top:1px dashed var(--border);';
+  let poCell;
+  if (r.po_no) poCell = i === 0 ? `<b>${esc(r.po_no)}</b>${n > 1 ? `<div style="font-size:11px;color:var(--text2);">${n} products</div>` : ''}` : `<span style="color:var(--text3);">〃</span>`;
+  else if (r.kind === 'job' && po.canEdit) poCell = `<div style="display:flex;gap:4px;"><input id="po-jref-${r.j.id}" placeholder="Write P.O. No." style="width:110px;padding:4px 6px;border:1px solid #f59e0b;border-radius:6px;" onkeydown="if(event.key==='Enter')poSaveJobPo(${r.j.id})"><button class="btn btn-sm" onclick="poSaveJobPo(${r.j.id})">Save</button></div>`;
+  else poCell = `<span style="color:#b45309;font-weight:600;">No PO number</span>`;
+  const jobsCell = r.jobs.length
+    ? r.jobs.map(j => `<span onclick="openEdit(${j.id})" title="Open the job card" style="cursor:pointer;color:#1d4ed8;font-weight:700;text-decoration:underline;white-space:nowrap;">E-${j.id}</span>`).join(', ')
+      + (r.jobs.length > 1 ? `<div style="font-size:11px;color:var(--text2);">split over ${r.jobs.length} job cards</div>` : '')
+    : `<span style="color:var(--text3);">—</span>`;
+  const qty = poNum(r.qty);
+  const delivered = r.jobs.length ? `${poFmt(r.delivered)}${qty ? ` <span style="color:var(--text2);">/ ${poFmt(qty)}</span>` : ''}` : '—';
+  const date = r.date
+    ? `<span style="white-space:nowrap;${r.late ? 'color:#b91c1c;font-weight:800;' : ''}" ${r.late ? 'title="Past the delivery date and not delivered"' : ''}>${fmtDMY(r.date)}</span>${r.late ? `<div style="font-size:11px;color:#b91c1c;font-weight:700;">${poDaysLate(r.date)} late</div>` : ''}`
+    : '<span style="color:var(--text3);">—</span>';
+  const status = `<span style="display:inline-block;background:${st.chip};color:${st.fg};font-weight:700;font-size:11px;padding:2px 8px;border-radius:999px;white-space:nowrap;">${st.label}</span>`
+    + (r.kind === 'job' ? `<div style="font-size:10.5px;color:var(--text2);margin-top:2px;" title="This job card was made without a PO line">from the job card</div>` : '');
+  let actions = '';
+  if (po.canEdit) {
+    actions = r.kind === 'entry'
+      ? `<div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;">
+          ${r.status === 'done' ? '' : `<button class="btn btn-sm" style="background:${PO_BRAND};color:#fff;border-color:${PO_BRAND};" onclick="poMakeJob(${r.e.id})" title="${r.jobs.length ? 'Make another job card for this line (a split)' : 'A new job card filled from this product\'s last job card, with this PO'}">${r.jobs.length ? '+ Job Card' : 'Make Job Card'}</button>`}
+          <button class="btn btn-sm" onclick="poOpenEntry(${r.e.id})" title="Edit this PO line">&#9998;</button>
+          <button class="btn btn-sm" onclick="poDeleteEntry(${r.e.id})" title="Remove this PO line">&#128465;</button>
+        </div>` : '';
+  }
+  const notes = r.kind === 'entry' && r.e.notes ? `<div style="font-size:11px;color:var(--text2);">${esc(r.e.notes)}</div>` : '';
+  return `<tr style="background:${st.bg};${top}">
+    ${td(poCell)}${showCo ? td(`<span title="${esc(r.company)}">${esc(poShort(r.company))}</span>`, 'white-space:nowrap;') : ''}
+    ${td(`<b>${esc(r.product || '')}</b>${notes}`)}${td(qty ? poFmt(qty) : esc(r.qty || '—'), 'white-space:nowrap;')}
+    ${td(date)}${td(jobsCell)}${td(delivered, 'white-space:nowrap;')}${td(status)}${po.canEdit ? td(actions, 'text-align:right;') : ''}
+  </tr>`;
+}
+function poDaysLate(date) {
+  const d = Math.round((Date.parse(poToday() + 'T00:00:00Z') - Date.parse(date + 'T00:00:00Z')) / 864e5);
+  return d === 1 ? '1 day' : d + ' days';
+}
+
+// ── add / edit a PO line ──
+function poKnownPairs() {
+  const pairs = new Map();
+  const add = (c, p) => { if (!c || !p) return; const k = poNorm(c) + '|' + poNorm(p); if (!pairs.has(k)) pairs.set(k, { company: String(c).trim(), product: String(p).trim() }); };
+  for (const j of poJobsAll().slice().sort((a, b) => b.id - a.id)) add(j.client, j.name);
+  for (const e of po.entries) add(e.company, e.product);
+  return [...pairs.values()];
+}
+function poProductOptions() {
+  const c = poNorm((document.getElementById('po-f-company') || {}).value);
+  const list = poKnownPairs().filter(p => !c || poNorm(p.company) === c).map(p => p.product);
+  const dl = document.getElementById('po-dl-product');
+  if (dl) dl.innerHTML = [...new Set(list)].sort((a, b) => a.localeCompare(b)).map(p => `<option value="${esc(p)}"></option>`).join('');
+}
+function poOpenEntry(id, keep) {
+  const e = id ? po.entries.find(x => x.id === id) : (keep || {});
+  if (id && !e) { notify('That PO line is gone - refresh.'); return; }
+  const companies = [...new Set(poKnownPairs().map(p => p.company))].sort((a, b) => a.localeCompare(b));
+  const curTab = !id && !keep && po.tab !== 'all' ? poKnownPairs().find(p => poTabKey(p.company) === po.tab) : null;
+  const v = k => esc(e[k] == null ? '' : e[k]);
+  const lbl = s => `<div style="font-size:12px;font-weight:700;color:var(--text2);margin:10px 0 4px;">${s}</div>`;
+  const inp = 'width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:8px;font-family:var(--font);font-size:14px;box-sizing:border-box;';
+  openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:520px;">
+    <h2>${id ? 'Edit PO line' : 'Add PO'}</h2>
+    ${lbl('Company *')}<input id="po-f-company" list="po-dl-company" style="${inp}" value="${id || keep ? v('company') : (curTab ? esc(curTab.company) : '')}" oninput="poProductOptions()" placeholder="Pick or type the company">
+    <datalist id="po-dl-company">${companies.map(c => `<option value="${esc(c)}"></option>`).join('')}</datalist>
+    ${lbl('Product (job name) *')}<input id="po-f-product" list="po-dl-product" style="${inp}" value="${v('product')}" placeholder="Pick the product - or type a new one">
+    <datalist id="po-dl-product"></datalist>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+      <div>${lbl('P.O. No.')}<input id="po-f-po" style="${inp}" value="${v('po_no')}"></div>
+      <div>${lbl('PO Qty')}<input id="po-f-qty" style="${inp}" value="${v('po_qty')}" inputmode="numeric"></div>
+    </div>
+    ${lbl('Delivery Date')}<input id="po-f-date" type="date" style="${inp}" value="${v('delivery_date')}">
+    ${lbl('Notes')}<input id="po-f-notes" style="${inp}" value="${v('notes')}" placeholder="Optional">
+    <div class="modal-actions">
+      <button class="btn" onclick="closeModal()">Cancel</button>
+      ${id ? '' : `<button class="btn" onclick="poSaveEntry(0, true)" title="Save, then add another product on the same P.O. No.">Save &amp; add another product</button>`}
+      <button class="btn btn-primary" onclick="poSaveEntry(${id || 0})">Save</button>
+    </div>
+  </div>`);
+  poProductOptions();
+  setTimeout(() => { const f = document.getElementById(id || keep ? 'po-f-product' : 'po-f-company'); if (f) f.focus(); }, 50);
+}
+async function poSaveEntry(id, another) {
+  const g = k => (document.getElementById(k) || {}).value || '';
+  const body = { company: g('po-f-company').trim(), product: g('po-f-product').trim(), po_no: g('po-f-po').trim(),
+    po_qty: g('po-f-qty').trim(), delivery_date: g('po-f-date'), notes: g('po-f-notes').trim() };
+  if (!body.company || !body.product) { notify('Pick the company and the product.'); return; }
+  showSaving(true);
+  try {
+    if (id) {
+      const r = await api('PUT', `/api/po-register/${id}`, body);
+      // A new P.O. No. went onto this line's job cards too.
+      for (const j of (r && r.jobs) || []) jobs = jobs.map(x => Number(x.id) === Number(j.id) ? { ...x, ref: j.ref } : x);
+    } else await api('POST', '/api/po-register', body);
+    await poLoad();
+    closeModal(); poRender();
+    notify(id ? 'PO line saved' : 'PO line added');
+    if (another) poOpenEntry(0, { company: body.company, po_no: body.po_no, delivery_date: body.delivery_date });
+  } catch (e) { notify('Error: ' + e.message); }
+  showSaving(false);
+}
+async function poDeleteEntry(id) {
+  const e = po.entries.find(x => x.id === id);
+  if (!e) return;
+  if (!(await confirmDialog({ title: 'Remove this PO line?', message: `${e.product} - PO ${e.po_no || '(no number)'}. Its job cards stay as they are. The Activity Log keeps a record.`, danger: true, confirmText: 'Remove' }))) return;
+  showSaving(true);
+  try { await api('DELETE', `/api/po-register/${id}`); await poLoad(); poRender(); notify('PO line removed'); }
+  catch (err) { notify('Error: ' + err.message); }
+  showSaving(false);
+}
+
+// ── make the job card ──
+function poSetVal(id, val) {
+  const el = document.getElementById(id);
+  if (!el || val == null) return;
+  el.value = val;
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+  el.dispatchEvent(new Event('change', { bubbles: true }));
+}
+function poMakeJob(entryId) {
+  const e = po.entries.find(x => x.id === entryId);
+  if (!e) { notify('That PO line is gone - refresh.'); return; }
+  // Like Duplicate: the product's latest job card of this company.
+  const src = poJobsAll().filter(j => poNorm(j.client) === poNorm(e.company) && poNorm(j.name) === poNorm(e.product))
+    .sort((a, b) => b.id - a.id)[0];
+  if (src) openDuplicateJob(src.id);
+  else { openAdd(); poSetVal('f-name', e.product); poSetVal('f-client', e.company); }
+  poSetVal('f-ref', e.po_no);
+  poSetVal('f-qty', e.po_qty);
+  poSetVal('f-deadline', e.delivery_date || '');
+  window._poPendingEntryId = e.id;   // saveAdd gives the new job card to this line
+  if (!src) notify('New product - no earlier job card to copy from. Fill in the rest.');
+}
+// Called by saveAdd once the job card is made.
+async function poLinkNewJob(entryId, jobId) {
+  try {
+    const e = await api('POST', `/api/po-register/${entryId}/link`, { job_id: jobId });
+    const i = po.entries.findIndex(x => x.id === e.id);
+    if (i >= 0) po.entries[i] = e; else po.entries.push(e);
+    if (typeof mode !== 'undefined' && mode === 'po-register') poRender();
+  } catch (err) { notify('PO Register: ' + err.message); }
+}
+
+// ── a job card with no P.O. No. ──
+async function poSaveJobPo(jobId) {
+  const el = document.getElementById('po-jref-' + jobId);
+  const v = el ? el.value.trim() : '';
+  if (!v) { notify('Write the P.O. No.'); return; }
+  showSaving(true);
+  try {
+    const r = await api('POST', `/api/po-register/job/${jobId}/po-no`, { po_no: v });
+    jobs = jobs.map(x => Number(x.id) === Number(jobId) ? { ...x, ref: r.ref } : x);
+    poRender();
+    notify(`P.O. No. ${v} written on E-${jobId}`);
+  } catch (e) { notify('Error: ' + e.message); }
+  showSaving(false);
+}
+
+// ── a company tab's short name ──
+async function poRenameTab() {
+  const rows = poRows().filter(r => r.tab === po.tab && r.company);
+  const fulls = [...new Set(rows.map(r => String(r.company).trim()))];
+  if (!fulls.length) return;
+  const v = await promptDialog({ title: 'Short name for this tab', message: fulls.join(' / ') + ' - leave it empty to go back to the app\'s own short name.', defaultValue: poShort(fulls[0]), confirmText: 'Save' });
+  if (v === null || v === undefined) return;
+  showSaving(true);
+  try {
+    let map = po.shortMap;
+    for (const f of fulls) { const r = await api('PUT', '/api/po-register/short-name', { company: f, short: String(v).trim() }); map = r.short_names || map; }
+    po.shortMap = map;
+    po.tab = poTabKey(fulls[0]);
+    try { localStorage.setItem('sa_po_tab', po.tab); } catch (e) { /* private mode */ }
+    poRender();
+  } catch (e) { notify('Error: ' + e.message); }
+  showSaving(false);
+}
