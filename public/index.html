@@ -6089,7 +6089,7 @@ function partialDeliveredSignHtml(j) {
 // active / blocked, the half-orange Delivered of a partial delivery, the half-green Ready of a partial ready.
 function jobStagePillCls(j, i) {
   const si = j.stage_index || 0, done = isDone(j), blocked = isBlocked(j), pending_ = j.issuance_status === 'pending';
-  const lastLog = (Array.isArray(j.log) && j.log.length) ? j.log[j.log.length - 1] : null;
+  const lastLog = jobLastLog(j);
   const regressed = !!(lastLog && /back to /i.test(String(lastLog.notes || '')));
   const partialDelv = isPartialDelivery(j), partialReady = isPartialReady(j) && !partialDelv;
   const readyIdx = STAGES.indexOf('Ready to Deliver');
@@ -8972,7 +8972,8 @@ function jobsCacheSaveSoon() {
   _jobsCacheSaveT = setTimeout(() => {
     const who = jobsCacheWho();
     if (!who || !jobsSyncAt || !Array.isArray(jobs)) return;
-    const val = { v: JOBS_CACHE_V, who, jobs, syncAt: jobsSyncAt, fullAt: jobsFullSyncAt, savedAt: Date.now() };
+    // Archived jobs loaded for one screen stay out of the saved copy (owner, 2026-12-14): it holds the live list only.
+    const val = { v: JOBS_CACHE_V, who, jobs: jobs.filter(j => !j._archived), syncAt: jobsSyncAt, fullAt: jobsFullSyncAt, savedAt: Date.now() };
     jobsCacheOp('readwrite', s => { s.clear(); s.put(val, 'jobs'); }).catch(() => { /* storage refused - next time */ });
   }, 1500);
 }
@@ -9010,7 +9011,9 @@ async function fetchJobsSyncedNet(forceFull, restored) {
       const live = new Set(r.ids);
       const byId = new Map(jobs.map(j => [j.id, j]));
       let changed = false;
-      for (const id of [...byId.keys()]) if (!live.has(id)) { byId.delete(id); changed = true; }   // archived elsewhere
+      // Gone from the live ids = deleted, or aged into the archive. Archived jobs this page loaded on purpose
+      // (_archived, see ensureJobsArchive) are never in the ids, so they stay.
+      for (const id of [...byId.keys()]) if (!live.has(id) && !byId.get(id)._archived) { byId.delete(id); changed = true; }
       for (const j of r.jobs) {
         const old = byId.get(j.id);
         if (!old || JSON.stringify(old) !== JSON.stringify(j)) { byId.set(j.id, j); changed = true; }
@@ -9032,9 +9035,71 @@ async function fetchJobsSyncedNet(forceFull, restored) {
     after = r.next_after_id;
   }
   jobs = all;
+  mergeJobsArchive();
   jobsSyncAt = serverNow;
   jobsFullSyncAt = Date.now();
   return true;
+}
+
+// ── Archived jobs (owner, 2026-12-14: "if a job's delivered in past 30 days it stays, if older it doesn't load") ──
+// The list leaves out delivered jobs untouched for 30 days (server: JOBS_ARCHIVE_DAYS). The Station and the Jobs
+// tab's working views never need them. Everything that may - the Delivered / Finalized / All tabs, a search or
+// filter, Export, and every other top tab (reports, dashboard, product rates ... add up old jobs) - calls
+// jobsArchiveFor(): the first call pages them in (marked _archived), merges them into `jobs` and redraws that screen.
+// They stay for this page's life: the changed-only refresh keeps them, a full reload merges them back, and the
+// copy kept in this browser leaves them out.
+let jobsArchive = null, _jobsArchiveLoad = null;
+function mergeJobsArchive() {
+  if (!jobsArchive || !jobsArchive.length) return;
+  const have = new Set(jobs.map(j => j.id));
+  const add = jobsArchive.filter(j => !have.has(j.id));
+  if (add.length) jobs = [...jobs, ...add].sort((a, b) => a.id - b.id);
+}
+function ensureJobsArchive() {
+  if (jobsArchive) return Promise.resolve(false);
+  if (!_jobsArchiveLoad) _jobsArchiveLoad = (async () => {
+    const all = [];
+    let after = 0;
+    for (let guard = 0; guard < 200; guard++) {
+      const r = await api('GET', `/api/jobs?sync=1&archived=1&after_id=${after}&limit=250`);
+      // An older server ignores archived=1 - its list already holds every job.
+      if (!r || r.archived !== true || !Array.isArray(r.jobs)) { jobsArchive = []; return false; }
+      for (const j of r.jobs) { j._archived = true; all.push(j); }
+      if (r.next_after_id == null) break;
+      after = r.next_after_id;
+    }
+    jobsArchive = all;
+    mergeJobsArchive();
+    return all.length > 0;
+  })().catch(e => { _jobsArchiveLoad = null; console.warn('archived jobs:', e && e.message); return false; });
+  return _jobsArchiveLoad;
+}
+// Runs `redraw` once the archive has arrived (only if it brought jobs); nothing when it's already here.
+function jobsArchiveFor(redraw) {
+  if (jobsArchive) return;
+  ensureJobsArchive().then(added => { if (added) { try { redraw(); } catch (e) { console.warn(e); } } });
+}
+
+// ── Stage logs, fetched when needed (owner, 2026-12-14) ──
+// The list carries only each job's newest log entry (last_log); the History window, the job card and its print
+// fetch the whole log here. It is put on the job in `jobs`, so the next opening is instant - until the
+// changed-only refresh replaces the job, which then fetches it fresh.
+const _jobLogLoads = new Map();
+function loadJobLog(id) {
+  if (!_jobLogLoads.has(id)) {
+    _jobLogLoads.set(id, api('GET', `/api/jobs/${id}/log`).then(r => {
+      const log = (r && Array.isArray(r.log)) ? r.log : [];
+      const j = (jobs || []).find(x => x && x.id === id);
+      if (j) j.log = log;
+      return log;
+    }).finally(() => _jobLogLoads.delete(id)));
+  }
+  return _jobLogLoads.get(id);
+}
+// The newest log entry: the full log when this page has it (it is newer after a save), else the list's last_log.
+function jobLastLog(j) {
+  if (j && Array.isArray(j.log)) return j.log.length ? j.log[j.log.length - 1] : null;
+  return (j && j.last_log) || null;
 }
 // opts.fromPoll: the 1-minute background refresh - redraws only if a job or
 // a MIL group actually changed. Every other caller redraws as before.
@@ -9764,6 +9829,8 @@ function setMode(m) {
   // Same for a jump into Jobs (Product Rate history -> a job).
   if (jobsReturn && m !== (jobsReturn.where || 'jobs')) jobsClearReturn();
   mode = m;
+  // Every top tab but Jobs and the Station may count or list old jobs: bring in the archive, then open it again.
+  if (m !== 'jobs' && m !== 'station') jobsArchiveFor(() => { if (mode === m) setMode(m); });
   // For CSS: the phone / tablet rules leave the Station tab alone.
   document.body.dataset.mode = m;
   document.querySelectorAll('.mode-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === m));
@@ -12063,7 +12130,7 @@ function renderJobRowCompact(j, opts) {
     // "Regressed" = last log entry was a manual send-back via the pipeline
     // pills (or move-back-to-ctp). Renders the current-stage pill in red
     // so it's obvious the job went backwards instead of forwards.
-    const lastLog_ = (Array.isArray(j.log) && j.log.length) ? j.log[j.log.length - 1] : null;
+    const lastLog_ = jobLastLog(j);
     const regressed_ = !!(lastLog_ && /back to /i.test(String(lastLog_.notes || '')));
     const pipeline = (isNew || isCtp) ? '' : STAGES.map((s,i) => {
       let cls = 's-pending';
@@ -13694,6 +13761,7 @@ function setView(v) {
   if (v !== 'finalized' && selectedFinalizedJobIds.size) selectedFinalizedJobIds.clear();
   // Stats don't change on a tab switch — skip renderStats() for snappier response.
   view=v; renderTabs(); renderJobs();
+  if (v === 'done' || v === 'finalized' || v === 'all') jobsArchiveFor(() => { if (view === v) { renderTabs(); renderJobs(); } });
   // _manualPaperKeys (drives the Adjust button's bright/dim state) only
   // updates when loadWastageAdjData() runs — refresh it on entry to Delivered
   // /Finalized so newly-issued manual consumption is reflected without
@@ -13706,12 +13774,14 @@ function setJobsViewMode() { jobsViewMode = 'compact'; renderJobs(); }   // Jobs
 function setFilter(v) {
   filterText = v;
   renderJobs();
+  if (v) jobsArchiveFor(() => { if (filterText === v) renderJobs(); });   // a search covers old jobs too
 }
 function setStageFilter(v) { filterStage=v; renderJobs(); }
 function setClientFilter(v) { filterClient=v; renderJobs(); }
 function setMachineFilter(v) { filterMachine=v; renderJobs(); }
 function setPOFilter(v) {
   filterPO = v;
+  if (v) jobsArchiveFor(() => { if (filterPO === v) setPOFilter(v); });   // finds old jobs once they're here
   // Smart PO search: find that job across all stages and auto-switch the tab
   if (v && jobs.length) {
     const poLower = String(v).trim().toLowerCase();
@@ -13739,11 +13809,11 @@ function setPOFilterDebounced(v) { clearTimeout(_poTimer);  _poTimer  = setTimeo
 // Item Code box: filters the open tab; matches in other tabs get the "Go"
 // buttons above the list (searchElsewhereHtml), like the main search.
 let _codeTimer = null;
-function setCodeFilter(v) { filterCode = v; renderJobs(); }
+function setCodeFilter(v) { filterCode = v; renderJobs(); if (v) jobsArchiveFor(() => { if (filterCode === v) renderJobs(); }); }
 function setCodeFilterDebounced(v) { clearTimeout(_codeTimer); _codeTimer = setTimeout(() => setCodeFilter(v), 120); }
 // Batch No. box: same as Item Code - the open tab, with Go buttons for matches in other tabs.
 let _batchTimer = null;
-function setBatchFilter(v) { filterBatch = v; renderJobs(); }
+function setBatchFilter(v) { filterBatch = v; renderJobs(); if (v) jobsArchiveFor(() => { if (filterBatch === v) renderJobs(); }); }
 function setBatchFilterDebounced(v) { clearTimeout(_batchTimer); _batchTimer = setTimeout(() => setBatchFilter(v), 120); }
 
 // Shade Cards toggle: '' = show everything, 'only' = show shade-card jobs.
@@ -13752,6 +13822,7 @@ function setBatchFilterDebounced(v) { clearTimeout(_batchTimer); _batchTimer = s
 function toggleShadeCardFilter() {
   filterShadeCard = filterShadeCard === 'only' ? '' : 'only';
   renderJobs();
+  if (filterShadeCard) jobsArchiveFor(() => { if (filterShadeCard) renderJobs(); });
 }
 // Over-issued warning (owner, 2026-10-24): shows only while a job has
 // over-issued paper waiting for a decision. Click -> list of those jobs ->
@@ -36382,6 +36453,7 @@ async function fillJcStageTimes(job) {
   if (!slots.length || !job || !job.id) return;
   let starts = [];
   try { starts = await api('GET', '/api/jobs/' + job.id + '/qa-starts'); } catch (e) { starts = []; }
+  if (!Array.isArray(job.log)) { try { job.log = await loadJobLog(job.id); } catch (e) { /* times from the QA starts only */ } }
   const log = jcStageLog(job);
   for (const el of document.querySelectorAll('.jc-stage-time')) {
     const lines = jcStageTimeLines(job, el.dataset.stage, Array.isArray(starts) ? starts : [], log, el.dataset.key);
@@ -36897,6 +36969,17 @@ function particularsTable(p, job, opts) {
     </tr>`;
     }).join('');
   if (job && job.id && !opts.preview) setTimeout(() => fillJcStageTimes(job), 0);
+  // Opened from the list, the job has no log yet (see loadJobLog): draw the table again once it arrives, so rows
+  // whose Name / Signature come from the log fill in - unless someone is already typing in it.
+  if (job && job.id && !opts.preview && !Array.isArray(job.log)) {
+    loadJobLog(job.id).then(log => {
+      const wrap = document.getElementById('jc-particulars-wrap');
+      if (!wrap || !wrap.isConnected || wrap.contains(document.activeElement)) return;
+      const ed = document.getElementById('f-editing-id');
+      if (ed && ed.value && parseInt(ed.value, 10) !== job.id) return;   // another job's card is open now
+      wrap.innerHTML = particularsTable(p, { ...job, log }, opts);
+    }).catch(() => { /* the table stands without the log's names */ });
+  }
   setTimeout(() => jcFitInputs(), 30);   // long text shrinks to fit (owner, 2026-11-27)
   return `
     ${wasteOverlay ? wastageAdjJobCardBanner(job, '#7c3aed') : ''}
@@ -44167,6 +44250,7 @@ async function moveToStage(id, target) {
 async function openHistory(id) {
   const j = jobs.find(x=>x.id===id);
   if (!j) return;
+  if (!Array.isArray(j.log)) { try { j.log = await loadJobLog(id); } catch (e) { notify('Could not load the stage log: ' + e.message); } }
   const log = [...(j.log||[])].reverse();
   // Wastage Adjustment section — Super Admin-only, shown only for finalized
   // jobs. Surfaces exactly what was applied at adjustment time (which can
@@ -45910,6 +45994,7 @@ function printSelectedJobs() {
 
 async function exportCSV() {
   try { await ensureXlsx(); } catch (e) { notify(e.message); return; }
+  await ensureJobsArchive();   // an export may span old jobs
   const header = ['Job ID','Job Code','Job Name','Client','Date Issued','Size/GSM','Ups','Sheets Qty','PO Qty','Type of Paper','Machine','Coatings','Priority','Ref/PO','Deadline','Delivered PO Qty','Printed UC Qty','Current Stage','Status','Created'];
   // Was exporting the raw `jobs` global — every job in the system,
   // ignoring the search box, every dropdown filter, the date range, and
