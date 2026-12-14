@@ -163,7 +163,7 @@ async function enterDesignTasks() {
   // Both designers work at once: the lists refresh every minute while the tab is open (not while a window is open).
   dt.timer = setInterval(async () => {
     if (typeof mode !== 'undefined' && mode !== 'design-tasks') { clearInterval(dt.timer); dt.timer = null; return; }
-    if (document.hidden || document.querySelector('#modal-root .overlay') || dt.view !== 'board') return;
+    if (document.hidden || document.querySelector('#modal-root .overlay') || dt.view !== 'board' || dtTyping()) return;
     await dtLoad(); if (mode === 'design-tasks' && dt.view === 'board') dtRender();
   }, 60000);
 }
@@ -201,7 +201,24 @@ function dtRender() {
   else if (!dt.loaded) body = `<div class="empty" style="padding:30px;">Loading tasks…</div>`;
   else if (dtNeedPin()) body = dtPinPadHtml();
   else body = dt.view === 'history' ? dtHistoryHtml() : dtBoardHtml();
+  // Owner, 2026-12-14: what was typed in the green row vanished when the list redrew (the minute refresh, the load
+  // right after the tab opens) - keep it, and the cursor, across a redraw. dtAddRow empties the row on purpose.
+  const keep = dt.keepNew === false ? [] : [...el.querySelectorAll('[id^="dt-n-"]')].filter(x => 'value' in x).map(x => ({ id: x.id, v: x.value }));
+  const act = document.activeElement && el.contains(document.activeElement) ? document.activeElement : null;
+  const focusId = act && act.id ? act.id : '';
+  let sel = null; try { if (act && act.selectionStart != null) sel = [act.selectionStart, act.selectionEnd]; } catch (e) { /* date / select */ }
+  dt.keepNew = true;
   el.innerHTML = head + body;
+  for (const k of keep) { const x = document.getElementById(k.id); if (x && k.v !== '' && x.value !== k.v) x.value = k.v; }
+  if (focusId) { const x = document.getElementById(focusId); if (x && el.contains(x)) { x.focus(); if (sel) try { x.setSelectionRange(sel[0], sel[1]); } catch (e) { /* not text */ } } }
+}
+// Something is being typed on the tab - the minute refresh waits.
+function dtTyping() {
+  const el = document.getElementById('design-tasks-mode');
+  if (!el) return false;
+  const a = document.activeElement;
+  if (a && el.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return true;
+  return [...el.querySelectorAll('[id^="dt-n-"]')].some(x => x.type !== 'hidden' && x.tagName !== 'SELECT' && String(x.value || '').trim());
 }
 
 // Order on a list (owner, 2026-12-14): the PM's priority order - the top row is the first priority. The PM drags
@@ -331,7 +348,7 @@ function dtBoardHtml() {
   const enter = `onkeydown="if(event.key==='Enter'){event.preventDefault();dtAddRow();}"`;
   const addRow = canAdd ? `<tr style="background:#f0fdf4;">
       <td style="${td}text-align:center;font-weight:800;color:#15803d;">+</td>
-      <td style="${td}"><input type="hidden" id="dt-n-jobid"><input id="dt-n-jobno" list="dt-jobs-dl" placeholder="E-1234" autocomplete="off" onchange="dtJobPicked('dt-n')" ${enter} style="${inp}"><div id="dt-n-jobhint" style="display:none;"></div><input id="dt-n-jobname" placeholder="Job name" maxlength="200" ${enter} style="${inp}margin-top:4px;font-size:12px;"></td>
+      <td style="${td}"><input type="hidden" id="dt-n-jobid"><input id="dt-n-jobno" list="dt-jobs-dl" placeholder="E-1234" autocomplete="off" onchange="dtJobPicked('dt-n')" oninput="dtJobInput(event, 'dt-n')" onkeydown="if(event.key==='Enter'){event.preventDefault();dtJobPicked('dt-n');const d=document.getElementById('dt-n-desc');if(d)d.focus();}" style="${inp}"><div id="dt-n-jobhint" style="display:none;"></div><input id="dt-n-jobname" placeholder="Job name" maxlength="200" ${enter} style="${inp}margin-top:4px;font-size:12px;"></td>
       <td style="${td}"><input id="dt-n-desc" placeholder="Description" maxlength="500" ${enter} style="${inp}"></td>
       <td style="${td}"><input id="dt-n-company" placeholder="Company" maxlength="120" ${enter} style="${inp}"></td>
       <td style="${td}"><select id="dt-n-by" style="${inp}padding:6px 2px;">${DT_BY.map(([k, l]) => `<option value="${k}"${k === (dt.can.assign ? 'pm' : 'client') ? ' selected' : ''}>${l}</option>`).join('')}</select></td>
@@ -367,6 +384,7 @@ async function dtAddRow() {
     await dtApi('POST', '/api/design-tasks', b);
     notify('Task added');
     await dtLoad();
+    dt.keepNew = false;   // the green row starts empty for the next task
     if (mode === 'design-tasks') { dtRender(); const el = document.getElementById('dt-n-jobno'); if (el) el.focus(); }
   } catch (e) { notify('Error: ' + e.message); }
   showSaving(false);
@@ -451,6 +469,12 @@ function dtJobOptions() {
     .slice().sort((a, b) => b.id - a.id).slice(0, 2000);
   return list.map(j => `<option value="E-${j.id}">${esc(j.name || '')}${j.client ? ' · ' + esc(j.client) : ''}</option>`).join('');
 }
+// A job picked from the list (Chrome sends no inputType for it, others "insertReplacementText"), or a full number
+// pasted: fill its name and company at once. Typing digit by digit waits for the box to be left (onchange).
+function dtJobInput(ev, px) {
+  const t = ev && ev.inputType;
+  if (!t || t === 'insertReplacementText' || t === 'insertFromPaste') dtJobPicked(px);
+}
 // The job typed or picked: E-1234 / 1234 -> that job's name and company.
 function dtJobPicked(px = 'dt-f') {
   const v = String((document.getElementById(px + '-jobno') || {}).value || '').trim();
@@ -481,7 +505,7 @@ function dtFormHtml(t, opts) {
     <datalist id="dt-jobs-dl-m">${full ? dtJobOptions() : ''}</datalist>
     <input type="hidden" id="dt-f-jobid" value="${t.job_id || ''}">
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0 12px;">
-      <div class="form-group"><label class="form-label">Job No.</label><input type="text" id="dt-f-jobno" list="dt-jobs-dl-m" value="${esc(dtJobNo(t))}" placeholder="E-1234 - pick or type" onchange="dtJobPicked()" autocomplete="off"${dis}>
+      <div class="form-group"><label class="form-label">Job No.</label><input type="text" id="dt-f-jobno" list="dt-jobs-dl-m" value="${esc(dtJobNo(t))}" placeholder="E-1234 - pick or type" onchange="dtJobPicked()" oninput="dtJobInput(event, 'dt-f')" autocomplete="off"${dis}>
         <div id="dt-f-jobhint" style="font-size:11.5px;color:var(--text2);margin-top:2px;"></div></div>
       ${designerSel}
       <div class="form-group"><label class="form-label">Job Name</label><input type="text" id="dt-f-jobname" value="${esc(t.job_name || '')}" maxlength="200"${dis}></div>
