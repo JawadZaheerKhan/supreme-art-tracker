@@ -695,6 +695,33 @@
   .rsb-icon { font-size: 15px; width: 18px; text-align: center; }
   .reports-content { flex: 1; padding: 18px 24px; overflow-x: auto; min-width: 0; }
   .rt-pane { max-width: 1400px; }
+  /* PM Register fits the screen (owner, 2026-12-14) - big screens use the full width; headers wrap instead of
+     pushing the table sideways; laptops and tablets get tighter cells, and below 1200px the company goes under the
+     job name instead of its own column. */
+  #rt-pm-checked.rt-pane { max-width: none; }
+  /* The Reports tab is 1500px at most; while the PM Register is open it takes the whole screen. */
+  #reports-mode:has(#rt-pm-checked[style*="block"]) { max-width: none; }
+  .pmc-table th { white-space: normal !important; line-height: 1.25; vertical-align: bottom; }
+  .pmc-table td.pmc-name { min-width: 150px; }
+  .pmc-table td.pmc-co { min-width: 110px; }
+  .pmc-co-in { display: none; font-weight: 400; font-size: 11.5px; color: var(--text2); margin-top: 2px; }
+  @media (max-width: 1440px) {
+    .pmc-table { font-size: 12.5px !important; }
+    .pmc-table th, .pmc-table td { padding: 7px 8px !important; }
+  }
+  @media (max-width: 1200px) {
+    .pmc-table th.pmc-co, .pmc-table td.pmc-co { display: none; }
+    .pmc-co-in { display: block; }
+    .pmc-table { font-size: 12px !important; }
+    .pmc-table th, .pmc-table td { padding: 6px 6px !important; }
+    .pmc-table th { font-size: 10.5px !important; letter-spacing: .02em !important; }
+  }
+  @media (max-width: 820px) {
+    .pmc-table { font-size: 11.5px !important; }
+    .pmc-table th, .pmc-table td { padding: 5px 4px !important; }
+    .pmc-table td.pmc-name { min-width: 120px; }
+    .pmc-table .jr-missing { white-space: normal; }
+  }
   /* 13-inch laptops (owner, 2026-11-04): the sub-tab sidebar narrows and the padding
      tightens so the fit-to-screen reports still fit, no sideways scroll. */
   @media (min-width: 1201px) and (max-width: 1440px) {
@@ -23433,19 +23460,19 @@ function renderPmCheckedReport() {
       </div>
     </div>
     <div style="font-size:12px;color:var(--text2);margin-bottom:6px;">${all.length} job${all.length === 1 ? '' : 's'} &middot; ${nChk} checked by the PM &middot; <b style="color:#166534;">${nShip} deliver${nShip === 1 ? 'y' : 'ies'}</b>${nPart ? ` (<b style="color:#92400e;">${nPart} partial</b>)` : ''} &middot; <b style="color:#e10600;">${nOpen} waiting to be delivered</b> &middot; one row per delivery &middot; newest first</div>
-    ${lines.length ? `<div class="report-scroll-wrap"><table class="ss-table" style="width:100%;border-collapse:collapse;font-size:13.5px;">
-      <thead><tr>${tickCol ? `<th style="${th}width:30px;" onclick="event.stopPropagation()"><input type="checkbox" title="Tick every checked job not delivered yet (shown here)" ${openLines.length && openLines.every(l => pmcState.sel.has(l.j.id)) ? 'checked' : ''} onchange="pmcTickAll(this.checked)" style="width:17px;height:17px;cursor:pointer;"></th>` : ''}<th style="${th}">Job No.</th><th style="${th}">Job Name</th><th style="${th}">Company</th><th style="${th}text-align:right;">PO Qty</th><th style="${th}text-align:right;">Printed UC Qty</th><th style="${th}text-align:right;">Delivered UC Qty</th><th style="${th}text-align:right;">Wastage</th><th style="${th}text-align:right;" title="Missing UPs (cartons): expected from issued sheets, recorded wastage and ups, less Ready / delivered - not in Wastage. The sheets it comes to are under it.">Unrecorded <span style="font-weight:600;font-size:10px;">(UPs)</span></th></tr></thead>
+    ${lines.length ? `<div class="report-scroll-wrap"><table class="ss-table pmc-table" style="width:100%;border-collapse:collapse;font-size:13.5px;">
+      <thead><tr>${tickCol ? `<th style="${th}width:30px;" onclick="event.stopPropagation()"><input type="checkbox" title="Tick every checked job not delivered yet (shown here)" ${openLines.length && openLines.every(l => pmcState.sel.has(l.j.id)) ? 'checked' : ''} onchange="pmcTickAll(this.checked)" style="width:17px;height:17px;cursor:pointer;"></th>` : ''}<th style="${th}">Job No.</th><th style="${th}">Job Name</th><th class="pmc-co" style="${th}">Company</th><th style="${th}text-align:right;">PO Qty</th><th style="${th}text-align:right;">Printed UC Qty</th><th style="${th}text-align:right;">Delivered UC Qty</th><th style="${th}text-align:right;">Wastage</th><th style="${th}text-align:right;" title="Missing UPs (cartons): expected from issued sheets, recorded wastage and ups, less Ready / delivered - not in Wastage. The sheets it comes to are under it.">Unrecorded <span style="font-weight:600;font-size:10px;">(UPs)</span></th></tr></thead>
       <tbody>${lines.map(l => { const r = l.r; return `<tr style="${pmcLineBg(l)}cursor:pointer;" onclick="openEdit(${r.j.id})" title="${r.c ? 'Checked ' + esc(fmtDMYT12(r.c.at)) + (r.c.by ? ' by ' + esc(r.c.by) : '') + (r.c.via === 'station' ? ' (Ready qty saved at the station)' : '') + ' - ' : ''}click to open the job card">
         ${tickCol ? `<td style="${td}" onclick="event.stopPropagation()">${l.kind === 'open' ? `<input type="checkbox" ${pmcState.sel.has(r.j.id) ? 'checked' : ''} onchange="pmcTick(${r.j.id}, this.checked)" title="In the Transfer/Dispatch Note" style="width:17px;height:17px;cursor:pointer;">` : ''}</td>` : ''}
         <td style="${td}white-space:nowrap;"><b style="color:${l.kind === 'open' ? '#e10600' : (l.partial ? '#92400e' : '#166534')};">${l.kind === 'open' ? '&#10004; ' : ''}E-${r.j.id}</b>${pmcLineDateHtml(l)}</td>
-        <td style="${td}font-weight:600;">${esc(r.j.name || '')}${pmcLineTag(l)}${l.kind === 'open' ? pmcOrderCellHtml(r) : ''}</td>
-        <td style="${td}">${esc(r.j.client || '')}</td>
+        <td class="pmc-name" style="${td}font-weight:600;">${esc(r.j.name || '')}<div class="pmc-co-in">${esc(r.j.client || '')}</div>${pmcLineTag(l)}${l.kind === 'open' ? pmcOrderCellHtml(r) : ''}</td>
+        <td class="pmc-co" style="${td}">${esc(r.j.client || '')}</td>
         <td style="${tdR}">${r.poNum ? fmt(r.poNum) : esc(String(r.po || ''))}</td>
         <td style="${tdR}">${fmt(r.uc)}</td>
         <td style="${tdR}font-weight:${l.del ? 700 : 400};">${fmt(l.del)}</td>
         <td style="${tdR}">${fmt(l.wastage)}</td>
         <td style="${tdR}">${l.missing ? `<span class="jr-missing" style="cursor:pointer;" onclick="event.stopPropagation(); openMissingQty(${l.j.id})" title="${fmt(l.missing)} UPs (cartons) missing: expected from issued sheets, recorded wastage and ups, less Ready / delivered. Click for the working.">${fmt(l.missing)}${mqSheetsTxt((parseFloat(l.j.ups) || 0) > 0 ? l.missing / parseFloat(l.j.ups) : 0)}</span>` : ''}</td></tr>`; }).join('')}</tbody>
-      <tfoot><tr style="font-weight:700;background:var(--bg2);"><td style="${td}" colspan="${tickCol ? 4 : 3}">${lines.length} row${lines.length === 1 ? '' : 's'} &middot; ${tot.jobs} job${tot.jobs === 1 ? '' : 's'}</td><td style="${tdR}">${fmt(tot.po)}</td><td style="${tdR}">${fmt(tot.uc)}</td><td style="${tdR}">${fmt(tot.del)}</td><td style="${tdR}">${fmt(tot.w)}</td><td style="${tdR}">${tot.m ? `<span class="jr-missing">${fmt(tot.m)}${mqSheetsTxt(tot.ms)}</span>` : ''}</td></tr></tfoot>
+      <tfoot><tr style="font-weight:700;background:var(--bg2);"><td style="${td}" colspan="${tickCol ? 3 : 2}">${lines.length} row${lines.length === 1 ? '' : 's'} &middot; ${tot.jobs} job${tot.jobs === 1 ? '' : 's'}</td><td class="pmc-co" style="${td}"></td><td style="${tdR}">${fmt(tot.po)}</td><td style="${tdR}">${fmt(tot.uc)}</td><td style="${tdR}">${fmt(tot.del)}</td><td style="${tdR}">${fmt(tot.w)}</td><td style="${tdR}">${tot.m ? `<span class="jr-missing">${fmt(tot.m)}${mqSheetsTxt(tot.ms)}</span>` : ''}</td></tr></tfoot>
     </table></div>` : `<div class="empty" style="padding:28px;text-align:center;">${all.length ? 'No jobs match these filters.' : 'No job has been checked by the PM or delivered yet.'}</div>`}`;
 }
 // ── Delivery Form (owner, 2026-12-07: "not per job - the whole list of the undelivered jobs ... with a check mark to
