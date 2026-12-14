@@ -187,6 +187,8 @@ function businessInstantForDate(dateStr) {
 
 // Production stages — must mirror STAGES in public/index.html. Used by the
 // station-update endpoint to build stage names + detect the final stage.
+// Delivered jobs untouched this many days are archived: left out of the job list the page loads (GET /api/jobs).
+const JOBS_ARCHIVE_DAYS = 30;
 const STAGES = ['CTP Plate Making','Printing','Coatings','Die Cutting','Sorting','Pasting','Ready to Deliver','Delivered'];
 
 // Printing-only "Nx" multiplier encoding — mirrors parseQtyMult in
@@ -6496,6 +6498,18 @@ app.get('/api/jobs', requireAuth, async (req, res) => {
     // unloaded `inventory` array client-side).
     const deliveredIdx = STAGES.length - 1;
     const stripPricing = (rows) => { if (!canSeeRates(req.user)) for (const j of rows) { delete j.rate; delete j.tax_pct; } return rows; };
+    // The list leaves out each job's stage log (owner, 2026-12-14): up to ~45 entries a job, a fifth of the whole
+    // list, and only the History window, the job card and its print read it - they fetch it from
+    // GET /api/jobs/:id/log when opened. last_log (the newest entry) stays for the red "sent back" stage pill.
+    const listRows = (rows) => {
+      for (const j of rows) { const l = Array.isArray(j.log) ? j.log : []; j.last_log = l.length ? l[l.length - 1] : null; delete j.log; }
+      return stripPricing(rows);
+    };
+    // Archived = delivered and untouched for JOBS_ARCHIVE_DAYS (owner, 2026-12-14: "if a job's delivered in past 30 days
+    // it stays, if older it doesn't load"). The changed-only refresh and the paged load skip them; ?archived=1 pages
+    // through only them, for the screens that need old jobs (the page loads them on demand). Any later change to a job
+    // (a reopen, an edit) moves its updated_at, so it is back in the list at once.
+    const archived = req.query.archived === '1';
     // Changed-only refresh: jobs updated since ?since= (30 s overlap so a row
     // written while the last refresh ran is never missed), plus every live id
     // so archived jobs drop out on the page.
@@ -6507,9 +6521,13 @@ app.get('/api/jobs', requireAuth, async (req, res) => {
         SELECT j.*, COALESCE(j.paper, inv.paper_type) AS paper_resolved, COALESCE(inv.is_offcut, false) AS paper_is_offcut
         FROM jobs j LEFT JOIN inventory_items inv ON inv.id = j.inventory_item_id
         WHERE j.deleted_at IS NULL AND j.updated_at >= ${since.toISOString()}::timestamptz - INTERVAL '30 seconds'
+          AND NOT (j.stage_index >= ${deliveredIdx} AND j.updated_at < NOW() - make_interval(days => ${JOBS_ARCHIVE_DAYS}))
         ORDER BY j.id ASC`;
-      const ids = await sql`SELECT id FROM jobs WHERE deleted_at IS NULL ORDER BY id ASC`;
-      return res.json({ mode: 'delta', server_now: now, jobs: stripPricing(changed), ids: ids.map(r => r.id) });
+      // ids = the live, NOT archived jobs: a job that ages into the archive drops off the page like a deleted one
+      // (the page keeps the archived jobs it loaded on purpose - they are marked _archived there).
+      const ids = await sql`SELECT id FROM jobs WHERE deleted_at IS NULL
+        AND NOT (stage_index >= ${deliveredIdx} AND updated_at < NOW() - make_interval(days => ${JOBS_ARCHIVE_DAYS})) ORDER BY id ASC`;
+      return res.json({ mode: 'delta', server_now: now, jobs: listRows(changed), ids: ids.map(r => r.id) });
     }
     // Full list in pages by id - no single response comes near Vercel's
     // 4.5 MB cap however many jobs there are.
@@ -6521,8 +6539,9 @@ app.get('/api/jobs', requireAuth, async (req, res) => {
         SELECT j.*, COALESCE(j.paper, inv.paper_type) AS paper_resolved, COALESCE(inv.is_offcut, false) AS paper_is_offcut
         FROM jobs j LEFT JOIN inventory_items inv ON inv.id = j.inventory_item_id
         WHERE j.deleted_at IS NULL AND j.id > ${afterId}
+          AND (j.stage_index >= ${deliveredIdx} AND j.updated_at < NOW() - make_interval(days => ${JOBS_ARCHIVE_DAYS})) = ${archived}
         ORDER BY j.id ASC LIMIT ${limit}`;
-      return res.json({ mode: 'page', server_now: now, jobs: stripPricing(page), next_after_id: page.length === limit ? page[page.length - 1].id : null });
+      return res.json({ mode: 'page', server_now: now, archived, jobs: listRows(page), next_after_id: page.length === limit ? page[page.length - 1].id : null });
     }
     const jobs = req.query.active
       ? await sql`
@@ -6539,7 +6558,25 @@ app.get('/api/jobs', requireAuth, async (req, res) => {
     if (!canSeeRates(req.user)) {
       for (const j of jobs) { delete j.rate; delete j.tax_pct; }
     }
-    res.json(jobs);
+    // The Station's ?active=1 list is a list too: no stage logs. The plain list (no query) is unchanged.
+    res.json(req.query.active ? listRows(jobs) : jobs);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// One job's stage log, for the History window, the job card and its print (the list leaves logs out - see
+// listRows in GET /api/jobs). Same gate as the list.
+app.get('/api/jobs/:id/log', requireAuth, async (req, res) => {
+  try {
+    await dbReady;
+    const sql = getDb();
+    const id = parseInt(req.params.id, 10);
+    if (!(id > 0)) return res.status(400).json({ error: 'Bad job id' });
+    const [row] = await sql`SELECT log FROM jobs WHERE id = ${id}`;
+    if (!row) return res.status(404).json({ error: 'Job not found' });
+    res.json({ id, log: Array.isArray(row.log) ? row.log : [] });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: err.message });
@@ -19265,8 +19302,17 @@ app.patch('/api/jobs/:id/stage', requireStageOrBlock, async (req, res) => {
     const sql = getDb();
     const { id } = req.params;
     const { stage_index, stages, log } = req.body;
+    // The page sends its copy of the log plus the new entry. Its list no longer carries logs (GET /api/jobs leaves
+    // them out), so that copy may be just the new entry: ADD the entries the stored log doesn't already have,
+    // never replace it - a page holding an old or no copy can't wipe a job's history, and two pages saving at
+    // once keep both entries.
     const result = await sql`
-      UPDATE jobs SET stage_index=${stage_index}, stages=${JSON.stringify(stages)}, log=${JSON.stringify(log)}
+      UPDATE jobs SET stage_index=${stage_index}, stages=${JSON.stringify(stages)},
+        log = (CASE WHEN jsonb_typeof(log) = 'array' THEN log ELSE '[]'::jsonb END) || COALESCE((
+          SELECT jsonb_agg(t.e ORDER BY t.n)
+            FROM jsonb_array_elements(${JSON.stringify(Array.isArray(log) ? log : [])}::jsonb) WITH ORDINALITY AS t(e, n)
+           WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(jobs.log) = 'array' THEN jobs.log ELSE '[]'::jsonb END) x
+                              WHERE x = t.e)), '[]'::jsonb)
       WHERE id=${id} RETURNING *
     `;
     const job = result[0];
