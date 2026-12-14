@@ -54463,6 +54463,11 @@ function startLiveUpdates() {
   liveSource.addEventListener('hello', () => { const was = liveUp; liveUp = true; if (!was && liveLastRefresh) liveRefreshSoon(); liveLastRefresh = Date.now(); });
   liveSource.addEventListener('change', () => liveRefreshSoon());
   liveSource.onerror = () => { liveUp = false; };          // the browser reconnects by itself (a 204 ends it)
+  // Shown again after a change arrived while hidden (a locked phone, another tab): catch up now. The poll does this
+  // too, but preview deploys have no poll.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && liveUp && liveLastRefresh === 0) liveRefreshSoon();
+  });
 }
 function liveRefreshSoon() {
   clearTimeout(_liveT);
