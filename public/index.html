@@ -1924,6 +1924,11 @@
   .li-chip:hover { background: #fde68a; }
   .jw-chip { display: inline-flex; flex-direction: column; align-items: center; gap: 0; padding: 2px 4px 1px; border-radius: 6px; background: #fff; border: 1.5px solid #ff1a1a; cursor: pointer; font-family: inherit; line-height: 1; box-shadow: 0 0 0 2px rgba(255,26,26,.12); }
   .jw-chip:hover { background: #fee2e2; }
+  /* Missing qty check (owner, 2026-12-14): expected from issued sheets, wastage and ups vs Ready / delivered. */
+  .mq-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 6px; font-size: 11px; font-weight: 800; white-space: nowrap; cursor: pointer; font-family: inherit; border: 1px solid; }
+  .mq-chip.mq-miss { background: #fee2e2; border-color: #dc2626; color: #991b1b; }
+  .mq-chip.mq-extra { background: #fef3c7; border-color: #d97706; color: #78350f; }
+  .mq-chip.mq-ok { background: #dcfce7; border-color: #16a34a; color: #166534; }
   .jw-chip svg { display: block; }
   .jw-chip span { font-size: 8.5px; font-weight: 900; color: #e10600; letter-spacing: .02em; margin-top: 1px; }
   .jw-chip.jw-chip-grp { flex-direction: row; gap: 4px; padding: 2px 6px; }
@@ -6975,9 +6980,87 @@ function jobWarnSave(j, now, raised) {
     } catch (e) { fresh.forEach(x => _jobWarnSent.delete(j.id + ':' + x.key + ':' + x.sig)); }
   }, 0);
 }
+// Missing quantity check (owner, 2026-12-14). What the job should have made from what was issued:
+//   expected = (issued sheets - printing, coating, embellishment and die cutting waste sheets) x ups
+//              - sorting and pasting waste (cartons)
+//   missing  = expected - Ready qty (or delivered, if more).
+// E-1425: (4,000 - 110 - 5 - 2) x 8 - (300 + 10) = 30,754 expected; 30,350 ready = 404 missing, about 50 sheets.
+// Issued sheets = the job card's Sheets Qty plus approved top-ups. Shown once the job is at Ready or later.
+function jobMissingQty(j) {
+  if (!j || j.deleted_at || j.is_shade_card) return null;
+  if ((j.stage_index || 0) < 6) return null;
+  const num = v => parseFloat(String(v == null ? '' : v).replace(/[^0-9.\-]/g, '')) || 0;
+  const ups = parseFloat(j.ups) || 0, cardSheets = num(j.sheets);
+  if (!(ups > 0) || !(cardSheets > 0)) return null;
+  const good = Math.max(readyCartonsTotal(j) || 0, totalDeliveredCartons(j) || 0);
+  if (!(good > 0)) return null;
+  let topupSheets = 0;
+  try {
+    const pk = num((j.particulars || {}).quantity_of_packets);
+    const add = packetTopupsApproved(j).reduce((a, t) => a + num(t.qty), 0);
+    if (pk > 0 && add > 0) topupSheets = Math.round(cardSheets / pk * add);
+  } catch (e) { topupSheets = 0; }
+  const p = j.particulars || {};
+  const rowSum = r => !r ? 0 : (Array.isArray(r.entries) && r.entries.length ? r.entries.reduce((x, e) => x + num(e && e.qty), 0) : String(r.quantity || '').split('|').reduce((x, v) => x + num(v), 0));
+  const w = {
+    print: rowSum(p.printed_waste_sheets), coat: rowSum(p.uv_waste_sheets), emb: rowSum(p[EMBELLISH_WASTE_KEY]),
+    die: rowSum(p.die_cutting_waste), sort: rowSum(p.sorted_cartons_waste), paste: rowSum(p.pasting_waste_qty),
+  };
+  const issued = cardSheets + topupSheets;
+  const wasteSheets = w.print + w.coat + w.emb + w.die;
+  const wasteUnits = w.sort + w.paste;
+  const expected = (issued - wasteSheets) * ups - wasteUnits;
+  const missing = expected - good;
+  return { ups, cardSheets, topupSheets, issued, w, wasteSheets, wasteUnits, expected, good,
+    ready: readyCartonsTotal(j) || 0, delivered: totalDeliveredCartons(j) || 0,
+    missing, missingSheets: missing / ups, state: missing >= ups ? 'miss' : (missing <= -ups ? 'extra' : 'ok') };
+}
+function missingQtyChipHtml(j) {
+  let m = null; try { m = jobMissingQty(j); } catch (e) { m = null; }
+  if (!m) return '';
+  const n = v => Math.round(v).toLocaleString();
+  const sh = Math.abs(m.missingSheets);
+  const shTxt = (sh >= 10 ? Math.round(sh) : +sh.toFixed(1)).toLocaleString();
+  const txt = m.state === 'miss' ? `Missing ${n(m.missing)} &middot; ~${shTxt} sheets`
+    : m.state === 'extra' ? `Extra ${n(-m.missing)} &middot; ~${shTxt} sheets` : '&#10003; Qty matches';
+  return `<button type="button" class="mq-chip mq-${m.state}" onclick="event.stopPropagation(); openMissingQty(${j.id})" title="Expected ${n(m.expected)} from issued sheets, wastage and ups; Ready / delivered ${n(m.good)}. Click for the working.">${txt}</button>`;
+}
+function openMissingQty(id) {
+  const j = (jobs || []).find(x => x && x.id === id);
+  const m = j && jobMissingQty(j);
+  if (!m) return;
+  const n = v => (+(+v).toFixed(2)).toLocaleString();
+  const row = (a, b, st) => `<tr><td style="padding:3px 8px 3px 0;${st || ''}">${a}</td><td style="padding:3px 0;text-align:right;white-space:nowrap;${st || ''}">${b}</td></tr>`;
+  const head = m.state === 'miss' ? ['#991b1b', `${n(m.missing)} missing (about ${n(+m.missingSheets.toFixed(1))} sheets)`]
+    : m.state === 'extra' ? ['#78350f', `${n(-m.missing)} more than expected (about ${n(+(-m.missingSheets).toFixed(1))} sheets) - some wastage may be written too high`]
+    : ['#166534', 'Ready / delivered matches the record (within one sheet)'];
+  openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:420px;">
+    <div style="font-weight:800;font-size:15px;">Quantity check</div>
+    <div style="font-size:12px;color:var(--text2);margin-bottom:8px;">E-${j.id} &middot; ${esc(j.name || '')}</div>
+    <table style="width:100%;font-size:13.5px;border-collapse:collapse;">
+      ${row('Issued sheets' + (m.topupSheets ? ` <span style="color:var(--text2);font-size:12px;">(${n(m.cardSheets)} + ${n(m.topupSheets)} topped up)</span>` : ''), n(m.issued), 'font-weight:700;')}
+      ${row('&minus; Printing waste', n(m.w.print))}
+      ${row('&minus; Coating waste', n(m.w.coat))}
+      ${m.w.emb ? row('&minus; Embellishment waste', n(m.w.emb)) : ''}
+      ${row('&minus; Die cutting waste', n(m.w.die))}
+      ${row('= Good sheets', n(m.issued - m.wasteSheets), 'font-weight:700;border-top:1px solid var(--border);')}
+      ${row('&times; Ups', n(m.ups))}
+      ${row('= Cartons from sheets', n((m.issued - m.wasteSheets) * m.ups), 'font-weight:700;border-top:1px solid var(--border);')}
+      ${row('&minus; Sorting waste', n(m.w.sort))}
+      ${row('&minus; Pasting waste', n(m.w.paste))}
+      ${row('= Expected', n(m.expected), 'font-weight:800;border-top:1px solid var(--border);')}
+      ${row(m.delivered > m.ready ? 'Delivered' : 'Ready to Delivery Qty', n(m.good), 'font-weight:800;')}
+    </table>
+    <div style="margin-top:10px;padding:8px 10px;border-radius:8px;font-weight:800;color:${head[0]};background:${m.state === 'miss' ? '#fef2f2' : m.state === 'extra' ? '#fffbeb' : '#f0fdf4'};">${head[1]}</div>
+    <div class="modal-actions">
+      <button class="btn" onclick="closeModal(); openEdit(${j.id})">Open job card</button>
+      <button class="btn btn-primary" onclick="closeModal()">OK</button>
+    </div>
+  </div>`);
+}
 function jobChipsHtml(j) {
   const warns = jobWarnings(j);
-  const chips = lowIssueChipHtml(j) + warns.map(x => `<button type="button" class="jw-chip" onclick="event.stopPropagation(); openJobWarning(${j.id}, '${x.key}')" title="${esc(x.title)} - click for the reason">${JW_SVG}<span>${esc(x.tag)}</span></button>`).join('');
+  const chips = lowIssueChipHtml(j) + missingQtyChipHtml(j) + warns.map(x => `<button type="button" class="jw-chip" onclick="event.stopPropagation(); openJobWarning(${j.id}, '${x.key}')" title="${esc(x.title)} - click for the reason">${JW_SVG}<span>${esc(x.tag)}</span></button>`).join('');
   return chips ? `<div class="job-chips">${chips}</div>` : '';
 }
 // MIL group tile (owner, 2026-11-20): one sign per job of the group that has a problem - "E-797 · ENTRY". Click =
