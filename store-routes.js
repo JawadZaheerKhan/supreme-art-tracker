@@ -9,7 +9,7 @@
 'use strict';
 
 module.exports = function registerStoreRoutes(app, deps) {
-  const { getDb, dbReady, logAudit, userHasBtn, userHasRole, requireAuth, neon, afterErpCopy, cartonReverse, cartonCreate, plateReverse } = deps;
+  const { getDb, dbReady, logAudit, userHasBtn, userHasRole, requireAuth, connectDb, afterErpCopy, cartonReverse, cartonCreate, plateReverse } = deps;
 
   // The ERP grant -> its Access Register row here.
   const GRANT_ROW = {
@@ -54,7 +54,7 @@ module.exports = function registerStoreRoutes(app, deps) {
   const erpSql = () => {
     const url = process.env.ERP_DATABASE_URL;
     if (!url) return null;
-    if (!_erp) _erp = neon(url);
+    if (!_erp) _erp = connectDb(url);
     return _erp;
   };
 
