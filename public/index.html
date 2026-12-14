@@ -52784,6 +52784,7 @@ async function init() {
     if (!document.body.dataset.mode) document.body.dataset.mode = mode;   // default Jobs tab: see onGoogleCredential
     syncJobsNewBtn();
     startSmartPolling();
+    startLiveUpdates();
   } finally {
     hideLoadingScreen();
   }
@@ -52821,6 +52822,7 @@ function pollTick() {
   if (document.visibilityState !== 'visible') return;       // hidden → let it sleep
   if (Date.now() - lastActivity > IDLE_LIMIT_MS) return;    // idle → let it sleep
   if (pollWouldDisrupt()) return;                            // mid-edit → skip this tick
+  if (liveUp && Date.now() - liveLastRefresh < LIVE_SAFETY_POLL_MS) return;   // live updates on: every save arrives at once
   loadJobs({ fromPoll: true });
   loadInventory({ fromPoll: true });
 }
@@ -52835,6 +52837,43 @@ function startSmartPolling() {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') { lastActivity = Date.now(); pollTick(); }
   });
+}
+
+// ── Live updates (owner, 2026-12-14) ──
+// On the VPS the server tells every open page the moment anyone saves (GET /api/live, see live.js), and the page
+// runs the same changed-only refresh as the poll at once - a Station queue shows a job that just moved without
+// anyone tapping. Pages refresh a little apart (up to 0.7 s) so twenty tablets don't ask in the same instant.
+// A hidden tab catches up when it is shown; mid-edit (a modal, the update screen) it waits until that closes.
+// While connected the minute poll only runs as a 5-minute safety net. On Vercel /api/live answers 204, the
+// browser gives up for good and the poll carries on as before.
+const LIVE_SAFETY_POLL_MS = 5 * 60 * 1000;
+let liveSource = null, liveUp = false, liveLastRefresh = 0, _liveT = null;
+function startLiveUpdates() {
+  if (liveSource || !window.EventSource || !currentUser) return;
+  try { liveSource = new EventSource('/api/live'); } catch (e) { return; }
+  liveSource.addEventListener('hello', () => { const was = liveUp; liveUp = true; if (!was && liveLastRefresh) liveRefreshSoon(); liveLastRefresh = Date.now(); });
+  liveSource.addEventListener('change', () => liveRefreshSoon());
+  liveSource.onerror = () => { liveUp = false; };          // the browser reconnects by itself (a 204 ends it)
+}
+function liveRefreshSoon() {
+  clearTimeout(_liveT);
+  _liveT = setTimeout(liveRefreshNow, 400 + Math.random() * 300);
+}
+function liveRefreshNow() {
+  if (!currentUser) return;
+  if (document.visibilityState !== 'visible') { liveLastRefresh = 0; return; }   // shown again -> pollTick runs
+  if (pollWouldDisrupt()) { _liveT = setTimeout(liveRefreshNow, 3000); return; }
+  liveLastRefresh = Date.now();
+  loadJobs({ fromPoll: true }).then(() => {
+    // The Station's job lists draw from `jobs` but aren't part of render(): draw them again, where they were.
+    if (typeof mode !== 'undefined' && mode === 'station' && typeof stationView !== 'undefined'
+        && (stationView === 'queue' || stationView === 'manager-queue') && !pollWouldDisrupt()) {
+      const y = window.scrollY;
+      try { stationRender(); } catch (e) { console.warn('station redraw', e); }
+      window.scrollTo(0, y);
+    }
+  });
+  if (!isOperator()) loadInventory({ fromPoll: true });   // operators can't read inventory (403)
 }
 
 // ── Signed out from Users -> out right away (owner, 2026-11-18) ──
