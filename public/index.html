@@ -3558,6 +3558,7 @@ td.jc-details-cell > input[type="text"] { padding-right: 20px; }
 .cd-list span:first-child { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .cd-list b { flex-shrink:0; max-width:62%; text-align:right; overflow-wrap:anywhere; }
 .cd-list a { color:var(--text); text-decoration:underline; text-underline-offset:2px; cursor:pointer; }
+.cd-unrec { display:inline-block; background:#fef08a; color:#713f12; border:1px solid #eab308; border-radius:4px; padding:0 5px; font-weight:800; white-space:nowrap; }
 .cd-new    { --c:#2563eb; --t:#eff6ff; }
 .cd-prod   { --c:#0C447C; --t:#E6F1FB; }
 .cd-del    { --c:#eab308; --t:#fefce8; }
@@ -7790,10 +7791,18 @@ function ceoDashFigures() {
     const jj = all.find(x => x.id === e.id);
     const upsN = parseFloat(jj && jj.ups);
     e.sheets = upsN > 0 ? e.ups / upsN : null;
+    // Unrecorded wastage (owner, 2026-12-14): the job tile's missing-quantity check - cartons the issued sheets,
+    // recorded wastage and ups say should be there but are neither Ready / delivered nor written as waste.
+    let mq = null; try { mq = jj ? jobMissingQty(jj) : null; } catch (err) { mq = null; }
+    e.unrec = mq && mq.state === 'miss' ? mq.missing : 0;
+    e.unrecSheets = e.unrec ? mq.missingSheets : 0;
   }
   f.wasteJobs = [...wasteJobs.values()].filter(e => e.ups).sort((x, y) => y.ups - x.ups);
   f.wasteUps = f.wasteJobs.reduce((a, e) => a + e.ups, 0);
   f.wasteSheets = f.wasteJobs.reduce((a, e) => a + (e.sheets || 0), 0);
+  f.unrecUps = f.wasteJobs.reduce((a, e) => a + (e.unrec || 0), 0);
+  f.unrecSheets = f.wasteJobs.reduce((a, e) => a + (e.unrecSheets || 0), 0);
+  f.unrecJobs = f.wasteJobs.filter(e => e.unrec > 0).length;
   // 2. jobs right now
   const live = all.filter(j => !_finalizedJobIds.has(j.id));
   f.stage = {}; f.views = {};
@@ -8129,7 +8138,7 @@ function renderCeoDash() {
           `<div class="cd-sub">Wastage Weight × 100 ÷ Packets Issued Weight</div>`
           + head('By company · highest first') + list(f.wasteByCompany.map(([k, v]) => row(esc(k), fmt(v) + '%')), 'No wastage recorded')
           + head('By product · highest first') + list(f.wasteByProduct.map(([k, v]) => row(esc(k), fmt(v) + '%')), 'No wastage recorded'))}
-      ${tile('waste-ups', 'waste', 'Wastage UPS', fmt(f.wasteUps), `${fmt(f.wasteSheets)} sheets · ${fmt(f.wasteJobs.length)} job${f.wasteJobs.length === 1 ? '' : 's'}`, () => `<div class="cd-sub">The Jobs Report's Wastage UPS (Delivered, this period): printed cartons not delivered, counted when a job closes - highest first. Wastage Sheets = Wastage UPS ÷ the job's ups.</div>` + list(f.wasteJobs.map(e => row(`<a onclick="ceoDashOpenJob(${e.id})">${esc(e.idDisplay)}</a> ${esc(e.name || '')}`, `${fmt(e.ups)} UPS · ${e.sheets === null ? '— sheets' : fmt(e.sheets) + ' sheets'}`)), 'No wastage in this period'))}
+      ${tile('waste-ups', 'waste', 'Wastage UPS', fmt(f.wasteUps), `${fmt(f.wasteSheets)} sheets · ${fmt(f.wasteJobs.length)} job${f.wasteJobs.length === 1 ? '' : 's'}${f.unrecUps ? `<br><span class="cd-unrec">${fmt(Math.round(f.unrecUps))} unrecorded · ${fmt(Math.round(f.unrecSheets))} sheets</span>` : ''}`, () => `<div class="cd-sub">The Jobs Report's Wastage UPS (Delivered, this period): printed cartons not delivered, counted when a job closes - highest first. Wastage Sheets = Wastage UPS ÷ the job's ups.<br><span class="cd-unrec">Yellow = unrecorded</span>: of that wastage, what no one wrote as waste - expected from issued sheets, recorded wastage and ups, less Ready / delivered (the job tile's Missing check).${f.unrecUps ? ` Total ${fmt(Math.round(f.unrecUps))} UPS · ${fmt(Math.round(f.unrecSheets))} sheets on ${fmt(f.unrecJobs)} job${f.unrecJobs === 1 ? '' : 's'}.` : ''}</div>` + list(f.wasteJobs.map(e => row(`<a onclick="ceoDashOpenJob(${e.id})">${esc(e.idDisplay)}</a> ${esc(e.name || '')}`, `${fmt(e.ups)} UPS · ${e.sheets === null ? '— sheets' : fmt(e.sheets) + ' sheets'}${e.unrec ? ` <span class="cd-unrec" title="Unrecorded: expected from issued sheets, recorded wastage and ups, less Ready / delivered">${fmt(Math.round(e.unrec))} UPS · ${fmt(+e.unrecSheets.toFixed(1))} sh unrecorded</span>` : ''}`)), 'No wastage in this period'))}
       ${(f.alarmNeg.length || f.alarmOver.length || f.alarmIgnored.length) ? tile('alarm', 'alarm', '&#9888; Report warnings', fmt(f.alarmNeg.length + f.alarmOver.length),
           [f.alarmNeg.length ? `${fmt(f.alarmNeg.length)} wastage below 0` : '', f.alarmOver.length ? `${fmt(f.alarmOver.length)} packets over the job card` : '', f.alarmIgnored.length ? `${fmt(f.alarmIgnored.length)} ignored` : ''].filter(Boolean).join(' · ') + ' · all time', () => {
             const canIgn = seeBtn('dash_btn_ignore_warning');
