@@ -15670,6 +15670,14 @@ app.get('/api/inventory', requireAuth, async (req, res) => {
         -- Patti (owner, 2026-12-12): every old offcut item is Patti except one that really came off a job (the old
         -- job-card / over-issue offcut credit, reason 'job-offcut'). Worked out here - nothing in the data changes.
         (COALESCE(i.is_offcut, false) AND NOT EXISTS (SELECT 1 FROM inventory_transactions jo WHERE jo.item_id = i.id AND jo.reason = 'job-offcut')) AS is_patti,
+        -- Offcut the PM issued from the Offcut queue straight to another job (owner, 2026-12-14) passes through an
+        -- item - in and straight out - without ever being in the store. An item that holds nothing and only ever did
+        -- that (its reversals included) is not stock: Inventory and the stock reports leave it out.
+        (COALESCE(i.current_balance, 0) = 0
+          AND EXISTS (SELECT 1 FROM inventory_transactions pt WHERE pt.item_id = i.id)
+          AND NOT EXISTS (SELECT 1 FROM inventory_transactions pt WHERE pt.item_id = i.id
+            AND NOT EXISTS (SELECT 1 FROM offcut_queue q CROSS JOIN LATERAL jsonb_array_elements(COALESCE(q.moves, '[]'::jsonb)) m
+                             WHERE m->>'type' = 'job' AND COALESCE(pt.reverses_tx_id, pt.id)::text IN (m->>'credit_tx', m->>'consume_tx')))) AS pass_through_only,
         (SELECT change     FROM inventory_transactions
            WHERE item_id = i.id AND change > 0
            ORDER BY created_at DESC LIMIT 1) AS latest_in_sheets,
@@ -17304,6 +17312,13 @@ app.get('/api/inventory/transactions', requireAuth, async (req, res) => {
              -- counts twice.
              COALESCE(t.reason IN ('job-return', 'offcut-in') OR (t.change > 0 AND (t.reason = 'return'
                OR (t.reason = 'adjustment' AND COALESCE(t.recorded_at, t.created_at) >= ${returnsAdjFrom}::timestamptz))), false) AS is_return,
+             -- Offcut issued from the Offcut queue straight to another job (owner, 2026-12-14): its "in" row never put
+             -- anything in the store (pass_credit - left out of the reports below), and its stock-out row names the
+             -- job the offcut came from (pass_from_job). Neither moves Stock Summary's columns.
+             EXISTS (SELECT 1 FROM offcut_queue q CROSS JOIN LATERAL jsonb_array_elements(COALESCE(q.moves, '[]'::jsonb)) m
+                      WHERE m->>'type' = 'job' AND m->>'credit_tx' = t.id::text) AS pass_credit,
+             (SELECT q.job_id FROM offcut_queue q CROSS JOIN LATERAL jsonb_array_elements(COALESCE(q.moves, '[]'::jsonb)) m
+               WHERE m->>'type' = 'job' AND m->>'consume_tx' = t.id::text LIMIT 1) AS pass_from_job,
              -- The item's balance right after this entry: today's balance
              -- minus every later entry of the same item. EVERY ledger row
              -- counts here (archived, corrections, reversals) because each
@@ -17353,6 +17368,9 @@ app.get('/api/inventory/transactions', requireAuth, async (req, res) => {
         -- Summary gets the true ledger (corrections + reversals + offcut
         -- included) to compute an accurate running balance.
         AND (${raw} OR t.reason NOT IN ('correction', 'job-edit-revert', 'job-edit-apply'))
+        -- Offcut passed from job to job through the Offcut queue never came into the store (owner, 2026-12-14).
+        AND (${raw} OR NOT EXISTS (SELECT 1 FROM offcut_queue q CROSS JOIN LATERAL jsonb_array_elements(COALESCE(q.moves, '[]'::jsonb)) m
+                                    WHERE m->>'type' = 'job' AND m->>'credit_tx' = t.id::text))
         -- Hide reversal rows and the original tx they undo. A mistake that
         -- was reversed shouldn't inflate Stock In/Out totals — the pair
         -- nets to zero, so both sides drop out of the movement report.
@@ -17459,6 +17477,11 @@ app.get('/api/inventory/:id/transactions', requireAuth, async (req, res) => {
       SELECT t.*, j.name AS job_name, j.jobcode AS job_code,
         i.brand AS item_brand,
         EXISTS(SELECT 1 FROM inventory_transactions r WHERE r.reverses_tx_id = t.id) AS has_been_reversed,
+        -- Offcut passed from job to job through the Offcut queue (owner, 2026-12-14): see the Stock In / Out report.
+        EXISTS (SELECT 1 FROM offcut_queue q CROSS JOIN LATERAL jsonb_array_elements(COALESCE(q.moves, '[]'::jsonb)) m
+                 WHERE m->>'type' = 'job' AND m->>'credit_tx' = t.id::text) AS pass_credit,
+        (SELECT q.job_id FROM offcut_queue q CROSS JOIN LATERAL jsonb_array_elements(COALESCE(q.moves, '[]'::jsonb)) m
+          WHERE m->>'type' = 'job' AND m->>'consume_tx' = t.id::text LIMIT 1) AS pass_from_job,
         o.job_id AS rev_job_id, o.challan_no AS rev_challan_no, oj.name AS rev_job_name, oj.jobcode AS rev_job_code
       FROM inventory_transactions t
       JOIN inventory_items i ON i.id = t.item_id

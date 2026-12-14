@@ -9523,7 +9523,9 @@ async function loadInventory(opts) {
     // The 1-minute background refresh redraws nothing when stock is unchanged.
     const sameAsBefore = !!(opts && opts.fromPoll) && JSON.stringify(fresh) === JSON.stringify(inventoryAll);
     inventoryAll = fresh;
-    inventory = inventoryAll.filter(i => !i.deleted_at);
+    // Not an item that only passed offcut from job to job through the Offcut queue (owner, 2026-12-14) - it never
+    // held stock; inventoryAll keeps it so its job's paper is still named.
+    inventory = inventoryAll.filter(i => !i.deleted_at && !i.pass_through_only);
     await hiddenP;
     if (sameAsBefore) return;
     if (mode === 'inventory') {
@@ -14829,7 +14831,7 @@ function renderInvCardHtml(it) {
 // left, packets + sheets in the middle, per-brand action buttons on the
 // right. Shares the +Stock / History / Edit / Delete handlers with the
 // standalone card — they target this specific inventory item by id.
-function renderInvBrandRow(it) {
+function renderInvBrandRow(it, offcutRow) {
   const sheets = it.current_balance || 0;
   const ps     = packetSize(it.paper_type);
   const unit   = packetUnitLabel(it.paper_type).toLowerCase();
@@ -14841,9 +14843,10 @@ function renderInvBrandRow(it) {
   const supplierText = it.supplier
     ? `<span style="color:var(--text2);font-weight:500;"> · ${esc(it.supplier)}</span>`
     : '';
+  const offcutRowTag = offcutRow ? ' <span class="inv-badge offcut" style="margin-left:6px;" title="This brand is offcut paper - the others on this card are fresh">Offcut</span>' : '';
   return `
     <div class="inv-brand-row">
-      <div class="ibr-brand">${brandText}${supplierText}</div>
+      <div class="ibr-brand">${brandText}${supplierText}${offcutRowTag}</div>
       <div class="ibr-bal">
         <div class="ibr-bal-num">${pktsStr}</div>
         <div class="ibr-bal-sub">${sheets.toLocaleString()} sheets</div>
@@ -14869,7 +14872,10 @@ function renderInvGroupCardHtml(items) {
   const allOut = items.every(it => invStockState(it) === 'out');
   const state  = allOut ? 'out' : 'ok';
   const stockBadge  = state === 'out' ? '<span class="inv-badge out">Out of Stock</span>' : '';
-  const offcutBadge = isPattiItem(rep) ? '<span class="inv-badge patti">Patti</span>' : (rep.is_offcut || items.some(x => x.offcut_tagged)) ? '<span class="inv-badge offcut" title="Offcut from the Offcut queue is in this paper - the tag goes once a Delivery comes in">Offcut</span>' : '';
+  // The card says Offcut only when every brand in it is offcut; a card with fresh brands too tags just the offcut
+  // brand's own row (owner, 2026-12-14: 23x33 300gsm read Offcut for 5 brands when only 9 packets of one were).
+  const allOffcut = items.every(isOffcutLike);
+  const offcutBadge = isPattiItem(rep) ? '<span class="inv-badge patti">Patti</span>' : (rep.is_offcut || allOffcut) ? '<span class="inv-badge offcut" title="Offcut paper">Offcut</span>' : '';
   const badge = offcutBadge + stockBadge;
   const specStr = [rep.size, rep.gsm ? rep.gsm + ' gsm' : ''].filter(Boolean).map(esc).join(' · ');
   const specChip = specStr ? `<span class="inv-spec-chip">${specStr}</span>` : '';
@@ -14893,7 +14899,7 @@ function renderInvGroupCardHtml(items) {
         </div>
       </div>
       <div class="inv-group-body">
-        ${sortedItems.map(renderInvBrandRow).join('')}
+        ${sortedItems.map(it => renderInvBrandRow(it, !allOffcut && !isPattiItem(it) && isOffcutLike(it))).join('')}
       </div>
     </div>`;
 }
@@ -17667,7 +17673,9 @@ function wrapEditHtml(value, placeholder, onchange, title, minW, maxW, align) {
 }
 
 function txJobCellHtml(t) {
-  if (t && t.job_id) return `<span style="white-space:nowrap;">Job E-${t.job_id}</span>`;
+  // Offcut issued from the Offcut queue straight to this job (owner, 2026-12-14): the job it came from, in blue.
+  const from = t && t.pass_from_job ? `<div style="color:#1d4ed8;font-weight:700;font-size:11px;white-space:nowrap;" title="Offcut from Job E-${t.pass_from_job}, issued to this job from the Offcut queue - it never went into the store">from E-${t.pass_from_job}</div>` : '';
+  if (t && t.job_id) return `<span style="white-space:nowrap;">Job E-${t.job_id}</span>${from}`;
   const ref = extractManualJobCardNo(t && t.notes);
   return ref === '(no reference)' ? '<span style="color:var(--text3)">—</span>'
     : `<span style="color:var(--text2);" title="Off-system job card reference — not a linked job">${esc(ref)}</span>`;
@@ -17835,7 +17843,19 @@ async function renderInvHistory(id) {
     const revOf = new Map();   // original tx id -> its reversal row
     for (const t of rawTxs) if (t.reverses_tx_id && listedIds.has(t.reverses_tx_id)) revOf.set(t.reverses_tx_id, t);
     const txs = [];
+    // Offcut passed from job to job through the Offcut queue (owner, 2026-12-14): its "in" row is not shown - nothing
+    // came into the store - and its stock-out row (Job E-x, "from E-y" in blue) moves no Before / After.
+    // Each "in" row with its stock-out (same item, the same sheets, written right after it). Only a pair that still
+    // nets to nothing is folded - one whose stock-out alone was reversed left the offcut in stock, so it shows.
+    const passCredit = new Set(), passConsume = new Set();
+    for (const c of rawTxs.filter(t => t.pass_credit)) {
+      const out = rawTxs.filter(t => t.pass_from_job && t.item_id === c.item_id && t.id > c.id && Number(t.change) === -Number(c.change))
+        .sort((a, b) => a.id - b.id)[0];
+      if (out && !passConsume.has(out.id) && revOf.has(out.id) === revOf.has(c.id)) { passCredit.add(c.id); passConsume.add(out.id); }
+    }
     for (const t of rawTxs) {
+      if (passCredit.has(t.id)) continue;
+      if (t.reverses_tx_id && passCredit.has(t.reverses_tx_id)) continue;
       if (t.reverses_tx_id && revOf.get(t.reverses_tx_id) === t) continue;   // shown on the row it undid
       const prev = txs[txs.length - 1];
       const sameSplitIssue = prev && t.reason === 'job-consumed' && prev.reason === 'job-consumed'
@@ -17876,7 +17896,7 @@ async function renderInvHistory(id) {
     const groupAfter = (when) => members.reduce((sum, m) =>
       sum + ((m.deleted_at && new Date(when).getTime() >= new Date(m.deleted_at).getTime()) ? 0 : (memberRun.get(m.id) || 0)), 0);
     // What a part really moved: nothing once it was reversed (its reversal is left out of the walk too).
-    const effOf = p => revOf.has(p.id) ? 0 : p.change;
+    const effOf = p => (revOf.has(p.id) || passConsume.has(p.id)) ? 0 : p.change;
     const rows = txs.map(t => {
       const effChange = t._parts.reduce((a, p) => a + effOf(p), 0);
       const revRows = t._parts.map(p => revOf.get(p.id)).filter(Boolean);
@@ -19258,7 +19278,7 @@ function printStockReport() {
     const date = fmtDMYT12(t.created_at);
     const sign = t.change > 0 ? '+' : '';
     const item = [t.paper_type, t.item_size, t.item_gsm && (t.item_gsm + 'gsm'), t.item_brand].filter(Boolean).map(esc).join(' · ');
-    const job  = t.job_id ? `E-${t.job_id}${t.job_code?' · '+esc(t.job_code):''}` : '—';
+    const job  = t.job_id ? `E-${t.job_id}${t.job_code?' · '+esc(t.job_code):''}${t.pass_from_job ? ` (from E-${t.pass_from_job})` : ''}` : '—';
     const ps   = packetSize(t.paper_type || '');
     const unit = packetUnitLabel(t.paper_type || '').toLowerCase();
     const fmt  = n => Number.isInteger(n) ? n.toLocaleString() : (+n.toFixed(2)).toLocaleString();
@@ -20431,7 +20451,7 @@ async function loadStockSummary() {
     const offcutOnly = stockSummaryState.offcutOnly;
     stockSummaryState.txs     = allTxs.filter(t => !pt || t.paper_type === pt);
     const movedIds = new Set(stockSummaryState.txs.map(t => t.item_id));
-    stockSummaryState.items   = inventoryAll.filter(i => (!i.deleted_at || movedIds.has(i.id)) && (!pt || i.paper_type === pt) && (offcutOnly ? isStoreOffcut(i) : !isOffcutLike(i)));   // paper tagged OFFCUT is offcut only (owner, 2026-12-12)
+    stockSummaryState.items   = inventoryAll.filter(i => (!i.deleted_at || movedIds.has(i.id)) && !i.pass_through_only && (!pt || i.paper_type === pt) && (offcutOnly ? isStoreOffcut(i) : !isOffcutLike(i)));   // paper tagged OFFCUT is offcut only (owner, 2026-12-12)
     stockSummaryState.imports = offcutOnly ? [] : imports.filter(i => !pt || i.paper_type === pt);
     renderStockSummary();
   } catch (e) {
@@ -20478,6 +20498,7 @@ function computeSummaryRows() {
   const isMovementTx = (t) => {
     if (t.reason === 'correction' || t.reason === 'job-edit-revert' || t.reason === 'job-edit-apply') return false;
     if (t.reverses_tx_id) return false;      // this row IS a reversal
+    if (t.pass_credit || t.pass_from_job) return false;   // offcut passed from job to job - never in the store (2026-12-14)
     if (reversedIds.has(t.id)) return false; // this row WAS reversed
     return true;
   };
@@ -33811,7 +33832,7 @@ function printStockMovement(direction) {
   const tableRows = rows.map(t => {
     const date = fmtDMYT12(t.created_at);
     const item = [t.paper_type, t.item_size, t.item_gsm && (t.item_gsm + 'gsm'), t.item_brand].filter(Boolean).map(esc).join(' · ');
-    const job  = t.job_id ? `E-${t.job_id}${t.job_code?' · '+esc(t.job_code):''}` : '—';
+    const job  = t.job_id ? `E-${t.job_id}${t.job_code?' · '+esc(t.job_code):''}${t.pass_from_job ? ` (from E-${t.pass_from_job})` : ''}` : '—';
     const ps   = packetSize(t.paper_type || '');
     const unit = packetUnitLabel(t.paper_type || '').toLowerCase();
     const fmt  = n => Number.isInteger(n) ? n.toLocaleString() : (+n.toFixed(2)).toLocaleString();
@@ -33905,7 +33926,7 @@ async function exportStockMovement(direction) {
   for (const t of txs) {
     const isGroup = Array.isArray(t.group_ids) && t.group_ids.length > 1;
     const item = [t.paper_type, t.item_size, t.item_gsm && (t.item_gsm + 'gsm'), t.item_brand].filter(Boolean).join(' · ');
-    const job  = t.job_id ? `E-${t.job_id}${t.job_code ? ' · ' + t.job_code : ''}` : '';
+    const job  = t.job_id ? `E-${t.job_id}${t.job_code ? ' · ' + t.job_code : ''}${t.pass_from_job ? ` (from E-${t.pass_from_job})` : ''}` : '';
     const ps   = packetSize(t.paper_type || '');
     const pkts = t.change / ps;
     // Balance after this entry; a split issuance lists each brand's.
