@@ -3201,6 +3201,9 @@ function requireClient(req, res, next) {
 const requireStockOrAdmin = requireInventoryWriter;
 
 app.use(authMiddleware);
+// Live updates + pre-computed reports on the VPS (see live.js; both off on Vercel). Here - after sign-in, so
+// /api/live knows who is asking, and before every route that saves, so each save is seen.
+const liveApi = require('./live')(app, { requireAuth, businessDateISO });
 
 // Write an action-level audit row. Called from every mutating handler after
 // the primary write succeeds, so the log only ever shows real changes.
@@ -5251,7 +5254,7 @@ function jobsDisplayPair(jobsMap) {
 // machine with sheets, jobs count, colors breakdown, plates and the
 // operator list. Hours + Remarks come from daily_production_notes so
 // admin can scribble what the auto-totals can't capture.
-app.get('/api/reports/daily-production/printing/:date', managerPinOr(requirePermission('rpt_daily_production_report', 'view')), async (req, res) => {
+liveApi.cachedGet('/api/reports/daily-production/printing/:date', managerPinOr(requirePermission('rpt_daily_production_report', 'view')), async (req, res) => {
   try {
     await dbReady;
     const sql = getDb();
@@ -5341,7 +5344,7 @@ function isoTsToDate(ts) {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(ts || ''));
   return m ? `${m[1]}-${m[2]}-${m[3]}` : '';
 }
-app.get('/api/reports/daily-production/coatings/:date', managerPinOr(requirePermission('rpt_daily_production_report', 'view')), async (req, res) => {
+liveApi.cachedGet('/api/reports/daily-production/coatings/:date', managerPinOr(requirePermission('rpt_daily_production_report', 'view')), async (req, res) => {
   try {
     await dbReady;
     const sql = getDb();
@@ -5577,7 +5580,7 @@ async function dpPersonRows(sql, date, section, role) {
 // there's no workflow stage to aggregate from, so all numeric cells
 // are admin-entered. We pull the operator roster from anyone whose
 // machine has the Breaking role and serve their saved cells.
-app.get('/api/reports/daily-production/breaking/:date', managerPinOr(requirePermission('rpt_daily_production_report', 'view')), async (req, res) => {
+liveApi.cachedGet('/api/reports/daily-production/breaking/:date', managerPinOr(requirePermission('rpt_daily_production_report', 'view')), async (req, res) => {
   try {
     await dbReady;
     const sql = getDb();
@@ -5595,7 +5598,7 @@ app.get('/api/reports/daily-production/breaking/:date', managerPinOr(requirePerm
 // are hand-entered, one row per person on a Sorting machine plus anyone added
 // with the + button. Rows live in daily_production_notes under section 'sorting',
 // keyed by the person's name in the `machine` column exactly as Breaking does.
-app.get('/api/reports/daily-production/sorting/:date', managerPinOr(requirePermission('rpt_daily_production_report', 'view')), async (req, res) => {
+liveApi.cachedGet('/api/reports/daily-production/sorting/:date', managerPinOr(requirePermission('rpt_daily_production_report', 'view')), async (req, res) => {
   try {
     await dbReady;
     const sql = getDb();
@@ -5611,7 +5614,7 @@ app.get('/api/reports/daily-production/sorting/:date', managerPinOr(requirePermi
 // Daily Production register — Pasting section. Same byline-parsing
 // pattern as Printing/Die. UNITS column is sum of pasted_cartons_qty
 // per job per machine on the chosen date.
-app.get('/api/reports/daily-production/pasting/:date', managerPinOr(requirePermission('rpt_daily_production_report', 'view')), async (req, res) => {
+liveApi.cachedGet('/api/reports/daily-production/pasting/:date', managerPinOr(requirePermission('rpt_daily_production_report', 'view')), async (req, res) => {
   try {
     await dbReady;
     const sql = getDb();
@@ -5655,7 +5658,7 @@ app.get('/api/reports/daily-production/pasting/:date', managerPinOr(requirePermi
 // Printing endpoint but sheets come from die_cutting_sheets, the stage
 // label is 'Die Cutting', and Make Ready + Settings join Hours/Remarks
 // as admin-editable cells.
-app.get('/api/reports/daily-production/die/:date', managerPinOr(requirePermission('rpt_daily_production_report', 'view')), async (req, res) => {
+liveApi.cachedGet('/api/reports/daily-production/die/:date', managerPinOr(requirePermission('rpt_daily_production_report', 'view')), async (req, res) => {
   try {
     await dbReady;
     const sql = getDb();
@@ -6324,10 +6327,16 @@ app.get('/api/reports/paper-trace', requireAuth, async (req, res) => {
 
 // Issues of a paper that is no longer on the job card (main, 2nd or 3rd paper, by paper
 // group): the paper was changed and the old issue was never reversed (owner, 2026-11-03).
-app.get('/api/reports/stale-paper-issues', requireAuth, async (req, res) => {
+// The query below looks up each issue's offcut returns by paired_tx_id: without this index that is a full scan per
+// row (330 ms on 3,400 entries, 20 ms with it). Made here, once per server start, so it needs no SCHEMA_VERSION.
+let _stalePaperIdx = null;
+liveApi.cachedGet('/api/reports/stale-paper-issues', requireAuth, async (req, res) => {
   try {
     await dbReady;
     const sql = getDb();
+    if (!_stalePaperIdx) _stalePaperIdx = sql`CREATE INDEX IF NOT EXISTS inventory_tx_paired_idx ON inventory_transactions (paired_tx_id) WHERE paired_tx_id IS NOT NULL`
+      .catch(e => { _stalePaperIdx = null; console.error('inventory_tx_paired_idx', e.message); });
+    await _stalePaperIdx;
     const rows = await sql`
       SELECT * FROM (
       SELECT t.id, t.job_id, j.name AS job_name,
@@ -6355,7 +6364,7 @@ app.get('/api/reports/stale-paper-issues', requireAuth, async (req, res) => {
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
 
-app.get('/api/reports/production', requirePermission('rpt_production_report', 'view'), async (req, res) => {
+liveApi.cachedGet('/api/reports/production', requirePermission('rpt_production_report', 'view'), async (req, res) => {
   try {
     await dbReady;
     const sql = getDb();
@@ -6377,7 +6386,7 @@ app.get('/api/reports/production', requirePermission('rpt_production_report', 'v
 // also clear by sending empty strings.
 // Corrected values (owner, 2026-11-02): by section, machine and column, one date.
 const DP_SECTIONS = new Set(['printing', 'die', 'coatings', 'breaking', 'pasting', 'sorting']);
-app.get('/api/reports/daily-production-corrected/:date', managerPinOr(requirePermission('rpt_daily_production_report', 'view')), async (req, res) => {
+liveApi.cachedGet('/api/reports/daily-production-corrected/:date', managerPinOr(requirePermission('rpt_daily_production_report', 'view')), async (req, res) => {
   try {
     await dbReady;
     const sql = getDb();
