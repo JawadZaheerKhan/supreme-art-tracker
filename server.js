@@ -10173,10 +10173,17 @@ app.get('/api/dashboard/running-now', requirePermission('dashboard_tab_access', 
     const mByName = new Map(machines.map(m => [low(m.name), m])), mByCode = new Map(machines.filter(m => m.machine_code).map(m => [low(m.machine_code), m]));
     const isCleared = r => !isQaMachine(mByName.get(low(r.machine)) || mByCode.get(low(r.machine_code)))
       && Number.isFinite(clearedAt) && new Date(r.created_at).getTime() <= clearedAt;
-    const ids = [...new Set(rows.filter(r => !isCleared(r)).map(r => lcJobId(r.new_job)).filter(Boolean))];
+    // Machines only (owner, 2026-12-13): Sorting and Breaking tables get a line clearance too now, but they are not
+    // machines - Running now leaves out an entry whose only roles are Sorting ('break') / Breaking.
+    const TABLE_ROLES = ['break', 'breaking'];
+    const isTable = r => { const m = mByName.get(low(r.machine)) || mByCode.get(low(r.machine_code));
+      if (/^(sorting|breaking)\b/.test(low(r.machine))) return true;
+      return !!m &&Array.isArray(m.roles) && m.roles.length > 0 && m.roles.every(x => TABLE_ROLES.includes(x)); };
+    const shown = rows.filter(r => !isTable(r));
+    const ids = [...new Set(shown.filter(r => !isCleared(r)).map(r => lcJobId(r.new_job)).filter(Boolean))];
     const jobs = ids.length ? await sql`SELECT id, name, client FROM jobs WHERE id = ANY(${ids}) AND deleted_at IS NULL` : [];
     const byId = new Map(jobs.map(j => [j.id, j]));
-    res.json(rows.map(r => {
+    res.json(shown.map(r => {
       if (isCleared(r)) return { id: r.id, machine: r.machine, machine_code: r.machine_code, sections: r.sections, new_job: '', new_company: '', prev_job: '', entry_date: r.entry_date, entry_time: '', job_id: null, job_name: '', cleared: true };
       const j = byId.get(lcJobId(r.new_job));
       return { ...r, job_id: j ? j.id : null, job_name: j ? j.name : '', new_company: r.new_company || (j ? j.client : '') || '' };

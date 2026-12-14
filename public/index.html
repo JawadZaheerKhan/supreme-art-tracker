@@ -3587,6 +3587,7 @@ td.jc-details-cell > input[type="text"] { padding-right: 20px; }
 .cd-co-row:hover span:first-child { text-decoration:underline; }
 @media (max-width: 380px) { .cd-zone { padding:8px 8px 10px; } }
 .cd-offcut { --c:#0891b2; --t:#ecfeff; }
+.cd-patti { --c:#d97706; --t:#fef3c7; }
 .cd-over   { --c:#9f1239; --t:#ffe4e6; }
 /* "See more": the tile stays small; its details open in a pop-up. */
 .cd-foot { margin-top:auto; padding-top:4px; }
@@ -7729,7 +7730,7 @@ function ceoDashFigures() {
   // period); a paper the Pending Stock jobs need more of than is in stock counts too.
   const papers = new Map(), haveOf = new Map();
   const pKey = (t, sz, g) => [String(t || '').trim().toLowerCase(), String(sz || '').trim().toLowerCase(), String(g || '').trim()].join('|');
-  for (const i of (inventoryAll || [])) { if (!i || i.is_offcut || i.deleted_at) continue; const k = pKey(i.paper_type, i.size, i.gsm); haveOf.set(k, (haveOf.get(k) || 0) + (+i.current_balance || 0)); }
+  for (const i of (inventoryAll || [])) { if (!i || isOffcutLike(i) || i.deleted_at) continue; /* fresh paper only: not offcut paper or OFFCUT-tagged paper either (2026-12-13) */ const k = pKey(i.paper_type, i.size, i.gsm); haveOf.set(k, (haveOf.get(k) || 0) + (+i.current_balance || 0)); }
   const paperOf = (t, sz, g) => {
     const k = pKey(t, sz, g);
     if (!papers.has(k)) papers.set(k, { label: [t, sz, g ? g + 'gsm' : ''].filter(Boolean).join(' '), used: 0, need: 0, have: haveOf.get(k) || 0, ps: packetSize(t), unit: isReamPaper(t) ? 'reams' : 'pkts', jobs: 0 });
@@ -7762,10 +7763,14 @@ function ceoDashFigures() {
   f.milLow = f.mil.filter(r => r.milQty > 0 && r.ready < r.milQty)
     .map(r => ({ ...r, short: r.milQty - r.ready }))
     .sort((x, y) => y.short - x.short);
-  // Offcut paper on hand, biggest first.
-  f.offcuts = (inventoryAll || []).filter(i => i && i.is_offcut && (+i.current_balance || 0) > 0)
+  // Offcut and Patti on hand, biggest first (owner, 2026-12-13): Offcut stock is the store's offcut - offcut paper
+  // items, paper tagged OFFCUT and old offcut that came off a job (isStoreOffcut, as Stock Summary's Offcut items
+  // only); Patti is the PM's old offcut paper, a tile of its own.
+  const onHand = pick => (inventoryAll || []).filter(i => i && !i.deleted_at && pick(i) && (+i.current_balance || 0) > 0)
     .map(i => ({ label: [i.paper_type, i.size, i.gsm ? i.gsm + 'gsm' : '', i.brand].filter(Boolean).join(' '), sheets: +i.current_balance || 0, ps: packetSize(i.paper_type), unit: isReamPaper(i.paper_type) ? 'reams' : 'pkts' }))
     .sort((x, y) => y.sheets - x.sheets);
+  f.offcuts = onHand(isStoreOffcut);
+  f.patti = onHand(i => i.is_offcut && isPattiItem(i));
   f.offcutSheets = f.offcuts.reduce((a, e) => a + e.sheets, 0);
   // Imports due in the next 7 days, plus any already past their date.
   const in7 = localDateISO(new Date(Date.now() + 7 * 864e5));
@@ -8417,10 +8422,14 @@ function renderCeoDash() {
           + list(f.imports.filter(i => !soonIds.has(i.id)).map(i => row(lbl(i), `${fmt(i.packets)}${i.expected_arrival ? ' · ' + dmy(i.expected_arrival) : ''}`)), 'None'));
       })()}
       ${(() => {
-        // Offcut in pkts + reams (owner, 2026-11-14); See more shows the sheets too.
-        const o = f.offcuts.reduce((a, e) => { a[e.unit] += e.sheets / e.ps; return a; }, { pkts: 0, reams: 0 });
-        const val = [o.pkts ? fmt(o.pkts) + ' pkts' : '', o.reams ? fmt(o.reams) + ' reams' : ''].filter(Boolean).join(' + ') || '0';
-        return tile('offcut', 'offcut', 'Offcut stock', val, `${fmt(f.offcuts.length)} papers`, () => list(f.offcuts.map(e => row(esc(e.label), `${fmt(e.sheets / e.ps)} ${e.unit} · ${fmt(e.sheets)} sheets`)), 'No offcut paper on hand'));
+        // Offcut in pkts + reams (owner, 2026-11-14); See more shows the sheets too. Patti beside it (owner, 2026-12-13).
+        const stockTile = (key, fam, label, arr, empty) => {
+          const o = arr.reduce((a, e) => { a[e.unit] += e.sheets / e.ps; return a; }, { pkts: 0, reams: 0 });
+          const val = [o.pkts ? fmt(o.pkts) + ' pkts' : '', o.reams ? fmt(o.reams) + ' reams' : ''].filter(Boolean).join(' + ') || '0';
+          return tile(key, fam, label, val, `${fmt(arr.length)} papers`, () => list(arr.map(e => row(esc(e.label), `${fmt(e.sheets / e.ps)} ${e.unit} · ${fmt(e.sheets)} sheets`)), empty));
+        };
+        return stockTile('offcut', 'offcut', 'Offcut stock', f.offcuts, 'No offcut on hand')
+          + stockTile('patti', 'patti', 'Patti stock', f.patti, 'No Patti on hand');
       })()}
       ${(() => {
         // Paper changed on the card, the old paper's issue never reversed (owner, 2026-11-03).
