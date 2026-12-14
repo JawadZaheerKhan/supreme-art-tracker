@@ -39,7 +39,7 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
       const sql = getDb();
       await sql`CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT)`;
       const [m] = await sql`SELECT value FROM schema_meta WHERE key = 'design_tasks_schema'`;
-      if (m && m.value === 'v2') return;
+      if (m && m.value === 'v4') return;   // bump with every schema change below
       await sql`
         CREATE TABLE IF NOT EXISTS design_tasks (
           id             SERIAL PRIMARY KEY,
@@ -106,7 +106,9 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
       // v3 (owner, 2026-12-13): each designer name can have a 3-digit PIN, like the operators' codes. On the shared
       // design login the designer types it, and their own list opens.
       await sql`ALTER TABLE design_designers ADD COLUMN IF NOT EXISTS pin TEXT`;
-      if (!m || (m.value !== 'v2' && m.value !== 'v3')) {
+      // v4 (owner, 2026-12-14): a description for each task, besides the job.
+      await sql`ALTER TABLE design_tasks ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT ''`;
+      if (!m || !['v2', 'v3', 'v4'].includes(m.value)) {
         const [{ n }] = await sql`SELECT COUNT(*)::int AS n FROM design_designers`;
         if (!n) {
           const olds = await sql`SELECT designer_id, MAX(designer_name) AS name FROM design_tasks WHERE designer_id IS NOT NULL GROUP BY designer_id ORDER BY designer_id`;
@@ -119,7 +121,7 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
           }
         }
       }
-      await sql`INSERT INTO schema_meta (key, value) VALUES ('design_tasks_schema', 'v3')
+      await sql`INSERT INTO schema_meta (key, value) VALUES ('design_tasks_schema', 'v4')
                 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`;
     })().catch(e => { schemaReady = null; throw e; });
     return schemaReady;
@@ -134,7 +136,7 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
     });
   }
 
-  const TASK_COLS = 'id, job_id, job_no, job_name, company, designer_id, designer_name, assigned_by, priority, assigned_date, target_date, status, completed_date, remarks, sent_back, created_by, created_by_id, created_at, updated_at';
+  const TASK_COLS = 'id, job_id, job_no, job_name, company, description, designer_id, designer_name, assigned_by, priority, assigned_date, target_date, status, completed_date, remarks, sent_back, created_by, created_by_id, created_at, updated_at';
   async function taskCounts(sql, ids) {
     if (!ids.length) return { notes: new Map(), files: new Map() };
     const [n, f] = await Promise.all([
@@ -350,6 +352,7 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
       priority: b.priority === 'urgent' ? 'urgent' : 'normal',
       target_date: isoDate(b.target_date) || null,
       remarks: longTxt(b.remarks, 500),
+      description: longTxt(b.description, 500),
     };
     return out;
   }
@@ -368,9 +371,9 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
       if (!d) return res.status(400).json({ error: 'Pick the designer.' });
       const assigned = isoDate(req.body && req.body.assigned_date) || businessDateISO();
       const [t] = await sql`
-        INSERT INTO design_tasks (job_id, job_no, job_name, company, designer_id, designer_name, assigned_by, priority,
+        INSERT INTO design_tasks (job_id, job_no, job_name, company, description, designer_id, designer_name, assigned_by, priority,
                                   assigned_date, target_date, status, remarks, created_by, created_by_id)
-        VALUES (${f.job_id}, ${f.job_no}, ${f.job_name}, ${f.company}, ${d.id}, ${d.name}, ${f.assigned_by}, ${f.priority},
+        VALUES (${f.job_id}, ${f.job_no}, ${f.job_name}, ${f.company}, ${f.description}, ${d.id}, ${d.name}, ${f.assigned_by}, ${f.priority},
                 ${assigned}, ${f.target_date}, 'todo', ${f.remarks}, ${who.designer ? who.designer.name : actor(req)}, ${req.user.id || null})
         RETURNING *`;
       const self = !pm;
@@ -412,7 +415,7 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
       if ('remarks' in b) { const r = longTxt(b.remarks, 500); if (r !== t.remarks) { next.remarks = r; changes.push('Remarks changed'); } }
       if (pm || ownAdded) {
         const f = readFields({ ...t, ...b }, { forAssign: pm });
-        for (const k of ['job_id', 'job_no', 'job_name', 'company', 'assigned_by', 'priority', 'target_date']) {
+        for (const k of ['job_id', 'job_no', 'job_name', 'company', 'description', 'assigned_by', 'priority', 'target_date']) {
           if (!(k in b)) continue;
           if (String(f[k] ?? '') !== String(t[k] ?? '')) { next[k] = f[k]; if (k !== 'job_id') changes.push(`${k.replace('_', ' ')}: ${f[k] || '—'}`); }
         }
@@ -430,7 +433,7 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
       if (!next.job_no && !next.job_name) return res.status(400).json({ error: 'A task needs a job.' });
       if (!changes.length) return res.json(t);
       const [row] = await sql`
-        UPDATE design_tasks SET job_id = ${next.job_id}, job_no = ${next.job_no}, job_name = ${next.job_name}, company = ${next.company},
+        UPDATE design_tasks SET job_id = ${next.job_id}, job_no = ${next.job_no}, job_name = ${next.job_name}, company = ${next.company}, description = ${next.description},
           designer_id = ${next.designer_id}, designer_name = ${next.designer_name}, assigned_by = ${next.assigned_by},
           priority = ${next.priority}, assigned_date = ${next.assigned_date}, target_date = ${next.target_date},
           status = ${next.status}, completed_date = ${next.completed_date}, remarks = ${next.remarks}, updated_at = NOW()

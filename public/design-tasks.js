@@ -47,6 +47,8 @@ function dtState(t, day) {
   const waiting = !done && t.status === 'waiting_client';
   return { done, carried, taken, late, waiting, red: !done && !waiting && late > 0 };
 }
+// Owner, 2026-12-14: Job No. and Job Name are one "Job" column; the freed column is the task's Description.
+function dtJobCell(t) { return `<b style="white-space:nowrap;">${esc(dtJobNo(t))}</b>${t.job_name ? `<div style="font-size:12px;color:var(--text2);line-height:1.3;">${esc(t.job_name)}</div>` : ''}`; }
 function dtJobNo(t) { return t.job_no || (t.job_id ? 'E-' + t.job_id : ''); }
 function dtDesignerName(id) { const d = dt.designers.find(x => Number(x.id) === Number(id)); return d ? d.name : ''; }
 // The designers share one login (owner, 2026-12-13). Once the PM gives them PINs, the app asks "who are you" on that
@@ -248,8 +250,8 @@ function dtBoardHtml() {
       s.late > 0 ? `<b style="color:#dc2626;">Late ${dtPlural(s.late, 'day')}</b>` : ''].filter(Boolean).join('<br>');
     return `<tr onclick="dtOpenTask(${t.id})" style="cursor:pointer;${s.red ? 'background:#fef2f2;' : 'background:#fff;'}">
       <td style="${td}text-align:center;font-weight:700;">${i + 1}</td>
-      <td style="${td}font-weight:700;white-space:nowrap;">${esc(dtJobNo(t))}</td>
-      <td style="${td}">${esc(t.job_name)}</td>
+      <td style="${td}min-width:100px;">${dtJobCell(t)}</td>
+      <td style="${td}white-space:pre-wrap;">${esc(t.description)}</td>
       <td style="${td}">${esc(t.company)}</td>
       <td style="${td}text-align:center;">${by}</td>
       <td style="${td}text-align:center;">${t.priority === 'urgent' ? '<b style="color:#dc2626;">URGENT</b>' : ''}</td>
@@ -269,8 +271,8 @@ function dtBoardHtml() {
   const enter = `onkeydown="if(event.key==='Enter'){event.preventDefault();dtAddRow();}"`;
   const addRow = canAdd ? `<tr style="background:#f0fdf4;">
       <td style="${td}text-align:center;font-weight:800;color:#15803d;">+</td>
-      <td style="${td}min-width:84px;"><input type="hidden" id="dt-n-jobid"><input id="dt-n-jobno" list="dt-jobs-dl" placeholder="E-1234" autocomplete="off" onchange="dtJobPicked('dt-n')" ${enter} style="${inp}"><div id="dt-n-jobhint" style="display:none;"></div></td>
-      <td style="${td}min-width:120px;"><input id="dt-n-jobname" placeholder="Job name" maxlength="200" ${enter} style="${inp}"></td>
+      <td style="${td}min-width:110px;"><input type="hidden" id="dt-n-jobid"><input id="dt-n-jobno" list="dt-jobs-dl" placeholder="E-1234" autocomplete="off" onchange="dtJobPicked('dt-n')" ${enter} style="${inp}"><div id="dt-n-jobhint" style="display:none;"></div><input id="dt-n-jobname" placeholder="Job name" maxlength="200" ${enter} style="${inp}margin-top:4px;font-size:12px;"></td>
+      <td style="${td}min-width:110px;"><input id="dt-n-desc" placeholder="Description" maxlength="500" ${enter} style="${inp}"></td>
       <td style="${td}min-width:90px;"><input id="dt-n-company" placeholder="Company" maxlength="120" ${enter} style="${inp}"></td>
       <td style="${td}"><select id="dt-n-by" style="${inp}min-width:78px;">${DT_BY.map(([k, l]) => `<option value="${k}"${k === (dt.can.assign ? 'pm' : 'client') ? ' selected' : ''}>${l}</option>`).join('')}</select></td>
       <td style="${td}"><select id="dt-n-pri" style="${inp}min-width:84px;"><option value="normal">Normal</option><option value="urgent">URGENT</option></select></td>
@@ -281,7 +283,7 @@ function dtBoardHtml() {
       <td style="${td}text-align:center;"><button class="btn btn-sm btn-primary" onclick="dtAddRow()" style="white-space:nowrap;">Add</button></td>
     </tr>` : '';
   const table = (rows.length || canAdd) ? `<datalist id="dt-jobs-dl">${canAdd ? dtJobOptions() : ''}</datalist><div style="overflow:auto;border-radius:10px;"><table style="width:100%;border-collapse:collapse;background:#fff;">
-      <thead><tr>${['#', 'Job No.', 'Job Name', 'Company', 'Assigned By', 'Priority', 'Assigned', 'Target Date', 'Delay', 'Remarks', 'Done'].map(h => `<th style="${th}">${h}</th>`).join('')}</tr></thead>
+      <thead><tr>${['#', 'Job', 'Description', 'Company', 'Assigned By', 'Priority', 'Assigned', 'Target Date', 'Delay', 'Remarks', 'Done'].map(h => `<th style="${th}">${h}</th>`).join('')}</tr></thead>
       <tbody>${body}${addRow}</tbody></table></div>${rows.length ? '' : `<div style="padding:10px;color:var(--text3);font-size:13px;">No open tasks for ${esc(d.name)}. Type a new one in the green row.</div>`}`
     : `<div class="empty" style="padding:30px;background:#fff;border:1px solid var(--border);border-radius:10px;">No open tasks for ${esc(d.name)} &#127881;</div>`;
   return `<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:10px;">
@@ -293,7 +295,7 @@ function dtBoardHtml() {
 // The green row's Add: a task on the open designer's list, then the row is empty again for the next one.
 async function dtAddRow() {
   const v = id => String((document.getElementById(id) || {}).value || '').trim();
-  const b = { job_id: parseInt(v('dt-n-jobid'), 10) || null, job_no: v('dt-n-jobno'), job_name: v('dt-n-jobname'), company: v('dt-n-company'),
+  const b = { job_id: parseInt(v('dt-n-jobid'), 10) || null, job_no: v('dt-n-jobno'), job_name: v('dt-n-jobname'), company: v('dt-n-company'), description: v('dt-n-desc'),
     assigned_by: v('dt-n-by'), priority: v('dt-n-pri'), target_date: v('dt-n-target'), remarks: v('dt-n-remarks') };
   b.designer_id = Number(dtCurrentDesigner());
   if (!b.job_no && !b.job_name) { notify('Type the Job No. or the job name first'); const el = document.getElementById('dt-n-jobno'); if (el) el.focus(); return; }
@@ -426,13 +428,14 @@ function dtFormHtml(t, opts) {
       <div class="form-group"><label class="form-label">Assigned Date</label><input type="date" id="dt-f-assigned" value="${esc(t.assigned_date || dtToday())}"${pm ? '' : ' disabled'}></div>
       <div class="form-group"><label class="form-label">Target Date</label><input type="date" id="dt-f-target" value="${esc(t.target_date || '')}"${dis}></div>
     </div>
+    <div class="form-group"><label class="form-label">Description</label><textarea id="dt-f-desc" rows="2" maxlength="500" style="width:100%;"${dis}>${esc(t.description || '')}</textarea></div>
     <div class="form-group"><label class="form-label">Remarks</label><textarea id="dt-f-remarks" rows="2" maxlength="500" style="width:100%;">${esc(t.remarks || '')}</textarea></div>`;
 }
 function dtReadForm() {
   const v = id => String((document.getElementById(id) || {}).value || '').trim();
   const r = name => (document.querySelector(`input[name="${name}"]:checked`) || {}).value;
   const out = {
-    job_id: parseInt(v('dt-f-jobid'), 10) || null, job_no: v('dt-f-jobno'), job_name: v('dt-f-jobname'), company: v('dt-f-company'),
+    job_id: parseInt(v('dt-f-jobid'), 10) || null, job_no: v('dt-f-jobno'), job_name: v('dt-f-jobname'), company: v('dt-f-company'), description: v('dt-f-desc'),
     assigned_by: r('dt-f-by'), priority: r('dt-f-pri'), assigned_date: v('dt-f-assigned'), target_date: v('dt-f-target'), remarks: v('dt-f-remarks'),
   };
   if (document.getElementById('dt-f-designer')) out.designer_id = parseInt(v('dt-f-designer'), 10) || null;
@@ -529,7 +532,7 @@ function dtHistFiltered() {
     if (h.status === 'open' && s.done) return false;
     if (h.status === 'late' && !(s.late > 0 && !s.waiting)) return false;
     if (h.status === 'urgent' && t.priority !== 'urgent') return false;
-    if (q && ![dtJobNo(t), t.job_name, t.company, t.remarks].some(x => String(x || '').toLowerCase().includes(q))) return false;
+    if (q && ![dtJobNo(t), t.job_name, t.description, t.company, t.remarks].some(x => String(x || '').toLowerCase().includes(q))) return false;
     return true;
   });
 }
@@ -563,13 +566,13 @@ function dtHistoryHtml() {
   const td = 'padding:6px 8px;border-bottom:1px solid var(--border);font-size:12.5px;vertical-align:top;';
   const th = 'padding:6px 8px;border-bottom:2px solid var(--border);font-size:11.5px;text-align:left;white-space:nowrap;background:#f8fafc;position:sticky;top:0;';
   const table = rows.length ? `<div style="overflow:auto;max-height:65vh;border:1px solid var(--border);border-radius:10px;background:#fff;"><table style="width:100%;border-collapse:collapse;">
-    <thead><tr>${['Assigned', 'Job No.', 'Job Name', 'Company', 'By', 'Priority', 'Target', 'Completed', 'Days taken', 'Late', 'Status', 'Remarks'].map(x => `<th style="${th}">${x}</th>`).join('')}</tr></thead>
+    <thead><tr>${['Assigned', 'Job', 'Description', 'Company', 'By', 'Priority', 'Target', 'Completed', 'Days taken', 'Late', 'Status', 'Remarks'].map(x => `<th style="${th}">${x}</th>`).join('')}</tr></thead>
     <tbody>${rows.map(t => {
       const s = dtState(t, end);
       return `<tr onclick="dtOpenTask(${t.id})" style="cursor:pointer;${s.red ? 'background:#fef2f2;' : ''}">
         <td style="${td}white-space:nowrap;">${fmtDMY(t.assigned_date)}</td>
-        <td style="${td}white-space:nowrap;font-weight:700;">${esc(dtJobNo(t))}</td>
-        <td style="${td}">${esc(t.job_name)}</td>
+        <td style="${td}">${dtJobCell(t)}</td>
+        <td style="${td}white-space:pre-wrap;">${esc(t.description)}</td>
         <td style="${td}">${esc(t.company)}</td>
         <td style="${td}">${(DT_BY.find(b => b[0] === t.assigned_by) || [, ''])[1]}</td>
         <td style="${td}">${t.priority === 'urgent' ? '<b style="color:#b91c1c;">URGENT</b>' : ''}</td>
@@ -585,7 +588,7 @@ function dtHistoryHtml() {
     <div class="toolbar" style="flex-wrap:wrap;gap:8px;margin-bottom:10px;">
       <span style="display:inline-flex;gap:6px;align-items:center;"><input type="date" class="filter" value="${esc(h.from)}" onchange="dtSetHist('from', this.value)" style="padding:6px;"><span style="color:var(--text2);font-size:12px;">to</span><input type="date" class="filter" value="${esc(h.to)}" onchange="dtSetHist('to', this.value)" style="padding:6px;"></span>
       ${sel('status', [['', 'All tasks'], ['done', 'Done'], ['open', 'Not done'], ['late', 'Late'], ['urgent', 'Urgent']])}
-      <div class="search-wrap"><input type="text" id="dt-h-q" placeholder="Search job, company, remarks…" value="${esc(h.q)}" oninput="clearTimeout(window._dtQ); const v=this.value; window._dtQ=setTimeout(()=>dtSetHist('q', v), 300);"><span class="search-icon">&#128269;</span></div>
+      <div class="search-wrap"><input type="text" id="dt-h-q" placeholder="Search job, description, company, remarks…" value="${esc(h.q)}" oninput="clearTimeout(window._dtQ); const v=this.value; window._dtQ=setTimeout(()=>dtSetHist('q', v), 300);"><span class="search-icon">&#128269;</span></div>
     </div>
     <div style="font-size:12px;color:var(--text2);margin-bottom:8px;">Every task that was on ${esc(ds[0] ? ds[0].name : '')}'s list between ${fmtDMY(h.from)} and ${fmtDMY(h.to)}. Late = days past the target date (to the day it was done, or to today if still open).</div>
     <div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px;">${sum}</div>
@@ -646,7 +649,7 @@ function dtFormPageHtml(p, rows, pageNo, pageCount) {
     if (!s.done && t.status === 'changes') notes.push('Changes needed');
     if (t.remarks) notes.push(esc(t.remarks));
     body.push(`<tr><td class="n">${(pageNo - 1) * 15 + i + 1}</td>
-      <td class="b">${esc(dtJobNo(t))}</td><td>${esc(t.job_name)}</td><td>${esc(t.company)}</td>
+      <td><b>${esc(dtJobNo(t))}</b>${t.job_name ? `<br>${esc(t.job_name)}` : ''}</td><td>${esc(t.description)}</td><td>${esc(t.company)}</td>
       <td class="by"><div>${box(t.assigned_by === 'client')} Client &nbsp; ${box(t.assigned_by === 'pm')} PM</div><div>${box(t.assigned_by === 'director')} Director</div></td>
       <td class="c b red">${t.priority === 'urgent' ? 'URGENT' : ''}</td>
       <td class="c">${fmtDMY(t.target_date)}</td><td class="c">${s.done ? fmtDMY(t.completed_date) : ''}</td>
@@ -655,8 +658,8 @@ function dtFormPageHtml(p, rows, pageNo, pageCount) {
   return `<section class="page">
     <div class="hdr"><div class="co">SUPREME ART PRIVATE LIMITED</div><div class="ttl">Design Task Assignment</div><div class="doc">Doc No: PRD/DS/001${pageCount > 1 ? ` &nbsp;·&nbsp; Page ${pageNo}/${pageCount}` : ''}</div></div>
     <div class="meta"><div><b>Assigned Date</b> <span class="line">${esc(p.dateText)}</span></div><div><b>Designer Name</b> <span class="line">${esc(p.designer)}</span></div><div><b>Production Manager</b> <span class="line"></span></div></div>
-    <table><colgroup><col style="width:3%"><col style="width:9%"><col style="width:20%"><col style="width:12%"><col style="width:11%"><col style="width:7%"><col style="width:7%"><col style="width:8%"><col style="width:4.5%"><col></colgroup>
-      <thead><tr><th>#</th><th>Job No.</th><th>Job Name</th><th>Company</th><th>Assigned By</th><th>Priority</th><th>Target Date</th><th>Completed Date</th><th>Done</th><th>Remarks</th></tr></thead>
+    <table><colgroup><col style="width:3%"><col style="width:15%"><col style="width:16%"><col style="width:10%"><col style="width:11%"><col style="width:7%"><col style="width:7%"><col style="width:8%"><col style="width:4.5%"><col></colgroup>
+      <thead><tr><th>#</th><th>Job</th><th>Description</th><th>Company</th><th>Assigned By</th><th>Priority</th><th>Target Date</th><th>Completed Date</th><th>Done</th><th>Remarks</th></tr></thead>
       <tbody>${body.join('')}</tbody></table>
     <div class="foot"><div class="legend"><b class="red">Priority:</b> PM writes <b>URGENT</b> for urgent jobs; blank = normal.<br><b class="red">Assigned By:</b> tick who gave the job. <b class="red">Done:</b> tick &#9744; when completed.</div>
       <div class="sign">Production Manager Sign <span class="line"></span></div><div class="sign">Designer Sign <span class="line"></span></div></div>
