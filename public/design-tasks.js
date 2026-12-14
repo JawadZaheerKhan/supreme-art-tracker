@@ -27,7 +27,10 @@ const dt = {
   // The designer signed in with their PIN on the shared design login (owner, 2026-12-13), kept for this browser tab.
   who: (() => { try { return JSON.parse(sessionStorage.getItem('sa_dt_who') || 'null'); } catch (e) { return null; } })(),
   hist: { from: '', to: '', designer: '', status: '', q: '', rows: null, loading: false },
+  // Sort by (owner, 2026-12-14): the PM's own order (drag the rows), or by date.
+  sort: (() => { try { return localStorage.getItem('sa_dt_sort') || 'order'; } catch (e) { return 'order'; } })(),
 };
+const DT_SORTS = [['order', 'Priority (PM\'s order)'], ['target', 'Target date'], ['assigned', 'Assigned date'], ['late', 'Most late first']];
 
 // ── small helpers ──
 function dtToday() { return dt.today || localDateISO(); }
@@ -201,12 +204,63 @@ function dtRender() {
   el.innerHTML = head + body;
 }
 
-// Order on a list: urgent first, then late, then by target date, then oldest first.
+// Order on a list (owner, 2026-12-14): the PM's priority order - the top row is the first priority. The PM drags
+// rows up or down to change it. "Sort by" can show the list by date instead (just a view; the order stays).
+function dtByOrder(a, b) {
+  const x = a.sort_order == null ? 1e9 : a.sort_order, y = b.sort_order == null ? 1e9 : b.sort_order;
+  return x - y || a.assigned_date.localeCompare(b.assigned_date) || a.id - b.id;
+}
 function dtSortOpen(a, b) {
-  const sa = dtState(a), sb = dtState(b);
-  const rank = (t, s) => (t.priority === 'urgent' ? 0 : 2) + (s.red ? 0 : 1);
-  return rank(a, sa) - rank(b, sb) || (a.target_date || '9999').localeCompare(b.target_date || '9999')
-    || a.assigned_date.localeCompare(b.assigned_date) || a.id - b.id;
+  const k = dt.sort;
+  if (k === 'target') return (a.target_date || '9999').localeCompare(b.target_date || '9999') || dtByOrder(a, b);
+  if (k === 'assigned') return a.assigned_date.localeCompare(b.assigned_date) || dtByOrder(a, b);
+  if (k === 'late') { const la = dtState(a).late, lb = dtState(b).late; return lb - la || (a.target_date || '9999').localeCompare(b.target_date || '9999') || dtByOrder(a, b); }
+  return dtByOrder(a, b);
+}
+function dtSetSort(v) {
+  dt.sort = DT_SORTS.some(s => s[0] === v) ? v : 'order';
+  try { localStorage.setItem('sa_dt_sort', dt.sort); } catch (e) { /* private mode */ }
+  dtRender();
+}
+// Drag a row up or down to change the order (the PM, on "Priority" sort). Saved at once.
+let dtDragId = null;
+function dtDragStart(ev, id) {
+  dtDragId = id;
+  ev.dataTransfer.effectAllowed = 'move';
+  try { ev.dataTransfer.setData('text/plain', String(id)); } catch (e) { /* old browsers */ }
+  setTimeout(() => { const tr = document.getElementById('dt-row-' + id); if (tr) tr.style.opacity = '0.4'; }, 0);
+}
+function dtDragOver(ev, id) {
+  if (dtDragId == null || dtDragId === id) return;
+  ev.preventDefault();
+  const tr = document.getElementById('dt-row-' + id), src = document.getElementById('dt-row-' + dtDragId);
+  if (!tr || !src) return;
+  const r = tr.getBoundingClientRect();
+  const after = ev.clientY > r.top + r.height / 2;
+  if (after ? tr.nextElementSibling !== src : tr.previousElementSibling !== src) tr.parentNode.insertBefore(src, after ? tr.nextElementSibling : tr);
+}
+async function dtDragEnd() {
+  const id = dtDragId; dtDragId = null;
+  const src = document.getElementById('dt-row-' + id);
+  if (src) src.style.opacity = '';
+  const ids = [...document.querySelectorAll('#dt-board-body tr[data-tid]')].map(tr => parseInt(tr.dataset.tid, 10));
+  const mine = dt.tasks.filter(t => String(t.designer_id) === String(dtCurrentDesigner()) && t.status !== 'done').sort(dtByOrder).map(t => t.id);
+  if (!id || ids.join() === mine.join()) return;
+  await dtSaveOrder(ids);
+}
+// The ▲▼ buttons do the same, for a phone or a tablet.
+async function dtMove(id, dir) {
+  const ids = [...document.querySelectorAll('#dt-board-body tr[data-tid]')].map(tr => parseInt(tr.dataset.tid, 10));
+  const i = ids.indexOf(id), j = i + dir;
+  if (i < 0 || j < 0 || j >= ids.length) return;
+  [ids[i], ids[j]] = [ids[j], ids[i]];
+  await dtSaveOrder(ids);
+}
+async function dtSaveOrder(ids) {
+  ids.forEach((tid, i) => { const t = dt.tasks.find(x => x.id === tid); if (t) t.sort_order = i + 1; });
+  dtRender();
+  try { await api('PUT', '/api/design-tasks/order', { designer_id: dtCurrentDesigner(), ids }); }
+  catch (e) { notify('Error: ' + e.message); await dtLoad(); dtRender(); }
 }
 // Which designer's list is open (owner, 2026-12-13: one sub-tab per designer). A designer starts on their own.
 function dtCurrentDesigner() {
@@ -244,18 +298,23 @@ function dtBoardHtml() {
   const th = 'padding:8px 6px;border:1px solid var(--border);font-size:11.5px;color:' + DT_BRAND + ';background:#fff7f8;text-align:center;overflow-wrap:anywhere;';
   // Owner, 2026-12-14: the table fits the screen - fixed column widths, long text wraps, no sideways scroll.
   const td = 'padding:6px;border:1px solid var(--border);font-size:13px;vertical-align:middle;overflow-wrap:anywhere;word-break:break-word;';
+  const drag = dt.can.assign && dt.sort === 'order' && rows.length > 1;
   const body = rows.map((t, i) => {
     const s = dtState(t), can = dtCanEdit(t);
     const by = (DT_BY.find(b => b[0] === t.assigned_by) || [, ''])[1];
     const delay = [s.carried > 0 ? `<span style="color:#92400e;">${dtPlural(s.carried, 'day')}</span>` : '<span style="color:var(--text3);">today</span>',
       s.late > 0 ? `<b style="color:#dc2626;">Late ${dtPlural(s.late, 'day')}</b>` : ''].filter(Boolean).join('<br>');
-    return `<tr onclick="dtOpenTask(${t.id})" style="cursor:pointer;${s.red ? 'background:#fef2f2;' : 'background:#fff;'}">
-      <td style="${td}text-align:center;font-weight:700;">${i + 1}</td>
+    // Owner, 2026-12-14: the Sr. No. is the priority - 1 is done first. The PM drags a row to move it.
+    const dragAttrs = drag ? ` draggable="true" ondragstart="dtDragStart(event, ${t.id})" ondragover="dtDragOver(event, ${t.id})" ondragend="dtDragEnd()" onmousedown="this.draggable=!event.target.closest('textarea,input,button,select')"` : '';
+    const arrows = drag ? `<div style="display:flex;flex-direction:column;align-items:center;gap:0;margin-top:2px;" onclick="event.stopPropagation()">
+        ${i > 0 ? `<button type="button" title="Move up" onclick="dtMove(${t.id}, -1)" style="border:none;background:none;cursor:pointer;color:var(--text3);font-size:10px;line-height:1;padding:1px;">&#9650;</button>` : ''}
+        ${i < rows.length - 1 ? `<button type="button" title="Move down" onclick="dtMove(${t.id}, 1)" style="border:none;background:none;cursor:pointer;color:var(--text3);font-size:10px;line-height:1;padding:1px;">&#9660;</button>` : ''}</div>` : '';
+    return `<tr id="dt-row-${t.id}" data-tid="${t.id}"${dragAttrs} onclick="dtOpenTask(${t.id})" style="cursor:${drag ? 'grab' : 'pointer'};${s.red ? 'background:#fef2f2;' : 'background:#fff;'}">
+      <td style="${td}text-align:center;font-weight:800;font-size:14px;${dt.sort === 'order' && i === 0 ? 'color:' + DT_BRAND + ';' : ''}">${i + 1}${arrows}</td>
       <td style="${td}">${dtJobCell(t)}</td>
       <td style="${td}white-space:pre-wrap;">${esc(t.description)}</td>
       <td style="${td}">${esc(t.company)}</td>
       <td style="${td}text-align:center;">${by}</td>
-      <td style="${td}text-align:center;">${t.priority === 'urgent' ? '<b style="color:#dc2626;">URGENT</b>' : ''}</td>
       <td style="${td}text-align:center;white-space:nowrap;">${fmtDMY(t.assigned_date)}</td>
       <td style="${td}text-align:center;white-space:nowrap;${s.red ? 'color:#dc2626;font-weight:700;' : ''}">${fmtDMY(t.target_date)}</td>
       <td style="${td}text-align:center;font-size:12px;">${delay}</td>
@@ -276,7 +335,6 @@ function dtBoardHtml() {
       <td style="${td}"><input id="dt-n-desc" placeholder="Description" maxlength="500" ${enter} style="${inp}"></td>
       <td style="${td}"><input id="dt-n-company" placeholder="Company" maxlength="120" ${enter} style="${inp}"></td>
       <td style="${td}"><select id="dt-n-by" style="${inp}padding:6px 2px;">${DT_BY.map(([k, l]) => `<option value="${k}"${k === (dt.can.assign ? 'pm' : 'client') ? ' selected' : ''}>${l}</option>`).join('')}</select></td>
-      <td style="${td}"><select id="dt-n-pri" style="${inp}padding:6px 2px;"><option value="normal">Normal</option><option value="urgent">URGENT</option></select></td>
       <td style="${td}text-align:center;white-space:nowrap;color:var(--text2);">${fmtDMY(dtToday())}</td>
       <td style="${td}"><input type="date" id="dt-n-target" ${enter} style="${inp}padding:5px 2px;font-size:12px;"></td>
       <td style="${td}"></td>
@@ -284,21 +342,23 @@ function dtBoardHtml() {
       <td style="${td}text-align:center;"><button class="btn btn-sm btn-primary" onclick="dtAddRow()" style="padding:5px 6px;min-width:0;">Add</button></td>
     </tr>` : '';
   const table = (rows.length || canAdd) ? `<datalist id="dt-jobs-dl">${canAdd ? dtJobOptions() : ''}</datalist><div style="overflow-x:auto;border-radius:10px;"><table style="width:100%;min-width:760px;table-layout:fixed;border-collapse:collapse;background:#fff;">
-      <colgroup><col style="width:3%"><col style="width:13%"><col style="width:18%"><col style="width:11%"><col style="width:7%"><col style="width:7.5%"><col style="width:7.5%"><col style="width:8.5%"><col style="width:7.5%"><col style="width:11.5%"><col style="width:5.5%"></colgroup>
-      <thead><tr>${['#', 'Job', 'Description', 'Company', 'Assigned By', 'Priority', 'Assigned', 'Target Date', 'Delay', 'Remarks', 'Done'].map(h => `<th style="${th}">${h}</th>`).join('')}</tr></thead>
-      <tbody>${body}${addRow}</tbody></table></div>${rows.length ? '' : `<div style="padding:10px;color:var(--text3);font-size:13px;">No open tasks for ${esc(d.name)}. Type a new one in the green row.</div>`}`
+      <colgroup><col style="width:4%"><col style="width:14%"><col style="width:20%"><col style="width:12%"><col style="width:7%"><col style="width:7.5%"><col style="width:8.5%"><col style="width:7.5%"><col style="width:14%"><col style="width:5.5%"></colgroup>
+      <thead><tr>${['Sr.', 'Job', 'Description', 'Company', 'Assigned By', 'Assigned', 'Target Date', 'Delay', 'Remarks', 'Done'].map(h => `<th style="${th}">${h}</th>`).join('')}</tr></thead>
+      <tbody id="dt-board-body">${body}${addRow}</tbody></table></div>${rows.length ? '' : `<div style="padding:10px;color:var(--text3);font-size:13px;">No open tasks for ${esc(d.name)}. Type a new one in the green row.</div>`}`
     : `<div class="empty" style="padding:30px;background:#fff;border:1px solid var(--border);border-radius:10px;">No open tasks for ${esc(d.name)} &#127881;</div>`;
+  const sortSel = `<label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--text2);">Sort by
+      <select class="filter" onchange="dtSetSort(this.value)" style="padding:6px 8px;">${DT_SORTS.map(([k, l]) => `<option value="${k}"${dt.sort === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`;
   return `<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:10px;">
-      <div class="tabs" style="margin:0;">${tabs}</div>${addBtn}</div>
+      <div class="tabs" style="margin:0;">${tabs}</div>${sortSel}${addBtn}</div>
     ${dt.who && !canAdd ? `<div style="font-size:12.5px;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:6px 10px;margin-bottom:8px;">You are looking at ${esc(d.name)}'s list. Only ${esc(d.name)} or the PM can change it.</div>` : ''}
-    <div style="font-size:12px;color:var(--text2);margin-bottom:8px;">Not done today? It stays here tomorrow. <b>Delay</b> = days on the list; <b style="color:#dc2626;">Late</b> = days past the target date. Tick <b>Done</b> and the task moves to History. Click a row to edit it.</div>
+    <div style="font-size:12px;color:var(--text2);margin-bottom:8px;">Not done today? It stays here tomorrow. <b>Delay</b> = days on the list; <b style="color:#dc2626;">Late</b> = days past the target date. Tick <b>Done</b> and the task moves to History. Click a row to edit it.${dt.sort === 'order' ? ` <b>Sr.</b> = priority: 1 is done first.${drag ? ' Drag a row up or down (or use &#9650;&#9660;) to change the order.' : ''}` : ` Sorted by ${DT_SORTS.find(x => x[0] === dt.sort)[1].toLowerCase()} - pick <b>Priority</b> to see the PM's order${dt.can.assign ? ' and drag rows' : ''}.`}</div>
     ${table}`;
 }
 // The green row's Add: a task on the open designer's list, then the row is empty again for the next one.
 async function dtAddRow() {
   const v = id => String((document.getElementById(id) || {}).value || '').trim();
   const b = { job_id: parseInt(v('dt-n-jobid'), 10) || null, job_no: v('dt-n-jobno'), job_name: v('dt-n-jobname'), company: v('dt-n-company'), description: v('dt-n-desc'),
-    assigned_by: v('dt-n-by'), priority: v('dt-n-pri'), target_date: v('dt-n-target'), remarks: v('dt-n-remarks') };
+    assigned_by: v('dt-n-by'), target_date: v('dt-n-target'), remarks: v('dt-n-remarks') };
   b.designer_id = Number(dtCurrentDesigner());
   // Owner, 2026-12-14: the job is optional; a task needs a job or a description.
   if (!b.job_no && !b.job_name && !b.description) { notify('Type a job or a description first'); const el = document.getElementById('dt-n-desc'); if (el) el.focus(); return; }
@@ -427,7 +487,6 @@ function dtFormHtml(t, opts) {
       <div class="form-group"><label class="form-label">Job Name</label><input type="text" id="dt-f-jobname" value="${esc(t.job_name || '')}" maxlength="200"${dis}></div>
       <div class="form-group"><label class="form-label">Company</label><input type="text" id="dt-f-company" value="${esc(t.company || '')}" maxlength="120"${dis}></div>
       <div class="form-group"><label class="form-label">Assigned By</label><div>${DT_BY.map(([k, l]) => radio('dt-f-by', k, l, t.assigned_by || (pm ? 'pm' : 'client'))).join('')}</div></div>
-      <div class="form-group"><label class="form-label">Priority</label><div>${radio('dt-f-pri', 'normal', 'Normal', t.priority || 'normal')}${radio('dt-f-pri', 'urgent', '<b style="color:#b91c1c;">URGENT</b>', t.priority || 'normal')}</div></div>
       <div class="form-group"><label class="form-label">Assigned Date</label><input type="date" id="dt-f-assigned" value="${esc(t.assigned_date || dtToday())}"${pm ? '' : ' disabled'}></div>
       <div class="form-group"><label class="form-label">Target Date</label><input type="date" id="dt-f-target" value="${esc(t.target_date || '')}"${dis}></div>
     </div>
@@ -439,7 +498,7 @@ function dtReadForm() {
   const r = name => (document.querySelector(`input[name="${name}"]:checked`) || {}).value;
   const out = {
     job_id: parseInt(v('dt-f-jobid'), 10) || null, job_no: v('dt-f-jobno'), job_name: v('dt-f-jobname'), company: v('dt-f-company'), description: v('dt-f-desc'),
-    assigned_by: r('dt-f-by'), priority: r('dt-f-pri'), assigned_date: v('dt-f-assigned'), target_date: v('dt-f-target'), remarks: v('dt-f-remarks'),
+    assigned_by: r('dt-f-by'), assigned_date: v('dt-f-assigned'), target_date: v('dt-f-target'), remarks: v('dt-f-remarks'),
   };
   if (document.getElementById('dt-f-designer')) out.designer_id = parseInt(v('dt-f-designer'), 10) || null;
   return out;
@@ -569,8 +628,8 @@ function dtHistoryHtml() {
   const td = 'padding:6px 8px;border-bottom:1px solid var(--border);font-size:12.5px;vertical-align:top;overflow-wrap:anywhere;word-break:break-word;';
   const th = 'padding:6px 8px;border-bottom:2px solid var(--border);font-size:11.5px;text-align:left;overflow-wrap:anywhere;background:#f8fafc;position:sticky;top:0;';
   const table = rows.length ? `<div style="overflow-y:auto;overflow-x:auto;max-height:65vh;border:1px solid var(--border);border-radius:10px;background:#fff;"><table style="width:100%;min-width:760px;table-layout:fixed;border-collapse:collapse;">
-    <colgroup><col style="width:7.5%"><col style="width:13%"><col style="width:17%"><col style="width:11%"><col style="width:5%"><col style="width:6.5%"><col style="width:7.5%"><col style="width:7.5%"><col style="width:6%"><col style="width:4.5%"><col style="width:5.5%"><col></colgroup>
-    <thead><tr>${['Assigned', 'Job', 'Description', 'Company', 'By', 'Priority', 'Target', 'Completed', 'Days taken', 'Late', 'Status', 'Remarks'].map(x => `<th style="${th}">${x}</th>`).join('')}</tr></thead>
+    <colgroup><col style="width:7.5%"><col style="width:14%"><col style="width:19%"><col style="width:11.5%"><col style="width:5.5%"><col style="width:7.5%"><col style="width:7.5%"><col style="width:6%"><col style="width:4.5%"><col style="width:5.5%"><col></colgroup>
+    <thead><tr>${['Assigned', 'Job', 'Description', 'Company', 'By', 'Target', 'Completed', 'Days taken', 'Late', 'Status', 'Remarks'].map(x => `<th style="${th}">${x}</th>`).join('')}</tr></thead>
     <tbody>${rows.map(t => {
       const s = dtState(t, end);
       return `<tr onclick="dtOpenTask(${t.id})" style="cursor:pointer;${s.red ? 'background:#fef2f2;' : ''}">
@@ -579,7 +638,6 @@ function dtHistoryHtml() {
         <td style="${td}white-space:pre-wrap;">${esc(t.description)}</td>
         <td style="${td}">${esc(t.company)}</td>
         <td style="${td}">${(DT_BY.find(b => b[0] === t.assigned_by) || [, ''])[1]}</td>
-        <td style="${td}">${t.priority === 'urgent' ? '<b style="color:#b91c1c;">URGENT</b>' : ''}</td>
         <td style="${td}white-space:nowrap;">${fmtDMY(t.target_date)}</td>
         <td style="${td}white-space:nowrap;">${s.done ? fmtDMY(t.completed_date) : ''}</td>
         <td style="${td}text-align:center;">${s.done ? s.taken : `<span style="color:#92400e;">${s.carried} (open)</span>`}</td>
@@ -591,7 +649,7 @@ function dtHistoryHtml() {
   return `<div class="tabs" style="margin:0 0 10px;">${tabs}</div>
     <div class="toolbar" style="flex-wrap:wrap;gap:8px;margin-bottom:10px;">
       <span style="display:inline-flex;gap:6px;align-items:center;"><input type="date" class="filter" value="${esc(h.from)}" onchange="dtSetHist('from', this.value)" style="padding:6px;"><span style="color:var(--text2);font-size:12px;">to</span><input type="date" class="filter" value="${esc(h.to)}" onchange="dtSetHist('to', this.value)" style="padding:6px;"></span>
-      ${sel('status', [['', 'All tasks'], ['done', 'Done'], ['open', 'Not done'], ['late', 'Late'], ['urgent', 'Urgent']])}
+      ${sel('status', [['', 'All tasks'], ['done', 'Done'], ['open', 'Not done'], ['late', 'Late']])}
       <div class="search-wrap"><input type="text" id="dt-h-q" placeholder="Search job, description, company, remarks…" value="${esc(h.q)}" oninput="clearTimeout(window._dtQ); const v=this.value; window._dtQ=setTimeout(()=>dtSetHist('q', v), 300);"><span class="search-icon">&#128269;</span></div>
     </div>
     <div style="font-size:12px;color:var(--text2);margin-bottom:8px;">Every task that was on ${esc(ds[0] ? ds[0].name : '')}'s list between ${fmtDMY(h.from)} and ${fmtDMY(h.to)}. Late = days past the target date (to the day it was done, or to today if still open).</div>
@@ -622,7 +680,7 @@ async function dtPrintDay() {
   const ds = who ? dtVisible().filter(d => String(d.id) === who) : dtVisible();
   const pages = ds.map(d => ({
     designer: d.name, dateText: fmtDMY(day), day,
-    rows: tasks.filter(t => Number(t.designer_id) === Number(d.id)).sort((a, b) => (dtState(a, day).done - dtState(b, day).done) || dtSortOpen(a, b)),
+    rows: tasks.filter(t => Number(t.designer_id) === Number(d.id)).sort((a, b) => (dtState(a, day).done - dtState(b, day).done) || dtByOrder(a, b)),
   }));
   dtPrintPages(pages);
 }
@@ -633,13 +691,15 @@ function dtPrintHistory() {
   const end = h.to > dtToday() ? dtToday() : h.to;
   const ds = dtVisible().filter(d => String(d.id) === dtCurrentDesigner());
   const pages = ds.map(d => ({
-    designer: d.name, dateText: h.from === h.to ? fmtDMY(h.from) : `${fmtDMY(h.from)} – ${fmtDMY(h.to)}`, day: end,
+    designer: d.name, dateText: h.from === h.to ? fmtDMY(h.from) : `${fmtDMY(h.from)} – ${fmtDMY(h.to)}`, day: end, history: true,
     rows: rows.filter(t => Number(t.designer_id) === Number(d.id)),
   })).filter(p => p.rows.length || ds.length === 1);
   if (!pages.length) { notify('No tasks to print'); return; }
   dtPrintPages(pages);
 }
 function dtFormPageHtml(p, rows, pageNo, pageCount) {
+  // Priority = the task's place in the PM's order among the open tasks (1 = do first).
+  const rank = new Map(p.history ? [] : p.rows.filter(t => !dtState(t, p.day).done && t.sort_order != null).sort(dtByOrder).map((t, i) => [t.id, i + 1]));
   const box = on => `<span class="cb">${on ? '&#10003;' : ''}</span>`;
   const body = [];
   for (let i = 0; i < 15; i++) {
@@ -655,7 +715,7 @@ function dtFormPageHtml(p, rows, pageNo, pageCount) {
     body.push(`<tr><td class="n">${(pageNo - 1) * 15 + i + 1}</td>
       <td><b>${esc(dtJobNo(t))}</b>${t.job_name ? `<br>${esc(t.job_name)}` : ''}</td><td>${esc(t.description)}</td><td>${esc(t.company)}</td>
       <td class="by"><div>${box(t.assigned_by === 'client')} Client &nbsp; ${box(t.assigned_by === 'pm')} PM</div><div>${box(t.assigned_by === 'director')} Director</div></td>
-      <td class="c b red">${t.priority === 'urgent' ? 'URGENT' : ''}</td>
+      <td class="c b red">${rank.get(t.id) || ''}</td>
       <td class="c">${fmtDMY(t.target_date)}</td><td class="c">${s.done ? fmtDMY(t.completed_date) : ''}</td>
       <td class="c">${box(s.done)}</td><td class="rm">${notes.join('; ')}</td></tr>`);
   }
@@ -665,7 +725,7 @@ function dtFormPageHtml(p, rows, pageNo, pageCount) {
     <table><colgroup><col style="width:3%"><col style="width:15%"><col style="width:16%"><col style="width:10%"><col style="width:11%"><col style="width:7%"><col style="width:7%"><col style="width:8%"><col style="width:4.5%"><col></colgroup>
       <thead><tr><th>#</th><th>Job</th><th>Description</th><th>Company</th><th>Assigned By</th><th>Priority</th><th>Target Date</th><th>Completed Date</th><th>Done</th><th>Remarks</th></tr></thead>
       <tbody>${body.join('')}</tbody></table>
-    <div class="foot"><div class="legend"><b class="red">Priority:</b> PM writes <b>URGENT</b> for urgent jobs; blank = normal.<br><b class="red">Assigned By:</b> tick who gave the job. <b class="red">Done:</b> tick &#9744; when completed.</div>
+    <div class="foot"><div class="legend"><b class="red">Priority:</b> 1 = do first, then 2, 3…<br><b class="red">Assigned By:</b> tick who gave the job. <b class="red">Done:</b> tick &#9744; when completed.</div>
       <div class="sign">Production Manager Sign <span class="line"></span></div><div class="sign">Designer Sign <span class="line"></span></div></div>
   </section>`;
 }

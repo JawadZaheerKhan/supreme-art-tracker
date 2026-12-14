@@ -39,7 +39,7 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
       const sql = getDb();
       await sql`CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT)`;
       const [m] = await sql`SELECT value FROM schema_meta WHERE key = 'design_tasks_schema'`;
-      if (m && m.value === 'v4') return;   // bump with every schema change below
+      if (m && m.value === 'v5') return;   // bump with every schema change below
       await sql`
         CREATE TABLE IF NOT EXISTS design_tasks (
           id             SERIAL PRIMARY KEY,
@@ -108,7 +108,18 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
       await sql`ALTER TABLE design_designers ADD COLUMN IF NOT EXISTS pin TEXT`;
       // v4 (owner, 2026-12-14): a description for each task, besides the job.
       await sql`ALTER TABLE design_tasks ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT ''`;
-      if (!m || !['v2', 'v3', 'v4'].includes(m.value)) {
+      // v5 (owner, 2026-12-14): the PM puts each designer's list in order by dragging the rows - the top one is the
+      // first priority. Replaces the Urgent mark. Open tasks start in the order the list showed before.
+      await sql`ALTER TABLE design_tasks ADD COLUMN IF NOT EXISTS sort_order INTEGER`;
+      if (!m || m.value !== 'v5') {
+        await sql`
+          UPDATE design_tasks t SET sort_order = o.rn FROM (
+            SELECT id, ROW_NUMBER() OVER (PARTITION BY designer_id ORDER BY (priority = 'urgent') DESC,
+                   COALESCE(target_date, '9999') ASC, assigned_date ASC, id ASC)::int AS rn
+            FROM design_tasks WHERE deleted_at IS NULL AND status <> 'done') o
+          WHERE t.id = o.id AND t.sort_order IS NULL`;
+      }
+      if (!m || !['v2', 'v3', 'v4', 'v5'].includes(m.value)) {
         const [{ n }] = await sql`SELECT COUNT(*)::int AS n FROM design_designers`;
         if (!n) {
           const olds = await sql`SELECT designer_id, MAX(designer_name) AS name FROM design_tasks WHERE designer_id IS NOT NULL GROUP BY designer_id ORDER BY designer_id`;
@@ -121,7 +132,7 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
           }
         }
       }
-      await sql`INSERT INTO schema_meta (key, value) VALUES ('design_tasks_schema', 'v4')
+      await sql`INSERT INTO schema_meta (key, value) VALUES ('design_tasks_schema', 'v5')
                 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`;
     })().catch(e => { schemaReady = null; throw e; });
     return schemaReady;
@@ -136,7 +147,7 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
     });
   }
 
-  const TASK_COLS = 'id, job_id, job_no, job_name, company, description, designer_id, designer_name, assigned_by, priority, assigned_date, target_date, status, completed_date, remarks, sent_back, created_by, created_by_id, created_at, updated_at';
+  const TASK_COLS = 'id, job_id, job_no, job_name, company, description, designer_id, designer_name, assigned_by, priority, sort_order, assigned_date, target_date, status, completed_date, remarks, sent_back, created_by, created_by_id, created_at, updated_at';
   async function taskCounts(sql, ids) {
     if (!ids.length) return { notes: new Map(), files: new Map() };
     const [n, f] = await Promise.all([
@@ -186,6 +197,11 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
       }));
       if (gone.length) await sql`DELETE FROM push_subs WHERE id = ANY(${gone})`;
     } catch (e) { console.error('design-tasks push:', e.message); }
+  }
+  // The next place at the bottom of a designer's list.
+  async function bottomOf(sql, designerId) {
+    const [{ n }] = await sql`SELECT COALESCE(MAX(sort_order), 0)::int + 1 AS n FROM design_tasks WHERE designer_id = ${designerId} AND deleted_at IS NULL AND status <> 'done'`;
+    return n;
   }
   const jobLabel = t => [t.job_no, t.job_name].filter(Boolean).join(' · ') || String(t.description || '').slice(0, 80) || ('Task #' + t.id);
   const cleanPin = v => { const s = String(v == null ? '' : v).trim(); return /^\d{3}$/.test(s) ? s : null; };
@@ -371,10 +387,11 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
       const d = who.designer || await designerOf(sql, parseInt(req.body && req.body.designer_id, 10));
       if (!d) return res.status(400).json({ error: 'Pick the designer.' });
       const assigned = isoDate(req.body && req.body.assigned_date) || businessDateISO();
+      const pos = await bottomOf(sql, d.id);
       const [t] = await sql`
-        INSERT INTO design_tasks (job_id, job_no, job_name, company, description, designer_id, designer_name, assigned_by, priority,
+        INSERT INTO design_tasks (job_id, job_no, job_name, company, description, designer_id, designer_name, assigned_by, priority, sort_order,
                                   assigned_date, target_date, status, remarks, created_by, created_by_id)
-        VALUES (${f.job_id}, ${f.job_no}, ${f.job_name}, ${f.company}, ${f.description}, ${d.id}, ${d.name}, ${f.assigned_by}, ${f.priority},
+        VALUES (${f.job_id}, ${f.job_no}, ${f.job_name}, ${f.company}, ${f.description}, ${d.id}, ${d.name}, ${f.assigned_by}, ${f.priority}, ${pos},
                 ${assigned}, ${f.target_date}, 'todo', ${f.remarks}, ${who.designer ? who.designer.name : actor(req)}, ${req.user.id || null})
         RETURNING *`;
       const self = !pm;
@@ -383,6 +400,24 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
         summary: `Design task ${self ? 'added' : 'assigned to ' + t.designer_name}: ${jobLabel(t)}${t.priority === 'urgent' ? ' (URGENT)' : ''}` });
       if (!self) for (const uid of await designUserIds(sql)) await pushToUser(sql, uid, t.priority === 'urgent' ? `URGENT design task for ${d.name}` : `New design task for ${d.name}`, `${jobLabel(t)}${t.target_date ? ' · target ' + t.target_date.split('-').reverse().join('/') : ''}`, 'dtask:' + t.id);
       res.json(t);
+    } catch (err) { fail(res, err); }
+  });
+
+  // The PM's priority order for one designer's list (owner, 2026-12-14): ids top to bottom, the top is done first.
+  app.put('/api/design-tasks/order', gate(canAssign), async (req, res) => {
+    try {
+      const sql = await db();
+      const d = await designerOf(sql, parseInt(req.body && req.body.designer_id, 10));
+      if (!d) return res.status(400).json({ error: 'Pick the designer.' });
+      const ids = (Array.isArray(req.body.ids) ? req.body.ids : []).map(x => parseInt(x, 10)).filter(Boolean);
+      const open = await sql`SELECT id FROM design_tasks WHERE designer_id = ${d.id} AND deleted_at IS NULL AND status <> 'done' ORDER BY sort_order NULLS LAST, id`;
+      const known = new Set(open.map(r => r.id));
+      // Tasks the page didn't know about (added meanwhile) keep their place at the bottom.
+      const order = [...new Set(ids.filter(id => known.has(id)))];
+      for (const r of open) if (!order.includes(r.id)) order.push(r.id);
+      await sql`UPDATE design_tasks t SET sort_order = o.pos FROM UNNEST(${order}::int[]) WITH ORDINALITY AS o(id, pos) WHERE t.id = o.id`;
+      await logAudit(sql, req, { action: 'design_task.order', entityType: 'design_designer', entityId: d.id, summary: `Design tasks put in order for ${d.name}` });
+      res.json({ ok: true, ids: order });
     } catch (err) { fail(res, err); }
   });
 
@@ -427,7 +462,7 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
         if ('designer_id' in b && b.designer_id && !who.designer && Number(b.designer_id) !== Number(t.designer_id)) {
           const d = await designerOf(sql, parseInt(b.designer_id, 10));
           if (!d) return res.status(400).json({ error: 'Pick the designer.' });
-          next.designer_id = d.id; next.designer_name = d.name;
+          next.designer_id = d.id; next.designer_name = d.name; next.sort_order = await bottomOf(sql, d.id);
           changes.push(`Moved to ${next.designer_name}`);
         }
       }
@@ -436,7 +471,7 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
       const [row] = await sql`
         UPDATE design_tasks SET job_id = ${next.job_id}, job_no = ${next.job_no}, job_name = ${next.job_name}, company = ${next.company}, description = ${next.description},
           designer_id = ${next.designer_id}, designer_name = ${next.designer_name}, assigned_by = ${next.assigned_by},
-          priority = ${next.priority}, assigned_date = ${next.assigned_date}, target_date = ${next.target_date},
+          priority = ${next.priority}, sort_order = ${next.sort_order}, assigned_date = ${next.assigned_date}, target_date = ${next.target_date},
           status = ${next.status}, completed_date = ${next.completed_date}, remarks = ${next.remarks}, updated_at = NOW()
         WHERE id = ${t.id} RETURNING *`;
       await addNote(sql, req, t.id, 'status', changes.join(' · '));
