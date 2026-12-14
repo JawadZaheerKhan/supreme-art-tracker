@@ -7127,6 +7127,12 @@ function jobMissingQty(j) {
     ready: readyCartonsTotal(j) || 0, delivered: totalDeliveredCartons(j) || 0,
     missing, missingSheets: missing / ups, state: missing >= ups ? 'miss' : (missing <= -ups ? 'extra' : 'ok') };
 }
+// Unrecorded / missing qty with the sheets it comes to (owner, 2026-12-14): "200 (25 sheets)" - sheets = UPs / ups.
+function mqSheetsTxt(sh) {
+  const a = Math.abs(+sh || 0);
+  if (!a) return '';
+  return ` (${(a >= 10 ? Math.round(a) : +a.toFixed(1)).toLocaleString()} sheet${a === 1 ? '' : 's'})`;
+}
 function missingQtyChipHtml(j) {
   let m = null; try { m = jobMissingQty(j); } catch (e) { m = null; }
   if (!m) return '';
@@ -22537,6 +22543,7 @@ function buildJobsReportRows() {
       // wastage, so nothing of it stays Ready.
       wastage: SF.jobWastageAll,
       missing: missingJR,
+      missingSh: missingJR && mqJR && mqJR.ups > 0 ? missingJR / mqJR.ups : 0,
       readyQty: readyRow ? readyLeft : (SF.closed ? 0 : readyQty),
       readyNow: readyRow ? readyLeft : (SF.closed ? 0 : readyQty),   // current remainder - the footer's figure
       readyTotalAll: SF.closed ? SF.deliveredTotal : readyTotalJR, // per-shipment "ready as of" math below
@@ -22656,6 +22663,7 @@ function buildJobsReportRows() {
         isLate: sorted.some(b => b.isLate),
         wastage: sorted.every(b => b.wastage == null) ? null : sorted.reduce((s, b) => s + (b.wastage || 0), 0),
         missing: sorted.reduce((s, b) => s + (b.missing || 0), 0),
+        missingSh: sorted.reduce((s, b) => s + (b.missingSh || 0), 0),
         readyQty: sorted.reduce((s, b) => s + (+b.readyQty || 0), 0),
         milQty: sorted[0].milQty,
         packets: sorted.reduce((s, b) => s + (+b.packets || 0), 0),
@@ -22778,6 +22786,7 @@ function buildJobsReportRows() {
         cartonQty:    s.uc,
         wastage:      s.wastage,
         missing:      i === list.length - 1 ? r.missing : 0,   // the job's missing rides its last delivery, like its wastage
+        missingSh:    i === list.length - 1 ? r.missingSh : 0,
         // Ready Qty AS OF that delivery: produced total minus everything
         // delivered up to and including this row (E-146: 24,400 − 6,000 =
         // 18,400 on the first row, then 10,900) - not today's remainder
@@ -23000,6 +23009,7 @@ function renderJobsReport() {
       // MIL included - a plain per-row sum is the honest total.
       wastage:      a.wastage      + (+r.wastage || 0) - (+r.missing || 0),
       missing:      a.missing      + (+r.missing || 0),
+      missingSh:    a.missingSh    + (+r.missingSh || 0),
       // Per-shipment rows carry the HISTORIC remainder; the footer wants
       // what is on the shelf now, counted once per job.
       readyQty:     a.readyQty     + once(r.readyNow != null ? r.readyNow : r.readyQty, 'readyNow'),
@@ -23013,7 +23023,7 @@ function renderJobsReport() {
       sheetsPackets: a.sheetsPackets + (r.packetsUnit === 'sheets' ? numCell(r.packets) + jrExtraTotalPackets(r) : 0),
       weightKg:      a.weightKg      + (+r.weightKg || 0),
     };
-  }, { poQty: 0, milQty: 0, cartonQty: 0, deliveredQty: 0, wastage: 0, missing: 0, readyQty: 0, readyShipped: 0, packets: 0, sheetsCount: 0, sheetsPackets: 0, weightKg: 0 });
+  }, { poQty: 0, milQty: 0, cartonQty: 0, deliveredQty: 0, wastage: 0, missing: 0, missingSh: 0, readyQty: 0, readyShipped: 0, packets: 0, sheetsCount: 0, sheetsPackets: 0, weightKg: 0 });
   const fmtKg = v => (v == null || !(+v > 0)) ? '—' : (+v).toLocaleString('en-IN', { maximumFractionDigits: 2 }) + ' kg';
   const tbody = rows.map(r => {
     // Wastage (carton qty − ready qty) is just a tracking number, not a
@@ -23027,7 +23037,7 @@ function renderJobsReport() {
       ? `<td style="padding:8px 10px;text-align:right;font-weight:800;color:#7c3aed;">MIL</td>`
       : (r.wastage === null && !(+r.missing > 0)
           ? '<td ' + tdR + '>—</td>'
-          : `<td style="padding:8px 10px;text-align:right;font-weight:600;">${r.wastage === null ? '—' : fmt(+r.wastage - (+r.missing || 0))}${+r.missing > 0 ? `<br><span class="jr-missing" title="Missing: expected from issued sheets, recorded wastage and ups, less Ready / delivered - not counted in Wastage UPS">${fmt(r.missing)} missing</span>` : ''}</td>`);
+          : `<td style="padding:8px 10px;text-align:right;font-weight:600;">${r.wastage === null ? '—' : fmt(+r.wastage - (+r.missing || 0))}${+r.missing > 0 ? `<br><span class="jr-missing" title="Missing: expected from issued sheets, recorded wastage and ups, less Ready / delivered - not counted in Wastage UPS">${fmt(r.missing)} missing${mqSheetsTxt(r.missingSh)}</span>` : ''}</td>`);
     // A Ready balance that LATER shipments took out reads "shipped" (all of
     // it) or "X shipped" (part) - also when those shipments fall outside the
     // date filter - and a click jumps to the next shipment of the job.
@@ -23158,7 +23168,7 @@ function renderJobsReport() {
           <td style="padding:8px 10px;text-align:right;">${fmt(totals.poQty + oldQty)}</td>
           <td style="padding:8px 10px;text-align:right;">${fmt(totals.cartonQty)}</td>
           <td style="padding:8px 10px;text-align:right;">${fmt(totals.deliveredQty + oldQty)}</td>
-          <td style="padding:8px 10px;text-align:right;">${fmt(totals.wastage)}${totals.missing > 0 ? `<br><span class="jr-missing">${fmt(totals.missing)} missing</span>` : ''}</td>
+          <td style="padding:8px 10px;text-align:right;">${fmt(totals.wastage)}${totals.missing > 0 ? `<br><span class="jr-missing">${fmt(totals.missing)} missing${mqSheetsTxt(totals.missingSh)}</span>` : ''}</td>
           <td style="padding:8px 10px;text-align:right;white-space:nowrap;" title="Black: still on the shelf now. Green: the shipped Ready figures shown on the rows, added up.">${fmt(totals.readyQty)}${totals.readyShipped > 0 ? ` <span style="color:#166534;font-weight:700;">(${fmt(totals.readyShipped)} shipped)</span>` : ''}</td>
           <td style="padding:8px 10px;text-align:right;">${[totals.packets ? fmt(totals.packets) + (totals.sheetsCount ? ' pkts' : '') : '', totals.sheetsCount ? `${fmt(totals.sheetsCount)} sheets (${fmt(totals.sheetsPackets)} pkts)` : ''].filter(Boolean).join(' + ')}</td>
           <td style="padding:8px 10px;text-align:right;white-space:nowrap;">${totals.weightKg ? fmtKg(totals.weightKg) : ''}</td>
@@ -23354,7 +23364,7 @@ function pmcLines() {
     });
     if (!n && done) out.push({ r, j, kind: 'ship', ms: r.lastDelMs, del: r.del || num(j.delqty), no: 1, count: 1, partial: false, final: true, wastage: r.wastage, missing: r.missing });   // an old job with no delivery list: its Delivered Qty
     // A job not shipped yet carries its unrecorded qty on its waiting row.
-    if (pmcCanOrder(r)) out.push({ r, j, kind: 'open', ms: r.checkMs, del: 0, no: n + 1, count: n, partial: n > 0, soFar: r.del, wastage: 0, missing: (n || done) ? 0 : r.missing });
+    if (pmcCanOrder(r)) out.push({ r, j, kind: 'open', ms: r.checkMs, del: 0, no: n + 1, count: n, partial: n > 0, soFar: r.del, wastage: (n || done) ? 0 : r.wastage, missing: (n || done) ? 0 : r.missing });
   }
   return out;
 }
@@ -23389,8 +23399,8 @@ function pmcLineTotals(lines) {
   const seen = new Set();
   return lines.reduce((x, l) => {
     const first = !seen.has(l.j.id); seen.add(l.j.id);
-    return { po: x.po + (first ? l.r.poNum : 0), uc: x.uc + (first ? l.r.uc : 0), del: x.del + (l.del || 0), w: x.w + (l.wastage || 0), m: x.m + (l.missing || 0), jobs: x.jobs + (first ? 1 : 0) };
-  }, { po: 0, uc: 0, del: 0, w: 0, m: 0, jobs: 0 });
+    return { po: x.po + (first ? l.r.poNum : 0), uc: x.uc + (first ? l.r.uc : 0), del: x.del + (l.del || 0), w: x.w + (l.wastage || 0), m: x.m + (l.missing || 0), ms: x.ms + ((l.missing && parseFloat(l.j.ups) > 0) ? l.missing / parseFloat(l.j.ups) : 0), jobs: x.jobs + (first ? 1 : 0) };
+  }, { po: 0, uc: 0, del: 0, w: 0, m: 0, ms: 0, jobs: 0 });
 }
 function renderPmCheckedReport() {
   const pane = document.getElementById('rt-pm-checked');
@@ -23434,8 +23444,8 @@ function renderPmCheckedReport() {
         <td style="${tdR}">${fmt(r.uc)}</td>
         <td style="${tdR}font-weight:${l.del ? 700 : 400};">${fmt(l.del)}</td>
         <td style="${tdR}">${fmt(l.wastage)}</td>
-        <td style="${tdR}">${l.missing ? `<span class="jr-missing" style="cursor:pointer;" onclick="event.stopPropagation(); openMissingQty(${l.j.id})" title="${fmt(l.missing)} UPs (cartons) missing: expected from issued sheets, recorded wastage and ups, less Ready / delivered. Click for the working.">${fmt(l.missing)} ups</span>${(parseFloat(l.j.ups) || 0) > 0 ? `<div style="font-size:10.5px;color:#713f12;white-space:nowrap;">~${fmt(Math.round(l.missing / parseFloat(l.j.ups)))} sheets</div>` : ''}` : ''}</td></tr>`; }).join('')}</tbody>
-      <tfoot><tr style="font-weight:700;background:var(--bg2);"><td style="${td}" colspan="${tickCol ? 4 : 3}">${lines.length} row${lines.length === 1 ? '' : 's'} &middot; ${tot.jobs} job${tot.jobs === 1 ? '' : 's'}</td><td style="${tdR}">${fmt(tot.po)}</td><td style="${tdR}">${fmt(tot.uc)}</td><td style="${tdR}">${fmt(tot.del)}</td><td style="${tdR}">${fmt(tot.w)}</td><td style="${tdR}">${tot.m ? `<span class="jr-missing">${fmt(tot.m)} ups</span>` : ''}</td></tr></tfoot>
+        <td style="${tdR}">${l.missing ? `<span class="jr-missing" style="cursor:pointer;" onclick="event.stopPropagation(); openMissingQty(${l.j.id})" title="${fmt(l.missing)} UPs (cartons) missing: expected from issued sheets, recorded wastage and ups, less Ready / delivered. Click for the working.">${fmt(l.missing)}${mqSheetsTxt((parseFloat(l.j.ups) || 0) > 0 ? l.missing / parseFloat(l.j.ups) : 0)}</span>` : ''}</td></tr>`; }).join('')}</tbody>
+      <tfoot><tr style="font-weight:700;background:var(--bg2);"><td style="${td}" colspan="${tickCol ? 4 : 3}">${lines.length} row${lines.length === 1 ? '' : 's'} &middot; ${tot.jobs} job${tot.jobs === 1 ? '' : 's'}</td><td style="${tdR}">${fmt(tot.po)}</td><td style="${tdR}">${fmt(tot.uc)}</td><td style="${tdR}">${fmt(tot.del)}</td><td style="${tdR}">${fmt(tot.w)}</td><td style="${tdR}">${tot.m ? `<span class="jr-missing">${fmt(tot.m)}${mqSheetsTxt(tot.ms)}</span>` : ''}</td></tr></tfoot>
     </table></div>` : `<div class="empty" style="padding:28px;text-align:center;">${all.length ? 'No jobs match these filters.' : 'No job has been checked by the PM or delivered yet.'}</div>`}`;
 }
 // ── Delivery Form (owner, 2026-12-07: "not per job - the whole list of the undelivered jobs ... with a check mark to
