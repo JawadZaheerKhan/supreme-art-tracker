@@ -105,6 +105,12 @@ function poFill(r) {
   r.late = r.status !== 'done' && !!r.date && r.date < poToday();
   r.tab = poTabKey(r.company);
 }
+// When a row was written: the PO line's own time, else its newest job card's.
+function poWhen(r) {
+  const t = v => { const n = Date.parse(v || ''); return Number.isFinite(n) ? n : 0; };
+  if (r.kind === 'entry') return t(r.e.created_at) || 1e15 + r.e.id;
+  return Math.max(0, ...r.jobs.map(j => t(j.created_at) || Number(j.id)));
+}
 function poMatches(r, f) {
   if (f === 'all') return true;
   if (f === 'late') return r.late;
@@ -195,20 +201,17 @@ function poRenderBody(rowsIn) {
     body.innerHTML = `<div class="empty" style="padding:30px;">${po.entries.length || rows.length ? 'Nothing here.' : 'No PO lines yet - "+ Add PO" writes the first.'}</div>`;
     return;
   }
-  // Lines of one P.O. No. together; open POs first by the nearest delivery date, delivered ones last.
+  // Lines of one P.O. No. together, the newest PO on top (owner, 2026-12-14) - what was written last, a PO line or a
+  // job card; delivered ones last.
   const groups = new Map();
   for (const r of list) {
     const k = r.po_no ? 'po:' + poNorm(r.company) + '|' + poNorm(r.po_no) : 'row:' + r.id;
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(r);
   }
-  const gKey = g => {
-    const open = g.filter(r => r.status !== 'done');
-    const date = open.map(r => r.date).filter(Boolean).sort()[0] || '9999-99-99';
-    return [open.length ? 0 : 1, date, g[0].po_no || '~'];
-  };
+  const gKey = g => [g.some(r => r.status !== 'done') ? 0 : 1, Math.max(...g.map(poWhen))];
   const sorted = [...groups.values()].map(g => ({ g, k: gKey(g) })).sort((a, b) =>
-    a.k[0] - b.k[0] || a.k[1].localeCompare(b.k[1]) || a.k[2].localeCompare(b.k[2])).map(x => x.g);
+    a.k[0] - b.k[0] || b.k[1] - a.k[1]).map(x => x.g);
   const showCo = po.tab === 'all';
   const th = s => `<th style="text-align:left;padding:8px 10px;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--text2);border-bottom:2px solid var(--border);white-space:nowrap;">${s}</th>`;
   let html = `<div style="overflow-x:auto;background:#fff;border:1px solid var(--border);border-radius:10px;">
