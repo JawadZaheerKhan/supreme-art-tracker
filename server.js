@@ -1,6 +1,6 @@
 const express = require('express');
 const path = require('path');
-const { neon } = require('@neondatabase/serverless');
+const { connect: connectDb } = require('./db');  // Neon on Vercel, plain Postgres on the VPS - see db.js
 const { OAuth2Client } = require('google-auth-library');
 const jwt = require('jsonwebtoken');
 const cookieParser = require('cookie-parser');
@@ -396,7 +396,7 @@ app.use(express.static(path.join(__dirname, 'public'), {
 function getDb() {
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error('DATABASE_URL environment variable is not set');
-  return neon(url);
+  return connectDb(url);
 }
 
 // Bump this whenever a new migration is added to initDb. The first cold
@@ -19245,7 +19245,7 @@ require('./design-tasks-routes')(app, { getDb, dbReady, logAudit, userHasBtn, us
 // PO Register (owner, 2026-12-14): the PM's PO lines by company; see po-register-routes.js.
 require('./po-register-routes')(app, { getDb, dbReady, logAudit, userHasBtn, userHasRole, requireAuth });
 // The Store - moved from the ERP (owner, 2026-11-24): its own routes and tables, see store-routes.js.
-const storeApi = require('./store-routes')(app, { getDb, dbReady, logAudit, userHasBtn, userHasRole, requireAuth, neon,
+const storeApi = require('./store-routes')(app, { getDb, dbReady, logAudit, userHasBtn, userHasRole, requireAuth, connectDb,
   // Carton Shippers in the Store (owner, 2026-11-24): rebuilt after a Copy from ERP; a carton entry reversed from the Store
   // is a carton reversal.
   afterErpCopy: sql => cartonStoreSync(sql, null),
