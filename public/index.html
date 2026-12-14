@@ -3570,7 +3570,7 @@ body[data-mode="dashboard"] { background: #eef2f7; }
   padding: 10px; margin: 0 0 14px;
   background: #e3eaf5; border-radius: 12px;
 }
-.cd-bar .cd-range-label { font-size: 13px; color: var(--text2); overflow-wrap: anywhere; }
+.cd-bar .cd-range-label { font-size: 14px; color: var(--text2); overflow-wrap: anywhere; }
 .cd-bar select, .cd-bar input[type=date], .cd-bar button, .cd-run-bar input {
   min-height: 44px; border: 1px solid #94a3b8; border-radius: 9px;
   background: var(--bg); color: var(--text);
@@ -3591,7 +3591,7 @@ body[data-mode="dashboard"] { background: #eef2f7; }
 .cd-sec, .cd-subsec {
   color: var(--section); font-weight: 800; line-height: 1.3;
 }
-.cd-sec { font-size: 19px; margin-bottom: 12px; }
+.cd-sec { font-size: 20px; margin-bottom: 12px; }
 .cd-subsec { font-size: 15px; margin: 16px 0 8px; }
 .cd-sec small, .cd-subsec small { font-size: 12px; font-weight: 500; color: var(--text2); }
 .cd-zone-1 .cd-sec small { color: #dbe6f7; }
@@ -3611,13 +3611,15 @@ body[data-mode="dashboard"] { background: #eef2f7; }
   color: var(--text); background: #243e60; border-color: #3e5676;
 }
 .cd-zone-1 .cd-label { color: #d1def0; }
+.cd-zone-1 .cd-value { font-size: clamp(28px, 3vw, 32px); }
+.cd-tile:is(.cd-low, .cd-out, .cd-block) .cd-label { color: #922337; }
 .cd-zone-1 .cd-alarm { border-color: #f6b7a6; }
 .cd-zone-1 .cd-alarm .cd-label { color: #ffd1c6; }
 .cd-zone-1 .cd-tile .cd-more { color: #fff; background: #344f74; border-color: transparent; }
 .cd-zone-1 .cd-tile .cd-more:hover { background: #405e86; }
 .cd-tile.cd-wide { grid-column: span 2; }
 .cd-label {
-  color: var(--c); font-size: 13px; font-weight: 700;
+  color: var(--text); font-size: 15px; font-weight: 600;
   line-height: 1.3; overflow-wrap: anywhere;
 }
 .cd-value {
@@ -3625,7 +3627,7 @@ body[data-mode="dashboard"] { background: #eef2f7; }
   color: var(--text); line-height: 1.15; font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
-.cd-sub { font-size: 12px; color: var(--text2); line-height: 1.4; overflow-wrap: anywhere; }
+.cd-sub { font-size: 14px; color: var(--text2); line-height: 1.4; overflow-wrap: anywhere; }
 .cd-pair { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: clamp(16px, 1.6vw, 21px); }
 .cd-pair > span { min-width: 0; }
 .cd-pair small { font-size: 12px; font-weight: 600; color: var(--text2); }
@@ -3646,7 +3648,7 @@ body[data-mode="dashboard"] { background: #eef2f7; }
 .cd-offcut { --c: #155e75; --t: #ecfeff; }
 .cd-foot { margin-top: auto; padding-top: 4px; }
 .cd-more {
-  min-height: 44px; padding: 0 10px; font: inherit; font-size: 12px; font-weight: 750;
+  min-height: 44px; padding: 0 10px; font: inherit; font-size: 14px; font-weight: 600;
   color: var(--dashboard-accent); background: #eaf0fc;
   border: 1px solid transparent; border-radius: 8px; cursor: pointer;
 }
@@ -3734,6 +3736,19 @@ body[data-mode="dashboard"] { background: #eef2f7; }
   }
   .cd-zone:not(.cd-zone-1) .cd-tile.cd-wide > :is(.cd-label, .cd-value, .cd-sub, .cd-foot) {
     grid-column: 1; grid-row: auto; text-align: left;
+  }
+  /* The detail button covers the row when it is the only control. */
+  .cd-zone:not(.cd-zone-1) .cd-tile:has(.cd-foot):not(:has(a, input, select, [onclick]:not(.cd-more))) {
+    position: relative; min-height: 52px; padding-right: 36px;
+
+    & .cd-foot .cd-more {
+      position: absolute; inset: 0; height: 100%; padding-right: 10px;
+      background: transparent; color: var(--dashboard-accent);
+      text-align: right; font-size: 22px;
+    }
+    & .cd-action-label {
+      position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+    }
   }
   .cd-run-bar input { flex-basis: 100%; }
   .cd-run-item { padding: 10px 12px; }
@@ -8244,8 +8259,9 @@ function renderCeoDash() {
   // until "See more" opens them in a pop-up.
   const details = {};
   const tile = (key, fam, label, value, sub, more) => {
+    const action = { created: 'View jobs', delivered: 'View deliveries', uc: 'View deliveries' }[key] || 'View breakdown';
     if (more) details[key] = { fam, label, more };
-    return `<div class="cd-tile cd-${fam}"><div class="cd-label">${label}</div><div class="cd-value">${value}</div>${sub ? `<div class="cd-sub">${sub}</div>` : ''}${more ? `<div class="cd-foot"><button class="cd-more" onclick="ceoDashMore('${key}')">See more &rsaquo;</button></div>` : ''}</div>`;
+    return `<div class="cd-tile cd-${fam}"><div class="cd-label">${label}</div><div class="cd-value">${value}</div>${sub ? `<div class="cd-sub">${sub}</div>` : ''}${more ? `<div class="cd-foot"><button class="cd-more" onclick="ceoDashMore('${key}')"><span class="cd-action-label">${action}</span> <span aria-hidden="true">&rsaquo;</span></button></div>` : ''}</div>`;
   };
   const job = j => `<a onclick="ceoDashOpenJob(${j.id})">E-${j.id}</a> ${esc(j.name || '')}`;
   // The same with the purple MIL sign on a MIL job (Ready to Deliver, Partly delivered).
@@ -8274,10 +8290,10 @@ function renderCeoDash() {
     ${ceoDash.err ? `<div class="cd-sub" style="color:#991b1b;">Paper figures could not load: ${esc(ceoDash.err)}</div>` : ''}
 
     <div class="cd-zone cd-zone-1">
-    <div class="cd-sec">Headline <small>· for the period</small></div>
+    <div class="cd-sec">Period summary</div>
     <div class="cd-grid">
-      ${tile('created', 'new', 'Jobs created', fmt(f.newJobs), 'new job cards', () => list(f.createdList.map(x => row(job(x.j), date(x.ms))), 'No jobs created'))}
-      ${tile('delivered', 'del', 'Jobs delivered', fmt(f.deliveredJobs), (f.deliveredPartial ? `${fmt(f.deliveredPartial)} partly delivered` : 'deliveries recorded') + (f.deliveredShade.length ? ` · + ${fmt(f.deliveredShade.length)} shade card${f.deliveredShade.length === 1 ? '' : 's'}` : ''), () => list(f.deliveredList.map(x => row(job(x.j), date(x.ms) + (x.partial ? ' · partial' : ''))), 'No jobs delivered')
+      ${tile('created', 'new', 'Jobs created', fmt(f.newJobs), '', () => list(f.createdList.map(x => row(job(x.j), date(x.ms))), 'No jobs created'))}
+      ${tile('delivered', 'del', 'Jobs delivered', fmt(f.deliveredJobs), [f.deliveredPartial ? `${fmt(f.deliveredPartial)} partly delivered` : '', f.deliveredShade.length ? `+ ${fmt(f.deliveredShade.length)} shade card${f.deliveredShade.length === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · '), () => list(f.deliveredList.map(x => row(job(x.j), date(x.ms) + (x.partial ? ' · partial' : ''))), 'No jobs delivered')
           + (f.deliveredShade.length ? head(`Shade cards · ${fmt(f.deliveredShade.length)} (not in sales, UC or wastage)`) + list(f.deliveredShade.map(x => row(job(x.j), date(x.ms))), '') : ''))}
       ${tile('uc', 'ship', 'UC delivered', fmt(f.uc), `${fmt(f.shipments)} shipment${f.shipments === 1 ? '' : 's'}`, () => list(f.shipList.map(x => row(job(x.j), `${fmt(x.cartons)} · ${date(x.ms)}`)), 'No deliveries'))}
       ${tile('waste', 'waste', 'Wastage', f.wastagePct == null ? '—' : fmt(f.wastagePct) + '%', f.issuedKg ? `${fmt(f.wastageKg)} of ${fmt(f.issuedKg)} kg` : 'no deliveries', () =>
@@ -8308,7 +8324,7 @@ function renderCeoDash() {
       ${tile('v-active', 'prod', 'In progress', fmt(f.stage.active), '', jobList(f.views.active, j => esc(STAGES[j.stage_index || 0] || ''), 'None'))}
       ${tile('v-storage', 'ready', 'Ready to Deliver', fmt(f.stage.storage), '', () => list(f.views.storage.map(j => row(jobMil(j), due(j))), 'None'))}
       ${tile('partial', 'ship', 'Partly delivered', fmt(f.partial.length), 'left to ship', () => list(f.partial.map(x => row(jobMil(x.j), fmt(x.left) + ' left')), 'None partly delivered'))}
-      ${tile('late', 'out', 'Late jobs', fmt(f.late.length), 'past deadline', jobList(f.late, j => dmy(j.deadline), 'None past deadline'))}
+      ${tile('late', 'out', 'Overdue jobs', fmt(f.late.length), '', jobList(f.late, j => dmy(j.deadline), 'None past deadline'))}
       ${tile('blocked', 'block', 'Blocked', fmt(f.blocked.length), '', jobList(f.blocked, j => { const s = (j.stages || {})[j.stage_index || 0] || {}; return esc(STAGES[j.stage_index || 0] || '') + (s.notes ? ' · ' + esc(s.notes) : ''); }, 'Nothing blocked'))}
     </div>
     </div>
@@ -8319,7 +8335,7 @@ function renderCeoDash() {
       <div class="cd-run-bar">
         <input type="search" class="filter" placeholder="Search machine, job, company..." value="${esc(ceoDash.runQ || '')}" oninput="ceoDashRunSearch(this.value)">
         <span class="cd-run-n" id="cd-run-n">${ceoRunCountText()}</span>
-        <button class="cd-more" onclick="ceoDashMore('running')">See more &rsaquo;</button>
+        <button class="cd-more" onclick="ceoDashMore('running')">View machines &rsaquo;</button>
       </div>
       <div id="cd-run-list">${ceoRunListHtml()}</div>
     </div>
@@ -8333,7 +8349,7 @@ function renderCeoDash() {
     </div>
     <div class="cd-subsec">MIL <small>· as on ${esc(fmtDMY(f.milAsOf || localDateISO()))}${f.milAsOf ? '' : ' (today)'}</small></div>
     <div class="cd-grid cd-fill">
-      ${tile('mil-rs', 'mil cd-wide', 'MIL ready &amp; shipped', `<span class="cd-pair"><span><b style="color:#15803d;">${fmt(f.milTot.ready)}</b> <small>ready</small></span><span><b style="color:#ca8a04;">${fmt(f.milTot.shipped)}</b> <small>shipped</small></span></span>`, `${fmt(f.mil.length)} MIL products · MIL Qty in See more`, () => ceoDashMilTable(f.mil) + ceoDashMilLink())}
+      ${tile('mil-rs', 'mil cd-wide', 'MIL ready &amp; shipped', `<span class="cd-pair"><span><b style="color:#15803d;">${fmt(f.milTot.ready)}</b> <small>ready</small></span><span><b style="color:#ca8a04;">${fmt(f.milTot.shipped)}</b> <small>shipped</small></span></span>`, `${fmt(f.mil.length)} MIL products`, () => ceoDashMilTable(f.mil) + ceoDashMilLink())}
       ${tile('mil-low', f.milLow.length ? 'out' : 'mil', 'Needs refill', fmt(f.milLow.length), 'ready below MIL Qty', () => `<div class="cd-sub">Ready on the shelf is below the MIL Qty.</div>` + list(f.milLow.map(r => row(esc(r.product), `ready ${fmt(r.ready)} of ${fmt(r.milQty)} · <b style="color:#dc2626;">short ${fmt(r.short)}</b>`)), 'Every MIL product has its MIL Qty ready') + ceoDashMilLink())}
     </div>
     </div>
