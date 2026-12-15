@@ -47719,7 +47719,11 @@ function stationQaMachine(name) {
   const m = stationQaMachines.find(x => x.name === name);
   q.machine_code = (m && m.code) || '';
   const hit = m && lcSectionsForRoles(m.roles);
-  if (hit) { q.form = hit.form; q.sections = hit.sections; q.points = {}; }
+  // A machine that does both Die Cutting and Coating (owner, 2026-12-15): nothing is picked for QA - the tie used to
+  // fall to Coating, and an entry with no previous job was saved as Coating by itself. QA taps Die, Coating or both
+  // (or the previous job's own entry on this machine picks it); Save asks for the section until then.
+  if (hit && stationQaSecOptions(m).length > 1) { q.form = ''; q.sections = []; q.points = {}; }
+  else if (hit) { q.form = hit.form; q.sections = hit.sections; q.points = {}; }
   q.extra = null; q.extraPoints = {};
   q.section_note = '';
   stationRender();
