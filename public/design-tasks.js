@@ -38,14 +38,50 @@ function dtDays(a, b) {
   if (!a || !b) return 0;
   return Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 864e5);
 }
+// Working days (owner, 2026-12-15: "our time starts from 8-5 ... when pm add it after 5 so it says 1 day delay after a
+// day"): a task added after 5 pm counts from the next working morning; Sundays and the app's Days off never count.
+const DT_DAY_END_MIN = 17 * 60;
+function dtAddDay(iso) { return new Date(Date.parse(iso + 'T00:00:00Z') + 864e5).toISOString().slice(0, 10); }
+function dtIsOff(iso) {
+  const n = Math.floor(Date.parse(iso + 'T00:00:00Z') / 864e5);
+  return typeof isOffDayN === 'function' ? isOffDayN(n) : new Date(n * 864e5).getUTCDay() === 0;
+}
+// The time the task was added - only when it was added on its Assigned date (the PM may have changed the date).
+function dtAddedAt(t) {
+  const c = t && t.created_at ? new Date(t.created_at) : null;
+  return c && !isNaN(c) ? c : null;
+}
+// The first working day the task counts from.
+function dtStart(t) {
+  let s = t.assigned_date;
+  if (!s) return s;
+  const c = dtAddedAt(t);
+  if (c && localDateISO(c) === s && c.getHours() * 60 + c.getMinutes() >= DT_DAY_END_MIN) s = dtAddDay(s);
+  for (let i = 0; i < 60 && dtIsOff(s); i++) s = dtAddDay(s);
+  return s;
+}
+// Working days after a, up to and including b.
+function dtWorkDays(a, b) {
+  if (!a || !b || b <= a) return 0;
+  let n = 0;
+  for (let d = dtAddDay(a), i = 0; d <= b && i < 4000; d = dtAddDay(d), i++) if (!dtIsOff(d)) n++;
+  return n;
+}
+// The Assigned cell: the date, and under it the time the task was added.
+function dtAssignedCell(t) {
+  const c = dtAddedAt(t);
+  const tm = !c ? '' : localDateISO(c) === t.assigned_date ? fmtTime12(c) : 'added ' + fmtDMY(localDateISO(c)) + ' ' + fmtTime12(c);
+  return fmtDMY(t.assigned_date) + (tm ? `<div style="font-size:11px;color:var(--text3);line-height:1.3;">${tm}</div>` : '');
+}
 function dtPlural(n, w) { return `${n} ${w}${n === 1 ? '' : 's'}`; }
 // How a task stands on a given day: carried days, late days, done.
 function dtState(t, day) {
   const d = day || dtToday();
   const done = t.status === 'done' && t.completed_date && t.completed_date <= d;
   const ref = done ? t.completed_date : d;
-  const carried = done ? 0 : Math.max(0, dtDays(t.assigned_date, d));
-  const taken = done ? Math.max(0, dtDays(t.assigned_date, t.completed_date)) : null;
+  const start = dtStart(t);
+  const carried = done ? 0 : dtWorkDays(start, d);
+  const taken = done ? dtWorkDays(start, t.completed_date) : null;
   const late = t.target_date ? Math.max(0, dtDays(t.target_date, ref)) : 0;
   const waiting = !done && t.status === 'waiting_client';
   return { done, carried, taken, late, waiting, red: !done && !waiting && late > 0 };
@@ -140,6 +176,7 @@ async function dtLoad(force) {
   if (dt.loading) return;
   dt.loading = true;
   try {
+    if (typeof ensureOffDays === 'function') await ensureOffDays();   // Sundays and Days off do not count as delay
     const [d, t] = await Promise.all([
       (!dt.designers.length || force) ? api('GET', '/api/design-tasks/designers') : null,
       dtApi('GET', '/api/design-tasks'),
@@ -332,7 +369,7 @@ function dtBoardHtml() {
       <td style="${td}white-space:pre-wrap;">${esc(t.description)}</td>
       <td style="${td}">${esc(t.company)}</td>
       <td style="${td}text-align:center;">${by}</td>
-      <td style="${td}text-align:center;white-space:nowrap;">${fmtDMY(t.assigned_date)}</td>
+      <td style="${td}text-align:center;white-space:nowrap;">${dtAssignedCell(t)}</td>
       <td style="${td}text-align:center;white-space:nowrap;${s.red ? 'color:#dc2626;font-weight:700;' : ''}">${fmtDMY(t.target_date)}</td>
       <td style="${td}text-align:center;font-size:12px;">${delay}</td>
       <td style="${td}" onclick="event.stopPropagation()">${can
@@ -657,7 +694,7 @@ function dtHistoryHtml() {
     <tbody>${rows.map(t => {
       const s = dtState(t, end);
       return `<tr onclick="dtOpenTask(${t.id})" style="cursor:pointer;${s.red ? 'background:#fef2f2;' : ''}">
-        <td style="${td}white-space:nowrap;">${fmtDMY(t.assigned_date)}</td>
+        <td style="${td}white-space:nowrap;">${dtAssignedCell(t)}</td>
         <td style="${td}">${dtJobCell(t)}</td>
         <td style="${td}white-space:pre-wrap;">${esc(t.description)}</td>
         <td style="${td}">${esc(t.company)}</td>
