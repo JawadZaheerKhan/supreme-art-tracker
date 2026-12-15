@@ -8880,6 +8880,10 @@ async function onGoogleCredential(response) {
     // Ready notices (shown only on Jobs, by CSS) stayed hidden until another tab was opened and closed (owner, 2026-11-20).
     if (!document.body.dataset.mode) document.body.dataset.mode = mode;
     syncJobsNewBtn();
+    // Signing in on the page (not a reload) never reached init()'s start-up, so this page had no minute poll and no
+    // live updates until it was reloaded (owner, 2026-12-15).
+    startSmartPolling();
+    startLiveUpdates();
     hideLoadingScreen();
   } catch (e) {
     const err = document.getElementById('login-error');
@@ -8890,6 +8894,7 @@ async function onGoogleCredential(response) {
 async function logout() {
   try { await api('POST', '/api/auth/logout'); } catch {}
   await jobsCacheClear();   // nothing of this login left in the browser (owner, 2026-11-27)
+  if (liveSource) { liveSource.close(); liveSource = null; liveUp = false; }   // the next sign-in opens its own
   currentUser = null;
   showLogin();
 }
@@ -52819,6 +52824,7 @@ function pollWouldDisrupt() {
   return false;
 }
 function pollTick() {
+  if (!currentUser) return;                                  // signed out on this page
   if (document.visibilityState !== 'visible') return;       // hidden → let it sleep
   if (Date.now() - lastActivity > IDLE_LIMIT_MS) return;    // idle → let it sleep
   if (pollWouldDisrupt()) return;                            // mid-edit → skip this tick
@@ -52826,10 +52832,13 @@ function pollTick() {
   loadJobs({ fromPoll: true });
   loadInventory({ fromPoll: true });
 }
+let _pollListeners = false;
 function startSmartPolling() {
   if (isPreviewEnv()) return;   // preview: manual refresh only
   if (pollTimer) clearInterval(pollTimer);
   pollTimer = setInterval(pollTick, POLL_INTERVAL_MS);
+  if (_pollListeners) return;   // signing out and in again on one page: the listeners are already there
+  _pollListeners = true;
   // Mark activity on real interaction so "idle" reflects actual use.
   ['mousedown','keydown','touchstart','scroll'].forEach(ev =>
     document.addEventListener(ev, () => { lastActivity = Date.now(); }, { passive: true }));
