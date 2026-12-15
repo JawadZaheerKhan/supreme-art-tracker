@@ -30557,8 +30557,14 @@ function lcJobNameHtml(job, name, print) {
   const inApp = !print && id && typeof jobs !== 'undefined' && jobs.some(j => j.id === id);
   return inApp ? ` <a class="lc-job-link" onclick="event.stopPropagation(); openEdit(${id})" title="Open E-${id}'s job card">${esc(name)}</a>` : ` <span style="font-weight:600;">${esc(name)}</span>`;
 }
-function lcJobCell(job, co, print, name) {
-  return `<b>${esc(lcJobNo(job))}</b>${lcJobNameHtml(job, name, print)}${String(job || '').match(/^\D*4/) ? ' <span style="font-size:10px;font-weight:700;color:#b45309;">manual</span>' : ''}${co ? (print ? `<div style="font-size:7pt;">${esc(co)}</div>` : `<div class="lc-co">${esc(co)}</div>`) : ''}`;
+// A shade card job says so (owner, 2026-12-15: "this job is a shade card - mention it with it").
+function lcShadeTagHtml(shade, print) {
+  if (!shade) return '';
+  return print ? ' <b style="font-size:6.5pt;border:1px solid #000;padding:0 3px;">SHADE CARD</b>'
+    : ' <span title="This job is a shade card" style="display:inline-block;font-size:10px;font-weight:800;color:#166534;background:#dcfce7;border:1px solid #16a34a;border-radius:4px;padding:0 4px;white-space:nowrap;vertical-align:middle;">SHADE CARD</span>';
+}
+function lcJobCell(job, co, print, name, shade) {
+  return `<b>${esc(lcJobNo(job))}</b>${lcShadeTagHtml(shade, print)}${lcJobNameHtml(job, name, print)}${String(job || '').match(/^\D*4/) ? ' <span style="font-size:10px;font-weight:700;color:#b45309;">manual</span>' : ''}${co ? (print ? `<div style="font-size:7pt;">${esc(co)}</div>` : `<div class="lc-co">${esc(co)}</div>`) : ''}`;
 }
 function lcCompanyText(e) {
   const p = e.prev_company || '', n = e.new_company || '';
@@ -30585,7 +30591,7 @@ function lcTableHtml(g, withLegend) {
     ${cols.map(c => { const sec = c.sec; return `<th class="lc-pth" style="--sec:${LC_SEC_STRONG[sec.color] || 'var(--border)'};" title="${esc(sec.name || '')}: ${esc(((sec.points || []).find(pt => pt[0] === c.n) || [])[1] || '')}">${c.n}</th>`; }).join('')}
     <th style="text-align:center;line-height:1.15;" title="Line cleared by the Line Manager">Line<br>Manager</th><th>QA</th><th>Remarks</th>${canDel ? '<th></th>' : ''}</tr>`;
   const body = g.list.map((e, i) => `<tr class="row-hover-red${lcState.highlight === e.id || (e._pair && lcState.highlight === e._pair.id) ? ' lc-hl' : ''}" data-lc-id="${e.id}"${e._pair ? ` data-lc-pair="${e._pair.id}"` : ''}><td style="white-space:nowrap;">${canEdit ? `<button class="lc-dot" data-acc="rpt_line_clearance_edit" onclick="openLcEdit(${e.id})" title="Open this entry and correct it"></button>` : ''}${i + 1}</td><td>${esc(fmtDMY(e.entry_date))}</td><td style="white-space:nowrap;">${lcEntryTimeHtml(e)}</td><td style="white-space:nowrap;">${esc(hm12(e.entry_time))}</td>
-    <td>${lcSecTagHtml(e, mixed)}${lcWarnHtml(e) || lcWarnHtml(e._pair)}${canEdit ? lcJobCellIn(e, 'prev') : lcJobCell(e.prev_job, e.prev_company, false, e.prev_job_name)}</td><td style="text-align:right;">${canEdit ? lcWasteIn(e) : lcWasteHtml(e)}</td><td style="white-space:nowrap;">${esc(lcStartShown(e))}</td><td>${canEdit ? lcJobCellIn(e, 'new') : lcJobCell(e.new_job, e.new_company, false, e.new_job_name)}</td>
+    <td>${lcSecTagHtml(e, mixed)}${lcWarnHtml(e) || lcWarnHtml(e._pair)}${canEdit ? lcJobCellIn(e, 'prev') : lcJobCell(e.prev_job, e.prev_company, false, e.prev_job_name, e.prev_shade)}</td><td style="text-align:right;">${canEdit ? lcWasteIn(e) : lcWasteHtml(e)}</td><td style="white-space:nowrap;">${esc(lcStartShown(e))}</td><td>${canEdit ? lcJobCellIn(e, 'new') : lcJobCell(e.new_job, e.new_company, false, e.new_job_name, e.new_shade)}</td>
     ${cols.map(col => { const [c, m] = lcColMark(e, col); return canEdit && c !== 'lc-na' ? `<td class="${c} lc-tap" data-acc="rpt_line_clearance_edit" onclick="lcTogglePoint(${lcFormEntry(e, col.form).id}, ${col.n})" title="Click to ${c === 'lc-ok' ? 'untick' : 'tick'}">${m}</td>` : `<td class="${c}">${m}</td>`; }).join('')}
     <td class="${e.qc_cleared ? 'lc-ok' : 'lc-no'}${canEdit ? ' lc-tap' : ''}"${canEdit ? ` data-acc="rpt_line_clearance_edit" onclick="lcToggleQc(${e.id})" title="Click to mark ${e.qc_cleared ? 'not cleared' : 'cleared'} by the Line Manager"` : ''}>${e.qc_cleared ? '&#10003;' : '&#10007;'}</td><td>${esc(e.qa_name || '')}</td><td class="lc-rem-td">${canEdit ? lcRemarksIn(e) : esc(e.remarks || '')}</td>${canDel ? `<td><button class="btn btn-sm btn-danger" data-acc="rpt_line_clearance_delete" style="padding:2px 8px;font-size:11px;" onclick="deleteLcEntry(${e.id})" title="Delete this entry">&#128465;</button></td>` : ''}</tr>`).join('');
   return `<div class="lc-log">
@@ -30676,7 +30682,7 @@ function lcJobCellIn(e, side) {
   return `<input class="lc-cell-in lc-cell-job" inputmode="numeric" enterkeyhint="done" autocomplete="off" value="${esc(shown)}" data-was="${esc(shown)}" style="width:${Math.max(9, shown.length + 2)}ch;"
       placeholder="${side === 'new' ? '+ new job' : '+ job no.'}" title="Type the job number - Enter or tap away saves"
       oninput="this.style.width = Math.max(9, this.value.length + 2) + 'ch'"
-      onkeydown="if (event.key === 'Enter') { event.preventDefault(); this.blur(); }" onchange="lcCellSave(${e.id}, '${key}', this)">${lcJobNameHtml(v, name, false)}${co ? `<div class="lc-co">${esc(co)}</div>` : ''}`;
+      onkeydown="if (event.key === 'Enter') { event.preventDefault(); this.blur(); }" onchange="lcCellSave(${e.id}, '${key}', this)">${lcShadeTagHtml(v && e[side + '_shade'], false)}${lcJobNameHtml(v, name, false)}${co ? `<div class="lc-co">${esc(co)}</div>` : ''}`;
 }
 function lcWasteIn(e) {
   const jc = e.jc_waste != null ? `<span style="color:#166534;font-weight:700;" title="Job card waste of the previous job">${esc(lcWaste(e.jc_waste))}</span> <span style="color:var(--text2);">/</span> ` : '';
@@ -30797,7 +30803,7 @@ function printLineClearance() {
       ${cols.map(c => `<th style="${td}background:${c.sec.color};width:20px;">${c.n}</th>`).join('')}
       <th style="${td}">Line Manager</th><th style="${td}">QA</th><th style="${td}">Remarks</th></tr>`;
     const body = g.list.map((e, i) => `<tr><td style="${td}text-align:center;">${i + 1}</td><td style="${td}">${esc(fmtDMY(e.entry_date))}</td><td style="${td}">${lcEntryAt(e) ? esc(fmtDMYT12(new Date(lcEntryAt(e)))) : ''}</td><td style="${td}">${esc(hm12(e.entry_time))}</td>
-      <td style="${td}">${lcSecTagHtml(e, mixed, true)}${lcJobCell(e.prev_job, e.prev_company, true, e.prev_job_name)}</td><td style="${td}text-align:right;">${lcWasteHtml(e, true)}</td><td style="${td}">${esc(lcStartShown(e))}</td><td style="${td}">${lcJobCell(e.new_job, e.new_company, true, e.new_job_name)}</td>
+      <td style="${td}">${lcSecTagHtml(e, mixed, true)}${lcJobCell(e.prev_job, e.prev_company, true, e.prev_job_name, e.prev_shade)}</td><td style="${td}text-align:right;">${lcWasteHtml(e, true)}</td><td style="${td}">${esc(lcStartShown(e))}</td><td style="${td}">${lcJobCell(e.new_job, e.new_company, true, e.new_job_name, e.new_shade)}</td>
       ${cols.map(col => { const [c] = lcColMark(e, col); return `<td style="${td}text-align:center;font-weight:bold;${c === 'lc-ok' ? 'color:#166534;background:#dcfce7;' : c === 'lc-no' ? 'color:#b91c1c;background:#fee2e2;' : 'color:#888;'}">${c === 'lc-ok' ? '&#10003;' : c === 'lc-no' ? '&#10007;' : '&ndash;'}</td>`; }).join('')}
       <td style="${td}text-align:center;font-weight:bold;color:${e.qc_cleared ? '#166534' : '#b91c1c'};background:${e.qc_cleared ? '#dcfce7' : '#fee2e2'};">${e.qc_cleared ? '&#10003;' : '&#10007;'}</td><td style="${td}">${esc(e.qa_name || '')}</td><td style="${td}">${esc(e.remarks || '')}</td></tr>`).join('');
     const dates = g.list.map(e => String(e.entry_date).slice(0, 10)).sort();

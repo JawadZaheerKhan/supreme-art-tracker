@@ -10550,7 +10550,7 @@ async function lineClearanceRows(sql, from, to) {
     // job card for this machine's section(s) - entries on this machine when the card names it.
     const jobIdOf = lcJobId;
     const ids = [...new Set(rows.flatMap(r => [jobIdOf(r.prev_job), jobIdOf(r.new_job)]).filter(Boolean))];
-    const jobs = ids.length ? await sql`SELECT id, name, client, particulars, coatings FROM jobs WHERE id = ANY(${ids})` : [];
+    const jobs = ids.length ? await sql`SELECT id, name, client, particulars, coatings, is_shade_card FROM jobs WHERE id = ANY(${ids})` : [];
     const byId = new Map(jobs.map(j => [j.id, j]));
     // Each machine's roles (print / diecut / embellish) for the no-entry warning.
     const mRoles = new Map();
@@ -10570,6 +10570,9 @@ async function lineClearanceRows(sql, from, to) {
       // What QA saved wins; older entries fall back to the job card.
       r.prev_job_name = pj ? pj.name || '' : '';
       r.new_job_name = nj ? nj.name || '' : '';
+      // A shade card says so beside its name (owner, 2026-12-15).
+      r.prev_shade = !!(pj && pj.is_shade_card);
+      r.new_shade = !!(nj && nj.is_shade_card);
       r.prev_company = r.prev_company || (pj ? pj.client : '') || null;
       r.new_company = r.new_company || (nj ? nj.client : '') || null;
       let total = null;
@@ -10628,7 +10631,7 @@ function lcNoEntryWarn(r, pj, roles) {
   });
   if (!missing.length) return null;
   const what = missing.map(st => LC_WARN_NAME[st]).join(' and ');
-  return { stage: what, text: `No ${what} entry by the operator for E-${pj.id}. QA cleared ${r.machine} after this job, but nothing was entered for it on the job card.` };
+  return { stage: what, text: `No ${what} entry by the operator for E-${pj.id}${pj.is_shade_card ? ' (a shade card)' : ''}. QA cleared ${r.machine} after this job, but nothing was entered for it on the job card.` };
 }
 app.get('/api/reports/line-clearance', requirePermission('rpt_line_clearance', 'view'), async (req, res) => {
   try {
