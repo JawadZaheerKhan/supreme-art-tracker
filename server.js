@@ -18232,6 +18232,9 @@ app.post('/api/jobs/:id/station-update', requireStationUser, async (req, res) =>
     //     to work without knowing about entries[].
     const particulars = (job.particulars && typeof job.particulars === 'object') ? { ...job.particulars } : {};
     const todayISO = businessDateISO();
+    // Each new entry keeps the moment it was saved (owner, 2026-12-15) - the job card shows it, and a later check or
+    // correction (the green dot) never moves it.
+    const nowISO = new Date().toISOString();
     // Parse "dd/mm/yyyy hh:mm" business stamp -> ISO date (yyyy-mm-dd).
     // Used to back-fill a real date onto a legacy scalar entry so the
     // Daily Production report can credit it. Falls back to null when the
@@ -18280,9 +18283,14 @@ app.post('/api/jobs/:id/station-update', requireStationUser, async (req, res) =>
               machine:  old.machine  || operator.machine || null,
               // Carton type per line (Carton Shipper rows) rides along.
               ...(Array.isArray(old.carton_types) ? { carton_types: old.carton_types } : {}),
+              // Its own saved time, a time set by hand, and the die + coating mark stay with the entry.
+              ...(old.at ? { at: old.at } : {}),
+              ...(old.time_fixed ? { time_fixed: true } : {}),
+              ...(old.set_by ? { set_by: old.set_by, set_at: old.set_at } : {}),
+              ...(old.with_die ? { with_die: true } : {}),
             };
           }
-          return { qty, date: todayISO, operator: operator.name, machine: operator.machine || null, ...withDieMark(key) };
+          return { qty, date: todayISO, operator: operator.name, machine: operator.machine || null, at: nowISO, ...withDieMark(key) };
         });
         // Trim before dedup so subtle whitespace variants ("Ar" vs " Ar")
         // collapse to one entry — the owner wants a person / machine that
@@ -18314,7 +18322,7 @@ app.post('/api/jobs/:id/station-update', requireStationUser, async (req, res) =>
         const same = Array.isArray(prev.entries) && prev.entries.length === 1 && prev.entries[0]
           && String(prev.entries[0].qty ?? '').trim() === qty ? prev.entries[0] : null;
         const nextEntries = qty
-          ? [same || { qty, date: todayISO, operator: operator.name, machine: operator.machine || null, ...withDieMark(key) }]
+          ? [same || { qty, date: todayISO, operator: operator.name, machine: operator.machine || null, at: nowISO, ...withDieMark(key) }]
           : [];
         particulars[key] = {
           ...prev,
@@ -18324,6 +18332,31 @@ app.post('/api/jobs/:id/station-update', requireStationUser, async (req, res) =>
           name: same ? (prev.name || same.machine || '') : (operator.machine || ''),
           signature: same ? (prev.signature || same.operator || '') : operator.name,
         };
+      }
+    }
+    // The date and time of an entry, set by hand through the green dot (owner, 2026-12-15: "so someone can correct
+    // the entry and the date will remain"). Only a job-card entry (job_btn_operator_entry) sends them:
+    // { key: { entryIndex: { date: 'yyyy-mm-dd', at: ISO | null } } }. No time = the day only.
+    const entryTimes = viaJobCard && req.body.entry_times && typeof req.body.entry_times === 'object' ? req.body.entry_times : null;
+    if (entryTimes) {
+      for (const [key, per] of Object.entries(entryTimes)) {
+        const row = particulars[key];
+        if (!(key in particularsPatch) || !row || !Array.isArray(row.entries) || !per || typeof per !== 'object') continue;
+        row.entries = row.entries.map((e, i) => {
+          const t = per[i];
+          if (!e || !t || !/^\d{4}-\d{2}-\d{2}$/.test(String(t.date || ''))) return e;
+          const atMs = t.at ? Date.parse(t.at) : NaN;
+          const next = { ...e, date: t.date, set_by: actorName(req), set_at: nowISO };
+          if (isFinite(atMs)) { next.at = new Date(atMs).toISOString(); delete next.time_fixed; }
+          else { delete next.at; next.time_fixed = true; }
+          return next;
+        });
+        // Ready to Delivery Qty: its entries are copies of Pasting's, so the time set for when it was ready is the row's own.
+        if (key === 'delivered_cartons_qty') {
+          const set = row.entries.filter(e => e && e.set_at === nowISO)
+            .sort((x, y) => String(x.at || x.date + 'T23:59').localeCompare(String(y.at || y.date + 'T23:59')));
+          if (set.length) row.ready_at = { date: set[0].date, at: set[0].at || null, by: actorName(req) };
+        }
       }
     }
     // Plates filled from the product (owner, 2026-11-24): CTP saving them here is the check - the mark goes.

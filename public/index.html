@@ -36195,7 +36195,8 @@ function jcStageLog(job) {
     const m2 = m ? null : /^(.+?)\s*\((.+?)\)$/.exec(String((e && e.by) || ''));
     const stage = m ? m[3].trim() : m2 ? m2[2].trim() : '';
     const ms = jcLogTimeMs(e && e.time);
-    if (stage && isFinite(ms)) out.push({ machine: m ? m[2].trim() : '', stage, ms });
+    // A green-dot save (job card) is a check / correction, not a new entry (owner, 2026-12-15).
+    if (stage && isFinite(ms)) out.push({ machine: m ? m[2].trim() : '', stage, ms, jobCard: /\(job card\)/i.test(String(e.by || '')) });
   }
   return out;
 }
@@ -36227,11 +36228,20 @@ function jcStageTimeLines(job, stage, starts, log, key) {
   // station - and the PM check. Pasting's times stay on the Pasting row; the delivery is in Deliveries.
   if (stage === 'Ready to Deliver') {
     const seen = new Set();
-    const own = log.filter(x => x.stage === 'Ready to Deliver').map(x => x.ms)
-      .filter(ms => { if (seen.has(ms)) return false; seen.add(ms); return true; }).sort((a, b) => a - b);
+    const ownAll = log.filter(x => x.stage === 'Ready to Deliver').sort((a, b) => a.ms - b.ms)
+      .filter(x => { if (seen.has(x.ms)) return false; seen.add(x.ms); return true; });
+    // A green-dot check is not when it was ready - the first real save is; only checks: the first of them.
+    const realSaves = ownAll.filter(x => !x.jobCard);
+    let own = (realSaves.length ? realSaves : ownAll).map(x => x.ms);
+    // Set by hand through the green dot (owner, 2026-12-15): that date / time.
+    const ra = ((job.particulars || {}).delivered_cartons_qty || {}).ready_at;
+    let readyDayOnly = '';
+    if (ra && ra.at && isFinite(Date.parse(ra.at))) own = [Date.parse(ra.at)];
+    else if (ra && /^\d{4}-\d{2}-\d{2}$/.test(String(ra.date || ''))) { own = []; readyDayOnly = ra.date.slice(8, 10) + '/' + ra.date.slice(5, 7); }
     // Only the first save - when the job was made ready (owner, 2026-12-15: a later check / correction added a second
     // time and it was not clear when the job was ready).
     const lines = own.slice(0, 1).map(ms => ({ ms, html: `<b title="First saved at the Ready to Deliver station - when it was ready">DI</b>: ${jcSpan(null, ms)}` }));
+    if (readyDayOnly) lines.push({ ms: 0, html: `<b title="Set by hand - the day only">DI</b>: <span class="jc-t-end">${readyDayOnly}</span>` });
     const c = job.pm_check;
     const pmMs = c && c.at ? new Date(c.at).getTime() : NaN;
     if (isFinite(pmMs)) lines.push({ ms: pmMs, html: `<b title="Checked by the PM${c.by ? ' - ' + esc(c.by) : ''}">PM &#10003;</b>: ${jcSpan(null, pmMs)}` });
@@ -36287,15 +36297,26 @@ function jcRowTimeLines(job, stage, starts, log, key) {
     .sort((a, b) => a.ms - b.ms);
   const dayOf = ms => { const d = new Date(ms); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
   // Each entry -> its log time.
-  const pts = ents.map((e, i) => ({ i, machine: e.machine || '', date: String(e.date || '').slice(0, 10), ms: null }));
-  const groups = new Map();
-  pts.forEach(pt => { const k = lower(pt.machine); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(pt); });
+  // An entry's own time (saved with it since 2026-12-15, or set by hand through the green dot) wins; a day set by hand
+  // with no time shows the day only. Older entries get their time from the history, as before.
+  const pts = ents.map((e, i) => {
+    const own = e.at ? Date.parse(e.at) : NaN;
+    return { i, machine: e.machine || '', date: String(e.date || '').slice(0, 10), ms: isFinite(own) ? own : null, fixed: !!e.time_fixed };
+  });
   const usedLog = new Set();
+  // The history line of an entry that has its own time is that entry's - not another's.
+  pts.forEach(pt => { if (pt.ms != null) logs.forEach(l => { if (Math.abs(l.ms - pt.ms) < 90000 && (!pt.machine || !l.machine || lower(l.machine) === lower(pt.machine))) usedLog.add(l); }); });
+  const groups = new Map();
+  pts.filter(pt => pt.ms == null && !pt.fixed).forEach(pt => { const k = lower(pt.machine); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(pt); });
   for (const [m, list] of groups) {
     const mine = logs.filter(l => !usedLog.has(l) && (!m || !l.machine || lower(l.machine) === m));
-    if (mine.length === list.length) { list.forEach((pt, n) => { pt.ms = mine[n].ms; usedLog.add(mine[n]); }); continue; }
+    // A green-dot check / correction is not an entry of its own: matched without them first.
+    const real = mine.filter(l => !l.jobCard);
+    const pick = real.length === list.length ? real : mine.length === list.length ? mine : null;
+    if (pick) { list.forEach((pt, n) => { pt.ms = pick[n].ms; usedLog.add(pick[n]); }); continue; }
     for (const pt of list) {
-      const hit = mine.find(l => !usedLog.has(l) && pt.date && dayOf(l.ms) === pt.date);
+      const hit = real.find(l => !usedLog.has(l) && pt.date && dayOf(l.ms) === pt.date)
+        || mine.find(l => !usedLog.has(l) && pt.date && dayOf(l.ms) === pt.date);
       if (hit) { pt.ms = hit.ms; usedLog.add(hit); }
     }
   }
@@ -49702,6 +49723,7 @@ function stationUpdateHtml() {
     return `
       <div class="station-pass">
         ${label ? `<div class="station-pass-label">${label}</div>` : ''}
+        ${stationOperator && stationOperator.viaJobCard && stIdx !== 0 ? stationWhenBoxHtml(passIdx, m, j, stIdx) : ''}
         <div class="station-field-grid station-field-grid--3up">
           ${inputs}${multHtml}${shipperHtml}
           ${isLast && allowMultiPass ? `<button type="button" class="station-pass-add" onclick="stationAddPass()" title="Add another day's entry">+</button>` : ''}
@@ -50075,6 +50097,57 @@ function stationRemovePass() {
 // in stationUpdateHtml), which would otherwise make an explicit "turn it
 // off" click silently do nothing on an already-saved multiplied pass.
 // Snapshot first so re-rendering the panel doesn't wipe typed qty/waste.
+// Entry date & time (owner, 2026-12-15): on a green-dot entry each pass shows the date and time it was entered, to
+// correct when they are wrong. Left as they are, the entry keeps its own; a new pass left empty is now.
+function stationWhenBoxHtml(passIdx, m, j, stIdx) {
+  const pad = n => String(n).padStart(2, '0');
+  const date = m && m.date ? String(m.date).slice(0, 10) : '';
+  let time = '';
+  const own = m && m.at ? new Date(m.at) : null;
+  if (own && isFinite(own.getTime())) time = pad(own.getHours()) + ':' + pad(own.getMinutes());
+  else if (m && !m.time_fixed && date && j) {
+    // An older entry: the time the job card shows for it (from the history).
+    try {
+      const log = jcStageLog(j).filter(l => l.stage === STAGES[stIdx] && !l.jobCard && (!m.machine || !l.machine || String(l.machine).trim().toLowerCase() === String(m.machine).trim().toLowerCase()));
+      const d = new Date(date + 'T00:00');
+      const hit = log.find(l => { const x = new Date(l.ms); return x.getFullYear() === d.getFullYear() && x.getMonth() === d.getMonth() && x.getDate() === d.getDate(); });
+      if (hit) { const x = new Date(hit.ms); time = pad(x.getHours()) + ':' + pad(x.getMinutes()); }
+    } catch (e) { /* the day only */ }
+  }
+  const st = 'padding:4px 6px;border:1px solid var(--border);border-radius:6px;font-size:13px;';
+  // What was typed survives a redraw (+ pass etc.) - the form's draft.
+  const dv = id => (typeof stationDraftValues !== 'undefined' && stationDraftValues[id] !== undefined ? stationDraftValues[id] : null);
+  const dShown = dv(`sf-when-d-p${passIdx}`) ?? date, tShown = dv(`sf-when-t-p${passIdx}`) ?? time;
+  return `<div class="station-when" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:2px 0 6px;font-size:12px;color:var(--text2);">
+    <span style="font-weight:700;color:#1e40af;">Entry date &amp; time</span>
+    <input type="date" id="sf-when-d-p${passIdx}" value="${esc(dShown)}" data-was="${esc(date)}" style="${st}">
+    <input type="time" id="sf-when-t-p${passIdx}" value="${esc(tShown)}" data-was="${esc(time)}" style="${st}">
+    <span>${m ? 'keeps its own - change only if wrong' : 'empty = now'}</span></div>`;
+}
+// The changed boxes -> { key: { entryIndex: { date, at } } } for the server, by the same pass -> entry mapping as the
+// numbers (passReal: the Coatings form's own). null: nothing changed.
+function stationEntryTimesPatch(fields, patch, passReal) {
+  const out = {};
+  let n = 0, bad = '';
+  for (let p = 0; p < (stationPassCount || 1); p++) {
+    const d = document.getElementById(`sf-when-d-p${p}`), t = document.getElementById(`sf-when-t-p${p}`);
+    if (!d || !d.value) continue;
+    if (d.value === d.dataset.was && (!t || t.value === t.dataset.was)) continue;
+    const at = t && t.value ? new Date(d.value + 'T' + t.value) : null;
+    if (at && at.getTime() > Date.now() + 5 * 60000) { bad = 'The entry date & time can not be later than now.'; break; }
+    for (const f of fields) {
+      const v = patch[f.key];
+      const vals = Array.isArray(v) ? v : (p === 0 && v != null ? [v] : []);
+      const pr = passReal[f.key];
+      const real = pr ? (p < pr.vis.length ? pr.vis[p] : pr.len + (p - pr.vis.length)) : p;
+      if (!String(vals[real] == null ? '' : vals[real]).trim()) continue;
+      (out[f.key] = out[f.key] || {})[real] = { date: d.value, at: at ? at.toISOString() : null };
+      n++;
+    }
+  }
+  if (bad) return { error: bad };
+  return n ? out : null;
+}
 function stationSetPrintMult(passIdx, mult, current) {
   stationSnapshotDraft();
   stationPrintMult[passIdx] = (current === mult) ? 1 : mult;
@@ -50491,6 +50564,7 @@ async function stationSubmit(advance, skipTo) {
   // stamp, the UV machine's Coating Sheets Qty would leak onto the Emboss
   // machine's screen (both sections share stage 2 and the same fields).
   const useMulti = anyExisting || (stationPassCount && stationPassCount > 1) || stIdx === 2;
+  const passReal = {};   // Coatings: on-screen pass -> its entry (the entry date & time box uses it)
   fields.forEach(f => {
     if (f.type === 'checkbox') {
       // Checkbox is single-pass, single-value. 'Yes' when checked so it
@@ -50532,6 +50606,7 @@ async function stationSubmit(advance, skipTo) {
         };
         const visIdxs = [];
         ent.forEach((e, i) => { if (entryVisibleForSubmit(e)) visIdxs.push(i); });
+        passReal[f.key] = { vis: visIdxs, len: ent.length };
         const full = ent.map(e => String((e && e.qty) || ''));
         values.forEach((v, k) => {
           if (k < visIdxs.length) full[visIdxs[k]] = v;
@@ -50674,6 +50749,11 @@ async function stationSubmit(advance, skipTo) {
       ? { via_job_card: true, machine_name: stationOperator.machine, stage_index: stationOperator.stage_index, particulars_patch: patch, advance: false, ...(stationOperator.qaPin ? { qa_pin: stationOperator.qaPin } : {}) }
       : { pin: stationOperator.pin, particulars_patch: patch, advance };
     if (stationPerson && stationPerson.name) stationBody.person_name = stationPerson.name;
+    if (stationOperator.viaJobCard) {
+      const et = stationEntryTimesPatch(fields, patch, passReal);
+      if (et && et.error) { showSaving(false); notify(et.error); return; }
+      if (et) stationBody.entry_times = et;
+    }
     if (Object.keys(cartonTypesPatch).length) stationBody.carton_types_patch = cartonTypesPatch;
     if (Number.isInteger(skipTo)) stationBody.skip_to = skipTo;
     if (finishKind) {
