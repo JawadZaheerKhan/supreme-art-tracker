@@ -36049,23 +36049,30 @@ function designChangesBoxHtml(j) {
   // A New product shows Design's check (owner, 2026-12-05: "the design column should appear here too asking for
   // verification"); a new card starts New product.
   const type = (j && j.job_type) || (j && j.id ? '' : 'new_product');
-  const verify = type === 'new_product' && d.kind !== 'artwork';
-  const show = j && (jobTypeGoesToDesign(type) || d.status);
-  const signed = d.status === 'done' && d.done_by ? `Signed: <b>${esc(d.done_by)}</b>${d.done_at ? ' &middot; ' + esc(fmtDMYT12(new Date(d.done_at))) : ''}` : (d.status === 'in' ? '<span style="color:#be185d;font-weight:700;">With Design now</span>' : '');
+  const verify = type !== 'design_change' && d.kind !== 'artwork';
+  // On every job card, a Repeat too (owner, 2026-12-15); the job's category is written under its code, not here.
+  const show = !!j;
+  const signer = designSignerName(d);
+  const signed = d.status === 'done' && signer ? `Designer - sign: <b>${esc(signer)}</b>${d.done_at ? ' &middot; ' + esc(fmtDMYT12(new Date(d.done_at))) : ''}` : (d.status === 'in' ? '<span style="color:#be185d;font-weight:700;">With Design now</span>' : '');
   const canWrite = j && j.id && isInDesign(j) && canDesign();
   const verifyLine = d.verified
-    ? `<span style="color:#166534;font-weight:800;">&#10004; Verified by Design</span>${d.verified_by ? ` &middot; ${esc(d.verified_by)}` : ''}${d.verified_at ? ' &middot; ' + esc(fmtDMYT12(new Date(d.verified_at))) : ''}`
+    ? `<span style="color:#166534;font-weight:800;">&#10004; Verified by Design</span>${d.designer || d.verified_by ? ` &middot; ${esc(d.designer || d.verified_by)}` : ''}${d.verified_at ? ' &middot; ' + esc(fmtDMYT12(new Date(d.verified_at))) : ''}`
     : `<span style="color:#be185d;font-weight:700;">&#9744; Not verified yet</span> <span style="color:var(--text3);font-style:italic;">- ${j && j.id ? 'Design checks the artwork and ticks it verified before CTP.' : 'save the job, then Process to Design - Design checks it and verifies.'}</span>`;
   return `<div id="f-design-box" data-always="${d.status ? '1' : ''}" style="${show ? '' : 'display:none;'}margin:8px 0;border:1.5px solid #f9a8d4;border-radius:8px;background:#fdf2f8;padding:8px 10px;">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-      <span id="f-design-title" style="font-weight:800;color:#9d174d;font-size:12px;letter-spacing:.04em;text-transform:uppercase;">${verify ? '&#9998; Design check - new product' : '&#9998; Artwork changes'}</span>
+      <span id="f-design-title" style="font-weight:800;color:#9d174d;font-size:12px;letter-spacing:.04em;text-transform:uppercase;">${verify ? '&#9998; Design check' : '&#9998; Design check - artwork changes'}</span>
       <span style="font-size:11.5px;color:var(--text2);">${signed}${canWrite ? ` <button type="button" class="btn btn-sm" onclick="openDesignModal(${j.id})" style="margin-left:6px;padding:1px 8px;">${verify ? 'Verify' : 'Write'} / Send to CTP</button>` : ''}</span>
     </div>
-    ${verify
+    ${verify && !d.status && type !== 'new_product'
+      ? `<div id="f-design-body" style="margin-top:4px;font-size:13px;color:var(--text3);font-style:italic;">Not sent to Design.</div>`
+      : verify
       ? `<div id="f-design-body" style="margin-top:4px;font-size:13px;">${verifyLine}${d.changes ? `<div style="white-space:pre-wrap;margin-top:3px;">${esc(d.changes)}</div>` : ''}</div>`
       : `<div id="f-design-body" style="margin-top:4px;font-size:13px;white-space:pre-wrap;min-height:18px;">${d.changes ? esc(d.changes) : `<span style="color:var(--text3);font-style:italic;">${j && j.id ? 'The designers write the artwork changes here when the job is with Design.' : 'Save the job, then Process to Design - the designers write the artwork changes.'}</span>`}</div>`}
+    <div style="margin-top:5px;font-size:13px;border-top:1px dashed #f9a8d4;padding-top:4px;"><span style="font-size:10.5px;font-weight:800;color:#9d174d;text-transform:uppercase;letter-spacing:.04em;">Remarks</span> <span style="white-space:pre-wrap;">${d.remarks ? esc(d.remarks) : '<span style="color:var(--text3);font-style:italic;">-</span>'}</span></div>
   </div>`;
 }
+// Designer - sign (owner, 2026-12-15): the designer picked in the Design window; an older check keeps the login's name.
+function designSignerName(d) { return d ? (d.designer || d.done_by || '') : ''; }
 function ctpSetupRow(p) {
   const amma      = p.artworks_matter_approval || {};
   const shade     = p.shade_card               || {};
@@ -44488,13 +44495,15 @@ function jobTypeApply() {
   const toDesign = jobTypeGoesToDesign(type);
   const box = document.getElementById('f-design-box');
   if (box) {
-    box.style.display = toDesign || box.dataset.always === '1' ? '' : 'none';
+    box.style.display = '';   // on every job card (owner, 2026-12-15)
     const tl = document.getElementById('f-design-title'), bd = document.getElementById('f-design-body');
     if (box.dataset.always !== '1') {   // not with Design yet - nothing written in it
-      if (tl) tl.innerHTML = type === 'new_product' ? '&#9998; Design check - new product' : '&#9998; Artwork changes';
+      if (tl) tl.innerHTML = type === 'design_change' ? '&#9998; Design check - artwork changes' : '&#9998; Design check';
       if (bd) bd.innerHTML = type === 'new_product'
         ? '<span style="color:#be185d;font-weight:700;">&#9744; Not verified yet</span> <span style="color:var(--text3);font-style:italic;">- Process to Design: Design checks the artwork and ticks it verified before CTP.</span>'
-        : '<span style="color:var(--text3);font-style:italic;">Process to Design - the designers write the artwork changes here.</span>';
+        : type === 'design_change'
+        ? '<span style="color:var(--text3);font-style:italic;">Process to Design - the designers write the artwork changes here.</span>'
+        : '<span style="color:var(--text3);font-style:italic;">Not sent to Design.</span>';
     }
   }
   const btn = document.getElementById('jc-process-btn');
@@ -44538,6 +44547,11 @@ function openDesignModal(id) {
     <div class="form-group" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;"><label class="form-label" style="margin:0;">Product revision</label>
       <input type="number" id="dz-rev" min="1" max="999" step="1" value="${productRevisionOf(productOfName(j.name).key)}" ${can && (isSuperAdmin() || hasPerm('products_btn_new', 'yes')) ? '' : 'disabled'} style="width:80px;">
       <span style="font-size:11.5px;color:var(--text2);">How many times the artwork was revised - type it; it prints on the Artwork Specification Form, the old one goes into its history.</span></div>`}
+    <div class="form-group"><label class="form-label">Remarks <span style="font-weight:400;color:var(--text2);">(the reason - prints on the job card)</span></label>
+      <textarea id="dz-remarks" rows="2" maxlength="1000" style="width:100%;box-sizing:border-box;" ${can ? '' : 'disabled'} placeholder="e.g. why it was changed / held ...">${esc(d.remarks || '')}</textarea></div>
+    <div class="form-group" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;"><label class="form-label" style="margin:0;">Designer - sign *</label>
+      <select id="dz-designer" ${can ? '' : 'disabled'} style="min-width:200px;"><option value="">Loading designers ...</option></select>
+      <span style="font-size:11.5px;color:var(--text2);">Who is signing - the name prints in Designer - sign.</span></div>
     <div class="modal-actions">
       <button class="btn" onclick="closeModal()">${can ? 'Cancel' : 'Close'}</button>
       <button class="btn" onclick="printProductSheetForJob(${j.id})" title="The product's details - staple it with the job card">&#128424; Artwork Specification Form</button>
@@ -44547,12 +44561,32 @@ function openDesignModal(id) {
     </div>
   </div>`);
   setTimeout(() => { const el = document.getElementById('dz-changes'); if (el && can) el.focus(); }, 50);
+  designFillDesigners(d);
+}
+// The Design Tasks designers list (the designers share one login): the one signed in there with their PIN, else the
+// one who signed this job before, is picked.
+async function designFillDesigners(d) {
+  const sel = document.getElementById('dz-designer');
+  if (!sel) return;
+  let list = (typeof dt !== 'undefined' && Array.isArray(dt.designers) && dt.designers.length) ? dt.designers : null;
+  if (!list) { try { list = (await api('GET', '/api/design-tasks/designers')).designers || []; } catch (e) { list = []; } }
+  if (!document.body.contains(sel)) return;
+  const who = typeof dt !== 'undefined' && dt.who ? String(dt.who.id) : '';
+  const pick = who || (d && d.designer_id ? String(d.designer_id) : '');
+  sel.innerHTML = list.length
+    ? '<option value="">- pick the designer -</option>' + list.map(x => `<option value="${x.id}" ${String(x.id) === pick ? 'selected' : ''}>${esc(x.name)}</option>`).join('')
+    : '<option value="">No designers on the Design Tasks list</option>';
+  sel.dataset.n = String(list.length);
 }
 async function saveDesign(id, send) {
   const changes = String((document.getElementById('dz-changes') || {}).value || '').trim();
   const job0 = jobs.find(x => x.id === id) || {};
   const verify = job0.job_type === 'new_product';
   const verified = !!(document.getElementById('dz-verified') || {}).checked;
+  const remarks = String((document.getElementById('dz-remarks') || {}).value || '').trim();
+  const dSel = document.getElementById('dz-designer');
+  const designerId = dSel && dSel.value ? Number(dSel.value) : null;
+  if (send && dSel && +dSel.dataset.n > 0 && !designerId) { await alertDialog({ title: 'Pick the designer', message: 'Who is signing? The name prints in Designer - sign on the job card.', kind: 'warn' }); return; }
   if (send && !verify && !changes) { await alertDialog({ title: 'Write the artwork changes', message: 'They print on the job card before the CTP details.', kind: 'warn' }); return; }
   if (send && verify && !verified) { await alertDialog({ title: 'Tick that it is verified', message: 'A new product is checked by Design before CTP - tick "I have checked the artwork - verified".', kind: 'warn' }); return; }
   // The product's revision, typed by hand (owner, 2026-12-04).
@@ -44571,7 +44605,7 @@ async function saveDesign(id, send) {
       await api('PUT', `/api/products/${encodeURIComponent(pKey)}/revision`, { name: productOfName(job0.name).name || job0.name, revision: rev, snapshot: g0 ? productSnapshot(g0) : {}, job_id: job0.job_type === 'design_change' ? id : null, reason });
       await loadProductsMaster();
     }
-    const updated = await api('POST', `/api/jobs/${id}/design`, { changes, send, verified });
+    const updated = await api('POST', `/api/jobs/${id}/design`, { changes, send, verified, remarks, designer_id: designerId });
     const idx = jobs.findIndex(x => x.id === id);
     if (idx >= 0) jobs[idx] = updated;
     closeModal(); render();
@@ -45409,14 +45443,18 @@ function buildPrintCard(j) {
   // before the CTP row. Kept to one short row so the card still fits its page.
   const dz = (j.design && typeof j.design === 'object') ? j.design : {};
   // A New product prints Design's check instead (owner, 2026-12-05): verified or not, and any notes.
-  const dzVerify = j.job_type === 'new_product' && dz.kind !== 'artwork';
-  const designRow = (jobTypeGoesToDesign(j.job_type) || dz.status) ? `
+  const dzVerify = j.job_type !== 'design_change' && dz.kind !== 'artwork';
+  // On every job card, a Repeat too (owner, 2026-12-15): Design check | Remarks | Designer - sign. The category is under
+  // the job code now.
+  const dzCell = 'font-size:9.5pt;line-height:1.2;white-space:pre-wrap;max-height:2.5em;overflow:hidden;';
+  const designRow = `
     <tr class="pc-design-row">
       ${dzVerify
-        ? `<td colspan="5"><div class="pc-label">Design check - new product</div><div class="pc-value" style="font-size:9.5pt;line-height:1.2;white-space:pre-wrap;max-height:2.5em;overflow:hidden;">${tickBox(!!dz.verified)} Verified by Design${dz.changes ? ' &middot; ' + esc(dz.changes) : ''}</div></td>`
-        : `<td colspan="5"><div class="pc-label">Artwork changes</div><div class="pc-value" style="font-size:9.5pt;line-height:1.2;white-space:pre-wrap;max-height:2.5em;overflow:hidden;">${dz.changes ? esc(dz.changes) : '&nbsp;'}</div></td>`}
-      <td colspan="2"><div class="pc-label">Designer - sign</div><div class="pc-value" style="font-size:10pt;text-transform:uppercase;">${dz.done_by ? esc(dz.done_by) : '&nbsp;'}</div></td>
-    </tr>` : '';
+        ? `<td colspan="3"><div class="pc-label">Design check</div><div class="pc-value" style="${dzCell}">${tickBox(!!dz.verified)} Verified by Design${dz.changes ? ' &middot; ' + esc(dz.changes) : ''}</div></td>`
+        : `<td colspan="3"><div class="pc-label">Design check - artwork changes</div><div class="pc-value" style="${dzCell}">${dz.changes ? esc(dz.changes) : '&nbsp;'}</div></td>`}
+      <td colspan="2"><div class="pc-label">Remarks</div><div class="pc-value" style="${dzCell}">${dz.remarks ? esc(dz.remarks) : '&nbsp;'}</div></td>
+      <td colspan="2"><div class="pc-label">Designer - sign</div><div class="pc-value" style="font-size:10pt;text-transform:uppercase;">${dz.status === 'done' && designSignerName(dz) ? esc(designSignerName(dz)) : '&nbsp;'}</div></td>
+    </tr>`;
   const ctpRow = designRow + `
     <tr class="pc-ctp-row">
       <td colspan="2"><div class="pc-label"><span style="display:inline-flex;align-items:center;gap:6px;">${tickBox(ammaOn)}Artworks &amp; Matter Approval</span></div></td>
@@ -45644,6 +45682,11 @@ function buildPrintCard(j) {
           if (norm !== 'Urgent' && norm !== 'Most Urgent') return '';
           const cls = norm === 'Most Urgent' ? 'pc-prio-most-urgent' : 'pc-prio-urgent';
           return `<div class="pc-priority-tag pc-value ${cls}" style="font-size:16pt;font-weight:800;letter-spacing:0.05em;text-transform:uppercase;line-height:1.1;margin-top:2px;">${v(norm)}</div>`;
+        })()}
+        ${(() => {
+          // The job's category under its code (owner, 2026-12-15), no longer in the Design row.
+          const cat = j.job_type === 'new_product' ? ['NEW PRODUCT', '#7c3aed'] : j.job_type === 'design_change' ? [j.is_shade_card ? 'ARTWORK CHANGED' : 'REPEAT · ARTWORK CHANGED', '#be185d'] : j.job_type === 'repeat' ? ['REPEAT', '#1e40af'] : null;
+          return cat ? `<div class="pc-value" style="font-size:12pt;font-weight:800;letter-spacing:0.05em;line-height:1.1;margin-top:2px;color:${cat[1]} !important;">${cat[0]}</div>` : '';
         })()}
         ${j.is_shade_card ? `<div class="pc-shade-card-tag pc-value" style="font-size:16pt;font-weight:800;letter-spacing:0.05em;text-transform:uppercase;line-height:1.1;margin-top:2px;color:#166534 !important;">SHADE CARD</div>` : ''}
       </div>
