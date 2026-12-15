@@ -6,7 +6,7 @@
 // partly delivered (the app's usual rule), green = delivered; a delivery date that has passed before delivery is red.
 // Many lines share one P.O. No. (they show together), and one line may need several job cards (a split).
 // A job card made without a PO line shows here by itself; one with no P.O. No. is under "No PO number", where the PM
-// writes it and it goes onto the job card. Jobs already delivered before the register started are not shown.
+// writes it and it goes onto the job card. Every job shows, the old delivered ones too (owner, 2026-12-15) - green, last.
 // Server side: po-register-routes.js. Uses the page's helpers (api, esc, fmtDMY, openModal, closeModal, notify,
 // confirmDialog, promptDialog, showSaving, jobs, isDone, isPartialDelivery, totalDeliveredCartons, openEdit, openAdd,
 // openDuplicateJob, localDateISO).
@@ -57,11 +57,6 @@ function poToday() { return typeof localDateISO === 'function' ? localDateISO() 
 function poJobsAll() {
   return (typeof jobs !== 'undefined' && Array.isArray(jobs)) ? jobs.filter(j => j && !j.deleted_at && !j.is_shade_card) : [];
 }
-function poJobSince(j, fromMs) {
-  if (!fromMs) return true;
-  if (j.created_at && Date.parse(j.created_at) >= fromMs) return true;
-  return (Array.isArray(j.deliveries) ? j.deliveries : []).some(d => d && d.date && Date.parse(d.date) >= fromMs - 864e5);
-}
 function poRows() {
   const all = poJobsAll();
   const byId = new Map(all.map(j => [Number(j.id), j]));
@@ -81,10 +76,8 @@ function poRows() {
       }
     }
   }
-  const fromMs = po.from ? Date.parse(po.from) : 0;
   for (const j of all) {
     if (taken.has(Number(j.id))) continue;
-    if (isDone(j) && !poJobSince(j, fromMs)) continue;   // delivered before the register started
     rows.push({ kind: 'job', id: 'j' + j.id, j, jobs: [j] });
   }
   for (const r of rows) poFill(r);
