@@ -36119,6 +36119,23 @@ function ctpSetupRow(p) {
 // same machine in the job's log (Station / line manager). Ready to Deliver: Pasting's completion -> delivery.
 // Worked out from the times written, so QA entering the start after the end was saved still works.
 // Its waste row too (owner, 2026-11-26): saved with the sheets, so the same times.
+// Rows whose Details box shows no date (owner, 2026-12-15): Pasting's entries are copied onto them, so their dates
+// were Pasting's. The Ready row's own date comes as its time (DI save / PM check); the shipper rows show none.
+const JC_NO_DATE_ROWS = new Set(['delivered_cartons_qty', 'ready_packets_qty', 'loose_shipper_qty']);
+// "46400 | 52750" -> 99150 (owner, 2026-12-15: Ready shows the entries added up). null: one value, or not all plain numbers.
+function jcSummedQty(q) {
+  const parts = String(q || '').split('|').map(x => x.trim().replace(/,/g, '')).filter(Boolean);
+  if (parts.length < 2 || !parts.every(x => /^\d+(\.\d+)?$/.test(x))) return null;
+  return parts.reduce((a, x) => a + parseFloat(x), 0);
+}
+// Saving the job card: a box left as shown sends back what was saved - the summed Ready qty its entries, an empty
+// no-date Details box the saved details (so a save never writes 99150 over both entries, nor drops the dates).
+function jcSavedCell(key, sub, val, prior) {
+  const el = document.getElementById(`p-${key}-${sub}`);
+  if (sub === 'quantity' && el && el.dataset.sum != null && val === el.dataset.sum) return String((prior && prior.quantity) || val).trim();
+  if (sub === 'details' && !val && JC_NO_DATE_ROWS.has(key)) return String((prior && prior.details) || '').trim();
+  return val;
+}
 const JC_STAGE_TIME_KEYS = new Set(['printed_sheets_qty', 'coating_sheets_qty', 'die_cutting_sheets', 'sorted_cartons_qty', 'pasted_cartons_qty', 'delivered_cartons_qty',
   'printed_waste_sheets', 'uv_waste_sheets', 'die_cutting_waste', 'sorted_cartons_waste', 'pasting_waste_qty', 'embellish_sheets_qty', 'embellish_waste_sheets']);
 // A waste row and its sheets row: the same saves.
@@ -36173,13 +36190,17 @@ function jcStageTimeLines(job, stage, starts, log, key) {
     if (Object.keys(pp).some(k => k !== key && k !== JC_ROW_PAIR[key] && PARTICULARS_STAGE_MAP[k] === stage
       && Array.isArray(pp[k] && pp[k].entries) && pp[k].entries.some(x => x && String(x.qty == null ? '' : x.qty).trim() !== ''))) return [];
   }
+  // Ready to Delivery Qty (owner, 2026-12-15): only its own date - the Dispatch Incharge's saves at the Ready
+  // station - and the PM check. Pasting's times stay on the Pasting row; the delivery is in Deliveries.
   if (stage === 'Ready to Deliver') {
-    const pasted = log.filter(x => x.stage === 'Pasting').map(x => x.ms);
-    const st = job.stages && job.stages[STAGES.indexOf('Pasting')];
-    const startMs = pasted.length ? Math.max(...pasted) : (st && st.at ? new Date(st.at).getTime() : NaN);
-    const end = jobEndMs(job);
-    if (!isFinite(startMs) && end == null) return [];
-    return [jcSpan(isFinite(startMs) ? startMs : null, end)];
+    const seen = new Set();
+    const own = log.filter(x => x.stage === 'Ready to Deliver').map(x => x.ms)
+      .filter(ms => { if (seen.has(ms)) return false; seen.add(ms); return true; }).sort((a, b) => a - b);
+    const lines = own.map(ms => ({ ms, html: `<b title="Saved at the Ready to Deliver station">DI</b>: ${jcSpan(null, ms)}` }));
+    const c = job.pm_check;
+    const pmMs = c && c.at ? new Date(c.at).getTime() : NaN;
+    if (isFinite(pmMs)) lines.push({ ms: pmMs, html: `<b title="Checked by the PM${c.by ? ' - ' + esc(c.by) : ''}">PM &#10003;</b>: ${jcSpan(null, pmMs)}` });
+    return lines.sort((a, b) => a.ms - b.ms).map(l => l.html);
   }
   const mine = starts.filter(x => (x.sections || []).some(sec => LC_SECTION_STAGE[sec] === stage));
   const ofStage = log.filter(l => l.stage === stage).sort((a, b) => a.ms - b.ms);
@@ -36816,7 +36837,7 @@ function particularsTable(p, job, opts) {
     const detailsFromEntries = entriesForRow.length
       ? [...new Set(entriesForRow.map(e => e && e.date ? fmtDMY(e.date) : '').filter(Boolean))].join(' | ')
       : '';
-    const detailsVal = detailsFromEntries ? esc(detailsFromEntries) : (get(r.key, 'details') || esc(op.time));
+    const detailsVal = JC_NO_DATE_ROWS.has(r.key) ? '' : detailsFromEntries ? esc(detailsFromEntries) : (get(r.key, 'details') || esc(op.time));
     return { stage, nameVal, sigVal, detailsVal };
   };
   // A sheets row and its waste row are one entry (owner, 2026-11-30): when their Details, Machine and Signature are
@@ -36838,7 +36859,8 @@ function particularsTable(p, job, opts) {
         ? ` <span onclick="openStationEntryFromJob(${job.id}, '${r.stageOf || r.key}')" title="Open the ${esc(stage)} operator entry at the Station — edit this quantity there and come straight back" style="color:#16a34a;font-weight:900;font-size:26px;line-height:1;margin-left:6px;vertical-align:middle;cursor:pointer;">&#9656;</span>`
         : '';
       const { nameVal, sigVal, detailsVal } = shownVals(r);
-      const qtyDisplay = get(r.key, 'quantity');
+      const qtySum = r.key === 'delivered_cartons_qty' ? jcSummedQty((p[r.key] || {}).quantity) : null;
+      const qtyDisplay = qtySum != null ? String(qtySum) : get(r.key, 'quantity');
       const isWasteRow = WASTAGE_ADJ_ROW_UNIT[r.key] !== undefined;
       // A wastage row with nothing recorded yet still needs a visible base
       // so the purple total below reads as "original → new" rather than a
@@ -36887,7 +36909,7 @@ function particularsTable(p, job, opts) {
       const mir = part => w ? ` data-mirror="p-${w}-${part}"` : '';
       const withDie = jcWithDieNote(p, r.key);
       const withDieHtml = withDie ? `<div style="color:#1d4ed8;font-weight:700;font-size:12px;margin-top:2px;" title="Embellishment / coating and die cutting in one run on the same machine - the sheets count under Die Cutting">${esc(withDie)}</div>` : '';
-      const qtyTd = `<td><div style="display:flex;align-items:center;"><input type="text" id="p-${r.key}-quantity"  value="${qtyDisplay}"${qtyPlaceholder ? ` placeholder="${qtyPlaceholder}"` : ''}${lockAttr} style="flex:1;min-width:0;">${entryDot}</div>${withDieHtml}${wasteExtraHtml}${bottom
+      const qtyTd = `<td><div style="display:flex;align-items:center;"><input type="text" id="p-${r.key}-quantity"  value="${qtyDisplay}"${qtySum != null ? ` data-sum="${qtySum}" title="The entries added up: ${get(r.key, 'quantity')}"` : ''}${qtyPlaceholder ? ` placeholder="${qtyPlaceholder}"` : ''}${lockAttr} style="flex:1;min-width:0;">${entryDot}</div>${withDieHtml}${wasteExtraHtml}${bottom
         ? `<input type="hidden" id="p-${r.key}-details" value="${detailsVal}"><input type="hidden" id="p-${r.key}-name" value="${nameVal}"><input type="hidden" id="p-${r.key}-signature" value="${sigVal}">` : ''}</td>`;
       if (bottom) return `
     <tr${trCls ? ` class="${trCls}"` : ''}>
@@ -42114,9 +42136,9 @@ function collectParticulars() {
     // in the compact Row-7 mirror above and are collected below.
     if (CTP_PARTICULARS_KEYS.has(r.key)) return;
     const cell = sub => (document.getElementById(`p-${r.key}-${sub}`)||{}).value || '';
-    const rowPatch = { details: cell('details').trim(), quantity: cell('quantity').trim(), name: cell('name').trim(), signature: cell('signature').trim() };
     const priorRow = (priorParticularsCP[r.key] && typeof priorParticularsCP[r.key] === 'object')
       ? priorParticularsCP[r.key] : {};
+    const rowPatch = { details: jcSavedCell(r.key, 'details', cell('details').trim(), priorRow), quantity: jcSavedCell(r.key, 'quantity', cell('quantity').trim(), priorRow), name: cell('name').trim(), signature: cell('signature').trim() };
     // Admin-blanked ALL 4 display cells is the explicit "delete this
     // row" gesture — don't send the key. Server PUT then detects the
     // key is gone from particulars vs prior, drops entries[], and
@@ -42135,8 +42157,8 @@ function collectParticulars() {
   for (const sk of ['ready_packets_qty', 'loose_shipper_qty']) {
     if (!document.getElementById(`p-${sk}-quantity`)) continue;
     const cell = sub => (document.getElementById(`p-${sk}-${sub}`)||{}).value || '';
-    const rowPatch = { details: cell('details').trim(), quantity: cell('quantity').trim(), name: cell('name').trim(), signature: cell('signature').trim() };
     const priorRow = (priorParticularsCP[sk] && typeof priorParticularsCP[sk] === 'object') ? priorParticularsCP[sk] : {};
+    const rowPatch = { details: jcSavedCell(sk, 'details', cell('details').trim(), priorRow), quantity: cell('quantity').trim(), name: cell('name').trim(), signature: cell('signature').trim() };
     if (rowPatch.details || rowPatch.quantity || rowPatch.name || rowPatch.signature) out[sk] = { ...priorRow, ...rowPatch };
   }
   // Row-7 (CTP setup) — writes back onto the same particulars keys so
