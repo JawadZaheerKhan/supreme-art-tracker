@@ -36134,6 +36134,20 @@ function ctpSetupRow(p) {
 // same machine in the job's log (Station / line manager). Ready to Deliver: Pasting's completion -> delivery.
 // Worked out from the times written, so QA entering the start after the end was saved still works.
 // Its waste row too (owner, 2026-11-26): saved with the sheets, so the same times.
+// Who saved the job at the Ready to Deliver station (owner, 2026-12-15), from the job's history bylines
+// ("person · machine (Ready to Deliver)"), in order, each once.
+function jcReadyByline(job) {
+  const machines = [], people = [];
+  for (const e of (Array.isArray(job && job.log) ? job.log : [])) {
+    const by = String((e && e.by) || '');
+    const m = /^(.+?)\s*·\s*([^()]+?)\s*\((.+?)\)$/.exec(by) || /^(.+?)\s*\((.+?)\)$/.exec(by);
+    if (!m || (m[3] || m[2]).trim() !== 'Ready to Deliver') continue;
+    const who = m[1].trim(), mach = m[3] ? m[2].trim() : '';
+    if (who && !people.includes(who)) people.push(who);
+    if (mach && !machines.includes(mach)) machines.push(mach);
+  }
+  return { machines, people };
+}
 // Rows whose Details box shows no date (owner, 2026-12-15): Pasting's entries are copied onto them, so their dates
 // were Pasting's. The Ready row's own date comes as its time (DI save / PM check); the shipper rows show none.
 const JC_NO_DATE_ROWS = new Set(['delivered_cartons_qty', 'ready_packets_qty', 'loose_shipper_qty']);
@@ -36147,6 +36161,8 @@ function jcSummedQty(q) {
 // no-date Details box the saved details (so a save never writes 99150 over both entries, nor drops the dates).
 function jcSavedCell(key, sub, val, prior) {
   const el = document.getElementById(`p-${key}-${sub}`);
+  // Name / Signature shown from the Ready station's saves: left as shown, the saved ones go back unchanged.
+  if ((sub === 'name' || sub === 'signature') && el && el.dataset.shown != null && val === el.dataset.shown) return String((prior && prior[sub]) || '').trim();
   if (sub === 'quantity' && el && el.dataset.sum != null && val === el.dataset.sum) return String((prior && prior.quantity) || val).trim();
   if (sub === 'details' && !val && JC_NO_DATE_ROWS.has(key)) return String((prior && prior.details) || '').trim();
   return val;
@@ -36840,8 +36856,11 @@ function particularsTable(p, job, opts) {
     // showed the die operator who did its Emboss - both are saved as the Coatings stage).
     const hasQty = String((p[r.key] && p[r.key].quantity) || '').trim() !== '';
     const op = hasQty ? logOperatorForStage(log, stage) : { name: '', machine: '', time: '' };
-    const nameVal = get(r.key, 'name') || esc(op.machine);
-    const sigVal  = get(r.key, 'signature') || esc(op.name);
+    // Ready to Delivery Qty (owner, 2026-12-15): who saved it at the Ready station - Pasting's names were copied
+    // onto it when Pasting finished. Nobody saved there yet: empty.
+    const readyBy = r.key === 'delivered_cartons_qty' ? jcReadyByline(job) : null;
+    const nameVal = readyBy ? esc(readyBy.machines.join(' | ')) : get(r.key, 'name') || esc(op.machine);
+    const sigVal  = readyBy ? esc(readyBy.people.join(' | ')) : get(r.key, 'signature') || esc(op.name);
     // Details shows each entry's own DATE (no time — entries never
     // carried a time component, and reports only ever read entries[]
     // .date, never the old timestamp string). Same dedupe-or-pipe-join
@@ -36940,8 +36959,8 @@ function particularsTable(p, job, opts) {
         ${stageTimeSlot}
       </td>
       ${qtyTd}
-      <td${rs}><input type="text" id="p-${r.key}-name"      value="${nameVal}" placeholder="Machine" autocomplete="off"${namePick} oninput="refreshRowPersonsList('${r.key}')" onchange="refreshRowPersonsList('${r.key}')"${lockAttr}${mir('name')}><datalist id="${personsListId}" data-particulars-persons="${r.key}">${personsOpts}</datalist></td>
-      <td${rs}><input type="text" id="p-${r.key}-signature" value="${sigVal}" placeholder="Operator" autocomplete="off"${sigPick}${lockAttr}${mir('signature')}></td>
+      <td${rs}><input type="text" id="p-${r.key}-name"      value="${nameVal}"${r.key === 'delivered_cartons_qty' ? ` data-shown="${nameVal}"` : ''} placeholder="Machine" autocomplete="off"${namePick} oninput="refreshRowPersonsList('${r.key}')" onchange="refreshRowPersonsList('${r.key}')"${lockAttr}${mir('name')}><datalist id="${personsListId}" data-particulars-persons="${r.key}">${personsOpts}</datalist></td>
+      <td${rs}><input type="text" id="p-${r.key}-signature" value="${sigVal}"${r.key === 'delivered_cartons_qty' ? ` data-shown="${sigVal}"` : ''} placeholder="Operator" autocomplete="off"${sigPick}${lockAttr}${mir('signature')}></td>
     </tr>`;
     }).join('');
   if (job && job.id && !opts.preview) setTimeout(() => fillJcStageTimes(job), 0);
@@ -42153,7 +42172,7 @@ function collectParticulars() {
     const cell = sub => (document.getElementById(`p-${r.key}-${sub}`)||{}).value || '';
     const priorRow = (priorParticularsCP[r.key] && typeof priorParticularsCP[r.key] === 'object')
       ? priorParticularsCP[r.key] : {};
-    const rowPatch = { details: jcSavedCell(r.key, 'details', cell('details').trim(), priorRow), quantity: jcSavedCell(r.key, 'quantity', cell('quantity').trim(), priorRow), name: cell('name').trim(), signature: cell('signature').trim() };
+    const rowPatch = { details: jcSavedCell(r.key, 'details', cell('details').trim(), priorRow), quantity: jcSavedCell(r.key, 'quantity', cell('quantity').trim(), priorRow), name: jcSavedCell(r.key, 'name', cell('name').trim(), priorRow), signature: jcSavedCell(r.key, 'signature', cell('signature').trim(), priorRow) };
     // Admin-blanked ALL 4 display cells is the explicit "delete this
     // row" gesture — don't send the key. Server PUT then detects the
     // key is gone from particulars vs prior, drops entries[], and
