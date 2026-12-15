@@ -42543,9 +42543,9 @@ function oqFromSet(suf, f) {
 function oqNorm(v) { return String(v == null ? '' : v).trim().toLowerCase().replace(/\s+/g, ''); }
 function oqPickerRowsHtml(q, selectFn) {
   const editId = (_editingJobId && document.getElementById('f-inventory-item')) ? Number(_editingJobId) : null;
-  const coming = offcutComingRows().filter(r => r.job_id !== editId && paperPickerHit({ ...r, is_offcut: true }, q)).map(c => `<div class="combo-item" style="background:#fef2f2;" onclick="oqPickComing(${c.job_id}, '${c.source}', '${selectFn}')" title="Offcut of E-${c.job_id}, not issued yet - it joins the Offcut queue on the issue. Pick it to put this paper on this job now, then give it from E-${c.job_id} (Issue Offcut Stock) after the issue">
-      <span style="color:#991b1b;">${esc([c.paper_type, c.size, c.gsm ? c.gsm + 'gsm' : ''].filter(Boolean).join(' · '))}${OQ_COMING_TAG.replace('margin', 'margin-left:6px;margin')}<span class="combo-group-tag" style="margin-left:6px;">from E-${c.job_id} when issued</span></span>
-      <span class="combo-bal" style="color:#b91c1c;">${oqPkts(c, c.remaining)} coming</span>
+  const coming = offcutComingRows().filter(r => r.job_id !== editId && paperPickerHit({ ...r, is_offcut: true }, q)).map(c => `<div class="combo-item" style="background:#dbeafe;" onclick="oqPickComing(${c.job_id}, '${c.source}', '${selectFn}')" title="Offcut of E-${c.job_id}, not issued yet - it joins the Offcut queue on the issue. Pick it to put this paper on this job now, then give it from E-${c.job_id} (Issue Offcut Stock) after the issue">
+      <span style="color:#1e3a8a;">${esc([c.paper_type, c.size, c.gsm ? c.gsm + 'gsm' : ''].filter(Boolean).join(' · '))}${OQ_COMING_TAG.replace('margin', 'margin-left:6px;margin').replace('background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5;', 'background:#bfdbfe;color:#1d4ed8;border:1px solid #60a5fa;')}<span class="combo-group-tag" style="margin-left:6px;">from E-${c.job_id} when issued</span></span>
+      <span class="combo-bal" style="color:#1d4ed8;">${oqPkts(c, c.remaining)} coming</span>
     </div>`).join('');
   const rows = offcutQueuePending().filter(r => paperPickerHit({ ...r, is_offcut: true }, q));
   if (!rows.length) return coming;
@@ -42616,6 +42616,14 @@ function paperGroupMembers(it) {
   return inventory.filter(x => paperGroupKey(x) === key);
 }
 // Group-only label — no brand shown. Prefixed OFFCUT · for cut leftovers.
+// The paper lists (owner, 2026-12-15): the OFFCUT / PATTI word in its colour - offcut blue, Patti orange.
+function paperGroupLabelHtml(it) {
+  const label = esc(paperGroupLabel(it));
+  if (!isOffcutLike(it)) return label;
+  const word = esc(offcutWordOf(it));
+  const col = isPattiItem(it) ? '#b45309' : '#1d4ed8';
+  return label.startsWith(word + ' · ') ? `<b style="color:${col};">${word}</b>` + label.slice(word.length) : label;
+}
 function paperGroupLabel(it) {
   // OFFCUT also for an offcut paper item / paper tagged OFFCUT (owner, 2026-12-12) - the job card says it.
   const prefix = isOffcutLike(it) ? offcutWordOf(it) + ' · ' : '';
@@ -42908,10 +42916,10 @@ function paperFilter2() {
       ? ((rep.paper_type || '') === (primaryItem2.paper_type || '') && String(rep.gsm || '') === String(primaryItem2.gsm || ''))
       : true;   // no primary yet → just size
     const isMatchingOffcut2 = paperMatches2 && offcutGroupFits(items, wantedSizes2, null);
-    const offcutBg = isMatchingOffcut2 ? 'background:#dbeafe;' : '';
+    const offcutBg = '';   // store offcut: no shade, OFFCUT in blue (owner, 2026-12-15)
     const offcutTag = isPattiItem(rep) ? PATTI_TAG_HTML : (rep.is_offcut || items.some(x => x.offcut_tagged)) ? '<span style="display:inline-block;background:#cffafe;color:#155e75;box-shadow:inset 0 0 0 1px #67e8f9;font-size:9px;padding:1px 5px;border-radius:6px;margin-left:6px;font-weight:700;">OFFCUT</span>' : '';
     return `<div class="${cls}" style="${offcutBg}" onclick="paperSelect2(${rep.id})">
-      <span>${esc(paperGroupLabel(rep))}${offcutTag}</span>
+      <span>${paperGroupLabelHtml(rep)}${offcutTag}</span>
       <span class="combo-bal">${totalSheets.toLocaleString()} sheets</span>
     </div>`;
   }).join('');
@@ -42964,10 +42972,10 @@ function paperFilter3() {
       ? ((rep.paper_type || '') === (primaryItem3.paper_type || '') && String(rep.gsm || '') === String(primaryItem3.gsm || ''))
       : true;
     const isMatchingOffcut3 = paperMatches3 && offcutGroupFits(items, wantedSizes3, null);
-    const offcutBg = isMatchingOffcut3 ? 'background:#dbeafe;' : '';
+    const offcutBg = '';   // store offcut: no shade, OFFCUT in blue (owner, 2026-12-15)
     const offcutTag = isPattiItem(rep) ? PATTI_TAG_HTML : (rep.is_offcut || items.some(x => x.offcut_tagged)) ? '<span style="display:inline-block;background:#cffafe;color:#155e75;box-shadow:inset 0 0 0 1px #67e8f9;font-size:9px;padding:1px 5px;border-radius:6px;margin-left:6px;font-weight:700;">OFFCUT</span>' : '';
     return `<div class="${cls}" style="${offcutBg}" onclick="paperSelect3(${rep.id})">
-      <span>${esc(paperGroupLabel(rep))}${offcutTag}</span>
+      <span>${paperGroupLabelHtml(rep)}${offcutTag}</span>
       <span class="combo-bal">${totalSheets.toLocaleString()} sheets</span>
     </div>`;
   }).join('');
@@ -43073,10 +43081,10 @@ function paperFilter() {
     // size in the form — non-matching offcuts stay plain so highlight
     // means "this is a reusable leftover of the paper you're setting up".
     const isMatchingOffcut = offcutGroupFits(items, wantedSizesPrimary, null);
-    const offcutBg = isMatchingOffcut ? 'background:#dbeafe;' : '';
+    const offcutBg = '';   // store offcut: no shade, OFFCUT in blue (owner, 2026-12-15)
     const offcutTag = isPattiItem(rep) ? PATTI_TAG_HTML : (rep.is_offcut || items.some(x => x.offcut_tagged)) ? '<span style="display:inline-block;background:#cffafe;color:#155e75;box-shadow:inset 0 0 0 1px #67e8f9;font-size:9px;padding:1px 5px;border-radius:6px;margin-left:6px;font-weight:700;">OFFCUT</span>' : '';
     return `<div class="${cls}" style="${offcutBg}" onclick="paperSelect(${rep.id})">
-      <span>${esc(paperGroupLabel(rep))}${offcutTag}${brandNote}</span>
+      <span>${paperGroupLabelHtml(rep)}${offcutTag}${brandNote}</span>
       <span class="combo-bal">${totalSheets.toLocaleString()} sheets</span>
     </div>`;
   }).join('');
