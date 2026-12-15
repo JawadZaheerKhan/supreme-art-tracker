@@ -2514,12 +2514,15 @@
   .lc-card h3 { margin: 0 0 8px; font-size: 14px; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
   .lc-wrap .urdu { line-height: 1.6; }
   .lc-card h3 .urdu, .lc-field label .urdu { font-size: 12px; font-weight: 400; color: var(--text2); }
-  .lc-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
-  @media (max-width: 900px) { .lc-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-  @media (max-width: 520px) { .lc-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .lc-form-row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; align-items: start; }
+  .lc-form-row + .lc-form-row, .lc-form-checks { margin-top: 8px; }
+  .lc-form-checks { margin-bottom: 8px; }
+  .lc-form-row .lc-field { min-width: 0; }
+  .lc-form-row .lc-field label { white-space: normal; overflow-wrap: anywhere; }
+  .lc-form-row .lc-field .lc-qc { display: flex; }
+  .lc-form-row .lc-qc input { flex: 0 0 20px; }
   .lc-field label { display: block; font-size: 11.5px; font-weight: 700; color: var(--text2); margin-bottom: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .lc-field input, .lc-field select, .lc-field textarea { width: 100%; min-width: 0; font-size: 14px; padding: 7px 8px; border: 1.5px solid var(--border2); border-radius: 7px; background: #fff; box-sizing: border-box; }
-  .lc-field.lc-wide { grid-column: span 2; }
   .lc-hint { font-weight: 500; color: #b45309; font-size: 10.5px; }
   .jc-stage-time { font-size: 11px; color: var(--text2); line-height: 1.3; margin-top: 2px; }
   /* Start green, end red (owner, 2026-11-26). */
@@ -47942,8 +47945,8 @@ function stationQaHtml() {
     <div class="lc-wrap">
       <div class="lc-card">
         <h3>Machine &amp; jobs</h3>
-        <div class="lc-grid">
-          <div class="lc-field lc-wide"><label>Machine <span class="urdu" dir="rtl" lang="ur">مشین</span>${[...q.sections, ...(q.extra ? q.extra.sections : [])].map(n => ` <span class="lc-sec-tag">${esc(n)}</span>`).join('')}</label>
+        <div class="lc-form-row">
+          <div class="lc-field"><label>Machine <span class="urdu" dir="rtl" lang="ur">مشین</span>${[...q.sections, ...(q.extra ? q.extra.sections : [])].map(n => ` <span class="lc-sec-tag">${esc(n)}</span>`).join('')}</label>
             ${stationMpickHtml(machineOpts, q.machine)}
             ${(() => {
               const opts = stationQaSecOptions(stationQaMachines.find(x => x.name === q.machine));
@@ -47953,22 +47956,30 @@ function stationQaHtml() {
                 <span class="lc-secpick-note">${q.section_note ? esc(q.section_note) : 'this machine does both - tap one or both'}</span></div>`;
             })()}</div>
           <div class="lc-field"><label>Date <span class="urdu" dir="rtl" lang="ur">تاریخ</span></label><input type="date" value="${esc(q.entry_date)}" onchange="stationQaSet('entry_date', this.value)"></div>
+        </div>
+        <div class="lc-form-row">
           <div class="lc-field"><label>Completion Time <span class="urdu" dir="rtl" lang="ur">اختتامی وقت</span></label><input type="time" value="${esc(q.entry_time)}" onchange="stationQaSet('entry_time', this.value)"></div>
-          <div class="lc-field"><label>Starting Time <span style="font-weight:500;">(new job)</span> <span class="urdu" dir="rtl" lang="ur">آغاز کا وقت</span></label><input type="time" value="${esc(q.start_time || '')}" onchange="stationQaSet('start_time', this.value)"></div>
-          <div class="lc-field"><label>QC <span class="urdu" dir="rtl" lang="ur">کیو سی</span></label>
-            <label class="lc-qc ${q.qc_cleared ? 'is-on' : ''}"><input type="checkbox" ${q.qc_cleared ? 'checked' : ''} onchange="stationQaSet('qc_cleared', this.checked); this.closest('.lc-qc').classList.toggle('is-on', this.checked)"> Cleared by the Line Manager</label></div>
           ${lcJobFields(q, 'prev', 'Previous Job No.', 'پچھلی جاب نمبر', 'Previous Company')}
+        </div>
+        <div class="lc-form-row">
+          <div class="lc-field"><label>Starting Time <span style="font-weight:500;">(new job)</span> <span class="urdu" dir="rtl" lang="ur">آغاز کا وقت</span></label><input type="time" value="${esc(q.start_time || '')}" onchange="stationQaSet('start_time', this.value)"></div>
+          ${lcJobFields(q, 'new', 'New Job No.', 'نئی جاب نمبر', 'New Company')}
+        </div>
+        <div class="lc-form-row">
           <div class="lc-field"><label>Waste <span style="font-weight:500;">(prev. job)</span> <span class="urdu" dir="rtl" lang="ur">ویسٹ</span></label>
             <input type="number" inputmode="numeric" min="0" step="any" value="${esc(q.waste == null ? '' : String(q.waste))}" oninput="stationQaSet('waste', this.value)"></div>
-          ${lcJobFields(q, 'new', 'New Job No.', 'نئی جاب نمبر', 'New Company')}
-          <div class="lc-field lc-wide"><label>Remarks <span class="urdu" dir="rtl" lang="ur">ریمارکس</span></label>
+          <div class="lc-field"><label>QC <span class="urdu" dir="rtl" lang="ur">کیو سی</span></label>
+            <label class="lc-qc ${q.qc_cleared ? 'is-on' : ''}"><input type="checkbox" ${q.qc_cleared ? 'checked' : ''} onchange="stationQaSet('qc_cleared', this.checked); this.closest('.lc-qc').classList.toggle('is-on', this.checked)"> Cleared by the Line Manager</label></div>
+        </div>
+        ${q.machine ? `<div class="lc-form-checks">
+        <h3>Check points <span style="font-weight:500;font-size:12px;color:var(--text2);">- tick each one that is OK</span></h3>
+        ${points}
+        </div>` : ''}
+        <div class="lc-form-row">
+          <div class="lc-field"><label>Remarks <span class="urdu" dir="rtl" lang="ur">ریمارکس</span></label>
             <input type="text" value="${esc(q.remarks || '')}" oninput="stationQaSet('remarks', this.value)"></div>
         </div>
         <datalist id="lc-companies">${stationQaCompanies.map(c => `<option value="${esc(c)}">`).join('')}</datalist>
-      </div>
-      <div class="lc-card">
-        <h3>Check points <span style="font-weight:500;font-size:12px;color:var(--text2);">- tick each one that is OK</span></h3>
-        ${points}
       </div>
       <button class="btn lc-save" onclick="stationQaSave(this)">&#10003; Save Line Clearance</button>
       <div class="lc-card"><h3>Latest entries</h3><div id="lc-recent">${stationQaRecentHtml()}</div></div>
