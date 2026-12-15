@@ -7301,9 +7301,11 @@ app.post('/api/jobs/:id/process-to-ctp', requirePermission('job_btn_stage_moves'
     const sentType = (req.body && req.body.job_type !== undefined) ? jobTypeOf(req.body.job_type) : undefined;
     const type = sentType !== undefined ? sentType : job.job_type;
     // A New product goes to Design too (owner, 2026-12-05: "so they can verify it") - Design checks it and verifies.
-    if (type === 'design_change' || type === 'new_product') {
-      const why = type === 'new_product' ? 'new product - to verify' : 'artwork changed';
-      const design = { ...((job.design && typeof job.design === 'object') ? job.design : {}), status: 'in', kind: type === 'new_product' ? 'verify' : 'artwork', sent_by: actorName(req), sent_at: new Date().toISOString() };
+    // A Repeat / Shade Card does not need Design, but the PM may send it there to verify (owner, 2026-12-15).
+    const toDesign = !!(req.body && req.body.to_design);
+    if (type === 'design_change' || type === 'new_product' || toDesign) {
+      const why = type === 'design_change' ? 'artwork changed' : type === 'new_product' ? 'new product - to verify' : 'sent by the PM to verify';
+      const design = { ...((job.design && typeof job.design === 'object') ? job.design : {}), status: 'in', kind: type === 'design_change' ? 'artwork' : 'verify', sent_by: actorName(req), sent_at: new Date().toISOString() };
       const log = Array.isArray(job.log) ? [...job.log] : [];
       log.push({ stage: 'Design', status: 'active', notes: `Sent to Design (${why}) - CTP gets it when Design sends it on`, by: actorName(req), time: businessStamp() });
       const [row] = await sql`UPDATE jobs SET job_type = ${type}, design = ${JSON.stringify(design)}::jsonb, log = ${JSON.stringify(log)}::jsonb WHERE id = ${id} RETURNING *`;
@@ -7336,10 +7338,10 @@ app.post('/api/jobs/:id/design', requirePermission('job_btn_design'), async (req
     const send = !!(req.body && req.body.send);
     // A New product (owner, 2026-12-05): Design verifies it - ticks that it was checked; notes are optional. An
     // Artwork changed job: the changes are written.
-    const verify = job.job_type === 'new_product';
+    const verify = job.job_type !== 'design_change';   // a New product, or a Repeat / Shade Card the PM sent to verify
     const verified = verify && !!(req.body && req.body.verified);
     if (send && !verify && !changes) return res.status(400).json({ error: 'Write the artwork changes first - they print on the job card.' });
-    if (send && verify && !verified) return res.status(400).json({ error: 'Tick that the artwork was checked - a new product is verified by Design before CTP.' });
+    if (send && verify && !verified) return res.status(400).json({ error: 'Tick that the artwork was checked - Design verifies it before CTP.' });
     // Remarks (owner, 2026-12-15: "add a column of remarks in design so they write the reason"), on every job type.
     const remarks = req.body && req.body.remarks !== undefined ? String(req.body.remarks || '').replace(/\r\n/g, '\n').trim().slice(0, 1000) : (d.remarks || '');
     // The designer who signs (owner, 2026-12-15): the designers share one login, so the name comes from the Design
@@ -7359,7 +7361,7 @@ app.post('/api/jobs/:id/design', requirePermission('job_btn_design'), async (req
     // The product's revision is typed by hand (owner, 2026-12-04: "make the revision number manual" - Send to CTP no
     // longer raises it; PUT /api/products/:key/revision sets it).
     const log = Array.isArray(job.log) ? [...job.log] : [];
-    if (send) log.push({ stage: 'Design', status: 'done', notes: verify ? 'Design verified the new product - sent to CTP' : 'Design done - sent to CTP', by: designer ? designer.name : actorName(req), time: businessStamp() });
+    if (send) log.push({ stage: 'Design', status: 'done', notes: verify ? (job.job_type === 'new_product' ? 'Design verified the new product - sent to CTP' : 'Design verified it - sent to CTP') : 'Design done - sent to CTP', by: designer ? designer.name : actorName(req), time: businessStamp() });
     // Sent on: into the CTP queue (and so the Store's Pending Stock) like Process to CTP.
     const [row] = send && job.issuance_status === 'new'
       ? await sql`UPDATE jobs SET design = ${JSON.stringify(design)}::jsonb, log = ${JSON.stringify(log)}::jsonb, issuance_status = 'ctp' WHERE id = ${id} RETURNING *`

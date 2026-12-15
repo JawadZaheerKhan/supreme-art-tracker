@@ -43914,6 +43914,7 @@ function openEdit(id, opts) {
     ? (canDesign() ? `<button class="btn" style="background:#be185d;border-color:#be185d;color:#fff;font-weight:700;" onclick="openDesignModal(${j.id})">&#9998; Design</button>` : '')
     : (isNewJob(j) && seeBtn('job_btn_stage_moves'))
     ? `<button id="jc-process-btn" class="btn ceo-hide" style="background:${jobTypeGoesToDesign(j.job_type) ? '#be185d' : '#2563eb'};border-color:${jobTypeGoesToDesign(j.job_type) ? '#be185d' : '#2563eb'};color:#fff;font-weight:700;" onclick="processJobToCtp(${j.id})">&rarr; Process to ${jobTypeGoesToDesign(j.job_type) ? 'Design' : 'CTP'}</button>`
+      + `<button id="jc-send-design-btn" class="btn ceo-hide" style="${jobTypeGoesToDesign(j.job_type) ? 'display:none;' : ''}background:#fff;border-color:#be185d;color:#be185d;font-weight:700;" onclick="processJobToCtp(${j.id}, true)" title="A Repeat / Shade Card does not need Design - send it there anyway, for the designers to verify">&#9998; Send to Design</button>`
     : (isCtpQueue(j) && seeBtn('job_btn_stage_moves'))
       ? `<button class="btn ceo-hide" style="background:#2563eb;border-color:#2563eb;color:#fff;font-weight:700;" onclick="processJobFromCtp(${j.id})">&rarr; Process to Printing</button>`
       : (isPartialDelivery(j) && seeBtn('job_btn_stage_moves'))
@@ -44427,27 +44428,32 @@ async function undoFinalizeDelivery(id) {
   notify(`Job E-${id} is back in Partially Delivered`);
 }
 
-async function processJobToCtp(id) {
+async function processJobToCtp(id, sendToDesign) {
   if (!canStageMoves()) { notify('Only Production Manager / Admin can process jobs to CTP.'); return; }
   const j = jobs.find(x => x.id === id);
   if (!j || !isNewJob(j) || isInDesign(j)) return;
   // The job card open on the screen may have a type not saved yet (owner, 2026-12-03).
   const openHere = jobTypeTicksOnCard() && String((document.getElementById('f-editing-id') || {}).value || '') === String(id);
   const type = openHere ? jobTypeFromForm() : (j.job_type || '');
-  const toDesign = jobTypeGoesToDesign(type);
+  // A Repeat / Shade Card sent to Design by the PM to verify (owner, 2026-12-15).
+  const forced = !!sendToDesign && !jobTypeGoesToDesign(type);
+  const toDesign = forced || jobTypeGoesToDesign(type);
   const ok = await confirmDialog({
-    title: toDesign ? `Process Job E-${id} to Design?` : `Process Job E-${id} to CTP?`,
-    message: toDesign
+    title: toDesign ? `Send Job E-${id} to Design?` : `Process Job E-${id} to CTP?`,
+    message: forced
+      ? `"${j.name}" goes to Design to verify: the designers check the artwork, tick it verified, sign, and send it to CTP. The Store's Pending Stock gets it then too.`
+      : toDesign
       ? (type === 'new_product'
         ? `"${j.name}" - new product. It goes to Design first: the designers check the artwork, tick it verified, and send it to CTP. The Store's Pending Stock gets it then too.`
         : `"${j.name}" - artwork changed. It goes to Design first: the designers write the changes on the job card, sign, and send it to CTP. The Store's Pending Stock gets it then too.`)
       : `"${j.name}" will move into the CTP queue. The CTP operator can then pick it up and start making plates.`,
-    confirmText: toDesign ? 'Process to Design' : 'Process to CTP',
+    confirmText: toDesign ? 'Send to Design' : 'Process to CTP',
   });
   if (!ok) return;
   showSaving(true);
   try {
-    const updated = await api('POST', `/api/jobs/${id}/process-to-ctp`, openHere ? { job_type: type } : undefined);
+    const body = { ...(openHere ? { job_type: type } : {}), ...(forced ? { to_design: true } : {}) };
+    const updated = await api('POST', `/api/jobs/${id}/process-to-ctp`, Object.keys(body).length ? body : undefined);
     const idx = jobs.findIndex(x => x.id === id);
     if (idx >= 0) jobs[idx] = updated;
     // If the button was clicked from inside the Edit modal, close it so
@@ -44505,6 +44511,8 @@ function jobTypeApply() {
         : '<span style="color:var(--text3);font-style:italic;">Not sent to Design.</span>';
     }
   }
+  const sd = document.getElementById('jc-send-design-btn');
+  if (sd) sd.style.display = toDesign ? 'none' : '';
   const btn = document.getElementById('jc-process-btn');
   if (btn) {
     btn.innerHTML = toDesign ? '&rarr; Process to Design' : '&rarr; Process to CTP';
@@ -44528,14 +44536,15 @@ function openDesignModal(id) {
   if (!j || !isInDesign(j)) return;
   const d = j.design || {};
   const can = canDesign();
-  // A New product (owner, 2026-12-05): Design checks the artwork and ticks it verified; notes are optional.
-  const verify = j.job_type === 'new_product';
+  // A New product (owner, 2026-12-05): Design checks the artwork and ticks it verified; notes are optional. A Repeat /
+  // Shade Card the PM sent to Design is verified the same way (owner, 2026-12-15).
+  const verify = j.job_type !== 'design_change';
   const sentLine = d.sent_by ? ` Sent to Design by ${esc(d.sent_by)}${d.sent_at ? ' on ' + esc(fmtDMYT12(new Date(d.sent_at))) : ''}.` : '';
   openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:620px;">
-    <h2 style="margin:0 0 4px;">&#9998; Design &middot; E-${j.id}${verify ? ' <span style="font-size:13px;font-weight:700;color:#7c3aed;">&middot; New product</span>' : ''}</h2>
+    <h2 style="margin:0 0 4px;">&#9998; Design &middot; E-${j.id}${verify ? ` <span style="font-size:13px;font-weight:700;color:#7c3aed;">&middot; ${j.job_type === 'new_product' ? 'New product' : 'to verify'}</span>` : ''}</h2>
     <div style="font-size:13px;font-weight:700;">${esc(j.name || '')}${j.client ? ` <span style="font-weight:500;color:var(--text2);">&middot; ${esc(j.client)}</span>` : ''}</div>
     ${verify
-      ? `<div style="font-size:12px;color:var(--text2);margin:4px 0 10px;">A new product. Check its artwork and tick that it is verified - it prints on the job card with your name. <b>Send to CTP</b> moves the job to CTP and the Store's Pending Stock.${sentLine}</div>
+      ? `<div style="font-size:12px;color:var(--text2);margin:4px 0 10px;">${j.job_type === 'new_product' ? 'A new product' : 'Sent by the PM to verify'}. Check its artwork and tick that it is verified - it prints on the job card with your name. <b>Send to CTP</b> moves the job to CTP and the Store's Pending Stock.${sentLine}</div>
     <label style="display:flex;align-items:center;gap:10px;padding:10px 12px;margin-bottom:12px;border:1.5px solid ${d.verified ? '#16a34a' : '#f9a8d4'};border-radius:8px;background:${d.verified ? '#f0fdf4' : '#fdf2f8'};font-weight:700;cursor:pointer;">
       <input type="checkbox" id="dz-verified" ${d.verified ? 'checked' : ''} ${can ? '' : 'disabled'} style="width:20px;height:20px;"> I have checked the artwork - verified</label>
     <div class="form-group"><label class="form-label">Notes <span style="font-weight:400;color:var(--text2);">(optional)</span></label>
@@ -44580,7 +44589,7 @@ async function designFillDesigners(d) {
 async function saveDesign(id, send) {
   const changes = String((document.getElementById('dz-changes') || {}).value || '').trim();
   const job0 = jobs.find(x => x.id === id) || {};
-  const verify = job0.job_type === 'new_product';
+  const verify = job0.job_type !== 'design_change';
   const verified = !!(document.getElementById('dz-verified') || {}).checked;
   const remarks = String((document.getElementById('dz-remarks') || {}).value || '').trim();
   const dSel = document.getElementById('dz-designer');
