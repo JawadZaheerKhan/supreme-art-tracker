@@ -36142,6 +36142,9 @@ function jcReadyByline(job) {
     const by = String((e && e.by) || '');
     const m = /^(.+?)\s*·\s*([^()]+?)\s*\((.+?)\)$/.exec(by) || /^(.+?)\s*\((.+?)\)$/.exec(by);
     if (!m || (m[3] || m[2]).trim() !== 'Ready to Deliver') continue;
+    // A green-dot save that changed nothing is a check, not a signature (owner, 2026-12-15); one that changed something
+    // is marked (changed) since then.
+    if (/\(job card\)/i.test(by) && !e.changed) continue;
     // A login's email shows as its name (Users > Name).
     const who = m[1].trim().split(/\s*&\s*/).map(x => { const mm = /^(\S+@\S+)(.*)$/.exec(x); return mm && typeof userLabel === 'function' ? userLabel(mm[1]) + mm[2] : x; }).join(' & ');
     const mach = m[3] ? m[2].trim() : '';

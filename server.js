@@ -18377,6 +18377,15 @@ app.post('/api/jobs/:id/station-update', requireStationUser, async (req, res) =>
       });
     }
     const touchesCartons = STATION_CARTON_KEYS.some(k => k in particularsPatch);
+    // Did the save change anything (owner, 2026-12-15: "i only went and clicked save so my name got written ... it should
+    // not unless i have made any changes")? A green-dot save that changed no number, date or carton type writes no
+    // history line - the job card then shows no name or time for it.
+    const rowSig = r => JSON.stringify(r && typeof r === 'object'
+      ? [String(r.quantity == null ? '' : r.quantity).trim(), (Array.isArray(r.entries) ? r.entries : []).map(e => e
+        ? [String(e.qty == null ? '' : e.qty).trim(), e.date || '', e.at || '', e.machine || '', e.operator || '', e.carton_types || null] : null)]
+      : null);
+    const before = (job.particulars && typeof job.particulars === 'object') ? job.particulars : {};
+    const numbersChanged = Object.keys(particularsPatch).some(k => rowSig(before[k]) !== rowSig(particulars[k]));
 
     // Byline used by every log entry below. The stage in parentheses must
     // reflect the stage the WORK is being done at (curStage), NOT the
@@ -18536,8 +18545,9 @@ app.post('/api/jobs/:id/station-update', requireStationUser, async (req, res) =>
       // target === curStage && !finishing → we already pushed the finish log
       // entry; the job legitimately stays at this stage waiting for the
       // remaining finishes, so nothing else to log here.
-    } else if (!finishKind) {
-      log.push({ stage: STAGES[curStage], status: stages[curStage]?.status || 'active', notes: `Numbers recorded by ${operator.name}`, by, time });
+    } else if (!finishKind && (!viaJobCard || numbersChanged)) {
+      // A green-dot save is marked as a change - it changed something (a check alone writes nothing).
+      log.push({ stage: STAGES[curStage], status: stages[curStage]?.status || 'active', notes: `Numbers recorded by ${operator.name}`, by, time, ...(viaJobCard ? { changed: true } : {}) });
     }
 
     // Pasting → Ready: auto-fill delivered_cartons_qty from pasted_cartons_qty
