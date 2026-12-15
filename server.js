@@ -1626,6 +1626,9 @@ async function initDb() {
     // on every authenticated request (see authMiddleware) so a block takes
     // effect immediately, not just on the user's next sign-in.
     await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS blocked_at TIMESTAMPTZ`;
+    // A name for the login (owner, 2026-12-15: "name these emails ... instead of whole email we get the name"). Set in
+    // Users; Google's own name (users.name) is rewritten at every sign-in, so it has its own column.
+    await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS display_name TEXT`;
 
     // Sessions: one row per signed-in device. The JWT cookie carries the
     // session id (sid); authMiddleware checks it's still un-revoked (and
@@ -3147,7 +3150,7 @@ app.post('/api/auth/google', async (req, res) => {
 
     const sessionToken = jwt.sign(
       {
-        id: user.id, email: user.email, name: user.name, picture: user.picture,
+        id: user.id, email: user.email, name: user.display_name || user.name, picture: user.picture,
         role: user.role,
         roles: normalizeUserRoles(Array.isArray(user.roles) && user.roles.length ? user.roles : user.role),
         client_company: user.client_company || null,
@@ -3219,8 +3222,10 @@ app.get('/api/auth/me', async (req, res) => {
       const tokenCompany = req.user.client_company || null;
       const rolesChanged   = freshRoles.join(',') !== tokenRoles.join(',');
       const companyChanged = freshCompany !== tokenCompany;
-      if (rolesChanged || companyChanged) {
-        req.user = { ...req.user, role: dbUser.role, roles: freshRoles, client_company: freshCompany };
+      const freshName = dbUser.display_name || dbUser.name || req.user.name;
+      const nameChanged = freshName !== req.user.name;
+      if (rolesChanged || companyChanged || nameChanged) {
+        req.user = { ...req.user, name: freshName, role: dbUser.role, roles: freshRoles, client_company: freshCompany };
         const sessionToken = jwt.sign(
           { id: dbUser.id, email: dbUser.email, name: req.user.name, picture: req.user.picture, role: dbUser.role, roles: freshRoles, client_company: freshCompany, sid: req.user.sid },
           JWT_SECRET,
@@ -3241,7 +3246,7 @@ app.get('/api/auth/me', async (req, res) => {
 
 function publicUser(u) {
   return {
-    id: u.id, email: u.email, name: u.name, picture: u.picture,
+    id: u.id, email: u.email, name: u.name, display_name: u.display_name || null, picture: u.picture,
     role: u.role,
     roles: normalizeUserRoles(Array.isArray(u.roles) && u.roles.length ? u.roles : u.role),
     client_company: u.client_company || null,
@@ -3301,6 +3306,33 @@ app.get('/api/users', requireAuth, async (req, res) => {
   } catch (err) {
     console.error(err); res.status(500).json({ error: err.message });
   }
+});
+
+// The names of the logins (owner, 2026-12-15): screens show "done by" as the name, not the email. Staff only.
+app.get('/api/user-names', requireAuth, async (req, res) => {
+  try {
+    const roles = normalizeUserRoles(req.user.roles && req.user.roles.length ? req.user.roles : req.user.role);
+    if (roles.length && roles.every(r => r === 'client')) return res.json([]);
+    await dbReady;
+    const sql = getDb();
+    const rows = await sql`SELECT email, display_name, name FROM users`;
+    res.json(rows.map(r => ({ email: r.email, name: r.display_name || r.name || '' })).filter(r => r.name));
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+// Name a login (Users). Empty = back to its Google name. New entries are signed with it from the next page load.
+app.put('/api/users/:id/display-name', requirePermission('user_btn_change_role'), async (req, res) => {
+  try {
+    await dbReady;
+    const sql = getDb();
+    const id = parseInt(req.params.id, 10);
+    const name = String((req.body && req.body.name) || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    const [before] = await sql`SELECT id, email, display_name FROM users WHERE id = ${id}`;
+    if (!before) return res.status(404).json({ error: 'User not found' });
+    const [row] = await sql`UPDATE users SET display_name = ${name || null} WHERE id = ${id} RETURNING *`;
+    await logAudit(sql, req, { action: 'user.rename', entityType: 'user', entityId: id,
+      summary: `Login ${before.email} named "${name || '(Google name)'}"${before.display_name ? ` (was "${before.display_name}")` : ''}` });
+    res.json(publicUser(row));
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
 
 app.post('/api/users', requirePermission('user_btn_invite'), async (req, res) => {
@@ -9227,7 +9259,7 @@ async function withStationActor(sql, req, machine) {
 // Name for a stock row's note: the Station operator, else the login's email.
 function stockWho(user) {
   if (user && user.station_actor) return user.station_actor + ' (Station)';
-  return (user && user.email) || 'unknown';
+  return (user && (user.name || user.email)) || 'unknown';
 }
 
 // PIN must belong to an active machine with the Paper Cutting role, or be a

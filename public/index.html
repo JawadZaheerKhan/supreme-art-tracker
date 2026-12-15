@@ -10160,7 +10160,7 @@ function renderCartonLogList(kind) {
               : `<td>${esc(corr ? '—' : t.issued_to || '—')}</td><td>${esc(cartonForText(t) || '—')}</td>`}
             <td>${esc(t.challan_no || '—')}</td>
             <td style="max-width:220px;">${esc(corr ? '' : t.notes || '')}</td>
-            <td style="white-space:nowrap;"><span title="${esc(txByTitle(t))}">${esc(t.actor_name || String(t.user_email || '—').split('@')[0])}</span></td>
+            <td style="white-space:nowrap;"><span title="${esc(txByTitle(t))}">${esc(t.actor_name || userLabel(t.user_email) || '—')}</span></td>
             <td style="white-space:nowrap;">${rev ? `<span class="carton-tag">REVERSED</span>` : canReverseCartonTx(t) ? `<button class="btn btn-sm btn-danger" onclick="reverseCartonTx(${t.id})">&#8634; Reverse</button>` : ''}${isSuperAdmin() ? ` <button class="btn btn-sm" style="${CARTON_DELETE_STYLE}" title="Delete this entry - its quantity comes off the stock" onclick="deleteCartonTx(${t.id})">Delete</button>` : ''}</td>
           </tr>`;
         }).join('')}</tbody>
@@ -10472,7 +10472,7 @@ function openCartonHistory(typeId) {
       <td>${esc(t.kind === 'in' ? '' : cartonForText(t) || '—')}</td>
       <td>${esc(t.challan_no || '—')}</td>
       <td style="max-width:200px;">${esc(t.kind === 'correction' ? '' : t.notes || '')}</td>
-      <td style="white-space:nowrap;"><span title="${esc(txByTitle(t))}">${esc(t.actor_name || String(t.user_email || '—').split('@')[0])}</span></td>
+      <td style="white-space:nowrap;"><span title="${esc(txByTitle(t))}">${esc(t.actor_name || userLabel(t.user_email) || '—')}</span></td>
     </tr>`).join('');
   const last = rows.length ? rows[0].after : 0;
   const off = rows.length && last !== (Number(ty.current_balance) || 0);
@@ -10946,7 +10946,7 @@ function printCartonLog(kind) {
 // look the same to whoever is doing an audit.
 function describeJobTrace(id, rows) {
   const at = (r) => fmtDMYT12(r.created_at);
-  const who = (r) => r.user_email || 'unknown';
+  const who = (r) => userLabel(r.user_email) || 'unknown';
   const find = (a) => (rows || []).find(r => r.action === a);
   const created   = find('job.create');
   const archived  = find('job.delete');
@@ -11006,7 +11006,7 @@ async function explainMissingJob() {
 // Who made a stock row: a Station entry carries the operator's name
 // (actor_name - everyone at the Station shares one login); otherwise the
 // login's email (owner, 2026-10-14).
-function txByName(t) { return (t && (t.actor_name || t.user_email)) || ''; }
+function txByName(t) { return (t && (t.actor_name || userLabel(t.user_email))) || ''; }
 function txByTitle(t) { return t && t.actor_name ? 'At the Station' + (t.user_email ? ' - signed in as ' + t.user_email : '') : ((t && t.user_email) || ''); }
 function searchKey(s) {
   return String(s ?? '').toLowerCase()
@@ -11967,7 +11967,7 @@ function tileDeliveryRecordsHtml(j) {
       ${sp && sp.rate !== null ? f('Rate', `<span style="${sp.override ? RATE_OVERRIDE_STYLE : ''}">${fmtRate(sp.rate)}</span>`) : ''}
       ${sp ? f('Tax', esc(String(sp.tax)) + '%') : ''}
       ${d.linked_job_id ? `<span style="background:#ede9fe;color:#5b21b6;font-size:9.5px;font-weight:700;padding:0 5px;border-radius:999px;">&#128279; with E-${esc(d.linked_job_id)}</span>` : ''}
-      ${d.by ? `<span class="tdr-l" title="${esc(d.by)}">by ${esc(String(d.by).split('@')[0])}</span>` : ''}
+      ${d.by ? `<span class="tdr-l" title="${esc(d.by)}">by ${esc(String(d.by).includes('@') ? userLabel(d.by) : d.by)}</span>` : ''}
     </div>`;
   };
   const VISIBLE = 3;
@@ -14169,7 +14169,7 @@ function jhWithReversals(audit, revs) {
   // One row per reversal (owner, 2026-12-12), as in the Inventory history: the issue says when and by whom it was
   // reversed, and its reversal is not a row of its own. Part of an issue reversed: how much, on the same row.
   const folded = new Set();
-  const whoOf = r => r.actor_name || r.user_email || '';
+  const whoOf = r => r.actor_name || userLabel(r.user_email) || '';
   for (let k = 0; k < rows.length; k++) {
     const a = rows[k];
     const ids = a && a.metadata && Array.isArray(a.metadata.tx_ids) ? a.metadata.tx_ids.map(Number) : [];
@@ -15238,7 +15238,7 @@ function renderInvPendingList() {
           <div class="inv-sub">
             ${j.client ? esc(j.client) + ' &middot; ' : ''}
             ${paperLabel}
-            &middot; requested by ${esc(t.requested_by_email || 'unknown')}
+            &middot; requested by ${esc(userLabel(t.requested_by_email) || 'unknown')}
           </div>
         </div>
         <div class="inv-balance">
@@ -18024,14 +18024,14 @@ async function renderInvHistory(id) {
         ? `<button class="btn btn-sm" style="background:#DC2626;color:#fff;border-color:#DC2626;font-weight:600;padding:3px 8px;font-size:11px;white-space:nowrap;" onclick="reverseStockTxGroup([${t._tx_ids.join(',')}], ${id})" title="${esc(reverseTooltip)}">&#8634; Reverse</button>`
         : (hasBeenReversed
             ? (revRows.length
-              ? revRows.slice(0, 1).map(r => `<div title="${esc(r.notes || '')}" style="font-size:10.5px;line-height:1.3;color:#9a3412;white-space:nowrap;"><span style="display:inline-block;background:#ffedd5;color:#9a3412;font-weight:800;font-size:10px;padding:1px 7px;border-radius:9px;letter-spacing:0.04em;">&#8634; REVERSED</span><div style="margin-top:2px;">${fmtDMY(r.created_at)} ${esc(fmtTime12(r.created_at))}</div><div style="color:var(--text2);">by ${esc(r.actor_name || String(r.user_email || '').split('@')[0] || '—')}</div></div>`).join('')
+              ? revRows.slice(0, 1).map(r => `<div title="${esc(r.notes || '')}" style="font-size:10.5px;line-height:1.3;color:#9a3412;white-space:nowrap;"><span style="display:inline-block;background:#ffedd5;color:#9a3412;font-weight:800;font-size:10px;padding:1px 7px;border-radius:9px;letter-spacing:0.04em;">&#8634; REVERSED</span><div style="margin-top:2px;">${fmtDMY(r.created_at)} ${esc(fmtTime12(r.created_at))}</div><div style="color:var(--text2);">by ${esc(r.actor_name || userLabel(r.user_email) || '—')}</div></div>`).join('')
               : `<span style="font-size:10px;color:#065f46;font-weight:700;">REVERSED</span>`)
             : '');
 
       // Emails are the widest thing in the table — show the part before
       // the @ and keep the full address on hover. A Station entry shows the
       // operator's name instead (they all share one login).
-      const by = t.actor_name ? `<span title="${esc(txByTitle(t))}">${esc(t.actor_name)}</span>` : t.user_email ? `<span title="${esc(t.user_email)}">${esc(String(t.user_email).split('@')[0])}</span>` : '—';
+      const by = t.actor_name ? `<span title="${esc(txByTitle(t))}">${esc(t.actor_name)}</span>` : t.user_email ? `<span title="${esc(t.user_email)}">${esc(userLabel(t.user_email))}</span>` : '—';
       // Faded look for the original row that has been undone, so the eye
       // immediately reads "this didn't actually count".
       const rowStyle = hasBeenReversed
@@ -18205,8 +18205,7 @@ function jhWho(a) {
   if (a.actor_name) return a.actor_name;
   const em = String(a.user_email || '').trim();
   if (!em) return 'system';
-  const u = (typeof usersList !== 'undefined' && Array.isArray(usersList)) ? usersList.find(x => String(x.email || '').toLowerCase() === em.toLowerCase()) : null;
-  return (u && u.name) || em;
+  return userLabel(em);
 }
 function jhPlainSummary(a, j) {
   const jIt = j && typeof inventoryAll !== 'undefined' ? inventoryAll.find(i => i.id === Number(j.inventory_item_id)) : null;
@@ -18295,7 +18294,7 @@ function renderAuditFeed(rows, opts) {
       <div class="audit-row${link || txLink ? ' cv-summary-row' : ''}${wasReversed ? ' jh-reversed' : ''}${isReversal ? ' jh-reversal' : ''}"${link ? ` onclick="jhOpenIssuance(${jobId}, ${a.id})" title="Open this issuance in its report" style="cursor:pointer;"` : txLink ? ` onclick="openTxEditInReport(${a.id}, ${invItemId || 'null'})" title="Open the edited entry in the Stock ${a.metadata.direction === 'in' ? 'In' : 'Out'} report" style="cursor:pointer;"` : ''}>
         <div class="audit-time">${timeOf(a.created_at)}</div>
         <div><span class="audit-tag-badge">${jobId ? esc(jhIsIssueEntry(a) ? jhIssueLabel(a, jhJob) : jhActionLabel(a.action)) : invItemId ? esc(invAuditLabel(a.action)) : esc(String(a.action || '').toUpperCase())}</span></div>
-        <div class="audit-desc">${wasReversed && a._jhReversed ? '<span class="jh-rev-tag">REVERSED</span> ' : ''}${jobId ? jhPlainSummary(a, jhJob) : invItemId ? `<b>${esc(histPacketsText(a.summary || '', invItemPaperType))}</b>` : `<b>${esc(a.summary || '')}</b>`} <span class="audit-by">· by ${esc(jobId ? jhWho(a) : (a.user_email || 'system'))}</span>${issueExtra(a)}${revExtra(a)}${isTxEdit(a) && !link ? `<div style="font-size:11.5px;color:#1d4ed8;margin-top:2px;">Open the edited entry in Stock ${a.metadata.direction === 'in' ? 'In' : 'Out'} &rarr;</div>` : ''}</div>
+        <div class="audit-desc">${wasReversed && a._jhReversed ? '<span class="jh-rev-tag">REVERSED</span> ' : ''}${jobId ? jhPlainSummary(a, jhJob) : invItemId ? `<b>${esc(histPacketsText(a.summary || '', invItemPaperType))}</b>` : `<b>${esc(a.summary || '')}</b>`} <span class="audit-by">· by ${esc(jobId ? jhWho(a) : (a.actor_name || userLabel(a.user_email) || 'system'))}</span>${issueExtra(a)}${revExtra(a)}${isTxEdit(a) && !link ? `<div style="font-size:11.5px;color:#1d4ed8;margin-top:2px;">Open the edited entry in Stock ${a.metadata.direction === 'in' ? 'In' : 'Out'} &rarr;</div>` : ''}</div>
       </div>`;
       }).join('')}
     </div>`).join('')}</div>`;
@@ -33700,7 +33699,7 @@ function renderOffcutConsumption() {
         // Issue"), which is a note, not a job; it stays in Notes.
         const jobTxt = isIn ? (t.job_id ? 'E-' + t.job_id : '—') : String(offcutRowJobText(t) || '—');
         // The part before the @ (full address on hover), as the History window does; a Station entry: its operator.
-        const byShort = t.actor_name || (t.user_email ? String(t.user_email).split('@')[0] : (txByName(t) || '—'));
+        const byShort = t.actor_name || (t.user_email ? userLabel(t.user_email) : (txByName(t) || '—'));
         const acts = hasActions ? [offcutRowReverseBtn(t), editPaperBtnHtml(t, [t.id], t.item_id), canDelete ? `<button class="btn btn-sm btn-danger" onclick="event.stopPropagation(); deleteOffcutConsumptionRows([${t.id}])">Delete</button>` : ''].filter(Boolean).join('') : '';
         return `<tr data-oc-row="${t.id}" class="row-hover-red${t.item_id ? ' cv-summary-row' : ''}"${rowClick}>
           ${canDelete ? `<td class="oc-fit" style="text-align:center;"><input type="checkbox" ${offcutConsumptionState.selected.has(t.id)?'checked':''} onclick="event.stopPropagation()" onchange="toggleOffcutConsumptionRow(${t.id}, this.checked)"></td>` : ''}
@@ -39209,7 +39208,7 @@ async function plateStockHistory(id) {
         <td style="padding:5px 8px;">${esc(t.damaged_by || '') || '&mdash;'}</td>
         <td style="padding:5px 8px;">${esc(t.challan_no || '') || '&mdash;'}</td>
         <td style="padding:5px 8px;">${esc(t.notes || '')}</td>
-        <td style="padding:5px 8px;">${esc(t.actor_name || String(t.user_email || '').split('@')[0] || '')}</td>${del ? `<td style="padding:5px 8px;">${plateTxDelBtn(t, 'history')}</td>` : ''}</tr>`).join('') || '<tr><td colspan="9" style="padding:12px;text-align:center;color:var(--text3);">Nothing yet.</td></tr>'}</tbody>
+        <td style="padding:5px 8px;">${esc(t.actor_name || userLabel(t.user_email) || '')}</td>${del ? `<td style="padding:5px 8px;">${plateTxDelBtn(t, 'history')}</td>` : ''}</tr>`).join('') || '<tr><td colspan="9" style="padding:12px;text-align:center;color:var(--text3);">Nothing yet.</td></tr>'}</tbody>
     </table></div>`;
 }
 // A product's plates from its No. of Colors (owner, 2026-11-24): every product in the app was printed, so it has its
@@ -39450,7 +39449,7 @@ function renderPlateRegister() {
   const th = l => `<th style="text-align:left;padding:6px 4px;vertical-align:bottom;">${l}</th>`;
   const td = (v, x) => `<td style="padding:5px 4px;vertical-align:top;${x || ''}">${v}</td>`;
   const dash = '<span style="color:var(--text3)">&mdash;</span>';
-  const by = t => esc(t.actor_name || String(t.user_email || '').split('@')[0] || '');
+  const by = t => esc(t.actor_name || userLabel(t.user_email) || '');
   const date = t => {
     const s = String(fmtDMYT12(t.created_at) || ''), k = s.indexOf(' ');
     return `<div style="white-space:nowrap;">${esc(k > 0 ? s.slice(0, k) : s)}</div><div style="white-space:nowrap;font-size:11px;color:var(--text2);">${esc(k > 0 ? s.slice(k + 1) : '')}</div>`
@@ -50771,7 +50770,7 @@ function renderUsersTab() {
     <div class="inv-card">
       <img src="${esc(u.picture||'')}" alt="" style="width:36px;height:36px;border-radius:50%;${u.picture?'':'display:none;'}">
       <div class="inv-main">
-        <div class="inv-name">${esc(u.name || u.email)}${isMe?' <span class="inv-badge" style="background:#dbeafe;color:#1e40af;">You</span>':''}${u.blocked_at?' <span class="badge badge-blocked">Blocked</span>':''}</div>
+        <div class="inv-name">${esc(u.display_name || u.name || u.email)}${u.display_name && u.name && u.display_name !== u.name ? ` <span style="font-weight:400;color:var(--text2);font-size:12px;">(Google: ${esc(u.name)})</span>` : ''}${seeBtn('user_btn_change_role') ? ` <button class="btn btn-sm" data-acc="user_btn_change_role" onclick="renameUser(${u.id})" title="The name shown in place of this email in every &quot;done by&quot;" style="padding:1px 8px;font-size:11px;">&#9998; Name</button>` : ''}${isMe?' <span class="inv-badge" style="background:#dbeafe;color:#1e40af;">You</span>':''}${u.blocked_at?' <span class="badge badge-blocked">Blocked</span>':''}</div>
         <div class="inv-sub">${esc(u.email)} · Last login: ${last} · ${devicesLabel}${u.invited_by_email?' · Invited by '+esc(u.invited_by_email):''}</div>
       </div>
       <div class="inv-balance">
@@ -50821,6 +50820,22 @@ function renderUsersTab() {
 // bar at all: their Users tab still shows Team + Operators + Activity all
 // stacked together exactly as it always did (see setUsersSubTab below).
 let usersSubTab = 'team';
+// Name a login (owner, 2026-12-15): shown in place of its email wherever an entry says who did it.
+async function renameUser(id) {
+  const u = (usersList || []).find(x => x.id === id);
+  if (!u) return;
+  const name = await promptDialog({ title: 'Name this login', message: `${u.email} - the name shown in place of the email wherever an entry says who did it. Empty = its Google name.`, defaultValue: u.display_name || u.name || '', placeholder: 'e.g. Production Office', confirmText: 'Save' });
+  if (name === null || name === undefined) return;
+  showSaving(true);
+  try {
+    const row = await api('PUT', `/api/users/${id}/display-name`, { name: String(name).trim() });
+    Object.assign(u, row);
+    await loadUserNames();
+    renderUsersTab();
+    notify('Name saved');
+  } catch (e) { notify('Error: ' + e.message); }
+  showSaving(false);
+}
 function renderUsersSubtabs() {
   const bar = document.getElementById('users-subtabs');
   if (!bar) return;
@@ -52736,11 +52751,28 @@ function hideLoadingScreen() {
   });
 }
 
+// Login names (owner, 2026-12-15): "done by" shows the name set in Users (else Google's), not the email.
+let userNamesByEmail = new Map();
+async function loadUserNames() {
+  try {
+    const list = await api('GET', '/api/user-names');
+    userNamesByEmail = new Map((list || []).map(x => [String(x.email || '').toLowerCase(), x.name]));
+  } catch (e) { /* the part before the @ then */ }
+}
+function userLabel(email) {
+  const em = String(email || '').trim();
+  if (!em) return '';
+  const hit = userNamesByEmail.get(em.toLowerCase());
+  if (hit) return hit;
+  const u = (typeof usersList !== 'undefined' && Array.isArray(usersList)) ? usersList.find(x => String(x.email || '').toLowerCase() === em.toLowerCase()) : null;
+  return (u && (u.display_name || u.name)) || em.split('@')[0];
+}
 // ── Init ──────────────────────────────────────────────────────
 async function init() {
   try {
     const { user } = await api('GET', '/api/auth/me');
     currentUser = user;
+    loadUserNames();
   } catch {
     let kicked = false;
     try { kicked = sessionStorage.getItem('sa_signed_out') === '1'; sessionStorage.removeItem('sa_signed_out'); } catch (e) {}
