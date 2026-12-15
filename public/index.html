@@ -45452,16 +45452,17 @@ function buildPrintCard(j) {
   const dz = (j.design && typeof j.design === 'object') ? j.design : {};
   // A New product prints Design's check instead (owner, 2026-12-05): verified or not, and any notes.
   const dzVerify = j.job_type !== 'design_change' && dz.kind !== 'artwork';
-  // On every job card, a Repeat too (owner, 2026-12-15): Design check | Remarks | Designer - sign. The category is under
+  // On every job card, a Repeat too (owner, 2026-12-15): Design check | Remarks | Designer - sign - the check and the
+  // sign one column each, Remarks the rest (the artwork changes / notes print there too). The category is under
   // the job code now.
   const dzCell = 'font-size:9.5pt;line-height:1.2;white-space:pre-wrap;max-height:2.5em;overflow:hidden;';
   const designRow = `
     <tr class="pc-design-row">
-      ${dzVerify
-        ? `<td colspan="3"><div class="pc-label">Design check</div><div class="pc-value" style="${dzCell}">${tickBox(!!dz.verified)} Verified by Design${dz.changes ? ' &middot; ' + esc(dz.changes) : ''}</div></td>`
-        : `<td colspan="3"><div class="pc-label">Design check - artwork changes</div><div class="pc-value" style="${dzCell}">${dz.changes ? esc(dz.changes) : '&nbsp;'}</div></td>`}
-      <td colspan="2"><div class="pc-label">Remarks</div><div class="pc-value" style="${dzCell}">${dz.remarks ? esc(dz.remarks) : '&nbsp;'}</div></td>
-      <td colspan="2"><div class="pc-label">Designer - sign</div><div class="pc-value" style="font-size:10pt;text-transform:uppercase;">${dz.status === 'done' && designSignerName(dz) ? esc(designSignerName(dz)) : '&nbsp;'}</div></td>
+      <td colspan="1"><div class="pc-label">Design check</div><div class="pc-value" style="font-size:9pt;line-height:1.15;">${dzVerify
+        ? `${tickBox(!!dz.verified)} Verified`
+        : `${tickBox(dz.status === 'done')} Artwork changed`}</div></td>
+      <td colspan="5"><div class="pc-label">Remarks</div><div class="pc-value" style="${dzCell}">${[dz.changes ? (dzVerify ? '' : 'Changes: ') + esc(dz.changes) : '', dz.remarks ? esc(dz.remarks) : ''].filter(Boolean).join(' &middot; ') || '&nbsp;'}</div></td>
+      <td colspan="1"><div class="pc-label">Designer - sign</div><div class="pc-value" style="font-size:9.5pt;text-transform:uppercase;overflow-wrap:anywhere;">${dz.status === 'done' && designSignerName(dz) ? esc(designSignerName(dz)) : '&nbsp;'}</div></td>
     </tr>`;
   const ctpRow = designRow + `
     <tr class="pc-ctp-row">
