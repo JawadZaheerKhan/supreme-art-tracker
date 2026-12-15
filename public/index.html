@@ -36142,7 +36142,9 @@ function jcReadyByline(job) {
     const by = String((e && e.by) || '');
     const m = /^(.+?)\s*·\s*([^()]+?)\s*\((.+?)\)$/.exec(by) || /^(.+?)\s*\((.+?)\)$/.exec(by);
     if (!m || (m[3] || m[2]).trim() !== 'Ready to Deliver') continue;
-    const who = m[1].trim(), mach = m[3] ? m[2].trim() : '';
+    // A login's email shows as its name (Users > Name).
+    const who = m[1].trim().split(/\s*&\s*/).map(x => { const mm = /^(\S+@\S+)(.*)$/.exec(x); return mm && typeof userLabel === 'function' ? userLabel(mm[1]) + mm[2] : x; }).join(' & ');
+    const mach = m[3] ? m[2].trim() : '';
     if (who && !people.includes(who)) people.push(who);
     if (mach && !machines.includes(mach)) machines.push(mach);
   }
@@ -36227,7 +36229,9 @@ function jcStageTimeLines(job, stage, starts, log, key) {
     const seen = new Set();
     const own = log.filter(x => x.stage === 'Ready to Deliver').map(x => x.ms)
       .filter(ms => { if (seen.has(ms)) return false; seen.add(ms); return true; }).sort((a, b) => a - b);
-    const lines = own.map(ms => ({ ms, html: `<b title="Saved at the Ready to Deliver station">DI</b>: ${jcSpan(null, ms)}` }));
+    // Only the first save - when the job was made ready (owner, 2026-12-15: a later check / correction added a second
+    // time and it was not clear when the job was ready).
+    const lines = own.slice(0, 1).map(ms => ({ ms, html: `<b title="First saved at the Ready to Deliver station - when it was ready">DI</b>: ${jcSpan(null, ms)}` }));
     const c = job.pm_check;
     const pmMs = c && c.at ? new Date(c.at).getTime() : NaN;
     if (isFinite(pmMs)) lines.push({ ms: pmMs, html: `<b title="Checked by the PM${c.by ? ' - ' + esc(c.by) : ''}">PM &#10003;</b>: ${jcSpan(null, pmMs)}` });
