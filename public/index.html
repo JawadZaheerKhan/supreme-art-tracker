@@ -11178,6 +11178,15 @@ function goToJobsTab(v) {
 // Parses a stage timestamp written by fmtDMYT ("dd/mm/yyyy HH:MM") into
 // a JS epoch ms. Returns 0 when missing/unparseable so callers can sort
 // without crashing.
+// Date Received by LM (owner, 2026-12-16): the day CTP finished the job and it went on to Pending Stock (the CTP stage
+// marked done - by the CTP Station or the PM's Process). '' while the job is still at CTP; the printed card is then
+// filled in by hand.
+function jcLmReceivedISO(j) {
+  const s0 = j && j.stages && typeof j.stages === 'object' ? j.stages[0] : null;
+  if (!s0 || s0.status !== 'done') return '';
+  const ms = s0.at ? Date.parse(s0.at) : parseStageTime(s0.time);
+  return ms ? localDateISO(new Date(ms)) : '';
+}
 function parseStageTime(t) {
   if (!t) return 0;
   const m = String(t).match(/^(\d{2})\/(\d{2})\/(\d{4})(?:\s+(\d{2}):(\d{2}))?/);
@@ -37131,8 +37140,9 @@ function jobForm(j={}, opts) {
     <table class="jc-form">
       <tr>
         <td><span class="jc-lbl">Date</span><input type="date" id="f-dateissued" value="${v(j.dateissued || (j.id ? '' : localDateISO()))}"></td>
+        <td><span class="jc-lbl">Date Received by LM</span>${(() => { const d = jcLmReceivedISO(j); return `<div style="padding:4px 0;font-size:14px;${d ? '' : 'color:#9ca3af;'}" title="Filled when CTP sends the job on to Pending Stock">${d ? esc(fmtDMY(d)) : 'When CTP is done'}</div>`; })()}</td>
         <td><span class="jc-lbl">Deadline</span><input type="date" id="f-deadline" value="${v(j.deadline)}"></td>
-        <td colspan="2">${qtyLabelHtml}<input type="text" id="f-qty" value="${v(qtyValueForForm)}"></td>
+        <td>${qtyLabelHtml}<input type="text" id="f-qty" value="${v(qtyValueForForm)}"></td>
         <td colspan="2">
           <span class="jc-lbl">Machine Name</span>
           ${(() => {
@@ -45776,8 +45786,9 @@ function buildPrintCard(j) {
     <table class="pc-table">
       <tr>
         ${dateCell('Date', j.dateissued)}
+        ${dateCell('Date Received by LM', jcLmReceivedISO(j))}
         <td><div class="pc-label">Deadline</div><div class="pc-value pc-deadline">${fmt(j.deadline)}</div></td>
-        <td colspan="2"><div class="pc-label">${poQtyLabelPrint}</div><div class="pc-value">${v(poQtyValuePrint)}</div></td>
+        <td><div class="pc-label">${poQtyLabelPrint}</div><div class="pc-value">${v(poQtyValuePrint)}</div></td>
         <td colspan="2"><div class="pc-label">Machine Name</div><div class="pc-value pc-machine">${v(jobCardMachineText(j))}</div></td>
         ${cell('Ups', j.ups)}
       </tr>
