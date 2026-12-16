@@ -483,7 +483,7 @@ function getDb() {
 // Bumped again for stock_groups.old_shipped (MIL Products report: shipped before the app, 2026-11-17).
 // Bumped again for stock_groups.remarks (MIL Products report Remarks column, 2026-11-17).
 // Bumped again for stock_groups.old_shipments (more than one old shipment per MIL product, 2026-11-17).
-const SCHEMA_VERSION = 'v2026-12-12-offcut-paper';   // + inventory_items.offcut_paper (in the unique key), + inv_btn_add_patti row   // was v2026-12-11-offcut-queue   // + offcut_queue, + job_btn_offcut_queue_issue / inv_btn_offcut_queue_accept / rpt_returns rows   // was v2026-12-07-product-design   // + finance.products.design, .revision_reason   // was v2026-12-07-delivery-forms   // + delivery_forms (one form, many jobs)   // was v2026-12-07-delivery-order   // + jobs.delivery_order (the PM's Delivery Form)   // was v2026-12-05-product-revisions   // + finance.product_revisions (the revision history)   // was v2026-12-04-product-revision   // + finance.products.revision   // was v2026-12-03-dies   // + dies, die_products, + die_btn_edit row   // was v2026-12-03-design-step   // + jobs.job_type, jobs.design, + job_btn_design row, Design on the Jobs tab   // was v2026-12-03-product-seq   // + jobs.product_seq (numbered once), jobs trigger skips it   // was v2026-12-03-design-role   // + 'design' in users_role_check, its Product Rate rows   // was v2026-12-02-push   // + push_subs, push_sent   // was v2026-12-01-lc-warn-ignore   // + line_clearance.warn_ignored, + rpt_line_clearance_warn_ignore row   // was v2026-12-01-lc-start-date   // + line_clearance.start_date   // was v2026-11-28-lc-start-time: + line_clearance.start_time   // was v2026-11-26-topups-in-packets   // Store / carton / plate-from-Store rows: Procurement only   // was v2026-11-24-cartons-in-store   // plate_btn_use / _stock_in -> Procurement   // was v2026-11-24-plates-from-store   // + plate_sizes_store_part_uq   // was v2026-11-24-store-procurement   // Store rows -> Procurement   // was v2026-11-24-plates-in-store   // + plate_sizes.store_part_id, plate_stock_tx.store_tx_ids   // + store_* Access Register rows (the Store's tables are made by store-routes.js)   // + plate_btn_add/_stock_in/_use/_pickup/_delete rows   // + plate_pickups   // + finance.products.plate_colors   // + plate_stock_tx.plate_names   // + plate_stock_tx.job_no   // + plate_sizes.brand/.supplier, plate_stock_tx.job_name/.damaged_by/.recorded_at   // + plate_sizes, plate_stock_tx, plates, plate_events tables (v2026-11-23-plates)   // + plate_sizes, plate_stock_tx, plates, plate_events tables, + inv_btn_plate_store row   // + finance.products table, + products_btn_new row   // + inv_btn_rename_paper row   // + inv_btn_edit_paper row   // + job_btn_low_issue_ignore row   // + qa_waiting_ignore table, + qa_btn_waiting_ignore row   // + jobs.pm_check, + rpt_pm_checked row, + jobs.warn_ignored, + job_btn_warning_ignore row   // + operators.machine_code, line_clearance.machine_code   // + line_clearance.qc_cleared, .waste, .prev_company, .new_company
+const SCHEMA_VERSION = 'v2026-12-15-user-names';   // + users.display_name (Users > Name)   // was v2026-12-12-offcut-paper   // + inventory_items.offcut_paper (in the unique key), + inv_btn_add_patti row   // was v2026-12-11-offcut-queue   // + offcut_queue, + job_btn_offcut_queue_issue / inv_btn_offcut_queue_accept / rpt_returns rows   // was v2026-12-07-product-design   // + finance.products.design, .revision_reason   // was v2026-12-07-delivery-forms   // + delivery_forms (one form, many jobs)   // was v2026-12-07-delivery-order   // + jobs.delivery_order (the PM's Delivery Form)   // was v2026-12-05-product-revisions   // + finance.product_revisions (the revision history)   // was v2026-12-04-product-revision   // + finance.products.revision   // was v2026-12-03-dies   // + dies, die_products, + die_btn_edit row   // was v2026-12-03-design-step   // + jobs.job_type, jobs.design, + job_btn_design row, Design on the Jobs tab   // was v2026-12-03-product-seq   // + jobs.product_seq (numbered once), jobs trigger skips it   // was v2026-12-03-design-role   // + 'design' in users_role_check, its Product Rate rows   // was v2026-12-02-push   // + push_subs, push_sent   // was v2026-12-01-lc-warn-ignore   // + line_clearance.warn_ignored, + rpt_line_clearance_warn_ignore row   // was v2026-12-01-lc-start-date   // + line_clearance.start_date   // was v2026-11-28-lc-start-time: + line_clearance.start_time   // was v2026-11-26-topups-in-packets   // Store / carton / plate-from-Store rows: Procurement only   // was v2026-11-24-cartons-in-store   // plate_btn_use / _stock_in -> Procurement   // was v2026-11-24-plates-from-store   // + plate_sizes_store_part_uq   // was v2026-11-24-store-procurement   // Store rows -> Procurement   // was v2026-11-24-plates-in-store   // + plate_sizes.store_part_id, plate_stock_tx.store_tx_ids   // + store_* Access Register rows (the Store's tables are made by store-routes.js)   // + plate_btn_add/_stock_in/_use/_pickup/_delete rows   // + plate_pickups   // + finance.products.plate_colors   // + plate_stock_tx.plate_names   // + plate_stock_tx.job_no   // + plate_sizes.brand/.supplier, plate_stock_tx.job_name/.damaged_by/.recorded_at   // + plate_sizes, plate_stock_tx, plates, plate_events tables (v2026-11-23-plates)   // + plate_sizes, plate_stock_tx, plates, plate_events tables, + inv_btn_plate_store row   // + finance.products table, + products_btn_new row   // + inv_btn_rename_paper row   // + inv_btn_edit_paper row   // + job_btn_low_issue_ignore row   // + qa_waiting_ignore table, + qa_btn_waiting_ignore row   // + jobs.pm_check, + rpt_pm_checked row, + jobs.warn_ignored, + job_btn_warning_ignore row   // + operators.machine_code, line_clearance.machine_code   // + line_clearance.qc_cleared, .waste, .prev_company, .new_company
 
 // Extra papers on a job card beside the main one: the 2nd paper and the 3rd
 // paper (owner, 2026-10-21). Each lives in particulars[key] =
@@ -1628,6 +1628,9 @@ async function initDb() {
     // on every authenticated request (see authMiddleware) so a block takes
     // effect immediately, not just on the user's next sign-in.
     await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS blocked_at TIMESTAMPTZ`;
+    // A name for the login (owner, 2026-12-15: "name these emails ... instead of whole email we get the name"). Set in
+    // Users; Google's own name (users.name) is rewritten at every sign-in, so it has its own column.
+    await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS display_name TEXT`;
 
     // Sessions: one row per signed-in device. The JWT cookie carries the
     // session id (sid); authMiddleware checks it's still un-revoked (and
@@ -3152,7 +3155,7 @@ app.post('/api/auth/google', async (req, res) => {
 
     const sessionToken = jwt.sign(
       {
-        id: user.id, email: user.email, name: user.name, picture: user.picture,
+        id: user.id, email: user.email, name: user.display_name || user.name, picture: user.picture,
         role: user.role,
         roles: normalizeUserRoles(Array.isArray(user.roles) && user.roles.length ? user.roles : user.role),
         client_company: user.client_company || null,
@@ -3224,8 +3227,10 @@ app.get('/api/auth/me', async (req, res) => {
       const tokenCompany = req.user.client_company || null;
       const rolesChanged   = freshRoles.join(',') !== tokenRoles.join(',');
       const companyChanged = freshCompany !== tokenCompany;
-      if (rolesChanged || companyChanged) {
-        req.user = { ...req.user, role: dbUser.role, roles: freshRoles, client_company: freshCompany };
+      const freshName = dbUser.display_name || dbUser.name || req.user.name;
+      const nameChanged = freshName !== req.user.name;
+      if (rolesChanged || companyChanged || nameChanged) {
+        req.user = { ...req.user, name: freshName, role: dbUser.role, roles: freshRoles, client_company: freshCompany };
         const sessionToken = jwt.sign(
           { id: dbUser.id, email: dbUser.email, name: req.user.name, picture: req.user.picture, role: dbUser.role, roles: freshRoles, client_company: freshCompany, sid: req.user.sid },
           JWT_SECRET,
@@ -3246,7 +3251,7 @@ app.get('/api/auth/me', async (req, res) => {
 
 function publicUser(u) {
   return {
-    id: u.id, email: u.email, name: u.name, picture: u.picture,
+    id: u.id, email: u.email, name: u.name, display_name: u.display_name || null, picture: u.picture,
     role: u.role,
     roles: normalizeUserRoles(Array.isArray(u.roles) && u.roles.length ? u.roles : u.role),
     client_company: u.client_company || null,
@@ -3306,6 +3311,33 @@ app.get('/api/users', requireAuth, async (req, res) => {
   } catch (err) {
     console.error(err); res.status(500).json({ error: err.message });
   }
+});
+
+// The names of the logins (owner, 2026-12-15): screens show "done by" as the name, not the email. Staff only.
+app.get('/api/user-names', requireAuth, async (req, res) => {
+  try {
+    const roles = normalizeUserRoles(req.user.roles && req.user.roles.length ? req.user.roles : req.user.role);
+    if (roles.length && roles.every(r => r === 'client')) return res.json([]);
+    await dbReady;
+    const sql = getDb();
+    const rows = await sql`SELECT email, display_name, name FROM users`;
+    res.json(rows.map(r => ({ email: r.email, name: r.display_name || r.name || '' })).filter(r => r.name));
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+// Name a login (Users). Empty = back to its Google name. New entries are signed with it from the next page load.
+app.put('/api/users/:id/display-name', requirePermission('user_btn_change_role'), async (req, res) => {
+  try {
+    await dbReady;
+    const sql = getDb();
+    const id = parseInt(req.params.id, 10);
+    const name = String((req.body && req.body.name) || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    const [before] = await sql`SELECT id, email, display_name FROM users WHERE id = ${id}`;
+    if (!before) return res.status(404).json({ error: 'User not found' });
+    const [row] = await sql`UPDATE users SET display_name = ${name || null} WHERE id = ${id} RETURNING *`;
+    await logAudit(sql, req, { action: 'user.rename', entityType: 'user', entityId: id,
+      summary: `Login ${before.email} named "${name || '(Google name)'}"${before.display_name ? ` (was "${before.display_name}")` : ''}` });
+    res.json(publicUser(row));
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
 
 app.post('/api/users', requirePermission('user_btn_invite'), async (req, res) => {
@@ -7315,9 +7347,11 @@ app.post('/api/jobs/:id/process-to-ctp', requirePermission('job_btn_stage_moves'
     const sentType = (req.body && req.body.job_type !== undefined) ? jobTypeOf(req.body.job_type) : undefined;
     const type = sentType !== undefined ? sentType : job.job_type;
     // A New product goes to Design too (owner, 2026-12-05: "so they can verify it") - Design checks it and verifies.
-    if (type === 'design_change' || type === 'new_product') {
-      const why = type === 'new_product' ? 'new product - to verify' : 'artwork changed';
-      const design = { ...((job.design && typeof job.design === 'object') ? job.design : {}), status: 'in', kind: type === 'new_product' ? 'verify' : 'artwork', sent_by: actorName(req), sent_at: new Date().toISOString() };
+    // A Repeat / Shade Card does not need Design, but the PM may send it there to verify (owner, 2026-12-15).
+    const toDesign = !!(req.body && req.body.to_design);
+    if (type === 'design_change' || type === 'new_product' || toDesign) {
+      const why = type === 'design_change' ? 'artwork changed' : type === 'new_product' ? 'new product - to verify' : 'sent by the PM to verify';
+      const design = { ...((job.design && typeof job.design === 'object') ? job.design : {}), status: 'in', kind: type === 'design_change' ? 'artwork' : 'verify', sent_by: actorName(req), sent_at: new Date().toISOString() };
       const log = Array.isArray(job.log) ? [...job.log] : [];
       log.push({ stage: 'Design', status: 'active', notes: `Sent to Design (${why}) - CTP gets it when Design sends it on`, by: actorName(req), time: businessStamp() });
       const [row] = await sql`UPDATE jobs SET job_type = ${type}, design = ${JSON.stringify(design)}::jsonb, log = ${JSON.stringify(log)}::jsonb WHERE id = ${id} RETURNING *`;
@@ -7350,18 +7384,30 @@ app.post('/api/jobs/:id/design', requirePermission('job_btn_design'), async (req
     const send = !!(req.body && req.body.send);
     // A New product (owner, 2026-12-05): Design verifies it - ticks that it was checked; notes are optional. An
     // Artwork changed job: the changes are written.
-    const verify = job.job_type === 'new_product';
+    const verify = job.job_type !== 'design_change';   // a New product, or a Repeat / Shade Card the PM sent to verify
     const verified = verify && !!(req.body && req.body.verified);
     if (send && !verify && !changes) return res.status(400).json({ error: 'Write the artwork changes first - they print on the job card.' });
-    if (send && verify && !verified) return res.status(400).json({ error: 'Tick that the artwork was checked - a new product is verified by Design before CTP.' });
+    if (send && verify && !verified) return res.status(400).json({ error: 'Tick that the artwork was checked - Design verifies it before CTP.' });
+    // Remarks (owner, 2026-12-15: "add a column of remarks in design so they write the reason"), on every job type.
+    const remarks = req.body && req.body.remarks !== undefined ? String(req.body.remarks || '').replace(/\r\n/g, '\n').trim().slice(0, 1000) : (d.remarks || '');
+    // The designer who signs (owner, 2026-12-15): the designers share one login, so the name comes from the Design
+    // Tasks designers list - picked in the Design window - not the login's name.
+    let designer = null;
+    const designerId = parseInt(req.body && req.body.designer_id, 10);
+    try {
+      const list = await sql`SELECT id, name FROM design_designers WHERE deleted_at IS NULL`;
+      const hit = list.find(x => x.id === designerId);
+      if (hit) designer = { id: hit.id, name: hit.name };
+    } catch (e) { /* no designers list yet */ }
     const now = new Date().toISOString();
-    const design = { ...d, kind: verify ? 'verify' : 'artwork', changes, edited_by: actorName(req), edited_at: now,
+    const design = { ...d, kind: verify ? 'verify' : 'artwork', changes, remarks, edited_by: actorName(req), edited_at: now,
+      ...(designer ? { designer: designer.name, designer_id: designer.id } : {}),
       ...(verify ? { verified, ...(verified ? { verified_by: actorName(req), verified_at: now } : { verified_by: null, verified_at: null }) } : {}),
       ...(send ? { status: 'done', done_by: actorName(req), done_at: now } : {}) };
     // The product's revision is typed by hand (owner, 2026-12-04: "make the revision number manual" - Send to CTP no
     // longer raises it; PUT /api/products/:key/revision sets it).
     const log = Array.isArray(job.log) ? [...job.log] : [];
-    if (send) log.push({ stage: 'Design', status: 'done', notes: verify ? 'Design verified the new product - sent to CTP' : 'Design done - sent to CTP', by: actorName(req), time: businessStamp() });
+    if (send) log.push({ stage: 'Design', status: 'done', notes: verify ? (job.job_type === 'new_product' ? 'Design verified the new product - sent to CTP' : 'Design verified it - sent to CTP') : 'Design done - sent to CTP', by: designer ? designer.name : actorName(req), time: businessStamp() });
     // Sent on: into the CTP queue (and so the Store's Pending Stock) like Process to CTP.
     const [row] = send && job.issuance_status === 'new'
       ? await sql`UPDATE jobs SET design = ${JSON.stringify(design)}::jsonb, log = ${JSON.stringify(log)}::jsonb, issuance_status = 'ctp' WHERE id = ${id} RETURNING *`
@@ -8120,6 +8166,27 @@ app.put('/api/jobs/:id', requirePermission('job_btn_edit'), async (req, res) => 
       WHERE id=${id} RETURNING *
     `;
     const job = result[0];
+    // The cut changed on a job whose paper already went out (owner, 2026-12-16: "i removed the cut check box ... so why
+    // does its offcut queue still is here?"): the main paper's offcut still waiting in the queue follows the card - the
+    // cut taken off takes it off the queue, a new offcut size moves it to that size. What the store accepted or the PM
+    // issued from it already stays as it is. A card saved with no cut also clears a row left from a cut taken off
+    // before this was in place (E-1897 / E-1898).
+    const noCutNow = !newOffcutSize || !cut_size;
+    if (oldItemId && (noCutNow || oldOffcutSize !== newOffcutSize)) {
+      try {
+        const waiting = await sql`SELECT * FROM offcut_queue WHERE job_id = ${id} AND origin = 'cut' AND source_item_id = ${oldItemId} AND status = 'pending'`;
+        if (waiting.length && noCutNow) {
+          const n = await cancelOffcutQueue(sql, req, waiting, `the cut was taken off Job E-${id}'s card`);
+          if (n > 0) await logAudit(sql, req, { action: 'offcut_queue.cancel', entityType: 'job', entityId: id,
+            summary: `Job E-${id}: the cut was taken off its card - ${n.toLocaleString()} sheets of offcut taken off the queue` });
+        } else if (waiting.length && oldOffcutSize !== newOffcutSize) {
+          for (const q of waiting) {
+            if (offcutQueueLiveMoves(q).length || q.remaining !== q.sheets) continue;   // part of it is already used
+            await sql`UPDATE offcut_queue SET size = ${newOffcutSize}, notes = ${'Cut to ' + (cut_size || '')} WHERE id = ${q.id} AND status = 'pending'`;
+          }
+        }
+      } catch (e) { console.error('Offcut queue follow-up failed:', e.message); }
+    }
     // Its type (owner, 2026-12-03) - only when the card sends one; '' clears it.
     if (req.body && req.body.job_type !== undefined) {
       const jt = jobTypeOf(req.body.job_type);
@@ -9261,7 +9328,7 @@ async function withStationActor(sql, req, machine) {
 // Name for a stock row's note: the Station operator, else the login's email.
 function stockWho(user) {
   if (user && user.station_actor) return user.station_actor + ' (Station)';
-  return (user && user.email) || 'unknown';
+  return (user && (user.name || user.email)) || 'unknown';
 }
 
 // PIN must belong to an active machine with the Paper Cutting role, or be a
@@ -10596,7 +10663,7 @@ async function lineClearanceRows(sql, from, to) {
     // job card for this machine's section(s) - entries on this machine when the card names it.
     const jobIdOf = lcJobId;
     const ids = [...new Set(rows.flatMap(r => [jobIdOf(r.prev_job), jobIdOf(r.new_job)]).filter(Boolean))];
-    const jobs = ids.length ? await sql`SELECT id, name, client, particulars, coatings FROM jobs WHERE id = ANY(${ids})` : [];
+    const jobs = ids.length ? await sql`SELECT id, name, client, particulars, coatings, is_shade_card FROM jobs WHERE id = ANY(${ids})` : [];
     const byId = new Map(jobs.map(j => [j.id, j]));
     // Each machine's roles (print / diecut / embellish) for the no-entry warning.
     const mRoles = new Map();
@@ -10616,6 +10683,9 @@ async function lineClearanceRows(sql, from, to) {
       // What QA saved wins; older entries fall back to the job card.
       r.prev_job_name = pj ? pj.name || '' : '';
       r.new_job_name = nj ? nj.name || '' : '';
+      // A shade card says so beside its name (owner, 2026-12-15).
+      r.prev_shade = !!(pj && pj.is_shade_card);
+      r.new_shade = !!(nj && nj.is_shade_card);
       r.prev_company = r.prev_company || (pj ? pj.client : '') || null;
       r.new_company = r.new_company || (nj ? nj.client : '') || null;
       let total = null;
@@ -10674,7 +10744,7 @@ function lcNoEntryWarn(r, pj, roles) {
   });
   if (!missing.length) return null;
   const what = missing.map(st => LC_WARN_NAME[st]).join(' and ');
-  return { stage: what, text: `No ${what} entry by the operator for E-${pj.id}. QA cleared ${r.machine} after this job, but nothing was entered for it on the job card.` };
+  return { stage: what, text: `No ${what} entry by the operator for E-${pj.id}${pj.is_shade_card ? ' (a shade card)' : ''}. QA cleared ${r.machine} after this job, but nothing was entered for it on the job card.` };
 }
 app.get('/api/reports/line-clearance', requirePermission('rpt_line_clearance', 'view'), async (req, res) => {
   try {
@@ -18238,6 +18308,9 @@ app.post('/api/jobs/:id/station-update', requireStationUser, async (req, res) =>
     //     to work without knowing about entries[].
     const particulars = (job.particulars && typeof job.particulars === 'object') ? { ...job.particulars } : {};
     const todayISO = businessDateISO();
+    // Each new entry keeps the moment it was saved (owner, 2026-12-15) - the job card shows it, and a later check or
+    // correction (the green dot) never moves it.
+    const nowISO = new Date().toISOString();
     // Parse "dd/mm/yyyy hh:mm" business stamp -> ISO date (yyyy-mm-dd).
     // Used to back-fill a real date onto a legacy scalar entry so the
     // Daily Production report can credit it. Falls back to null when the
@@ -18286,9 +18359,14 @@ app.post('/api/jobs/:id/station-update', requireStationUser, async (req, res) =>
               machine:  old.machine  || operator.machine || null,
               // Carton type per line (Carton Shipper rows) rides along.
               ...(Array.isArray(old.carton_types) ? { carton_types: old.carton_types } : {}),
+              // Its own saved time, a time set by hand, and the die + coating mark stay with the entry.
+              ...(old.at ? { at: old.at } : {}),
+              ...(old.time_fixed ? { time_fixed: true } : {}),
+              ...(old.set_by ? { set_by: old.set_by, set_at: old.set_at } : {}),
+              ...(old.with_die ? { with_die: true } : {}),
             };
           }
-          return { qty, date: todayISO, operator: operator.name, machine: operator.machine || null, ...withDieMark(key) };
+          return { qty, date: todayISO, operator: operator.name, machine: operator.machine || null, at: nowISO, ...withDieMark(key) };
         });
         // Trim before dedup so subtle whitespace variants ("Ar" vs " Ar")
         // collapse to one entry — the owner wants a person / machine that
@@ -18320,7 +18398,7 @@ app.post('/api/jobs/:id/station-update', requireStationUser, async (req, res) =>
         const same = Array.isArray(prev.entries) && prev.entries.length === 1 && prev.entries[0]
           && String(prev.entries[0].qty ?? '').trim() === qty ? prev.entries[0] : null;
         const nextEntries = qty
-          ? [same || { qty, date: todayISO, operator: operator.name, machine: operator.machine || null, ...withDieMark(key) }]
+          ? [same || { qty, date: todayISO, operator: operator.name, machine: operator.machine || null, at: nowISO, ...withDieMark(key) }]
           : [];
         particulars[key] = {
           ...prev,
@@ -18330,6 +18408,31 @@ app.post('/api/jobs/:id/station-update', requireStationUser, async (req, res) =>
           name: same ? (prev.name || same.machine || '') : (operator.machine || ''),
           signature: same ? (prev.signature || same.operator || '') : operator.name,
         };
+      }
+    }
+    // The date and time of an entry, set by hand through the green dot (owner, 2026-12-15: "so someone can correct
+    // the entry and the date will remain"). Only a job-card entry (job_btn_operator_entry) sends them:
+    // { key: { entryIndex: { date: 'yyyy-mm-dd', at: ISO | null } } }. No time = the day only.
+    const entryTimes = viaJobCard && req.body.entry_times && typeof req.body.entry_times === 'object' ? req.body.entry_times : null;
+    if (entryTimes) {
+      for (const [key, per] of Object.entries(entryTimes)) {
+        const row = particulars[key];
+        if (!(key in particularsPatch) || !row || !Array.isArray(row.entries) || !per || typeof per !== 'object') continue;
+        row.entries = row.entries.map((e, i) => {
+          const t = per[i];
+          if (!e || !t || !/^\d{4}-\d{2}-\d{2}$/.test(String(t.date || ''))) return e;
+          const atMs = t.at ? Date.parse(t.at) : NaN;
+          const next = { ...e, date: t.date, set_by: actorName(req), set_at: nowISO };
+          if (isFinite(atMs)) { next.at = new Date(atMs).toISOString(); delete next.time_fixed; }
+          else { delete next.at; next.time_fixed = true; }
+          return next;
+        });
+        // Ready to Delivery Qty: its entries are copies of Pasting's, so the time set for when it was ready is the row's own.
+        if (key === 'delivered_cartons_qty') {
+          const set = row.entries.filter(e => e && e.set_at === nowISO)
+            .sort((x, y) => String(x.at || x.date + 'T23:59').localeCompare(String(y.at || y.date + 'T23:59')));
+          if (set.length) row.ready_at = { date: set[0].date, at: set[0].at || null, by: actorName(req) };
+        }
       }
     }
     // Plates filled from the product (owner, 2026-11-24): CTP saving them here is the check - the mark goes.
@@ -18350,6 +18453,15 @@ app.post('/api/jobs/:id/station-update', requireStationUser, async (req, res) =>
       });
     }
     const touchesCartons = STATION_CARTON_KEYS.some(k => k in particularsPatch);
+    // Did the save change anything (owner, 2026-12-15: "i only went and clicked save so my name got written ... it should
+    // not unless i have made any changes")? A green-dot save that changed no number, date or carton type writes no
+    // history line - the job card then shows no name or time for it.
+    const rowSig = r => JSON.stringify(r && typeof r === 'object'
+      ? [String(r.quantity == null ? '' : r.quantity).trim(), (Array.isArray(r.entries) ? r.entries : []).map(e => e
+        ? [String(e.qty == null ? '' : e.qty).trim(), e.date || '', e.at || '', e.machine || '', e.operator || '', e.carton_types || null] : null)]
+      : null);
+    const before = (job.particulars && typeof job.particulars === 'object') ? job.particulars : {};
+    const numbersChanged = Object.keys(particularsPatch).some(k => rowSig(before[k]) !== rowSig(particulars[k]));
 
     // Byline used by every log entry below. The stage in parentheses must
     // reflect the stage the WORK is being done at (curStage), NOT the
@@ -18509,8 +18621,9 @@ app.post('/api/jobs/:id/station-update', requireStationUser, async (req, res) =>
       // target === curStage && !finishing → we already pushed the finish log
       // entry; the job legitimately stays at this stage waiting for the
       // remaining finishes, so nothing else to log here.
-    } else if (!finishKind) {
-      log.push({ stage: STAGES[curStage], status: stages[curStage]?.status || 'active', notes: `Numbers recorded by ${operator.name}`, by, time });
+    } else if (!finishKind && (!viaJobCard || numbersChanged)) {
+      // A green-dot save is marked as a change - it changed something (a check alone writes nothing).
+      log.push({ stage: STAGES[curStage], status: stages[curStage]?.status || 'active', notes: `Numbers recorded by ${operator.name}`, by, time, ...(viaJobCard ? { changed: true } : {}) });
     }
 
     // Pasting → Ready: auto-fill delivered_cartons_qty from pasted_cartons_qty
