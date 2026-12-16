@@ -755,6 +755,10 @@ const ROLE_PERMISSION_DEFAULTS = {
   design_tasks_tab_access: { label: 'Design Tasks tab — see both designers\' task lists and the history, and print the form', levels: { admin: 'view', production_manager: 'view', ceo: 'view', design: 'view' } },
   design_tasks_assign:     { label: 'Design Tasks — assign a task to a designer, edit / remove any task, send a task back for changes', levels: { admin: 'yes', production_manager: 'yes' } },
   design_tasks_work:       { label: 'Design Tasks — a designer: add tasks to their own list, change status, notes and files on their own tasks', levels: { design: 'yes' } },
+  // Production Planning (owner, 2026-12-16): the Production Planning form (PRD/QR/009-1) - see production-planning-routes.js.
+  prod_plan_tab_access: { label: 'Production Planning tab — see the plan and print the form', levels: { admin: 'view', production_manager: 'view', ceo: 'view' } },
+  prod_plan_edit:       { label: 'Production Planning — put jobs on the plan / take them off, dates, requirement ticks, remarks, the order', levels: { admin: 'yes', production_manager: 'yes' } },
+  prod_plan_lm_sign:    { label: 'Production Planning — the Line Manager\'s sign on a row (give it to the login the Line Manager uses)', levels: { admin: 'yes', production_manager: 'yes' } },
   // PO Register (owner, 2026-12-14): every PO line by company, and its job card - see po-register-routes.js.
   po_register_tab_access: { label: 'PO Register tab — see the PO lines by company, their job cards and delivery colours', levels: { admin: 'view', production_manager: 'view', ceo: 'view' } },
   po_register_edit:       { label: 'PO Register — add / edit / remove a PO line, make its job card, write a missing P.O. No., rename a company tab', levels: { admin: 'yes', production_manager: 'yes' } },
@@ -19355,6 +19359,8 @@ app.get('/api/admin/transfer-stats', async (req, res) => {
 
 // Design Tasks (owner, 2026-12-13): the PM gives the designers their tasks; see design-tasks-routes.js.
 require('./design-tasks-routes')(app, { getDb, dbReady, logAudit, userHasBtn, userHasRole, requireAuth, businessDateISO, webPush });
+// Production Planning (owner, 2026-12-16): the PM's plan of jobs to print; see production-planning-routes.js.
+require('./production-planning-routes')(app, { getDb, dbReady, logAudit, userHasBtn, userHasRole, requireAuth, businessDateISO });
 // PO Register (owner, 2026-12-14): the PM's PO lines by company; see po-register-routes.js.
 require('./po-register-routes')(app, { getDb, dbReady, logAudit, userHasBtn, userHasRole, requireAuth });
 // The Store - moved from the ERP (owner, 2026-11-24): its own routes and tables, see store-routes.js.

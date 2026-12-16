@@ -4327,6 +4327,7 @@ body[data-mode="dashboard"] { background: #eef2f7; }
   <div class="mode-switch" id="mode-switch">
     <button class="mode-btn active" data-mode="jobs" id="mode-jobs-btn" onclick="setMode('jobs')">Jobs</button>
     <button class="mode-btn" data-mode="design-tasks" id="mode-design-tasks-btn" onclick="setMode('design-tasks')" style="display:none;">&#127912; Design Tasks</button>
+    <button class="mode-btn" data-mode="production-planning" id="mode-production-planning-btn" onclick="setMode('production-planning')" style="display:none;">&#128197; Production Planning</button>
     <button class="mode-btn" data-mode="po-register" id="mode-po-register-btn" onclick="setMode('po-register')" style="display:none;">&#128209; PO Register</button>
     <button class="mode-btn" data-mode="dashboard" id="mode-dashboard-btn" onclick="setMode('dashboard')" style="display:none;">&#128202; Dashboard</button>
     <button class="mode-btn products-tab-only" data-mode="products" id="mode-products-btn" onclick="setMode('products')">Product Rate</button>
@@ -4492,6 +4493,8 @@ body[data-mode="dashboard"] { background: #eef2f7; }
 <div class="main" id="design-tasks-mode" style="display:none;max-width:1500px;"></div>
 <!-- PO Register (owner, 2026-12-14): the PM's PO lines by company - drawn by public/po-register.js. -->
 <div class="main" id="po-register-mode" style="display:none;max-width:1500px;"></div>
+<!-- Production Planning (owner, 2026-12-16): the PRD/QR/009-1 form - drawn by public/production-planning.js. -->
+<div class="main" id="production-planning-mode" style="display:none;max-width:1600px;"></div>
 
 <div class="main" id="products-mode" style="display:none;">
   <div id="products-return-bar" style="display:none;"></div>
@@ -7609,6 +7612,7 @@ function syncTopTabs() {
   showTab('mode-jobs-btn', 'jobs');
   showTab('mode-dashboard-btn', 'dashboard');
   showTab('mode-design-tasks-btn', 'design-tasks');
+  showTab('mode-production-planning-btn', 'production-planning');
   showTab('mode-po-register-btn', 'po-register');
   showTab('mode-products-btn', 'products');
   showTab('mode-inventory-btn', 'inventory');
@@ -7630,6 +7634,7 @@ function tabAllowed(m) {
     case 'jobs':        return hasPerm('job_tab_access', 'view');
     case 'products':    return hasPerm('products_tab_access', 'view');
     case 'design-tasks': return hasPerm('design_tasks_tab_access', 'view') && typeof enterDesignTasks === 'function';
+    case 'production-planning': return hasPerm('prod_plan_tab_access', 'view') && typeof enterProductionPlanning === 'function';
     case 'po-register': return hasPerm('po_register_tab_access', 'view') && typeof enterPoRegister === 'function';
     case 'inventory':   return hasPerm('inventory_tab_access', 'view');
     case 'reports':     return hasPerm('reports_tab_access', 'view');
@@ -7646,7 +7651,7 @@ function tabAllowed(m) {
     default:            return true;
   }
 }
-const TAB_ORDER = ['jobs', 'design-tasks', 'po-register', 'dashboard', 'products', 'inventory', 'carton-shippers', 'plates', 'store', 'reports', 'stickers', 'station', 'users', 'client-view'];
+const TAB_ORDER = ['jobs', 'design-tasks', 'production-planning', 'po-register', 'dashboard', 'products', 'inventory', 'carton-shippers', 'plates', 'store', 'reports', 'stickers', 'station', 'users', 'client-view'];
 function firstAllowedTab() { return TAB_ORDER.find(tabAllowed) || 'jobs'; }
 // ── CEO Dashboard ─────────────────────────────────────────────────
 // Owner, 2026-10-09: one place where the CEO sees everything, in small
@@ -9807,6 +9812,8 @@ function setMode(m) {
   if (dtEl) dtEl.style.display = m === 'design-tasks' ? 'block' : 'none';
   const poEl = document.getElementById('po-register-mode');
   if (poEl) poEl.style.display = m === 'po-register' ? 'block' : 'none';
+  const ppEl = document.getElementById('production-planning-mode');
+  if (ppEl) ppEl.style.display = m === 'production-planning' ? 'block' : 'none';
   document.getElementById('inventory-mode').style.display = m === 'inventory' ? 'block' : 'none';
   const cartonEl = document.getElementById('carton-shippers-mode');
   if (cartonEl) cartonEl.style.display = m === 'carton-shippers' ? 'block' : 'none';
@@ -9857,6 +9864,11 @@ function setMode(m) {
     exportBtn.style.display = 'none';
     if (refreshBtn) refreshBtn.style.display = 'none';
     enterDesignTasks();
+  } else if (m === 'production-planning') {
+    addBtn.style.display = 'none';
+    exportBtn.style.display = 'none';
+    if (refreshBtn) refreshBtn.style.display = 'none';
+    enterProductionPlanning();
   } else if (m === 'po-register') {
     addBtn.style.display = 'none';
     exportBtn.style.display = 'none';
@@ -51368,6 +51380,7 @@ let _accRegTab = 'jobs';
 const ACC_REG_TABS = [
   ['jobs', 'Jobs'],
   ['design-tasks', 'Design Tasks'],
+  ['production-planning', 'Production Planning'],
   ['po-register', 'PO Register'],
   ['dashboard', 'Dashboard'],
   ['products', 'Products'],
@@ -51563,6 +51576,12 @@ const ACC_PO_REGISTER_TAB_ROWS = [
   { key: 'po_register_tab_access', type: 'tab' },
   { key: 'po_register_edit',       type: 'action' },
 ];
+// Production Planning (owner, 2026-12-16).
+const ACC_PROD_PLAN_TAB_ROWS = [
+  { key: 'prod_plan_tab_access', type: 'tab' },
+  { key: 'prod_plan_edit',       type: 'action' },
+  { key: 'prod_plan_lm_sign',    type: 'action' },
+];
 const ACC_DESIGN_TASKS_TAB_ROWS = [
   { key: 'design_tasks_tab_access', type: 'tab' },
   { key: 'design_tasks_assign',     type: 'action' },
@@ -51575,7 +51594,7 @@ const ACC_CLIENT_VIEW_TAB_ROWS = [
 // matching ROLE_PERMISSION_DEFAULTS block server-side) when a new tab
 // gets built — everything else (rendering, click-to-cycle, tab switcher)
 // already works generically off this map.
-const ACC_TAB_ROWS = { dashboard: ACC_DASHBOARD_TAB_ROWS, jobs: ACC_JOBS_TAB_ROWS, 'design-tasks': ACC_DESIGN_TASKS_TAB_ROWS, 'po-register': ACC_PO_REGISTER_TAB_ROWS, products: ACC_PRODUCTS_TAB_ROWS, station: ACC_STATION_TAB_ROWS, inventory: ACC_INVENTORY_TAB_ROWS, 'carton-shippers': ACC_CARTON_TAB_ROWS, plates: ACC_PLATES_TAB_ROWS, store: ACC_STORE_TAB_ROWS, reports: ACC_REPORTS_TAB_ROWS, users: ACC_USERS_TAB_ROWS, 'client-view': ACC_CLIENT_VIEW_TAB_ROWS };
+const ACC_TAB_ROWS = { dashboard: ACC_DASHBOARD_TAB_ROWS, jobs: ACC_JOBS_TAB_ROWS, 'design-tasks': ACC_DESIGN_TASKS_TAB_ROWS, 'production-planning': ACC_PROD_PLAN_TAB_ROWS, 'po-register': ACC_PO_REGISTER_TAB_ROWS, products: ACC_PRODUCTS_TAB_ROWS, station: ACC_STATION_TAB_ROWS, inventory: ACC_INVENTORY_TAB_ROWS, 'carton-shippers': ACC_CARTON_TAB_ROWS, plates: ACC_PLATES_TAB_ROWS, store: ACC_STORE_TAB_ROWS, reports: ACC_REPORTS_TAB_ROWS, users: ACC_USERS_TAB_ROWS, 'client-view': ACC_CLIENT_VIEW_TAB_ROWS };
 // key -> row type, flattened across every built tab. Used by
 // cycleRolePermission to pick the 2-state or 3-state cycle for a click.
 const ACC_ROW_TYPE = Object.fromEntries(Object.values(ACC_TAB_ROWS).flat().map(r => [r.key, r.type]));
@@ -53076,5 +53095,6 @@ init();
 <!-- Design Tasks tab (owner, 2026-12-13). Bump ?v= when the file changes: static files are cached for a day. -->
 <script src="/design-tasks.js?v=13"></script>
 <script src="/po-register.js?v=3"></script>
+<script src="/production-planning.js?v=1"></script>
 </body>
 </html>
