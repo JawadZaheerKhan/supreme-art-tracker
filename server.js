@@ -8123,15 +8123,17 @@ app.put('/api/jobs/:id', requirePermission('job_btn_edit'), async (req, res) => 
     // The cut changed on a job whose paper already went out (owner, 2026-12-16: "i removed the cut check box ... so why
     // does its offcut queue still is here?"): the main paper's offcut still waiting in the queue follows the card - the
     // cut taken off takes it off the queue, a new offcut size moves it to that size. What the store accepted or the PM
-    // issued from it already stays as it is.
-    if (oldOffcutSize !== newOffcutSize && oldItemId) {
+    // issued from it already stays as it is. A card saved with no cut also clears a row left from a cut taken off
+    // before this was in place (E-1897 / E-1898).
+    const noCutNow = !newOffcutSize || !cut_size;
+    if (oldItemId && (noCutNow || oldOffcutSize !== newOffcutSize)) {
       try {
         const waiting = await sql`SELECT * FROM offcut_queue WHERE job_id = ${id} AND origin = 'cut' AND source_item_id = ${oldItemId} AND status = 'pending'`;
-        if (waiting.length && (!newOffcutSize || !cut_size)) {
+        if (waiting.length && noCutNow) {
           const n = await cancelOffcutQueue(sql, req, waiting, `the cut was taken off Job E-${id}'s card`);
           if (n > 0) await logAudit(sql, req, { action: 'offcut_queue.cancel', entityType: 'job', entityId: id,
             summary: `Job E-${id}: the cut was taken off its card - ${n.toLocaleString()} sheets of offcut taken off the queue` });
-        } else if (waiting.length && newOffcutSize) {
+        } else if (waiting.length && oldOffcutSize !== newOffcutSize) {
           for (const q of waiting) {
             if (offcutQueueLiveMoves(q).length || q.remaining !== q.sheets) continue;   // part of it is already used
             await sql`UPDATE offcut_queue SET size = ${newOffcutSize}, notes = ${'Cut to ' + (cut_size || '')} WHERE id = ${q.id} AND status = 'pending'`;
