@@ -2646,7 +2646,8 @@ dbReady.then(() => refreshRolePermissions());
 // is never set on Vercel, so production remains fully protected.
 async function authMiddleware(req, res, next) {
   if (process.env.DEV_BYPASS_AUTH === '1') {
-    req.user = { id: 0, email: 'dev@local', role: 'admin', roles: ['admin'], name: 'Local Dev', picture: '' };
+    const devRole = process.env.DEV_BYPASS_ROLE || 'admin';   // e.g. super_admin, to see every button locally
+    req.user = { id: 0, email: 'dev@local', role: devRole, roles: [devRole], name: 'Local Dev', picture: '' };
     return next();
   }
   const token = req.cookies && req.cookies[SESSION_COOKIE];

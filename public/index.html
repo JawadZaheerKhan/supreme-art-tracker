@@ -4282,8 +4282,11 @@ body[data-mode="dashboard"] { background: #eef2f7; }
      here so the very first Print click has the asset already in cache. -->
 <link rel="preload" as="image" href="/logo.png">
 <link rel="preload" as="image" href="/logo-sticker.png">
+<!-- Industrial look (owner, 2026-12-16): its own file, switched on by the ui-ind class on <body>.
+     Static files are cached for a day (a year on Vercel's edge): bump ?v= on every change to the file. -->
+<link rel="stylesheet" href="/ui/industrial.css?v=8">
 </head>
-<body>
+<body class="ui-ind">
 
 <!-- Server-injected public config (Google client id). Loaded before GIS so the
      Sign-In button can read window.__SA_CONFIG__.googleClientId. -->
@@ -4326,22 +4329,24 @@ body[data-mode="dashboard"] { background: #eef2f7; }
   </div>
   <div class="mode-switch" id="mode-switch">
     <button class="mode-btn active" data-mode="jobs" id="mode-jobs-btn" onclick="setMode('jobs')">Jobs</button>
-    <button class="mode-btn" data-mode="design-tasks" id="mode-design-tasks-btn" onclick="setMode('design-tasks')" style="display:none;">&#127912; Design Tasks</button>
-    <button class="mode-btn" data-mode="po-register" id="mode-po-register-btn" onclick="setMode('po-register')" style="display:none;">&#128209; PO Register</button>
-    <button class="mode-btn" data-mode="dashboard" id="mode-dashboard-btn" onclick="setMode('dashboard')" style="display:none;">&#128202; Dashboard</button>
+    <button class="mode-btn" data-mode="design-tasks" id="mode-design-tasks-btn" onclick="setMode('design-tasks')" style="display:none;">Design Tasks</button>
+    <button class="mode-btn" data-mode="po-register" id="mode-po-register-btn" onclick="setMode('po-register')" style="display:none;">PO Register</button>
+    <button class="mode-btn" data-mode="dashboard" id="mode-dashboard-btn" onclick="setMode('dashboard')" style="display:none;">Dashboard</button>
     <button class="mode-btn products-tab-only" data-mode="products" id="mode-products-btn" onclick="setMode('products')">Product Rate</button>
     <button class="mode-btn" data-mode="inventory" id="mode-inventory-btn" onclick="setMode('inventory')">Inventory</button>
     <button class="mode-btn" data-mode="store" id="mode-store-btn" onclick="setMode('store')" style="display:none;">Store</button>
     <button class="mode-btn" data-mode="reports" id="mode-reports-btn" onclick="openReportsTab()">Reports</button>
     <button class="mode-btn" data-mode="stickers" id="mode-stickers-btn" onclick="setMode('stickers')">Stickers</button>
-    <button class="mode-btn" data-mode="station" id="mode-station-btn" onclick="setMode('station')">&#127981; Station</button>
-    <button class="mode-btn" data-mode="mgr-dp" id="mode-mgr-dp-btn" onclick="setMode('mgr-dp')" style="display:none;">&#127981; Daily Production</button>
-    <button class="mode-btn" data-mode="mgr-operators" id="mode-mgr-operators-btn" onclick="setMode('mgr-operators')" style="display:none;">&#128101; Operators</button>
+    <button class="mode-btn" data-mode="station" id="mode-station-btn" onclick="setMode('station')">Station</button>
+    <button class="mode-btn" data-mode="mgr-dp" id="mode-mgr-dp-btn" onclick="setMode('mgr-dp')" style="display:none;">Daily Production</button>
+    <button class="mode-btn" data-mode="mgr-operators" id="mode-mgr-operators-btn" onclick="setMode('mgr-operators')" style="display:none;">Operators</button>
     <button class="mode-btn" data-mode="users" onclick="setMode('users')" id="mode-users-btn">Users</button>
-    <button class="mode-btn" data-mode="client-view" onclick="setMode('client-view')" id="mode-client-view-btn">&#128100; Client View</button>
-    <button class="mode-btn" data-mode="factory" onclick="setMode('factory')" id="mode-factory-btn" style="display:none;">&#127981; Factory</button>
+    <button class="mode-btn" data-mode="client-view" onclick="setMode('client-view')" id="mode-client-view-btn">Client View</button>
+    <button class="mode-btn" data-mode="factory" onclick="setMode('factory')" id="mode-factory-btn" style="display:none;">Factory</button>
   </div>
   <div class="topbar-right">
+    <!-- Date + Refresh live in the header (owner, 2026-12-16), no longer floating over the page. -->
+    <div id="app-date"></div>
     <!-- Calculator is now reached via the floating round 🧮 launcher in the
          top-left corner — see #calc-launcher. Topbar button removed.
          Refresh moved out to sit with the date corner stamp (#app-date)
@@ -4361,7 +4366,6 @@ body[data-mode="dashboard"] { background: #eef2f7; }
 <!-- Date stamp anchored to the top-right corner, sits just under the
      topbar / Logout button. Updates on render and quietly self-refreshes
      so it tracks midnight without a page reload. -->
-<div id="app-date" aria-hidden="true"></div>
 <!-- Ready notices (owner, 2026-11-18): jobs forwarded to Ready to Deliver, until the PM checks them. -->
 <div id="right-notis">
   <!-- Ready carton shippers by company (owner, 2026-11-30): one row until clicked. -->
@@ -4381,12 +4385,12 @@ body[data-mode="dashboard"] { background: #eef2f7; }
        the left; MIL + Create and + New Job on the right. Same ids, so their role rules still apply. -->
   <div class="jobs-actions-row">
     <div class="jobs-actions-left">
-      <button class="btn" id="topbar-export" onclick="exportCSV()" style="white-space:nowrap;font-weight:700;">&#128202; Export to Excel</button>
-      <button id="company-settings-btn" onclick="openCompanyTolerances()" title="Add a company, set each company's tolerance %, and open its jobs">&#127970; Company Settings</button>
-      <button class="btn" id="jobs-dc-btn" style="display:none;font-weight:700;border-color:#1e40af;color:#1e40af;background:#fff;" onclick="openDcPicker()" title="Transfer/Dispatch Note - tick the jobs you checked that are not delivered yet, and make one Transfer/Dispatch Note for the Delivery Incharge">&#128666; Dispatch Note</button>
+      <button class="btn" id="topbar-export" onclick="exportCSV()">Export to Excel</button>
+      <button class="btn" id="company-settings-btn" onclick="openCompanyTolerances()" title="Add a company, set each company's tolerance %, and open its jobs">Company Settings</button>
+      <button class="btn" id="jobs-dc-btn" style="display:none;" onclick="openDcPicker()" title="Transfer/Dispatch Note - tick the jobs you checked that are not delivered yet, and make one Transfer/Dispatch Note for the Delivery Incharge">Dispatch Note</button>
     </div>
     <div class="jobs-hero-actions jobs-actions-right">
-      <span class="mil-split"><button id="mil-filter-toggle" onclick="toggleMilFilter()" title="Show only MIL jobs - click again to show all"><span>&#128230; MIL</span> <span id="mil-filter-n" class="mil-filter-n"></span></button><button id="create-group-btn" class="ceo-hide" onclick="openCreateGroupPicker()" title="Create Mil Job — pick the seed job and the group inherits every field from it. Sub jobs are duplicated from the group tile.">+ Create</button></span>
+      <span class="mil-split"><button id="mil-filter-toggle" onclick="toggleMilFilter()" title="Show only MIL jobs - click again to show all"><span>MIL</span> <span id="mil-filter-n" class="mil-filter-n"></span></button><button id="create-group-btn" class="ceo-hide" onclick="openCreateGroupPicker()" title="Create Mil Job — pick the seed job and the group inherits every field from it. Sub jobs are duplicated from the group tile.">+ Create</button></span>
       <button class="btn btn-primary" id="jobs-new-btn" style="display:none;" onclick="openAdd()">+ New Job</button>
     </div>
   </div>
@@ -4412,11 +4416,11 @@ body[data-mode="dashboard"] { background: #eef2f7; }
       </select>
       <span id="date-custom" style="display:none;gap:6px;align-items:center;"><input type="date" id="date-from" class="filter" onchange="setDateCustom()" style="padding:6px;"><span style="color:var(--text2);font-size:12px;">to</span><input type="date" id="date-to" class="filter" onchange="setDateCustom()" style="padding:6px;"></span>
       <div class="jobs-filter-right">
-      <button id="jobs-offcut-queue-btn" class="oq-btn" style="display:none;" onclick="openOffcutQueue()" title="Offcut / Returns queue - offcut and sent-back paper waiting: issue it to a job, or the store accepts it">&#9986; Offcut Queue <span id="jobs-oq-n" class="offcut-issue-n" style="display:none;"></span></button>
-      <button id="low-issue-btn" style="display:none;" onclick="toggleLowIssueFilter()" title="Jobs still short of paper (low issuance) - click to show only them">&#9888; Low Issuance <span id="low-issue-n" class="offcut-issue-n"></span></button>
-      <button id="over-issue-alert" style="display:none;" onclick="toggleOverIssueFilter()" title="Jobs with over-issued paper waiting for a decision - click to show only them">&#9888; Over-issued <span id="over-issue-n" class="offcut-issue-n"></span></button>
+      <button id="jobs-offcut-queue-btn" class="oq-btn" style="display:none;" onclick="openOffcutQueue()" title="Offcut / Returns queue - offcut and sent-back paper waiting: issue it to a job, or the store accepts it">Offcut Queue <span id="jobs-oq-n" class="offcut-issue-n" style="display:none;"></span></button>
+      <button id="low-issue-btn" style="display:none;" onclick="toggleLowIssueFilter()" title="Jobs still short of paper (low issuance) - click to show only them">Low Issuance <span id="low-issue-n" class="offcut-issue-n"></span></button>
+      <button id="over-issue-alert" style="display:none;" onclick="toggleOverIssueFilter()" title="Jobs with over-issued paper waiting for a decision - click to show only them">Over-issued <span id="over-issue-n" class="offcut-issue-n"></span></button>
       <button id="shade-card-toggle" class="whole-toggle" onclick="toggleShadeCardFilter()" title="Show only shade-card jobs">
-        <span class="whole-toggle-text">&#127912; <span id="shade-card-toggle-label">Shade Cards</span></span>
+        <span class="whole-toggle-text"><span id="shade-card-toggle-label">Shade Cards</span></span>
       </button>
       </div>
     </div>
@@ -12296,16 +12300,23 @@ function renderJobRowCompact(j, opts) {
             ${processWithoutPaperBtnHtml(j)}
             ${offcutQueueJobBtnHtml(j)}
             ${pattiIssueBtnHtml(j)}
-            <button class="btn btn-sm ${(isNew || isCtp) ? '' : 'btn-primary'}" onclick="openEdit(${j.id})" title="Open the job card to view or edit its details. Stage advances by clicking the stage pills above.">Edit / View</button>
-            <button class="btn btn-sm" onclick="openHistory(${j.id})">History</button>
-            ${!_finalizedJobIds.has(j.id) ? `<button class="btn btn-sm ceo-hide" onclick="openDuplicateJob(${j.id})" title="Make a new job card pre-filled with this job's data — useful for repeat orders.">&#128203; Duplicate</button>` : ''}
-            ${(!_finalizedJobIds.has(j.id) && seeBtn('job_btn_link')) ? (j.linked_job_id
-              ? `<button class="btn btn-sm ceo-hide" onclick="openLinkJobPicker(${j.id})" title="Add another job to this link set (${esc(linkSetLabel(j))})">&#128279; + Link</button>
-                 <button class="btn btn-sm ceo-hide" onclick="unlinkJob(${j.id})" title="Take E-${j.id} out of the link set (${esc(linkSetLabel(j))}) — the others stay linked">&#128279; Unlink</button>`
-              : `<button class="btn btn-sm ceo-hide" onclick="openLinkJobPicker(${j.id})" title="Link this job with another job card printed together on the same run">&#128279; Link Job</button>`) : ''}
-            ${canPrintJobCard() ? `<button class="btn btn-sm ${(j.print_count || 0) > 0 ? 'is-printed' : ''}" onclick="printJobCard(${j.id})" title="${(j.print_count || 0) > 0 ? `Printed ${j.print_count} time${j.print_count===1?'':'s'}${j.last_printed_at?' · last '+fmtDMYT12(j.last_printed_at):''}` : 'Print job card'}">Print</button>` : ''}
-            ${!done?`<button class="btn btn-sm btn-danger ceo-hide" onclick="toggleBlock(${j.id})">${blocked?'Unblock':'Block'}</button>`:''}
-            ${seeBtn('job_btn_delete')?`<button class="btn btn-sm btn-danger btn-dark-maroon" onclick="deleteJob(${j.id})" title="Admin only">Delete</button>`:''}
+            <button class="btn btn-sm job-open-btn" onclick="openEdit(${j.id})" title="Open the job card to view or edit its details. Stage advances by clicking the stage buttons below.">Edit / View</button>
+            <!-- Everything used less often sits in one menu (owner, 2026-12-16: nine buttons on every card was too much).
+                 Delete sits last, set apart, so it is never the first thing the eye or the finger lands on. -->
+            <details class="job-more job-more-list">
+              <summary class="btn btn-sm job-more-btn" title="More: History, Duplicate, Link, Print, Block, Delete" aria-label="More actions">&#8943;</summary>
+              <div class="job-more-menu">
+                <button onclick="closeJobMore(this); openHistory(${j.id})">History</button>
+                ${!_finalizedJobIds.has(j.id) ? `<button class="ceo-hide" onclick="closeJobMore(this); openDuplicateJob(${j.id})" title="Make a new job card pre-filled with this job's data — useful for repeat orders.">Duplicate</button>` : ''}
+                ${(!_finalizedJobIds.has(j.id) && seeBtn('job_btn_link')) ? (j.linked_job_id
+                  ? `<button class="ceo-hide" onclick="closeJobMore(this); openLinkJobPicker(${j.id})" title="Add another job to this link set (${esc(linkSetLabel(j))})">+ Link another job</button>
+                     <button class="ceo-hide" onclick="closeJobMore(this); unlinkJob(${j.id})" title="Take E-${j.id} out of the link set (${esc(linkSetLabel(j))}) — the others stay linked">Unlink</button>`
+                  : `<button class="ceo-hide" onclick="closeJobMore(this); openLinkJobPicker(${j.id})" title="Link this job with another job card printed together on the same run">Link Job</button>`) : ''}
+                ${canPrintJobCard() ? `<button class="${(j.print_count || 0) > 0 ? 'is-printed' : ''}" onclick="closeJobMore(this); printJobCard(${j.id})" title="${(j.print_count || 0) > 0 ? `Printed ${j.print_count} time${j.print_count===1?'':'s'}${j.last_printed_at?' · last '+fmtDMYT12(j.last_printed_at):''}` : 'Print job card'}">Print${(j.print_count || 0) > 0 ? ` <small>printed ${j.print_count}&times;</small>` : ''}</button>` : ''}
+                ${!done?`<button class="ceo-hide" onclick="closeJobMore(this); toggleBlock(${j.id})">${blocked?'Unblock':'Block'}</button>`:''}
+                ${seeBtn('job_btn_delete')?`<button class="danger job-more-sep" onclick="closeJobMore(this); deleteJob(${j.id})" title="Admin only">Delete</button>`:''}
+              </div>
+            </details>
             ${(done && canWastageAdjust() && !_finalizedJobIds.has(j.id)) ? `<button class="btn btn-sm" style="background:#1a1a18;border-color:#1a1a18;color:#fff;font-weight:700;${jobHasManualMatch(j)?'':'opacity:0.35;'}" onclick="event.stopPropagation();openAdjustModal(${j.id})" title="${jobHasManualMatch(j)?'Matching manual consumption available — click to adjust':'No matching manual consumption for this paper type/size'}">&#9881; Adjust</button>` : ''}
             ${(_finalizedJobIds.has(j.id) && canWastageAdjust() && view === 'finalized') ? `<button class="btn btn-sm" style="background:#1a1a18;border-color:#1a1a18;color:#fff;font-weight:700;" onclick="event.stopPropagation();removeAdjustment(${j.id})" title="Remove adjustment and move back to Delivered">&#8634; Un-adjust</button>` : ''}
           </div>
@@ -12323,8 +12334,8 @@ function renderJobRowCompact(j, opts) {
         <div class="pipeline" style="flex:1 1 auto;min-width:0;">${pipeline}</div>
         ${(seeBtn('job_btn_record_delivery') && !done && canDeliverNow(j)) ? `<div class="tile-record-delivery" style="flex:0 0 auto;display:flex;gap:8px;align-items:center;">
 
-          ${j.linked_job_id ? `<button class="btn btn-sm ceo-hide finance-allow" style="background:#facc15;border-color:#eab308;color:#422006;font-weight:700;" onclick="openDeliverLinkedModal(${j.id})" title="Ship this job together with linked Job E-${j.linked_job_id} under one challan">&#128279; Deliver Linked (with E-${j.linked_job_id})</button>` : ''}
-          <button class="btn btn-sm ceo-hide finance-allow" style="background:#facc15;border-color:#eab308;color:#422006;font-weight:700;" onclick="openEditWithDelivery(${j.id})" title="Jump straight to the delivery ledger to record a shipment">&#128666; Record Delivery</button>
+          ${j.linked_job_id ? `<button class="btn btn-sm ceo-hide finance-allow" style="background:#facc15;border-color:#eab308;color:#422006;font-weight:700;" onclick="openDeliverLinkedModal(${j.id})" title="Ship this job together with linked Job E-${j.linked_job_id} under one challan">Deliver Linked (with E-${j.linked_job_id})</button>` : ''}
+          <button class="btn btn-sm ceo-hide finance-allow" style="background:#facc15;border-color:#eab308;color:#422006;font-weight:700;" onclick="openEditWithDelivery(${j.id})" title="Jump straight to the delivery ledger to record a shipment">Record Delivery</button>
         </div>` : ''}
       </div>
     </div>`;
