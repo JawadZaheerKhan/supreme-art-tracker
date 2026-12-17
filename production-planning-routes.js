@@ -108,12 +108,16 @@ module.exports = function registerProductionPlanningRoutes(app, deps) {
       }
       const jobNo = job ? 'E-' + job.id : txt(b.job_no, 40);
       if (!jobNo) return res.status(400).json({ error: 'Type the job number.' });
-      // The ticks the PM already set in the green row, saved as the row goes on the plan.
+      // The ticks (with the Required / Done dates) the PM set in the green row, saved as the row goes on the plan.
       const reqs = {};
       if (b.reqs && typeof b.reqs === 'object') {
         for (const k of REQS) {
           const m = b.reqs[k];
-          if (m && m.on) reqs[k] = { on: true, date: isoDate(m.date) || businessDateISO(), by: actor(req), at: new Date().toISOString() };
+          if (!m) continue;
+          const required = isoDate(m.required) || '';
+          const done = isoDate(m.done) || (m.on ? businessDateISO() : '');
+          if (m.on) reqs[k] = { on: true, required, done, by: actor(req), at: new Date().toISOString() };
+          else if (required) reqs[k] = { on: false, required, done: '', by: actor(req), at: new Date().toISOString() };
         }
       }
       const [{ n }] = await sql`SELECT COALESCE(MAX(sort_order), 0)::int + 1 AS n FROM production_plan`;
@@ -148,13 +152,22 @@ module.exports = function registerProductionPlanningRoutes(app, deps) {
       const reqs = (r.reqs && typeof r.reqs === 'object') ? { ...r.reqs } : {};
       if (b.req && REQS.includes(b.req.key)) {
         const k = b.req.key;
-        if (b.req.on) {
-          reqs[k] = { on: true, date: isoDate(b.req.date) || businessDateISO(), by: actor(req), at: new Date().toISOString() };
-          changes.push(`${REQ_LABEL[k]} ✓ ${reqs[k].date}`);
+        const cur = reqs[k] && typeof reqs[k] === 'object' ? reqs[k] : {};
+        // Old shape may have { date }: carry it as "done" so nothing is lost.
+        const curDone = cur.done || cur.date || '';
+        const curReq = cur.required || '';
+        const nextOn = b.req.on === undefined ? !!cur.on : !!b.req.on;
+        const nextRequired = b.req.required !== undefined ? (isoDate(b.req.required) || '') : curReq;
+        const nextDone = b.req.done !== undefined ? (isoDate(b.req.done) || '') : (nextOn ? (curDone || businessDateISO()) : '');
+        if (!nextOn && !nextRequired) {
+          // No tick and no required date: drop the entry so the auto (board / plates) can show again.
+          if (reqs[k]) { delete reqs[k]; changes.push(`${REQ_LABEL[k]} cleared`); }
         } else {
-          // Explicit untick: stored as { on:false } so it beats an auto tick on the page (board / plates).
-          reqs[k] = { on: false, by: actor(req), at: new Date().toISOString() };
-          changes.push(`${REQ_LABEL[k]} unticked`);
+          reqs[k] = { on: nextOn, required: nextRequired, done: nextOn ? nextDone : '', by: actor(req), at: new Date().toISOString() };
+          const bits = [nextOn ? '✓' : 'untick'];
+          if (nextRequired) bits.push('req ' + nextRequired);
+          if (nextOn && reqs[k].done) bits.push('done ' + reqs[k].done);
+          changes.push(`${REQ_LABEL[k]} ${bits.join(' / ')}`);
         }
       }
       if (!changes.length) return res.json((await shape(sql, [r]))[0]);
