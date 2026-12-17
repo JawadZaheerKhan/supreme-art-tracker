@@ -108,12 +108,20 @@ module.exports = function registerProductionPlanningRoutes(app, deps) {
       }
       const jobNo = job ? 'E-' + job.id : txt(b.job_no, 40);
       if (!jobNo) return res.status(400).json({ error: 'Type the job number.' });
+      // The ticks the PM already set in the green row, saved as the row goes on the plan.
+      const reqs = {};
+      if (b.reqs && typeof b.reqs === 'object') {
+        for (const k of REQS) {
+          const m = b.reqs[k];
+          if (m && m.on) reqs[k] = { on: true, date: isoDate(m.date) || businessDateISO(), by: actor(req), at: new Date().toISOString() };
+        }
+      }
       const [{ n }] = await sql`SELECT COALESCE(MAX(sort_order), 0)::int + 1 AS n FROM production_plan`;
       const [row] = await sql`
-        INSERT INTO production_plan (job_id, job_no, job_name, company, po_no, required_date, to_print_date, remarks, sort_order, created_by)
+        INSERT INTO production_plan (job_id, job_no, job_name, company, po_no, required_date, to_print_date, remarks, reqs, sort_order, created_by)
         VALUES (${job ? job.id : null}, ${jobNo}, ${job ? job.name || '' : txt(b.job_name)}, ${job ? job.client || '' : txt(b.company, 120)},
                 ${job ? job.ref || '' : txt(b.po_no, 60)}, ${isoDate(b.required_date) || null}, ${isoDate(b.to_print_date) || null},
-                ${txt(b.remarks, 500)}, ${n}, ${actor(req)})
+                ${txt(b.remarks, 500)}, ${JSON.stringify(reqs)}::jsonb, ${n}, ${actor(req)})
         RETURNING *`;
       await logAudit(sql, req, { action: 'prod_plan.add', entityType: 'job', entityId: row.job_id, summary: `Production Planning: ${label(row)} put on the plan` });
       res.json((await shape(sql, [row]))[0]);
@@ -143,8 +151,9 @@ module.exports = function registerProductionPlanningRoutes(app, deps) {
         if (b.req.on) {
           reqs[k] = { on: true, date: isoDate(b.req.date) || businessDateISO(), by: actor(req), at: new Date().toISOString() };
           changes.push(`${REQ_LABEL[k]} ✓ ${reqs[k].date}`);
-        } else if (reqs[k]) {
-          delete reqs[k];
+        } else {
+          // Explicit untick: stored as { on:false } so it beats an auto tick on the page (board / plates).
+          reqs[k] = { on: false, by: actor(req), at: new Date().toISOString() };
           changes.push(`${REQ_LABEL[k]} unticked`);
         }
       }

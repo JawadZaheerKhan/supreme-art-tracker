@@ -9,10 +9,12 @@
 
 const PP_BRAND = '#9b2743';
 const PP_REQS = [['shade', 'Shade Card'], ['board', 'Board'], ['plates', 'Plates'], ['die', 'Die'], ['coating', 'Coating Material']];
-const pp = { rows: [], today: '', can: { edit: false, sign: false }, me: '', loaded: false, loading: false, err: '', timer: null, newRow: { jobno: '', required: '', toprint: '', remarks: '' } };
+const pp = { rows: [], today: '', can: { edit: false, sign: false }, me: '', loaded: false, loading: false, err: '', timer: null, newRow: { jobno: '', required: '', toprint: '', remarks: '', reqs: {} } };
 // Save what the PM typed into the green row, so a re-render keeps it.
 function ppNewSet(k, v) { pp.newRow[k] = String(v == null ? '' : v); }
-function ppNewClear() { pp.newRow = { jobno: '', required: '', toprint: '', remarks: '' }; }
+function ppNewClear() { pp.newRow = { jobno: '', required: '', toprint: '', remarks: '', reqs: {} }; }
+function ppNewReqTick(k, on) { if (!pp.newRow.reqs) pp.newRow.reqs = {}; if (on) pp.newRow.reqs[k] = { on: true, date: (pp.newRow.reqs[k] && pp.newRow.reqs[k].date) || ppToday() }; else delete pp.newRow.reqs[k]; ppRender(); }
+function ppNewReqDate(k, v) { if (!pp.newRow.reqs) pp.newRow.reqs = {}; const cur = pp.newRow.reqs[k] || { on: true }; pp.newRow.reqs[k] = { on: true, date: v || ppToday() }; }
 
 function ppToday() { return pp.today || localDateISO(); }
 function ppDays(a, b) { return Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 864e5); }
@@ -41,21 +43,25 @@ function ppBoardInStore(j) {
   return need > 0 && have >= need;
 }
 // A requirement on a row: { on, date, auto, note }. Board ticks itself when the store keeper issues the job's paper;
-// Plates when CTP processes the job. Everything else is ticked by hand (owner, 2026-12-17).
+// Plates when CTP processes the job. Everything else is ticked by hand. The PM's own tick (or an explicit untick stored
+// as { on:false }) always wins over the auto - so a wrong auto tick can be taken off (owner, 2026-12-17).
 function ppReq(r, k) {
-  const man = r.reqs && r.reqs[k] && r.reqs[k].on ? r.reqs[k] : null;
+  const m = r.reqs && r.reqs[k] ? r.reqs[k] : null;
+  // Explicit override: stored off beats the auto, stored on keeps the PM's date.
+  if (m && m.on === false) return { on: false };
+  if (m && m.on) return { on: true, auto: false, date: m.date || '', note: '' };
   const j = ppJob(r);
   if (k === 'board' && j) {
     // Paper issued by the store keeper (a part-issued job still waits for the rest), or the job is past Printing.
     const partial = typeof isPartialIssuance === 'function' && j.particulars && isPartialIssuance(j);
     const issued = (j.issuance_status === 'issued' && !partial) || (j.stage_index || 0) > 1 || !!ppPrinted(r);
-    if (issued) return { on: true, auto: true, date: j.issued_at ? ppIsoOf(Date.parse(j.issued_at)) : (man ? man.date : ''), note: 'issued' };
+    if (issued) return { on: true, auto: true, date: j.issued_at ? ppIsoOf(Date.parse(j.issued_at)) : '', note: 'issued' };
   }
   if (k === 'plates' && j) {
     const s0 = j.stages && j.stages[0];
     if (s0 && s0.status === 'done') return { on: true, auto: true, date: s0.at ? ppIsoOf(Date.parse(s0.at)) : (typeof parseStageTime === 'function' ? ppIsoOf(parseStageTime(s0.time)) : ''), note: 'CTP done' };
   }
-  return man ? { on: true, auto: false, date: man.date || '', note: '' } : { on: false };
+  return { on: false };
 }
 // How a row stands: printed (green), late (printed after the Required Date), overdue (not printed, past it).
 function ppState(r) {
@@ -130,18 +136,27 @@ function ppGoAdd() {
 function ppReqCell(r, k, can) {
   const q = ppReq(r, k);
   const dateTxt = q.date ? fmtDMY(q.date) : '';
-  if (q.auto) {
-    return `<div title="Ticked by the app (${esc(q.note)})" style="text-align:center;"><span style="display:inline-flex;width:20px;height:20px;border-radius:4px;background:#16a34a;color:#fff;align-items:center;justify-content:center;font-weight:900;font-size:13px;">&#10003;</span>
-      <div style="font-size:11px;color:#166534;line-height:1.2;margin-top:2px;">${esc(q.note)}${dateTxt ? '<br>' + dateTxt : ''}</div></div>`;
-  }
   const box = can
-    ? `<input type="checkbox" ${q.on ? 'checked' : ''} onchange="ppTick(${r.id}, '${k}', this)" style="width:19px;height:19px;cursor:pointer;accent-color:#16a34a;">`
+    ? `<input type="checkbox" ${q.on ? 'checked' : ''} onchange="ppTick(${r.id}, '${k}', this)" title="${q.auto ? 'Ticked by the app (' + esc(q.note) + ') - you can take it off' : ''}" style="width:19px;height:19px;cursor:pointer;accent-color:#16a34a;">`
     : `<span style="display:inline-flex;width:17px;height:17px;border:1.5px solid #94a3b8;border-radius:3px;align-items:center;justify-content:center;font-size:12px;font-weight:900;color:#16a34a;">${q.on ? '&#10003;' : ''}</span>`;
+  const note = q.on && q.auto ? `<div style="font-size:10px;color:#166534;line-height:1.1;margin-top:1px;">${esc(q.note)}</div>` : '';
   const date = q.on
-    ? (can ? `<input type="date" value="${esc(q.date)}" onchange="ppReqDate(${r.id}, '${k}', this)" title="The date it came" style="width:100%;max-width:118px;border:1px solid transparent;background:transparent;font-size:11px;padding:1px;" onfocus="this.style.borderColor='var(--border)'" onblur="this.style.borderColor='transparent'">`
+    ? (can ? `<input type="date" value="${esc(q.date)}" onchange="ppReqDate(${r.id}, '${k}', this)" title="The date it came - change it if needed" style="width:100%;max-width:118px;border:1px solid var(--border);background:#fff;font-size:11px;padding:2px;border-radius:4px;margin-top:2px;">`
            : `<div style="font-size:11px;color:var(--text2);">${dateTxt}</div>`)
     : `<div style="font-size:10.5px;color:var(--text3);">Date</div>`;
-  return `<div style="text-align:center;">${box}${date}</div>`;
+  return `<div style="text-align:center;">${box}${note}${date}</div>`;
+}
+// The green add row's checkbox for a requirement: ticks before the row is on the plan, saved with Add.
+function ppNewReqCell(k) {
+  const m = pp.newRow.reqs && pp.newRow.reqs[k] ? pp.newRow.reqs[k] : null;
+  const on = !!(m && m.on);
+  const date = m && m.date ? m.date : '';
+  return `<div style="text-align:center;">
+    <input type="checkbox" ${on ? 'checked' : ''} onchange="ppNewReqTick('${k}', this.checked)" style="width:19px;height:19px;cursor:pointer;accent-color:#16a34a;">
+    ${on
+      ? `<input type="date" id="pp-n-req-${k}" value="${esc(date)}" oninput="ppNewReqDate('${k}', this.value)" onchange="ppNewReqDate('${k}', this.value)" style="width:100%;max-width:118px;border:1px solid var(--border);background:#fff;font-size:11px;padding:2px;border-radius:4px;margin-top:2px;">`
+      : `<div style="font-size:10.5px;color:var(--text3);">Date</div>`}
+  </div>`;
 }
 function ppDateInput(r, field, val, extra) {
   return `<input type="date" value="${esc(val || '')}" onchange="ppSetField(${r.id}, '${field}', this)" style="width:100%;min-width:0;border:1px solid var(--border);border-radius:6px;padding:4px 2px;font-size:12px;background:#fff;${extra || ''}">`;
@@ -196,7 +211,7 @@ function ppBoardHtml() {
       <td style="${td}"><input id="pp-n-jobno" list="pp-jobs-dl" placeholder="E-1234" autocomplete="off" value="${nv('jobno')}" oninput="ppNewSet('jobno', this.value); ppJobTyped();" onchange="ppNewSet('jobno', this.value); ppJobTyped();" ${enter} style="${inp}"><div id="pp-n-jobhint" style="font-size:11px;color:${nj ? '#15803d' : 'var(--text2)'};margin-top:2px;">${nj ? '&#10003; ' + esc(nj.name || '') : (pp.newRow.jobno.trim() ? 'Not a job in the app' : '')}</div></td>
       <td style="${td}text-align:center;font-size:12.5px;" id="pp-n-po">${nj ? esc(nj.ref || '—') : ''}</td>
       <td style="${td}"><input type="date" id="pp-n-required" value="${nv('required')}" oninput="ppNewSet('required', this.value)" onchange="ppNewSet('required', this.value)" ${enter} style="${inp}padding:5px 2px;font-size:12px;"></td>
-      <td style="${td}text-align:center;color:var(--text3);font-size:11.5px;" colspan="5">Tick each one on the row once the job is on the plan</td>
+      ${PP_REQS.map(([k]) => `<td style="${td}">${ppNewReqCell(k)}</td>`).join('')}
       <td style="${td}"><input type="date" id="pp-n-toprint" value="${nv('toprint')}" oninput="ppNewSet('toprint', this.value)" onchange="ppNewSet('toprint', this.value)" ${enter} style="${inp}padding:5px 2px;font-size:12px;"></td>
       <td style="${td}"></td><td style="${td}"></td>
       <td style="${td}"><input id="pp-n-remarks" placeholder="Remarks" maxlength="500" value="${nv('remarks')}" oninput="ppNewSet('remarks', this.value)" onchange="ppNewSet('remarks', this.value)" ${enter} style="${inp}"></td>
@@ -216,7 +231,9 @@ function ppBoardHtml() {
 }
 function ppJobOptions() {
   const on = new Set(pp.rows.map(r => r.job_id).filter(Boolean));
-  const list = (typeof jobs !== 'undefined' && Array.isArray(jobs) ? jobs : []).filter(j => j && j.id && !j.deleted_at && !on.has(j.id))
+  // A job past stock issuance and already in Printing (or beyond) needs no planning: leave it out of the list.
+  const inPrinting = j => (j.stage_index || 0) >= 1 || (typeof jobLeftPrintingMs === 'function' && jobLeftPrintingMs(j));
+  const list = (typeof jobs !== 'undefined' && Array.isArray(jobs) ? jobs : []).filter(j => j && j.id && !j.deleted_at && !on.has(j.id) && !inPrinting(j))
     .slice().sort((a, b) => b.id - a.id).slice(0, 2000);
   return list.map(j => `<option value="E-${j.id}">${esc(j.name || '')}${j.client ? ' · ' + esc(j.client) : ''}</option>`).join('');
 }
@@ -225,12 +242,17 @@ function ppJobFromText(v) {
   const id = m ? parseInt(m[1], 10) : 0;
   return id && typeof jobs !== 'undefined' ? jobs.find(x => x.id === id) || null : null;
 }
-// The job number typed: its P.O. No. and name show at once.
+function ppJobInPrinting(j) { return !!j && ((j.stage_index || 0) >= 1 || (typeof jobLeftPrintingMs === 'function' && jobLeftPrintingMs(j))); }
+// The job number typed: its P.O. No. and name show at once. A job already in Printing is called out.
 function ppJobTyped() {
   const v = (document.getElementById('pp-n-jobno') || {}).value || '';
   const j = ppJobFromText(v);
   const hint = document.getElementById('pp-n-jobhint'), po = document.getElementById('pp-n-po');
-  if (hint) hint.innerHTML = j ? `<span style="color:#15803d;">&#10003; ${esc(j.name || '')}</span>` : (String(v).trim() ? 'Not a job in the app' : '');
+  if (hint) {
+    if (!j) hint.innerHTML = String(v).trim() ? 'Not a job in the app' : '';
+    else if (ppJobInPrinting(j)) hint.innerHTML = `<span style="color:#b91c1c;">&#9888; ${esc(j.name || '')} is already in Printing - not for the plan</span>`;
+    else hint.innerHTML = `<span style="color:#15803d;">&#10003; ${esc(j.name || '')}</span>`;
+  }
   if (po) po.textContent = j ? (j.ref || '—') : '';
 }
 async function ppAddRow() {
@@ -238,9 +260,12 @@ async function ppAddRow() {
   const j = ppJobFromText(b.jobno);
   if (!j) { notify('Type a job number from the app'); const el = document.getElementById('pp-n-jobno'); if (el) el.focus(); return; }
   if (pp.rows.some(r => r.job_id === j.id)) { notify(`E-${j.id} is on the plan already`); return; }
+  if (ppJobInPrinting(j)) { notify(`E-${j.id} is already in Printing - it does not need planning`); return; }
   showSaving(true);
   try {
-    const row = await api('POST', '/api/production-plan', { job_id: j.id, required_date: b.required, to_print_date: b.toprint, remarks: b.remarks });
+    const reqs = {};
+    for (const [k] of PP_REQS) { const m = b.reqs && b.reqs[k]; if (m && m.on) reqs[k] = { on: true, date: m.date || ppToday() }; }
+    const row = await api('POST', '/api/production-plan', { job_id: j.id, required_date: b.required, to_print_date: b.toprint, remarks: b.remarks, reqs });
     pp.rows.push(row);
     notify(`E-${j.id} on the plan`);
     ppNewClear();
