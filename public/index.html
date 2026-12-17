@@ -8236,19 +8236,27 @@ function ceoRunCountText() {
   return n === all ? `${all} machine${all === 1 ? '' : 's'}` : `${n} of ${all} machines`;
 }
 const ceoRunManualTag = x => lcIsSpecialJob(x.new_job) ? ' <small class="cd-run-manual">manual</small>' : '';
+// The stage each machine is for (print / diecut / coat / embellish, etc.) - so a card tells you "BOBST is a Printing
+// machine" at a glance. Only the stage roles; info-only ones (driver, loader) are left out (owner, 2026-12-17).
+function ceoRunStageLabel(x) {
+  const roles = Array.isArray(x && x.roles) ? x.roles : [];
+  const labels = roles.map(id => { const r = (typeof ROLES !== 'undefined') && ROLES.find(y => y.id === id); return r && !r.info ? r.label : ''; }).filter(Boolean);
+  return labels.length ? [...new Set(labels)].join(' / ') : '';
+}
 // The list: machine - job name (the job number when the job is not in the app).
 function ceoRunListHtml() {
   const r = ceoRunFiltered();
   if (!r.length) return '<div class="cd-sub">No machine matches.</div>';
-  return '<div class="cd-run-grid">' + r.map(x => `<div class="cd-run-item${x.job_id ? ' is-link' : ''}"${x.job_id ? ` onclick="ceoDashOpenJob(${x.job_id})" title="Open ${esc(lcJobNo(x.new_job))}"` : ''}>
-      <b>${esc(x.machine)}</b><span>${esc(x.job_name || lcJobNo(x.new_job))}${ceoRunManualTag(x)}</span></div>`).join('') + '</div>';
+  return '<div class="cd-run-grid">' + r.map(x => { const stg = ceoRunStageLabel(x); return `<div class="cd-run-item${x.job_id ? ' is-link' : ''}"${x.job_id ? ` onclick="ceoDashOpenJob(${x.job_id})" title="Open ${esc(lcJobNo(x.new_job))}"` : ''}>
+      <b>${esc(x.machine)}</b>${stg ? ` <small style="color:var(--text2);font-weight:600;font-size:10.5px;">· ${esc(stg)}</small>` : ''}<span>${esc(x.job_name || lcJobNo(x.new_job))}${ceoRunManualTag(x)}</span></div>`; }).join('') + '</div>';
 }
-// See more: machine - job no. - job name - company - since.
+// See more: machine - stage - job no. - job name - company - since.
 function ceoRunTableHtml() {
   const r = ceoRunFiltered();
   if (!r.length) return '<div class="cd-sub">No machine matches.</div>';
-  return `<table class="cd-run-tbl"><thead><tr><th>Machine</th><th>Job No.</th><th>Job Name</th><th>Company</th><th>Since</th></tr></thead><tbody>${r.map(x => `<tr>
+  return `<table class="cd-run-tbl"><thead><tr><th>Machine</th><th>Stage</th><th>Job No.</th><th>Job Name</th><th>Company</th><th>Since</th></tr></thead><tbody>${r.map(x => `<tr>
       <td><b>${esc(x.machine)}</b></td>
+      <td style="color:var(--text2);">${esc(ceoRunStageLabel(x) || '—')}</td>
       <td>${x.job_id ? `<a onclick="ceoDashOpenJob(${x.job_id})">${esc(lcJobNo(x.new_job))}</a>` : esc(lcJobNo(x.new_job))}${ceoRunManualTag(x)}</td>
       <td>${esc(x.job_name || '')}</td><td>${esc(x.new_company || '')}</td><td style="white-space:nowrap;">${ceoRunSince(x)}</td></tr>`).join('')}</tbody></table>`;
 }
@@ -12458,6 +12466,37 @@ function offcutComingRows() {
   return out;
 }
 const OQ_COMING_TAG = '<span style="display:inline-block;padding:1px 7px;border-radius:9px;background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5;font-size:10.5px;font-weight:800;letter-spacing:.03em;white-space:nowrap;">&#9203; OFFCUT COMING</span>';
+// Which jobs picked this queued / coming offcut: scans every job's three papers for a particulars.offcut_from that
+// points at this row (its queue_id for a waiting row, its source job_id + coming flag for an OFFCUT COMING row). So
+// the PM sees at a glance that the offcut is already planned onto another card (owner, 2026-12-17).
+function oqAssignedRows(opts) {
+  if (typeof jobs === 'undefined' || !Array.isArray(jobs)) return [];
+  const out = [];
+  for (const j of jobs) {
+    if (!j || j.deleted_at || _finalizedJobIds.has(j.id)) continue;
+    if (opts.sourceJobId && Number(j.id) === Number(opts.sourceJobId)) continue;
+    const p = j.particulars || {};
+    const papers = [
+      { src: 'primary', o: p.offcut_from },
+      { src: 'secondary', o: (p.secondary_paper || {}).offcut_from },
+      { src: 'third', o: (p.third_paper || {}).offcut_from },
+    ];
+    for (const r of papers) {
+      if (!r.o || !r.o.job_id) continue;
+      if (opts.queueId) { if (Number(r.o.queue_id) !== Number(opts.queueId)) continue; }
+      else if (opts.sourceJobId) { if (!r.o.coming || Number(r.o.job_id) !== Number(opts.sourceJobId)) continue; }
+      else continue;
+      out.push({ j, src: r.src });
+    }
+  }
+  return out;
+}
+function oqAssignedHtml(list) {
+  if (!list || !list.length) return '';
+  const LABEL = { primary: '', secondary: ' · 2nd paper', third: ' · 3rd paper' };
+  const bits = list.map(x => `<a onclick="closeModal(); openEdit(${x.j.id})" style="cursor:pointer;text-decoration:underline;color:#1d4ed8;font-weight:700;">E-${x.j.id}</a> ${esc(x.j.name || '')}${LABEL[x.src] || ''}`);
+  return `<div style="margin-top:4px;padding:3px 7px;border-radius:7px;background:#dbeafe;color:#1e3a8a;font-size:11px;border:1px solid #93c5fd;"><b>&#9986; Picked onto:</b> ${bits.join(' · ')}</div>`;
+}
 function syncOffcutQueueBtns() {
   const n = offcutQueuePending().length + offcutComingRows().length, show = canSeeOffcutQueue();
   for (const [b, c] of [['jobs-offcut-queue-btn', 'jobs-oq-n'], ['inv-offcut-queue-btn', 'inv-oq-n']]) {
@@ -12499,20 +12538,24 @@ async function openOffcutQueue(showAll) {
       canIssueOffcutQueue() ? `<button class="btn btn-sm" style="${OFFCUT_BTN_STYLE}" onclick="oqIssueForm(${q.id})" title="Give it to another job whose paper is this paper and size">&#9986; Issue to job</button>` : '',
       isSuperAdmin() ? `<button class="btn btn-sm btn-danger" onclick="oqRemove(${q.id})" title="Super Admin: take it off with no stock (thrown away, or sent by mistake)">&#10005;</button>` : '',
     ].join(' ') : `<span style="font-size:11.5px;color:var(--text2);">${q.status === 'cancelled' ? 'Taken off' : 'Done'}</span>`;
+    const assigned = oqAssignedHtml(oqAssignedRows({ queueId: q.id }));
     return `<tr${waiting ? '' : ' style="opacity:.6;"'}>
       <td style="${td}">${oqTag(q)}<div style="font-size:11px;color:var(--text2);margin-top:3px;">${esc(OQ_ORIGIN[q.origin] || q.origin)}</div></td>
       <td style="${td}"><a onclick="closeModal(); openEdit(${q.job_id})" style="font-weight:700;cursor:pointer;text-decoration:underline;">E-${q.job_id}</a> ${esc(q.job_name || '')}<div style="font-size:11px;color:var(--text2);">${esc(q.job_client || '')}</div></td>
-      <td style="${td}"><b>${esc(oqPaper(q))}</b>${q.cut_from_size ? `<div style="font-size:11px;color:var(--text2);">cut from ${esc(q.cut_from_size)}</div>` : ''}${q.notes ? `<div style="font-size:11px;color:var(--text2);">${esc(q.notes)}</div>` : ''}</td>
+      <td style="${td}"><b>${esc(oqPaper(q))}</b>${q.cut_from_size ? `<div style="font-size:11px;color:var(--text2);">cut from ${esc(q.cut_from_size)}</div>` : ''}${q.notes ? `<div style="font-size:11px;color:var(--text2);">${esc(q.notes)}</div>` : ''}${assigned}</td>
       <td style="${td}text-align:right;white-space:nowrap;"><b>${oqPkts(q, q.remaining)}</b><div style="font-size:11px;color:var(--text2);">${Number(q.remaining).toLocaleString()} sheets${q.remaining !== q.sheets ? ` of ${Number(q.sheets).toLocaleString()}` : ''}</div>${moved ? `<div style="font-size:11px;color:#166534;">${esc(moved)}</div>` : ''}</td>
       <td style="${td}white-space:nowrap;font-size:12px;">${esc(fmtDMYT12(q.created_at))}<div style="font-size:11px;color:var(--text2);">${esc(q.created_by || '')}</div></td>
       <td style="${td}text-align:right;white-space:nowrap;">${acts}</td></tr>`;
-  }).join('') + offcutComingRows().map(c => `<tr style="background:#fef2f2;">
+  }).join('') + offcutComingRows().map(c => {
+      const comingAssigned = oqAssignedHtml(oqAssignedRows({ sourceJobId: c.job_id }));
+      return `<tr style="background:#fef2f2;">
       <td style="${td}">${OQ_COMING_TAG}<div style="font-size:11px;color:#b91c1c;margin-top:3px;">not issued yet</div></td>
       <td style="${td}"><a onclick="closeModal(); openEdit(${c.job_id})" style="font-weight:700;cursor:pointer;text-decoration:underline;">E-${c.job_id}</a> ${esc(c.job_name)}<div style="font-size:11px;color:var(--text2);">${esc(c.job_client)}</div></td>
-      <td style="${td}"><b>${esc(oqPaper(c))}</b><div style="font-size:11px;color:var(--text2);">cut ${esc(c.cut_from_size || '')} to ${esc(c.cut_size)}${c.source !== 'primary' ? ` (${c.source === 'secondary' ? '2nd' : '3rd'} paper)` : ''}</div></td>
+      <td style="${td}"><b>${esc(oqPaper(c))}</b><div style="font-size:11px;color:var(--text2);">cut ${esc(c.cut_from_size || '')} to ${esc(c.cut_size)}${c.source !== 'primary' ? ` (${c.source === 'secondary' ? '2nd' : '3rd'} paper)` : ''}</div>${comingAssigned}</td>
       <td style="${td}text-align:right;white-space:nowrap;color:#b91c1c;"><b>${oqPkts(c, c.remaining)}</b><div style="font-size:11px;">${Number(c.remaining).toLocaleString()} sheets</div></td>
       <td style="${td}font-size:12px;color:var(--text2);">-</td>
-      <td style="${td}text-align:right;font-size:11.5px;color:#b91c1c;max-width:220px;">Joins the queue when E-${c.job_id} is issued. Put this paper on another job card now; give it from E-${c.job_id} after the issue.</td></tr>`).join('');
+      <td style="${td}text-align:right;font-size:11.5px;color:#b91c1c;max-width:220px;">Joins the queue when E-${c.job_id} is issued. Put this paper on another job card now; give it from E-${c.job_id} after the issue.</td></tr>`;
+    }).join('');
   const comingN = offcutComingRows().length;
   openModal(`<div class="modal modal-wide" onclick="event.stopPropagation()" style="max-width:1100px !important;">
     <h2 style="margin-bottom:4px;">&#9986; Offcut / Returns queue</h2>

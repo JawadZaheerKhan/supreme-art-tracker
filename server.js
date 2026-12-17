@@ -10257,10 +10257,14 @@ app.get('/api/dashboard/running-now', requirePermission('dashboard_tab_access', 
     const ids = [...new Set(shown.filter(r => !isCleared(r)).map(r => lcJobId(r.new_job)).filter(Boolean))];
     const jobs = ids.length ? await sql`SELECT id, name, client FROM jobs WHERE id = ANY(${ids}) AND deleted_at IS NULL` : [];
     const byId = new Map(jobs.map(j => [j.id, j]));
+    // The machine's own roles (print / diecut / coat, etc.) ride with each row, so the page can say what stage the
+    // machine is for next to its name (owner, 2026-12-17).
+    const rolesOf = r => { const m = mByName.get(low(r.machine)) || mByCode.get(low(r.machine_code)); return m && Array.isArray(m.roles) ? m.roles : []; };
     res.json(shown.map(r => {
-      if (isCleared(r)) return { id: r.id, machine: r.machine, machine_code: r.machine_code, sections: r.sections, new_job: '', new_company: '', prev_job: '', entry_date: r.entry_date, entry_time: '', job_id: null, job_name: '', cleared: true };
+      const roles = rolesOf(r);
+      if (isCleared(r)) return { id: r.id, machine: r.machine, machine_code: r.machine_code, sections: r.sections, new_job: '', new_company: '', prev_job: '', entry_date: r.entry_date, entry_time: '', job_id: null, job_name: '', cleared: true, roles };
       const j = byId.get(lcJobId(r.new_job));
-      return { ...r, job_id: j ? j.id : null, job_name: j ? j.name : '', new_company: r.new_company || (j ? j.client : '') || '' };
+      return { ...r, job_id: j ? j.id : null, job_name: j ? j.name : '', new_company: r.new_company || (j ? j.client : '') || '', roles };
     }));
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
