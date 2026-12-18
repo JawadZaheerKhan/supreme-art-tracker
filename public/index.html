@@ -11101,7 +11101,18 @@ function jobPassesFilters(j) {
   const idNeedle = t.replace(/^e[-\s]?/, '');
   if (t) {
     const id     = String(j.id);
-    if (!searchMatch(`${j.name || ''} ${j.client || ''}`, t) && id !== idNeedle && !id.includes(idNeedle)) return false;
+    // Paper size / cutting size / offcut size of every paper on the job - so "23x36" or "26x18 250" finds the job
+    // whose paper is that, or whose cutting / offcut size is that (owner, 2026-12-18).
+    const paperOf = ref => {
+      if (!ref || !ref.inventory_item_id || typeof inventoryAll === 'undefined') return '';
+      const it = inventoryAll.find(x => x && x.id === Number(ref.inventory_item_id));
+      return it ? [it.paper_type, it.size, it.gsm, it.brand].filter(Boolean).join(' ') : '';
+    };
+    const p = j.particulars || {};
+    const papers = [paperOf(j), paperOf(p.secondary_paper), paperOf(p.third_paper)].filter(Boolean).join(' ');
+    const cuts   = [j.cut_size, j.offcut_size, (p.secondary_paper || {}).cut_size, (p.secondary_paper || {}).offcut_size, (p.third_paper || {}).cut_size, (p.third_paper || {}).offcut_size].filter(Boolean).join(' ');
+    const hay = `${j.name || ''} ${j.client || ''} ${papers} ${cuts}`;
+    if (!searchMatch(hay, t) && id !== idNeedle && !id.includes(idNeedle)) return false;
   }
   if (filterStage && (j.stage_index||0) !== STAGES.indexOf(filterStage)) return false;
   if (filterClient && companyNameOf(j.client).toLowerCase() !== filterClient.toLowerCase()) return false;   // by Company Settings name
