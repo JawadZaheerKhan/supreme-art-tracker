@@ -70,7 +70,7 @@ module.exports = function registerProductionPlanningRoutes(app, deps) {
   async function jobsOf(sql, ids) {
     const list = [...new Set(ids.filter(Boolean))];
     if (!list.length) return new Map();
-    const rows = await sql`SELECT id, name, client, ref, job_type, issuance_status, issued_at, stage_index, stages, deleted_at
+    const rows = await sql`SELECT id, name, client, ref, qty, job_type, issuance_status, issued_at, stage_index, stages, deleted_at
                            FROM jobs WHERE id = ANY(${list})`;
     return new Map(rows.map(j => [j.id, j]));
   }

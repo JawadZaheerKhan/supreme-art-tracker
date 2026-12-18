@@ -38,6 +38,12 @@ function ppJob(r) {
   return j || r.job || null;
 }
 function ppIsoOf(ms) { return ms && isFinite(ms) ? localDateISO(new Date(ms)) : ''; }
+// The job's PO Qty, shown under its P.O. No. - thousands grouped when it is a plain number (owner, 2026-12-18).
+function ppPoQty(j) {
+  if (!j || j.qty == null || j.qty === '') return '';
+  const s = String(j.qty), n = parseFloat(s.replace(/[^0-9.\-]/g, ''));
+  return (/^[0-9.\-\s,]+$/.test(s) && Number.isFinite(n)) ? n.toLocaleString() : s;
+}
 // Printed: the day the job left Printing (reached the stage after it).
 function ppPrinted(r) {
   const j = ppJob(r);
@@ -233,6 +239,7 @@ function ppBoardHtml() {
     const j = ppJob(r);
     const po = j && j.ref != null ? j.ref : r.po_no;
     const name = j && j.name ? j.name : r.job_name;
+    const qty = ppPoQty(j);
     const status = s.printed
       ? `<div style="margin-top:3px;font-size:11px;font-weight:800;color:${s.late ? '#b91c1c' : '#15803d'};">&#10003; Printed ${fmtDMY(s.printed)}${s.late ? `<br><span style="background:#dc2626;color:#fff;border-radius:999px;padding:0 6px;">LATE ${s.late} day${s.late === 1 ? '' : 's'}</span>` : ''}</div>`
       : s.overdue ? `<div style="margin-top:3px;font-size:11px;font-weight:800;color:#b91c1c;">${s.overdue} day${s.overdue === 1 ? '' : 's'} past required</div>` : '';
@@ -246,7 +253,7 @@ function ppBoardHtml() {
     return `<tr id="pp-row-${r.id}" data-pid="${r.id}"${dragAttrs} style="background:${bg};${drag ? 'cursor:grab;' : ''}">
       <td style="${td}text-align:center;font-weight:800;font-size:14px;">${i + 1}${arrows}</td>
       <td style="${td}">${jobCell}</td>
-      <td style="${td}text-align:center;">${esc(po || '')}</td>
+      <td style="${td}text-align:center;">${esc(po || '')}${qty ? `<div style="font-size:11px;color:var(--text2);line-height:1.2;margin-top:2px;">${esc(qty)}</div>` : ''}</td>
       <td style="${td}text-align:center;${s.late || s.overdue ? 'color:#b91c1c;font-weight:700;' : ''}">${can ? ppDateInput(r, 'required_date', r.required_date, s.late || s.overdue ? 'color:#b91c1c;font-weight:700;' : '') : fmtDMY(r.required_date)}</td>
       ${PP_REQS.map(([k]) => `<td style="${td}">${ppReqCell(r, k, can)}</td>`).join('')}
       <td style="${td}text-align:center;">${can ? ppDateInput(r, 'to_print_date', r.to_print_date) : fmtDMY(r.to_print_date)}</td>
@@ -265,7 +272,7 @@ function ppBoardHtml() {
   const addRow = can ? `<tr style="background:#f0fdf4;">
       <td style="${td}text-align:center;font-weight:800;color:#15803d;">+</td>
       <td style="${td}"><input id="pp-n-jobno" list="pp-jobs-dl" placeholder="E-1234" autocomplete="off" value="${nv('jobno')}" oninput="ppNewSet('jobno', this.value); ppJobTyped();" onchange="ppNewSet('jobno', this.value); ppJobTyped();" ${enter} style="${inp}"><div id="pp-n-jobhint" style="font-size:11px;color:${nj ? '#15803d' : 'var(--text2)'};margin-top:2px;">${nj ? '&#10003; ' + esc(nj.name || '') : (pp.newRow.jobno.trim() ? 'Not a job in the app' : '')}</div></td>
-      <td style="${td}text-align:center;font-size:12.5px;" id="pp-n-po">${nj ? esc(nj.ref || '—') : ''}</td>
+      <td style="${td}text-align:center;font-size:12.5px;" id="pp-n-po">${nj ? esc(nj.ref || '—') + (ppPoQty(nj) ? `<div style="font-size:11px;color:var(--text2);line-height:1.2;margin-top:2px;">${esc(ppPoQty(nj))}</div>` : '') : ''}</td>
       <td style="${td}"><input type="date" id="pp-n-required" value="${nv('required')}" oninput="ppNewSet('required', this.value)" onchange="ppNewSet('required', this.value)" ${enter} style="${inp}padding:5px 2px;font-size:12px;"></td>
       ${PP_REQS.map(([k]) => `<td style="${td}">${ppNewReqCell(k)}</td>`).join('')}
       <td style="${td}"><input type="date" id="pp-n-toprint" value="${nv('toprint')}" oninput="ppNewSet('toprint', this.value)" onchange="ppNewSet('toprint', this.value)" ${enter} style="${inp}padding:5px 2px;font-size:12px;"></td>
@@ -309,7 +316,7 @@ function ppJobTyped() {
     else if (ppJobInPrinting(j)) hint.innerHTML = `<span style="color:#b91c1c;">&#9888; ${esc(j.name || '')} is already in Printing - not for the plan</span>`;
     else hint.innerHTML = `<span style="color:#15803d;">&#10003; ${esc(j.name || '')}</span>`;
   }
-  if (po) po.textContent = j ? (j.ref || '—') : '';
+  if (po) po.innerHTML = j ? esc(j.ref || '—') + (ppPoQty(j) ? `<div style="font-size:11px;color:var(--text2);line-height:1.2;margin-top:2px;">${esc(ppPoQty(j))}</div>` : '') : '';
 }
 async function ppAddRow() {
   const b = pp.newRow;
@@ -435,8 +442,8 @@ function ppFormPageHtml(rows, pageNo, pageCount, blank) {
     if (s.printed) notes.push(`Printed ${fmtDMY(s.printed)}${s.late ? ` - LATE ${s.late}d` : ''}`);
     if (r.remarks) notes.push(esc(r.remarks));
     body.push(`<tr><td class="n">${n}</td>
-      <td><b>${esc(r.job_no)}</b>${name ? `<div class="sm">${esc(name)}</div>` : ''}</td><td class="c">${esc(po || '')}</td><td class="c${s.late || s.overdue ? ' red b' : ''}">${fmtDMY(r.required_date)}</td>
-      ${PP_REQS.map(([k]) => { const q = ppReq(r, k); return `<td class="rq">${box(q.on)}<div class="dl">${q.on && q.date ? fmtDMY(q.date) : 'Date'}</div></td>`; }).join('')}
+      <td><b>${esc(r.job_no)}</b>${name ? `<div class="sm">${esc(name)}</div>` : ''}</td><td class="c">${esc(po || '')}${ppPoQty(j) ? `<div class="sm">${esc(ppPoQty(j))}</div>` : ''}</td><td class="c${s.late || s.overdue ? ' red b' : ''}">${fmtDMY(r.required_date)}</td>
+      ${PP_REQS.map(([k]) => { const q = ppReq(r, k); return `<td class="rq">${box(q.on)}<div class="dl">${q.on && q.done ? fmtDMY(q.done) : 'Date'}</div></td>`; }).join('')}
       <td class="c">${fmtDMY(r.to_print_date)}</td><td class="c${s.revisedAuto ? ' red b' : ''}">${fmtDMY(s.revised)}</td>
       <td class="c sm">${esc(r.lm_name || '')}</td><td class="rm">${notes.join('; ')}</td></tr>`);
   }
