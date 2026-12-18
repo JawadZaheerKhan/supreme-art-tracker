@@ -4397,6 +4397,10 @@ body[data-mode="dashboard"] { background: #eef2f7; }
       <input type="text" id="search-input" placeholder="Search job, client, or ID..." oninput="setFilterDebounced(this.value)">
       <span class="search-icon">&#128269;</span>
     </div>
+    <div class="search-wrap" style="flex:0 1 240px;" title="Paper or cut size: type / size / gsm / brand of any paper on the job, or the cutting / offcut size (every word has to match)">
+      <input type="text" id="paper-search-input" placeholder="Paper or cut size (e.g. 23x36, sulfit 26x18 250)…" oninput="setPaperFilterDebounced(this.value)">
+      <span class="search-icon">&#128196;</span>
+    </div>
     <div class="jobs-filter-row" id="jobs-filter-row-1">
       <select class="filter" id="client-filter" onchange="setClientFilter(this.value)"><option value="">All companies</option></select>
       <select class="filter" id="machine-filter" onchange="setMachineFilter(this.value)"><option value="">All machines</option></select>
@@ -5527,6 +5531,7 @@ let filterClient = '';
 let filterMachine = '';
 let filterPO = '';
 let filterCode = '';   // Item Code box (the job card's Code), owner 2026-10-08
+let filterPaper = '';  // Paper / cut-size box, owner 2026-12-18
 let filterBatch = '';  // Batch No. box: the job card's Batch No. or any delivery's (owner, 2026-11-10)
 // Shade-card filter — '' (all) | 'only' (shade cards only) | 'hide' (production only)
 let filterShadeCard = '';
@@ -11090,7 +11095,7 @@ function searchMatch(text, typed) {
 // renderJobsCompact / renderJobsCards); the tabs don't - matches in other
 // tabs are offered by searchElsewhereHtml().
 function jobsSearchActive() {
-  return !!String(filterText || '').trim() || !!String(filterPO || '').trim() || !!String(filterCode || '').trim() || !!String(filterBatch || '').trim();
+  return !!String(filterText || '').trim() || !!String(filterPO || '').trim() || !!String(filterCode || '').trim() || !!String(filterBatch || '').trim() || !!String(filterPaper || '').trim();
 }
 // Search / PO / company / stage / machine / group / date filters - everything
 // except which tab the job sits in.
@@ -11101,18 +11106,21 @@ function jobPassesFilters(j) {
   const idNeedle = t.replace(/^e[-\s]?/, '');
   if (t) {
     const id     = String(j.id);
-    // Paper size / cutting size / offcut size of every paper on the job - so "23x36" or "26x18 250" finds the job
-    // whose paper is that, or whose cutting / offcut size is that (owner, 2026-12-18).
+    if (!searchMatch(`${j.name || ''} ${j.client || ''}`, t) && id !== idNeedle && !id.includes(idNeedle)) return false;
+  }
+  // Paper box, its own (owner, 2026-12-18): type / size / gsm / brand of any paper on the job, or the cutting /
+  // offcut size (primary, secondary, third). Every word has to match.
+  if (String(filterPaper || '').trim()) {
     const paperOf = ref => {
       if (!ref || !ref.inventory_item_id || typeof inventoryAll === 'undefined') return '';
       const it = inventoryAll.find(x => x && x.id === Number(ref.inventory_item_id));
       return it ? [it.paper_type, it.size, it.gsm, it.brand].filter(Boolean).join(' ') : '';
     };
     const p = j.particulars || {};
-    const papers = [paperOf(j), paperOf(p.secondary_paper), paperOf(p.third_paper)].filter(Boolean).join(' ');
-    const cuts   = [j.cut_size, j.offcut_size, (p.secondary_paper || {}).cut_size, (p.secondary_paper || {}).offcut_size, (p.third_paper || {}).cut_size, (p.third_paper || {}).offcut_size].filter(Boolean).join(' ');
-    const hay = `${j.name || ''} ${j.client || ''} ${papers} ${cuts}`;
-    if (!searchMatch(hay, t) && id !== idNeedle && !id.includes(idNeedle)) return false;
+    const hay = [paperOf(j), paperOf(p.secondary_paper), paperOf(p.third_paper),
+      j.cut_size, j.offcut_size, (p.secondary_paper || {}).cut_size, (p.secondary_paper || {}).offcut_size,
+      (p.third_paper || {}).cut_size, (p.third_paper || {}).offcut_size].filter(Boolean).join(' ');
+    if (!searchMatch(hay, filterPaper)) return false;
   }
   if (filterStage && (j.stage_index||0) !== STAGES.indexOf(filterStage)) return false;
   if (filterClient && companyNameOf(j.client).toLowerCase() !== filterClient.toLowerCase()) return false;   // by Company Settings name
@@ -13855,6 +13863,11 @@ function setCodeFilterDebounced(v) { clearTimeout(_codeTimer); _codeTimer = setT
 let _batchTimer = null;
 function setBatchFilter(v) { filterBatch = v; renderJobs(); }
 function setBatchFilterDebounced(v) { clearTimeout(_batchTimer); _batchTimer = setTimeout(() => setBatchFilter(v), 120); }
+// Paper box: filters the open tab by paper type / size / gsm / brand, or the cutting / offcut size - every word of
+// what the PM types has to match. Matches in other tabs get the "Go" buttons like the other search boxes.
+let _paperTimer = null;
+function setPaperFilter(v) { filterPaper = v; renderJobs(); }
+function setPaperFilterDebounced(v) { clearTimeout(_paperTimer); _paperTimer = setTimeout(() => setPaperFilter(v), 120); }
 
 // Shade Cards toggle: '' = show everything, 'only' = show shade-card jobs.
 // The dedicated toggle button in the toolbar drives this — one click ON,
