@@ -12066,6 +12066,11 @@ async function offcutQueueTake(sql, q, move, req) {
   return left;
 }
 app.post('/api/offcut-queue/:id/accept', requirePermission('inv_btn_offcut_queue_accept'), async (req, res) => {
+  // The PM doesn't accept into the store (owner, 2026-12-18) - it's a store keeper action, no matter who the role
+  // table says has the button. A Super Admin PM is still allowed.
+  if (userHasRole(req.user, 'production_manager') && !userHasRole(req.user, 'super_admin')) {
+    return res.status(403).json({ error: 'Accepting into the store is the store keeper. Use Issue to job instead.' });
+  }
   try {
     await dbReady;
     const sql = getDb();

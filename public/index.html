@@ -12432,7 +12432,9 @@ let offcutQueue = [];
 // A Stock Out row of offcut issued to a job from the queue (the server marks its notes).
 function txIsQueueOffcutOut(t) { return !!t && (+t.change || 0) < 0 && /^OFFCUT from Job E-\d+ \(Offcut queue #/.test(t.notes || ''); }
 function canSeeOffcutQueue()    { return isSuperAdmin() || hasPerm('inv_btn_offcut_queue_accept', 'view') || hasPerm('job_btn_offcut_queue_issue', 'view'); }
-function canAcceptOffcutQueue() { return isSuperAdmin() || hasPerm('inv_btn_offcut_queue_accept'); }
+// The store keeper's call, never the PM's (owner, 2026-12-18): the PM can issue offcuts to other jobs, but accepting
+// the rest into the store is only Super Admin / Admin / Store Manager.
+function canAcceptOffcutQueue() { return isSuperAdmin() || (hasPerm('inv_btn_offcut_queue_accept') && !isProductionManager()); }
 function canIssueOffcutQueue()  { return isSuperAdmin() || hasPerm('job_btn_offcut_queue_issue'); }
 async function loadOffcutQueue() {
   if (!canSeeOffcutQueue()) { offcutQueue = []; syncOffcutQueueBtns(); return; }
