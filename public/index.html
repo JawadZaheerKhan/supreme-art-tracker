@@ -4284,7 +4284,7 @@ body[data-mode="dashboard"] { background: #eef2f7; }
 <link rel="preload" as="image" href="/logo-sticker.png">
 <!-- Industrial look (owner, 2026-12-16): its own file, switched on by the ui-ind class on <body>.
      Static files are cached for a day (a year on Vercel's edge): bump ?v= on every change to the file. -->
-<link rel="stylesheet" href="/ui/industrial.css?v=13">
+<link rel="stylesheet" href="/ui/industrial.css?v=14">
 </head>
 <body class="ui-ind">
 
@@ -4390,7 +4390,7 @@ body[data-mode="dashboard"] { background: #eef2f7; }
       <button class="btn" id="jobs-dc-btn" style="display:none;" onclick="openDcPicker()" title="Transfer/Dispatch Note - tick the jobs you checked that are not delivered yet, and make one Transfer/Dispatch Note for the Delivery Incharge">Dispatch Note</button>
     </div>
     <div class="jobs-hero-actions jobs-actions-right">
-      <span class="mil-split"><button id="mil-filter-toggle" onclick="toggleMilFilter()" title="Show only MIL jobs - click again to show all"><span>MIL</span> <span id="mil-filter-n" class="mil-filter-n"></span></button><button id="create-group-btn" class="ceo-hide" onclick="openCreateGroupPicker()" title="Create Mil Job — pick the seed job and the group inherits every field from it. Sub jobs are duplicated from the group tile.">+ Create</button></span>
+      <button id="create-group-btn" class="ceo-hide" onclick="openCreateGroupPicker()" title="Create Mil Job — pick the seed job and the group inherits every field from it. Sub jobs are duplicated from the group tile.">+ Create MIL Job</button>
       <button class="btn btn-primary" id="jobs-new-btn" style="display:none;" onclick="openAdd()">+ New Job</button>
     </div>
   </div>
@@ -4416,6 +4416,8 @@ body[data-mode="dashboard"] { background: #eef2f7; }
       </select>
       <span id="date-custom" style="display:none;gap:6px;align-items:center;"><input type="date" id="date-from" class="filter" onchange="setDateCustom()" style="padding:6px;"><span style="color:var(--text2);font-size:12px;">to</span><input type="date" id="date-to" class="filter" onchange="setDateCustom()" style="padding:6px;"></span>
       <div class="jobs-filter-right">
+      <!-- The MIL filter sits with the filters, not joined to Create MIL Job: they are two different things (owner, 2026-12-21). -->
+      <button id="mil-filter-toggle" onclick="toggleMilFilter()" title="Show only MIL jobs - click again to show all"><span>MIL only</span> <span id="mil-filter-n" class="mil-filter-n"></span></button>
       <button id="jobs-offcut-queue-btn" class="oq-btn" style="display:none;" onclick="openOffcutQueue()" title="Offcut / Returns queue - offcut and sent-back paper waiting: issue it to a job, or the store accepts it">Offcut Queue <span id="jobs-oq-n" class="offcut-issue-n" style="display:none;"></span></button>
       <button id="low-issue-btn" style="display:none;" onclick="toggleLowIssueFilter()" title="Jobs still short of paper (low issuance) - click to show only them">Low Issuance <span id="low-issue-n" class="offcut-issue-n"></span></button>
       <button id="over-issue-alert" style="display:none;" onclick="toggleOverIssueFilter()" title="Jobs with over-issued paper waiting for a decision - click to show only them">Over-issued <span id="over-issue-n" class="offcut-issue-n"></span></button>
@@ -41315,8 +41317,9 @@ function renderGroupTileCompact(groupName, groupJobs, hitIds) {
   let html = renderJobRowCompact(displaySource, { isGroupTile: true, groupChips: groupChipsHtml(groupJobs) })
     // .job-id-row content is flat spans only.
     .replace(/<div class="job-id-row">[\s\S]*?<\/div>/, `<div class="job-id-row">${badges}</div>`)
-    // .job-actions contains only <button> children.
-    .replace(/<div class="job-actions">[\s\S]*?<\/div>/, actions)
+    // .job-actions holds the ⋯ menu (<details>), whose inner <div> has its own </div>: anchor on </details> first, or
+    // the card closes too early and its stage row lands outside it.
+    .replace(/<div class="job-actions">[\s\S]*?<\/details>[\s\S]*?<\/div>/, actions)
     .replace('class="job-card ', 'class="job-card group-card ');
   // Bottom Record Delivery — the normal compact tile puts pipeline +
   // tile-record-delivery in a single flex row. Replace only the inner
