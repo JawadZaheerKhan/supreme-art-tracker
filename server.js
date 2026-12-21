@@ -11167,7 +11167,16 @@ function stationCartonsWanted(particulars) {
 }
 // Bring the job's Station carton issues in line with its rows. Returns the
 // carton types now below zero (for the operator's message).
+//
+// Owner, 2026-12-21: auto-issuance is OFF. The Pasting station and the job
+// card used to issue / return cartons on every save; from now on the store
+// keeper issues each carton themselves from the Carton page, same as any
+// other stock. So this function no-ops and the two callers (job-card entry
+// delete, Station save) stop touching carton stock. The Carton Shipper rows
+// are still saved on the job - only the stock move is skipped.
 async function syncStationCartons(sql, jobId, particulars, user, issuedTo, where = 'Station') {
+  return [];
+  // eslint-disable-next-line no-unreachable
   const held = await takeOpLocks(sql, [`job-cartons:${jobId}`], { wait: true });
   if (!held) throw new Error('Carton stock is being updated for this job - save again in a moment.');
   try {

@@ -34522,18 +34522,20 @@ function fmtStickerDate(iso) {
 function fitStickerText(root) {
   if (!root) return;
   const FLOOR_PT = 6;
-  const cells = root.querySelectorAll('.sticker-row-value');
-  cells.forEach(cell => {
+  // Owner, 2026-12-21: the per-cell measure loop below used to run on every
+  // sticker, so a 400 / 500 sticker print was 2000+ reflows and Chrome's tab
+  // ran out of memory ("site not working"). Every sticker in a print run
+  // shares the same Despatch / P.O. / Description / Qty - only the Case # row
+  // changes, and that row is short (never needs shrinking) - so now we fit
+  // the first sticker once and copy the font-size across the rest. The Case #
+  // cell on each sticker keeps its base font-size as set by the stylesheet.
+  const stickers = root.querySelectorAll('.sticker');
+  if (!stickers.length) return;
+  const firstCells = stickers[0].querySelectorAll('.sticker-row-value');
+  const sizes = [];
+  firstCells.forEach((cell, i) => {
     const span = cell.querySelector('.sticker-fit');
-    if (!span) return;
-    // Reset to base size (set by stylesheet) before re-measuring in case
-    // we're re-running on the same node (preview re-render).
-    // The 4x3 label's rows are shorter than 4x4's (see .sticker-4x3
-    // .sticker-row-value in the stylesheet) — starting from the same
-    // 12pt base left almost no headroom before the shrink loop below had
-    // to fight all the way down to FLOOR_PT, making 4x3 text tiny/cramped
-    // compared to 4x4. Starting smaller here means less shrinking is
-    // actually needed.
+    if (!span) { sizes[i] = ''; return; }
     const basePt = cell.closest('.sticker-4x3') ? 9 : 12;
     let pt = basePt;
     span.style.fontSize = pt + 'pt';
@@ -34541,7 +34543,17 @@ function fitStickerText(root) {
       pt -= 0.5;
       span.style.fontSize = pt + 'pt';
     }
+    sizes[i] = pt + 'pt';
   });
+  // Stamp the fitted font-sizes onto the matching cells on every later
+  // sticker - no measurement, no reflow per sticker.
+  for (let s = 1; s < stickers.length; s++) {
+    const cells = stickers[s].querySelectorAll('.sticker-row-value');
+    for (let i = 0; i < cells.length && i < sizes.length; i++) {
+      const span = cells[i].querySelector('.sticker-fit');
+      if (span && sizes[i]) span.style.fontSize = sizes[i];
+    }
+  }
 }
 
 // Shrinks "Supreme Art" / "Private Limited" to fit the header-right
@@ -34553,10 +34565,16 @@ function fitStickerText(root) {
 function fitStickerBrand(root) {
   if (!root) return;
   const FLOOR_PT = 6;
-  const lines = root.querySelectorAll('.sticker-brand-main, .sticker-brand-sub');
-  lines.forEach(line => {
+  // The brand text ("Supreme Art" / "Private Limited") is the same on every
+  // sticker, so measure one and stamp the rest - a 500-sticker print would
+  // otherwise force 1000 width reflows and crash the tab (owner, 2026-12-21).
+  const stickers = root.querySelectorAll('.sticker');
+  if (!stickers.length) return;
+  const firstLines = stickers[0].querySelectorAll('.sticker-brand-main, .sticker-brand-sub');
+  const sizes = [];
+  firstLines.forEach((line, i) => {
     const span = line.querySelector('.sticker-brand-fit');
-    if (!span) return;
+    if (!span) { sizes[i] = ''; return; }
     const basePt = line.classList.contains('sticker-brand-main') ? 15 : 10;
     let pt = basePt;
     span.style.fontSize = pt + 'pt';
@@ -34564,7 +34582,15 @@ function fitStickerBrand(root) {
       pt -= 0.5;
       span.style.fontSize = pt + 'pt';
     }
+    sizes[i] = pt + 'pt';
   });
+  for (let s = 1; s < stickers.length; s++) {
+    const lines = stickers[s].querySelectorAll('.sticker-brand-main, .sticker-brand-sub');
+    for (let i = 0; i < lines.length && i < sizes.length; i++) {
+      const span = lines[i].querySelector('.sticker-brand-fit');
+      if (span && sizes[i]) span.style.fontSize = sizes[i];
+    }
+  }
 }
 
 // Small line-art icons for each row label — plain stroke, no fill, so
