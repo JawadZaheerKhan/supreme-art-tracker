@@ -27,6 +27,10 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
   const canWork = u => isSA(u) || userHasBtn(u, 'design_tasks_work');
   // The designers share one login, so the designers' login works on every designer's tasks; the PM too.
   const canEditTask = (u, t) => !!t && (canAssign(u) || canWork(u));
+  // The job, dates, description and the task itself: only the person who added it (or a Super Admin). So a designer
+  // cannot change a task the PM gave, and the PM cannot change a task a designer added - each stays with its author
+  // (owner, 2026-12-21). Status and remarks still move for anyone who can edit, so the designer can mark Done.
+  const canEditFields = (u, t) => !!t && (isSA(u) || (u && Number(t.created_by_id) === Number(u.id)));
   const actor = req => String((req.user && req.user.name) || (req.user && req.user.email) || 'Someone');
   const txt = (v, max = 300) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, max);
   const longTxt = (v, max = 2000) => String(v == null ? '' : v).trim().slice(0, max);
@@ -449,13 +453,15 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
         next.completed_date = isoDate(b.completed_date); changes.push(`Completed date: ${next.completed_date}`);
       }
       if ('remarks' in b) { const r = longTxt(b.remarks, 500); if (r !== t.remarks) { next.remarks = r; changes.push('Remarks changed'); } }
-      if (pm || ownAdded) {
+      // Fields that change what the task IS - only the one who added it (or a Super Admin). The quiet reject below
+      // keeps a designer / PM from changing the other role's task on a stale open modal (owner, 2026-12-21).
+      if (canEditFields(req.user, t)) {
         const f = readFields({ ...t, ...b }, { forAssign: pm });
         for (const k of ['job_id', 'job_no', 'job_name', 'company', 'description', 'assigned_by', 'priority', 'target_date']) {
           if (!(k in b)) continue;
           if (String(f[k] ?? '') !== String(t[k] ?? '')) { next[k] = f[k]; if (k !== 'job_id') changes.push(`${k.replace('_', ' ')}: ${f[k] || '—'}`); }
         }
-        if ('assigned_date' in b && pm) {
+        if ('assigned_date' in b) {
           const a = isoDate(b.assigned_date);
           if (a && a !== t.assigned_date) { next.assigned_date = a; changes.push(`assigned date: ${a}`); }
         }
@@ -576,11 +582,12 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
       const sql = await db();
       const t = await getTask(sql, parseInt(req.params.id, 10));
       if (!t) return res.status(404).json({ error: 'Task not found' });
-      // The designers may remove only a task they added; the PM any task.
+      // Only the person who added the task can remove it; the PM cannot remove a designer's task, the designer cannot
+      // remove a task the PM gave. A Super Admin can remove any task. (Owner, 2026-12-21.)
       const who = await pinUser(sql, req);
       if (who.error) return res.status(who.status).json({ error: who.error, need_pin: true });
-      const ownAdded = Number(t.created_by_id) === Number(req.user.id) && (!who.designer || Number(t.designer_id) === Number(who.designer.id));
-      if (!canAssign(req.user) && !(canWork(req.user) && ownAdded)) return res.status(403).json({ error: 'Only the PM can remove a task the PM gave.' });
+      if (!canEditFields(req.user, t)) return res.status(403).json({ error: 'Only the one who added this task can remove it.' });
+      if (who.designer && Number(t.designer_id) !== Number(who.designer.id)) return res.status(403).json({ error: `This is ${t.designer_name}'s task - only ${t.designer_name} can touch it.` });
       await sql`UPDATE design_tasks SET deleted_at = NOW(), deleted_by = ${actor(req)} WHERE id = ${t.id}`;
       await logAudit(sql, req, { action: 'design_task.delete', entityType: 'design_task', entityId: t.id, summary: `Design task removed: ${jobLabel(t)} (${t.designer_name})` });
       res.json({ ok: true });

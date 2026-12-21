@@ -46210,11 +46210,45 @@ let usersLoadErrors = [], usersLoadFailed = false;   // a part of the Users tab 
 // week/month/custom pattern as the Stock Report. Defaults to a much higher
 // cap than the old fixed limit=50 so "All time" actually shows the history
 // instead of just the last few entries.
-let auditFeedState = { type: '', period: 'all', from: '', to: '', limit: 500, entityId: '' };
+let auditFeedState = { type: '', period: 'all', from: '', to: '', limit: 500, entityId: '', q: '' };
+// Granular action buckets - each option matches `action LIKE '<prefix>.%'`, so Design Tasks catches design_task.create,
+// design_task.update, …; Store catches every store.consumables.txn.*, and so on (owner, 2026-12-21).
 const AUDIT_TYPE_OPTS = [
-  ['', 'All Types'], ['job', 'Jobs'], ['inventory', 'Inventory'], ['user', 'Users'],
-  ['operator', 'Operators'], ['group', 'Groups'], ['import', 'Imports'],
-  ['transfer_note', 'Transfer Notes'], ['trash', 'Trash'], ['wastage_adjustment', 'Wastage Adjustment'],
+  ['', 'All Types'],
+  ['job', 'Jobs'],
+  ['design_task', 'Design Tasks'],
+  ['inventory', 'Inventory'],
+  ['offcut_queue', 'Offcut / Returns queue'],
+  ['store', 'Store (consumables, cartons)'],
+  ['carton', 'Cartons'],
+  ['line_clearance', 'Line Clearance'],
+  ['station', 'Station'],
+  ['production_plan', 'Production Planning'],
+  ['po_entry', 'PO Register'],
+  ['plate_stock', 'Plate Stock'],
+  ['plate_size', 'Plate Sizes'],
+  ['plates', 'Plates'],
+  ['die', 'Dies'],
+  ['product', 'Products'],
+  ['product_rate', 'Product Rates'],
+  ['product_alias', 'Product Aliases'],
+  ['company_settings', 'Company Settings'],
+  ['cost_setting', 'Cost Settings'],
+  ['party_receipt', 'Party Receipts'],
+  ['party_opening', 'Party Opening'],
+  ['chart_account', 'Chart of Accounts'],
+  ['waste_board_sales', 'Waste Board Sales'],
+  ['role_permission', 'Role Permissions'],
+  ['report_warning', 'Report Warnings'],
+  ['production', 'Daily Production'],
+  ['settings', 'Settings'],
+  ['user', 'Users'],
+  ['operator', 'Operators'],
+  ['group', 'Groups'],
+  ['import', 'Imports'],
+  ['transfer_note', 'Transfer Notes'],
+  ['trash', 'Trash'],
+  ['wastage_adjustment', 'Wastage Adjustment'],
 ];
 function auditFeedDateRange() {
   const now = new Date();
@@ -46281,6 +46315,11 @@ function auditFeedFilterBarHtml() {
         <input class="filter" type="date" id="audit-to" value="${esc(auditFeedState.to)}" onchange="setAuditFeedCustom()">
       </div>
     </div>
+    <div style="flex:1;min-width:200px;">
+      <div style="font-size:11px;color:var(--text2);text-transform:uppercase;letter-spacing:0.04em;margin-bottom:4px;">Search</div>
+      <input class="filter" id="audit-q" style="width:100%;" value="${esc(auditFeedState.q || '')}" placeholder="who did it, or any word from the line…"
+             oninput="setAuditFeedQuery(this.value)" title="Searches the loaded entries - try a name, a job no., or part of what was done">
+    </div>
   </div>`;
 }
 // Re-fetches just the activity feed (not the whole Users tab) so tweaking a
@@ -46291,10 +46330,20 @@ async function refreshAuditFeed() {
   list.innerHTML = 'Loading…';
   try {
     auditList = await api('GET', `/api/audit?${auditFeedQueryParams()}`);
-    list.innerHTML = renderAuditFeed(auditList);
+    list.innerHTML = renderAuditFeed(auditFiltered(auditList));
   } catch (e) {
     list.innerHTML = 'Error: ' + e.message;
   }
+}
+// Search box filter (owner, 2026-12-21): every word must appear in the row's action, summary or the user.
+function auditFiltered(rows) {
+  const q = String(auditFeedState.q || '').trim().toLowerCase();
+  if (!q || !Array.isArray(rows)) return rows || [];
+  const words = q.split(/\s+/).filter(Boolean);
+  return rows.filter(a => {
+    const hay = [a.action, a.summary, a.actor_name, a.user_email, a.entity_type, a.entity_id].filter(Boolean).join(' ').toLowerCase();
+    return words.every(w => hay.includes(w));
+  });
 }
 let _auditEntityTimer = null;
 function setAuditFeedEntity(v) {
@@ -46304,6 +46353,15 @@ function setAuditFeedEntity(v) {
   _auditEntityTimer = setTimeout(refreshAuditFeed, 250);
 }
 function setAuditFeedType(v) { auditFeedState.type = v; refreshAuditFeed(); }
+let _auditQTimer = null;
+function setAuditFeedQuery(v) {
+  auditFeedState.q = v;
+  clearTimeout(_auditQTimer);
+  _auditQTimer = setTimeout(() => {
+    const list = document.getElementById('audit-list');
+    if (list) list.innerHTML = renderAuditFeed(auditFiltered(auditList));
+  }, 100);
+}
 function setAuditFeedPeriod(v) {
   auditFeedState.period = v;
   const box = document.getElementById('audit-custom');
@@ -51054,7 +51112,7 @@ function renderUsersTab() {
   // Recent activity feed — type + date filtered, see auditFeedState above.
   const filterBarEl = document.getElementById('audit-filter-bar');
   if (filterBarEl) filterBarEl.innerHTML = auditFeedFilterBarHtml();
-  document.getElementById('audit-list').innerHTML = renderAuditFeed(auditList);
+  document.getElementById('audit-list').innerHTML = renderAuditFeed(auditFiltered(auditList));
 }
 
 // Super Admin-only sub-tab switcher for the Users page: "Team" (the
@@ -53162,7 +53220,7 @@ window.addEventListener('focus', () => sessionCheck(true));
 init();
 </script>
 <!-- Design Tasks tab (owner, 2026-12-13). Bump ?v= when the file changes: static files are cached for a day. -->
-<script src="/design-tasks.js?v=13"></script>
+<script src="/design-tasks.js?v=14"></script>
 <script src="/po-register.js?v=3"></script>
 <script src="/production-planning.js?v=5"></script>
 </body>
