@@ -532,7 +532,10 @@ function dtJobPicked(px = 'dt-f') {
 }
 function dtFormHtml(t, opts) {
   const pm = dt.can.assign;
-  const full = opts.isNew || pm || dt.can.work;
+  // The job, dates, description change only on a new task or if YOU added this one (Super Admin too). So a designer
+  // cannot change a PM's task, the PM cannot change a designer's one - the same gate the server enforces.
+  const canFields = opts.canFields !== undefined ? opts.canFields : (opts.isNew || !!(t && dt.me != null && Number(t.created_by_id) === Number(dt.me)));
+  const full = canFields;
   const dis = full ? '' : ' disabled';
   const radio = (name, val, label, cur) => `<label style="display:inline-flex;align-items:center;gap:4px;margin-right:12px;font-size:13px;cursor:pointer;"><input type="radio" name="${name}" value="${val}"${cur === val ? ' checked' : ''}${dis}> ${label}</label>`;
   const designerSel = (pm || (dt.can.work && !dt.who))
@@ -548,7 +551,7 @@ function dtFormHtml(t, opts) {
       <div class="form-group"><label class="form-label">Job Name</label><input type="text" id="dt-f-jobname" value="${esc(t.job_name || '')}" maxlength="200"${dis}></div>
       <div class="form-group"><label class="form-label">Company</label><input type="text" id="dt-f-company" value="${esc(t.company || '')}" maxlength="120"${dis}></div>
       <div class="form-group"><label class="form-label">Assigned By</label><div>${DT_BY.map(([k, l]) => radio('dt-f-by', k, l, t.assigned_by || (pm ? 'pm' : 'client'))).join('')}</div></div>
-      <div class="form-group"><label class="form-label">Assigned Date</label><input type="date" id="dt-f-assigned" value="${esc(t.assigned_date || dtToday())}"${pm ? '' : ' disabled'}></div>
+      <div class="form-group"><label class="form-label">Assigned Date</label><input type="date" id="dt-f-assigned" value="${esc(t.assigned_date || dtToday())}"${full ? '' : ' disabled'}></div>
       <div class="form-group"><label class="form-label">Target Date</label><input type="date" id="dt-f-target" value="${esc(t.target_date || '')}"${dis}></div>
     </div>
     <div class="form-group"><label class="form-label">Description</label><textarea id="dt-f-desc" rows="2" maxlength="500" style="width:100%;"${dis}>${esc(t.description || '')}</textarea></div>
@@ -594,14 +597,18 @@ function dtOpenTask(id) {
   const t = dtFindTask(id);
   if (!t) return;
   const can = dtCanEdit(t);
-  const ownAdded = can && dt.can.work && Number(t.created_by_id) === Number(dt.me);
+  // Only the person who added the task may change its job / dates / description or remove it. The server enforces
+  // the same gate - a designer trying to change a PM's task gets a 403 (owner, 2026-12-21).
+  const canFields = !!(t && dt.me != null && Number(t.created_by_id) === Number(dt.me));
+  const addedByOther = can && !canFields && t.created_by;
   const done = t.status === 'done';
   openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:640px;">
     <h2>${can ? '&#9998; Edit task' : 'Task'} <span style="font-size:13px;color:var(--text2);font-weight:600;">${esc(dtDesignerName(t.designer_id) || t.designer_name)}</span></h2>
-    ${dtFormHtml(t, { isNew: false })}
+    ${addedByOther ? `<div style="margin:0 0 10px;padding:6px 10px;border-radius:7px;background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;font-size:12px;">Added by <b>${esc(t.created_by)}</b> - only they can change the job / dates / description or remove it. You can still change the status and remarks.</div>` : ''}
+    ${dtFormHtml(t, { isNew: false, canFields })}
     ${can ? `<label style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px;margin:4px 0 6px;cursor:pointer;"><input type="checkbox" id="dt-f-done"${done ? ' checked' : ''} style="width:18px;height:18px;accent-color:#16a34a;"> Done${done ? ` <span style="font-weight:400;color:var(--text2);font-size:12.5px;">(${fmtDMY(t.completed_date)} - untick to put it back on the list)</span>` : ''}</label>` : ''}
     <div class="modal-actions" style="flex-wrap:wrap;">
-      ${dt.can.assign || ownAdded ? `<button class="btn" style="color:#b91c1c;margin-right:auto;" onclick="dtDeleteTask(${t.id})">Remove</button>` : ''}
+      ${canFields ? `<button class="btn" style="color:#b91c1c;margin-right:auto;" onclick="dtDeleteTask(${t.id})">Remove</button>` : ''}
       <button class="btn" onclick="closeModal()">${can ? 'Cancel' : 'Close'}</button>
       ${can ? `<button class="btn btn-primary" onclick="dtSaveEdit(${t.id})">Save</button>` : ''}
     </div>

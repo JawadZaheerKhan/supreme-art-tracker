@@ -1538,9 +1538,26 @@
   select.filter { padding: 7px 32px 7px 12px; font-size: 13px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); color: var(--text); font-family: var(--font); min-width: 160px; }
   #date-filter { min-width: 170px; margin-left: 0; }
   #date-custom { margin-left: 8px; }
-  .btn { padding: 7px 16px; font-size: 13px; border: 1px solid rgba(121,31,31,0.45); border-radius: var(--radius-sm); cursor: pointer; background: var(--bg); color: var(--text); font-family: var(--font); transition: box-shadow 0.15s, background 0.12s, transform 0.08s; font-weight: 500; box-shadow: 0 0 0 1px rgba(163,45,45,0.10), 0 0 10px rgba(163,45,45,0.22); }
+  .btn { padding: 7px 16px; font-size: 13px; border: 1px solid rgba(121,31,31,0.45); border-radius: var(--radius-sm); cursor: pointer; background: var(--bg); color: var(--text); font-family: var(--font); font-weight: 500; box-shadow: 0 0 0 1px rgba(163,45,45,0.10), 0 0 10px rgba(163,45,45,0.22); }
   .btn:hover { background: var(--bg2); box-shadow: 0 0 0 1px rgba(163,45,45,0.40), 0 0 16px rgba(163,45,45,0.45); }
-  .btn:active { transform: translateY(1px); }
+  /* Owner, 2026-12-21: no more sink-on-press and no fade on hover. The
+     transitions felt heavy and a few buttons occasionally stuck mid-animation. */
+  /* .btn:active translate-down removed on purpose; hover now snaps instantly. */
+  /* Kill every transition / animation on common buttons, tabs and clickable
+     cards site-wide - color changes still happen, they just snap. Modals,
+     toasts and loading spinners keep theirs (see their own classes). */
+  .btn, .btn:hover, .btn:active, .btn-primary, .btn-primary:hover,
+  .btn-danger, .btn-danger:hover, .btn-sm,
+  .mode-btn, .mode-btn:hover, .mode-btn.active,
+  .tab, .tab:hover, .tab.active, .nav-tab, .nav-tab:hover,
+  .rsb-item, .rsb-item:hover,
+  .report-card, .report-card:hover,
+  .inv-card, .inv-card:hover,
+  .sr-tab-btn, .sr-tab-btn:hover,
+  button.filter-chip, .filter-chip, .filter-chip:hover {
+    transition: none !important;
+    animation: none !important;
+  }
   .btn-primary { background: var(--brand); color: white; border-color: var(--brand); }
   .btn-primary:hover { opacity: 0.92; box-shadow: 0 0 0 1px rgba(163,45,45,0.45), 0 0 18px rgba(163,45,45,0.55); }
   .btn-sm { padding: 4px 11px; font-size: 12px; }
@@ -4284,7 +4301,7 @@ body[data-mode="dashboard"] { background: #eef2f7; }
 <link rel="preload" as="image" href="/logo-sticker.png">
 <!-- Industrial look (owner, 2026-12-16): its own file, switched on by the ui-ind class on <body>.
      Static files are cached for a day (a year on Vercel's edge): bump ?v= on every change to the file. -->
-<link rel="stylesheet" href="/ui/industrial.css?v=15">
+<link rel="stylesheet" href="/ui/industrial.css?v=16">
 </head>
 <body class="ui-ind">
 
@@ -4330,6 +4347,7 @@ body[data-mode="dashboard"] { background: #eef2f7; }
   <div class="mode-switch" id="mode-switch">
     <button class="mode-btn active" data-mode="jobs" id="mode-jobs-btn" onclick="setMode('jobs')">Jobs</button>
     <button class="mode-btn" data-mode="design-tasks" id="mode-design-tasks-btn" onclick="setMode('design-tasks')" style="display:none;">Design Tasks</button>
+    <button class="mode-btn" data-mode="production-planning" id="mode-production-planning-btn" onclick="setMode('production-planning')" style="display:none;">Production Planning</button>
     <button class="mode-btn" data-mode="po-register" id="mode-po-register-btn" onclick="setMode('po-register')" style="display:none;">PO Register</button>
     <button class="mode-btn" data-mode="dashboard" id="mode-dashboard-btn" onclick="setMode('dashboard')" style="display:none;">Dashboard</button>
     <button class="mode-btn products-tab-only" data-mode="products" id="mode-products-btn" onclick="setMode('products')">Product Rate</button>
@@ -4399,6 +4417,10 @@ body[data-mode="dashboard"] { background: #eef2f7; }
     <div class="search-wrap">
       <input type="text" id="search-input" placeholder="Search job, client, or ID..." oninput="setFilterDebounced(this.value)">
       <span class="search-icon">&#128269;</span>
+    </div>
+    <div class="search-wrap" style="flex:0 1 330px;" title="Paper or cut size: type / size / gsm / brand of any paper on the job, or the cutting / offcut size (every word has to match)">
+      <input type="text" id="paper-search-input" placeholder="Paper or cut size (e.g. 23x36, sulfit 26x18 250)…" oninput="setPaperFilterDebounced(this.value)">
+      <span class="search-icon">&#128196;</span>
     </div>
     <div class="jobs-filter-row" id="jobs-filter-row-1">
       <select class="filter" id="client-filter" onchange="setClientFilter(this.value)"><option value="">All companies</option></select>
@@ -4498,6 +4520,8 @@ body[data-mode="dashboard"] { background: #eef2f7; }
 <div class="main" id="design-tasks-mode" style="display:none;max-width:1500px;"></div>
 <!-- PO Register (owner, 2026-12-14): the PM's PO lines by company - drawn by public/po-register.js. -->
 <div class="main" id="po-register-mode" style="display:none;max-width:1500px;"></div>
+<!-- Production Planning (owner, 2026-12-16): the PRD/QR/009-1 form - drawn by public/production-planning.js. -->
+<div class="main" id="production-planning-mode" style="display:none;max-width:1600px;"></div>
 
 <div class="main" id="products-mode" style="display:none;">
   <div id="products-return-bar" style="display:none;"></div>
@@ -5530,6 +5554,7 @@ let filterClient = '';
 let filterMachine = '';
 let filterPO = '';
 let filterCode = '';   // Item Code box (the job card's Code), owner 2026-10-08
+let filterPaper = '';  // Paper / cut-size box, owner 2026-12-18
 let filterBatch = '';  // Batch No. box: the job card's Batch No. or any delivery's (owner, 2026-11-10)
 // Shade-card filter — '' (all) | 'only' (shade cards only) | 'hide' (production only)
 let filterShadeCard = '';
@@ -7615,6 +7640,7 @@ function syncTopTabs() {
   showTab('mode-jobs-btn', 'jobs');
   showTab('mode-dashboard-btn', 'dashboard');
   showTab('mode-design-tasks-btn', 'design-tasks');
+  showTab('mode-production-planning-btn', 'production-planning');
   showTab('mode-po-register-btn', 'po-register');
   showTab('mode-products-btn', 'products');
   showTab('mode-inventory-btn', 'inventory');
@@ -7636,6 +7662,7 @@ function tabAllowed(m) {
     case 'jobs':        return hasPerm('job_tab_access', 'view');
     case 'products':    return hasPerm('products_tab_access', 'view');
     case 'design-tasks': return hasPerm('design_tasks_tab_access', 'view') && typeof enterDesignTasks === 'function';
+    case 'production-planning': return hasPerm('prod_plan_tab_access', 'view') && typeof enterProductionPlanning === 'function';
     case 'po-register': return hasPerm('po_register_tab_access', 'view') && typeof enterPoRegister === 'function';
     case 'inventory':   return hasPerm('inventory_tab_access', 'view');
     case 'reports':     return hasPerm('reports_tab_access', 'view');
@@ -7652,7 +7679,7 @@ function tabAllowed(m) {
     default:            return true;
   }
 }
-const TAB_ORDER = ['jobs', 'design-tasks', 'po-register', 'dashboard', 'products', 'inventory', 'carton-shippers', 'plates', 'store', 'reports', 'stickers', 'station', 'users', 'client-view'];
+const TAB_ORDER = ['jobs', 'design-tasks', 'production-planning', 'po-register', 'dashboard', 'products', 'inventory', 'carton-shippers', 'plates', 'store', 'reports', 'stickers', 'station', 'users', 'client-view'];
 function firstAllowedTab() { return TAB_ORDER.find(tabAllowed) || 'jobs'; }
 // ── CEO Dashboard ─────────────────────────────────────────────────
 // Owner, 2026-10-09: one place where the CEO sees everything, in small
@@ -8237,19 +8264,27 @@ function ceoRunCountText() {
   return n === all ? `${all} machine${all === 1 ? '' : 's'}` : `${n} of ${all} machines`;
 }
 const ceoRunManualTag = x => lcIsSpecialJob(x.new_job) ? ' <small class="cd-run-manual">manual</small>' : '';
+// The stage each machine is for (print / diecut / coat / embellish, etc.) - so a card tells you "BOBST is a Printing
+// machine" at a glance. Only the stage roles; info-only ones (driver, loader) are left out (owner, 2026-12-17).
+function ceoRunStageLabel(x) {
+  const roles = Array.isArray(x && x.roles) ? x.roles : [];
+  const labels = roles.map(id => { const r = (typeof ROLES !== 'undefined') && ROLES.find(y => y.id === id); return r && !r.info ? r.label : ''; }).filter(Boolean);
+  return labels.length ? [...new Set(labels)].join(' / ') : '';
+}
 // The list: machine - job name (the job number when the job is not in the app).
 function ceoRunListHtml() {
   const r = ceoRunFiltered();
   if (!r.length) return '<div class="cd-sub">No machine matches.</div>';
-  return '<div class="cd-run-grid">' + r.map(x => `<div class="cd-run-item${x.job_id ? ' is-link' : ''}"${x.job_id ? ` onclick="ceoDashOpenJob(${x.job_id})" title="Open ${esc(lcJobNo(x.new_job))}"` : ''}>
-      <b>${esc(x.machine)}</b><span>${esc(x.job_name || lcJobNo(x.new_job))}${ceoRunManualTag(x)}</span></div>`).join('') + '</div>';
+  return '<div class="cd-run-grid">' + r.map(x => { const stg = ceoRunStageLabel(x); return `<div class="cd-run-item${x.job_id ? ' is-link' : ''}"${x.job_id ? ` onclick="ceoDashOpenJob(${x.job_id})" title="Open ${esc(lcJobNo(x.new_job))}"` : ''}>
+      <b>${esc(x.machine)}</b>${stg ? ` <small style="color:var(--text2);font-weight:600;font-size:10.5px;">· ${esc(stg)}</small>` : ''}<span>${esc(x.job_name || lcJobNo(x.new_job))}${ceoRunManualTag(x)}</span></div>`; }).join('') + '</div>';
 }
-// See more: machine - job no. - job name - company - since.
+// See more: machine - stage - job no. - job name - company - since.
 function ceoRunTableHtml() {
   const r = ceoRunFiltered();
   if (!r.length) return '<div class="cd-sub">No machine matches.</div>';
-  return `<table class="cd-run-tbl"><thead><tr><th>Machine</th><th>Job No.</th><th>Job Name</th><th>Company</th><th>Since</th></tr></thead><tbody>${r.map(x => `<tr>
+  return `<table class="cd-run-tbl"><thead><tr><th>Machine</th><th>Stage</th><th>Job No.</th><th>Job Name</th><th>Company</th><th>Since</th></tr></thead><tbody>${r.map(x => `<tr>
       <td><b>${esc(x.machine)}</b></td>
+      <td style="color:var(--text2);">${esc(ceoRunStageLabel(x) || '—')}</td>
       <td>${x.job_id ? `<a onclick="ceoDashOpenJob(${x.job_id})">${esc(lcJobNo(x.new_job))}</a>` : esc(lcJobNo(x.new_job))}${ceoRunManualTag(x)}</td>
       <td>${esc(x.job_name || '')}</td><td>${esc(x.new_company || '')}</td><td style="white-space:nowrap;">${ceoRunSince(x)}</td></tr>`).join('')}</tbody></table>`;
 }
@@ -9211,7 +9246,43 @@ let productsMaster = [];
 async function loadProductsMaster() {
   try { productsMaster = await api('GET', '/api/products'); } catch (e) { productsMaster = []; }
 }
-function productMasterOf(key) { const k = prodKey(key); return (productsMaster || []).find(p => prodKey(p.key) === k) || null; }
+// Owner, 2026-12-21: these three scanned productsMaster / productRates /
+// diesData.links on every lookup, and the Products tab calls them once per
+// tile (hundreds to thousands) - so N tiles x M rows is quadratic and the
+// tab hung for ~a minute on open. Keyed Maps, rebuilt only when the
+// underlying array reference changes, turn each lookup into O(1).
+let _pmByKey = null, _pmByKeySrc = null;
+function _ensurePmByKey() {
+  if (_pmByKeySrc === productsMaster) return _pmByKey;
+  _pmByKey = new Map();
+  for (const p of (productsMaster || [])) if (p && p.key) _pmByKey.set(prodKey(p.key), p);
+  _pmByKeySrc = productsMaster;
+  return _pmByKey;
+}
+function productMasterOf(key) { return _ensurePmByKey().get(prodKey(key)) || null; }
+let _prByKey = null, _prByKeySrc = null;
+function _ensurePrByKey() {
+  if (_prByKeySrc === productRates) return _prByKey;
+  _prByKey = new Map();
+  for (const r of (productRates || [])) if (r && r.product) _prByKey.set(prodKey(r.product), r);
+  _prByKeySrc = productRates;
+  return _prByKey;
+}
+function productRateRow(key) { return _ensurePrByKey().get(prodKey(key)) || null; }
+let _dlByKey = null, _dlByKeySrc = null;
+function _ensureDlByKey() {
+  const links = diesData && Array.isArray(diesData.links) ? diesData.links : null;
+  if (_dlByKeySrc === links) return _dlByKey;
+  _dlByKey = new Map();
+  for (const l of (links || [])) {
+    if (!l || !l.product_key) continue;
+    const k = prodKey(l.product_key);
+    if (!_dlByKey.has(k)) _dlByKey.set(k, []);
+    _dlByKey.get(k).push(l);
+  }
+  _dlByKeySrc = links;
+  return _dlByKey;
+}
 // The product a job name belongs to: { key, name } with the name as it is set now.
 function productOfName(jobName) {
   const own = String(jobName || '').trim();
@@ -9885,6 +9956,8 @@ function setMode(m) {
   if (dtEl) dtEl.style.display = m === 'design-tasks' ? 'block' : 'none';
   const poEl = document.getElementById('po-register-mode');
   if (poEl) poEl.style.display = m === 'po-register' ? 'block' : 'none';
+  const ppEl = document.getElementById('production-planning-mode');
+  if (ppEl) ppEl.style.display = m === 'production-planning' ? 'block' : 'none';
   document.getElementById('inventory-mode').style.display = m === 'inventory' ? 'block' : 'none';
   const cartonEl = document.getElementById('carton-shippers-mode');
   if (cartonEl) cartonEl.style.display = m === 'carton-shippers' ? 'block' : 'none';
@@ -9935,6 +10008,11 @@ function setMode(m) {
     exportBtn.style.display = 'none';
     if (refreshBtn) refreshBtn.style.display = 'none';
     enterDesignTasks();
+  } else if (m === 'production-planning') {
+    addBtn.style.display = 'none';
+    exportBtn.style.display = 'none';
+    if (refreshBtn) refreshBtn.style.display = 'none';
+    enterProductionPlanning();
   } else if (m === 'po-register') {
     addBtn.style.display = 'none';
     exportBtn.style.display = 'none';
@@ -11148,7 +11226,7 @@ function searchMatch(text, typed) {
 // renderJobsCompact / renderJobsCards); the tabs don't - matches in other
 // tabs are offered by searchElsewhereHtml().
 function jobsSearchActive() {
-  return !!String(filterText || '').trim() || !!String(filterPO || '').trim() || !!String(filterCode || '').trim() || !!String(filterBatch || '').trim();
+  return !!String(filterText || '').trim() || !!String(filterPO || '').trim() || !!String(filterCode || '').trim() || !!String(filterBatch || '').trim() || !!String(filterPaper || '').trim();
 }
 // Search / PO / company / stage / machine / group / date filters - everything
 // except which tab the job sits in.
@@ -11160,6 +11238,20 @@ function jobPassesFilters(j) {
   if (t) {
     const id     = String(j.id);
     if (!searchMatch(`${j.name || ''} ${j.client || ''}`, t) && id !== idNeedle && !id.includes(idNeedle)) return false;
+  }
+  // Paper box, its own (owner, 2026-12-18): type / size / gsm / brand of any paper on the job, or the cutting /
+  // offcut size (primary, secondary, third). Every word has to match.
+  if (String(filterPaper || '').trim()) {
+    const paperOf = ref => {
+      if (!ref || !ref.inventory_item_id || typeof inventoryAll === 'undefined') return '';
+      const it = inventoryAll.find(x => x && x.id === Number(ref.inventory_item_id));
+      return it ? [it.paper_type, it.size, it.gsm, it.brand].filter(Boolean).join(' ') : '';
+    };
+    const p = j.particulars || {};
+    const hay = [paperOf(j), paperOf(p.secondary_paper), paperOf(p.third_paper),
+      j.cut_size, j.offcut_size, (p.secondary_paper || {}).cut_size, (p.secondary_paper || {}).offcut_size,
+      (p.third_paper || {}).cut_size, (p.third_paper || {}).offcut_size].filter(Boolean).join(' ');
+    if (!searchMatch(hay, filterPaper)) return false;
   }
   if (filterStage && (j.stage_index||0) !== STAGES.indexOf(filterStage)) return false;
   if (filterClient && companyNameOf(j.client).toLowerCase() !== filterClient.toLowerCase()) return false;   // by Company Settings name
@@ -12506,7 +12598,9 @@ let offcutQueue = [];
 // A Stock Out row of offcut issued to a job from the queue (the server marks its notes).
 function txIsQueueOffcutOut(t) { return !!t && (+t.change || 0) < 0 && /^OFFCUT from Job E-\d+ \(Offcut queue #/.test(t.notes || ''); }
 function canSeeOffcutQueue()    { return isSuperAdmin() || hasPerm('inv_btn_offcut_queue_accept', 'view') || hasPerm('job_btn_offcut_queue_issue', 'view'); }
-function canAcceptOffcutQueue() { return isSuperAdmin() || hasPerm('inv_btn_offcut_queue_accept'); }
+// The store keeper's call, never the PM's (owner, 2026-12-18): the PM can issue offcuts to other jobs, but accepting
+// the rest into the store is only Super Admin / Admin / Store Manager.
+function canAcceptOffcutQueue() { return isSuperAdmin() || (hasPerm('inv_btn_offcut_queue_accept') && !isProductionManager()); }
 function canIssueOffcutQueue()  { return isSuperAdmin() || hasPerm('job_btn_offcut_queue_issue'); }
 async function loadOffcutQueue() {
   if (!canSeeOffcutQueue()) { offcutQueue = []; syncOffcutQueueBtns(); return; }
@@ -12540,6 +12634,37 @@ function offcutComingRows() {
   return out;
 }
 const OQ_COMING_TAG = '<span style="display:inline-block;padding:1px 7px;border-radius:9px;background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5;font-size:10.5px;font-weight:800;letter-spacing:.03em;white-space:nowrap;">&#9203; OFFCUT COMING</span>';
+// Which jobs picked this queued / coming offcut: scans every job's three papers for a particulars.offcut_from that
+// points at this row (its queue_id for a waiting row, its source job_id + coming flag for an OFFCUT COMING row). So
+// the PM sees at a glance that the offcut is already planned onto another card (owner, 2026-12-17).
+function oqAssignedRows(opts) {
+  if (typeof jobs === 'undefined' || !Array.isArray(jobs)) return [];
+  const out = [];
+  for (const j of jobs) {
+    if (!j || j.deleted_at || _finalizedJobIds.has(j.id)) continue;
+    if (opts.sourceJobId && Number(j.id) === Number(opts.sourceJobId)) continue;
+    const p = j.particulars || {};
+    const papers = [
+      { src: 'primary', o: p.offcut_from },
+      { src: 'secondary', o: (p.secondary_paper || {}).offcut_from },
+      { src: 'third', o: (p.third_paper || {}).offcut_from },
+    ];
+    for (const r of papers) {
+      if (!r.o || !r.o.job_id) continue;
+      if (opts.queueId) { if (Number(r.o.queue_id) !== Number(opts.queueId)) continue; }
+      else if (opts.sourceJobId) { if (!r.o.coming || Number(r.o.job_id) !== Number(opts.sourceJobId)) continue; }
+      else continue;
+      out.push({ j, src: r.src });
+    }
+  }
+  return out;
+}
+function oqAssignedHtml(list) {
+  if (!list || !list.length) return '';
+  const LABEL = { primary: '', secondary: ' · 2nd paper', third: ' · 3rd paper' };
+  const bits = list.map(x => `<a onclick="closeModal(); openEdit(${x.j.id})" style="cursor:pointer;text-decoration:underline;color:#1d4ed8;font-weight:700;">E-${x.j.id}</a> ${esc(x.j.name || '')}${LABEL[x.src] || ''}`);
+  return `<div style="margin-top:4px;padding:3px 7px;border-radius:7px;background:#dbeafe;color:#1e3a8a;font-size:11px;border:1px solid #93c5fd;"><b>&#9986; Picked onto:</b> ${bits.join(' · ')}</div>`;
+}
 function syncOffcutQueueBtns() {
   const n = offcutQueuePending().length + offcutComingRows().length, show = canSeeOffcutQueue();
   for (const [b, c] of [['jobs-offcut-queue-btn', 'jobs-oq-n'], ['inv-offcut-queue-btn', 'inv-oq-n']]) {
@@ -12581,20 +12706,24 @@ async function openOffcutQueue(showAll) {
       canIssueOffcutQueue() ? `<button class="btn btn-sm" style="${OFFCUT_BTN_STYLE}" onclick="oqIssueForm(${q.id})" title="Give it to another job whose paper is this paper and size">&#9986; Issue to job</button>` : '',
       isSuperAdmin() ? `<button class="btn btn-sm btn-danger" onclick="oqRemove(${q.id})" title="Super Admin: take it off with no stock (thrown away, or sent by mistake)">&#10005;</button>` : '',
     ].join(' ') : `<span style="font-size:11.5px;color:var(--text2);">${q.status === 'cancelled' ? 'Taken off' : 'Done'}</span>`;
+    const assigned = oqAssignedHtml(oqAssignedRows({ queueId: q.id }));
     return `<tr${waiting ? '' : ' style="opacity:.6;"'}>
       <td style="${td}">${oqTag(q)}<div style="font-size:11px;color:var(--text2);margin-top:3px;">${esc(OQ_ORIGIN[q.origin] || q.origin)}</div></td>
       <td style="${td}"><a onclick="closeModal(); openEdit(${q.job_id})" style="font-weight:700;cursor:pointer;text-decoration:underline;">E-${q.job_id}</a> ${esc(q.job_name || '')}<div style="font-size:11px;color:var(--text2);">${esc(q.job_client || '')}</div></td>
-      <td style="${td}"><b>${esc(oqPaper(q))}</b>${q.cut_from_size ? `<div style="font-size:11px;color:var(--text2);">cut from ${esc(q.cut_from_size)}</div>` : ''}${q.notes ? `<div style="font-size:11px;color:var(--text2);">${esc(q.notes)}</div>` : ''}</td>
+      <td style="${td}"><b>${esc(oqPaper(q))}</b>${q.cut_from_size ? `<div style="font-size:11px;color:var(--text2);">cut from ${esc(q.cut_from_size)}</div>` : ''}${q.notes ? `<div style="font-size:11px;color:var(--text2);">${esc(q.notes)}</div>` : ''}${assigned}</td>
       <td style="${td}text-align:right;white-space:nowrap;"><b>${oqPkts(q, q.remaining)}</b><div style="font-size:11px;color:var(--text2);">${Number(q.remaining).toLocaleString()} sheets${q.remaining !== q.sheets ? ` of ${Number(q.sheets).toLocaleString()}` : ''}</div>${moved ? `<div style="font-size:11px;color:#166534;">${esc(moved)}</div>` : ''}</td>
       <td style="${td}white-space:nowrap;font-size:12px;">${esc(fmtDMYT12(q.created_at))}<div style="font-size:11px;color:var(--text2);">${esc(q.created_by || '')}</div></td>
       <td style="${td}text-align:right;white-space:nowrap;">${acts}</td></tr>`;
-  }).join('') + offcutComingRows().map(c => `<tr style="background:#fef2f2;">
+  }).join('') + offcutComingRows().map(c => {
+      const comingAssigned = oqAssignedHtml(oqAssignedRows({ sourceJobId: c.job_id }));
+      return `<tr style="background:#fef2f2;">
       <td style="${td}">${OQ_COMING_TAG}<div style="font-size:11px;color:#b91c1c;margin-top:3px;">not issued yet</div></td>
       <td style="${td}"><a onclick="closeModal(); openEdit(${c.job_id})" style="font-weight:700;cursor:pointer;text-decoration:underline;">E-${c.job_id}</a> ${esc(c.job_name)}<div style="font-size:11px;color:var(--text2);">${esc(c.job_client)}</div></td>
-      <td style="${td}"><b>${esc(oqPaper(c))}</b><div style="font-size:11px;color:var(--text2);">cut ${esc(c.cut_from_size || '')} to ${esc(c.cut_size)}${c.source !== 'primary' ? ` (${c.source === 'secondary' ? '2nd' : '3rd'} paper)` : ''}</div></td>
+      <td style="${td}"><b>${esc(oqPaper(c))}</b><div style="font-size:11px;color:var(--text2);">cut ${esc(c.cut_from_size || '')} to ${esc(c.cut_size)}${c.source !== 'primary' ? ` (${c.source === 'secondary' ? '2nd' : '3rd'} paper)` : ''}</div>${comingAssigned}</td>
       <td style="${td}text-align:right;white-space:nowrap;color:#b91c1c;"><b>${oqPkts(c, c.remaining)}</b><div style="font-size:11px;">${Number(c.remaining).toLocaleString()} sheets</div></td>
       <td style="${td}font-size:12px;color:var(--text2);">-</td>
-      <td style="${td}text-align:right;font-size:11.5px;color:#b91c1c;max-width:220px;">Joins the queue when E-${c.job_id} is issued. Put this paper on another job card now; give it from E-${c.job_id} after the issue.</td></tr>`).join('');
+      <td style="${td}text-align:right;font-size:11.5px;color:#b91c1c;max-width:220px;">Joins the queue when E-${c.job_id} is issued. Put this paper on another job card now; give it from E-${c.job_id} after the issue.</td></tr>`;
+    }).join('');
   const comingN = offcutComingRows().length;
   openModal(`<div class="modal modal-wide" onclick="event.stopPropagation()" style="max-width:1100px !important;">
     <h2 style="margin-bottom:4px;">&#9986; Offcut / Returns queue</h2>
@@ -13884,6 +14013,11 @@ function setCodeFilterDebounced(v) { clearTimeout(_codeTimer); _codeTimer = setT
 let _batchTimer = null;
 function setBatchFilter(v) { filterBatch = v; renderJobs(); if (v) jobsArchiveFor(() => { if (filterBatch === v) renderJobs(); }); }
 function setBatchFilterDebounced(v) { clearTimeout(_batchTimer); _batchTimer = setTimeout(() => setBatchFilter(v), 120); }
+// Paper box: filters the open tab by paper type / size / gsm / brand, or the cutting / offcut size - every word of
+// what the PM types has to match. Matches in other tabs get the "Go" buttons like the other search boxes.
+let _paperTimer = null;
+function setPaperFilter(v) { filterPaper = v; renderJobs(); if (v) jobsArchiveFor(() => { if (filterPaper === v) renderJobs(); }); }
+function setPaperFilterDebounced(v) { clearTimeout(_paperTimer); _paperTimer = setTimeout(() => setPaperFilter(v), 120); }
 
 // Shade Cards toggle: '' = show everything, 'only' = show shade-card jobs.
 // The dedicated toggle button in the toolbar drives this — one click ON,
@@ -34539,18 +34673,20 @@ function fmtStickerDate(iso) {
 function fitStickerText(root) {
   if (!root) return;
   const FLOOR_PT = 6;
-  const cells = root.querySelectorAll('.sticker-row-value');
-  cells.forEach(cell => {
+  // Owner, 2026-12-21: the per-cell measure loop below used to run on every
+  // sticker, so a 400 / 500 sticker print was 2000+ reflows and Chrome's tab
+  // ran out of memory ("site not working"). Every sticker in a print run
+  // shares the same Despatch / P.O. / Description / Qty - only the Case # row
+  // changes, and that row is short (never needs shrinking) - so now we fit
+  // the first sticker once and copy the font-size across the rest. The Case #
+  // cell on each sticker keeps its base font-size as set by the stylesheet.
+  const stickers = root.querySelectorAll('.sticker');
+  if (!stickers.length) return;
+  const firstCells = stickers[0].querySelectorAll('.sticker-row-value');
+  const sizes = [];
+  firstCells.forEach((cell, i) => {
     const span = cell.querySelector('.sticker-fit');
-    if (!span) return;
-    // Reset to base size (set by stylesheet) before re-measuring in case
-    // we're re-running on the same node (preview re-render).
-    // The 4x3 label's rows are shorter than 4x4's (see .sticker-4x3
-    // .sticker-row-value in the stylesheet) — starting from the same
-    // 12pt base left almost no headroom before the shrink loop below had
-    // to fight all the way down to FLOOR_PT, making 4x3 text tiny/cramped
-    // compared to 4x4. Starting smaller here means less shrinking is
-    // actually needed.
+    if (!span) { sizes[i] = ''; return; }
     const basePt = cell.closest('.sticker-4x3') ? 9 : 12;
     let pt = basePt;
     span.style.fontSize = pt + 'pt';
@@ -34558,7 +34694,17 @@ function fitStickerText(root) {
       pt -= 0.5;
       span.style.fontSize = pt + 'pt';
     }
+    sizes[i] = pt + 'pt';
   });
+  // Stamp the fitted font-sizes onto the matching cells on every later
+  // sticker - no measurement, no reflow per sticker.
+  for (let s = 1; s < stickers.length; s++) {
+    const cells = stickers[s].querySelectorAll('.sticker-row-value');
+    for (let i = 0; i < cells.length && i < sizes.length; i++) {
+      const span = cells[i].querySelector('.sticker-fit');
+      if (span && sizes[i]) span.style.fontSize = sizes[i];
+    }
+  }
 }
 
 // Shrinks "Supreme Art" / "Private Limited" to fit the header-right
@@ -34570,10 +34716,16 @@ function fitStickerText(root) {
 function fitStickerBrand(root) {
   if (!root) return;
   const FLOOR_PT = 6;
-  const lines = root.querySelectorAll('.sticker-brand-main, .sticker-brand-sub');
-  lines.forEach(line => {
+  // The brand text ("Supreme Art" / "Private Limited") is the same on every
+  // sticker, so measure one and stamp the rest - a 500-sticker print would
+  // otherwise force 1000 width reflows and crash the tab (owner, 2026-12-21).
+  const stickers = root.querySelectorAll('.sticker');
+  if (!stickers.length) return;
+  const firstLines = stickers[0].querySelectorAll('.sticker-brand-main, .sticker-brand-sub');
+  const sizes = [];
+  firstLines.forEach((line, i) => {
     const span = line.querySelector('.sticker-brand-fit');
-    if (!span) return;
+    if (!span) { sizes[i] = ''; return; }
     const basePt = line.classList.contains('sticker-brand-main') ? 15 : 10;
     let pt = basePt;
     span.style.fontSize = pt + 'pt';
@@ -34581,7 +34733,15 @@ function fitStickerBrand(root) {
       pt -= 0.5;
       span.style.fontSize = pt + 'pt';
     }
+    sizes[i] = pt + 'pt';
   });
+  for (let s = 1; s < stickers.length; s++) {
+    const lines = stickers[s].querySelectorAll('.sticker-brand-main, .sticker-brand-sub');
+    for (let i = 0; i < lines.length && i < sizes.length; i++) {
+      const span = lines[i].querySelector('.sticker-brand-fit');
+      if (span && sizes[i]) span.style.fontSize = sizes[i];
+    }
+  }
 }
 
 // Small line-art icons for each row label — plain stroke, no fill, so
@@ -38039,7 +38199,7 @@ function companyInfoLine(j) {
 let productsFilter = loadPersistedFilters('products', { search: '', code: '', company: '', type: '', dateRange: '', dfrom: '', dto: '', noRate: false });
 // "No rate" filter (owner, 2026-11-21): products with no Rate saved on their tile (none, or 0).
 function productSavedRate(g) {
-  const row = productRates.find(r => prodKey(r.product) === g.key);
+  const row = productRateRow(g.key);
   const v = row ? Number(row.rate) : null;
   return Number.isFinite(v) && v > 0 ? v : null;
 }
@@ -38161,10 +38321,24 @@ async function loadPlatesAll(force) {
   platesLoading = false;
 }
 // A product's dies: current first, then old.
+// Owner, 2026-12-21: this rebuilt the die-by-id Map on every call and scanned
+// every link - called once per product tile, so a Products tab with hundreds
+// of tiles paid die.length x tiles work. Build the die-by-id Map lazily
+// and look up each product's links through _dlByKey.
+let _diesById = null, _diesByIdSrc = null;
+function _ensureDiesById() {
+  const ds = diesData && Array.isArray(diesData.dies) ? diesData.dies : null;
+  if (_diesByIdSrc === ds) return _diesById;
+  _diesById = new Map();
+  for (const d of (ds || [])) if (d && d.id != null) _diesById.set(d.id, d);
+  _diesByIdSrc = ds;
+  return _diesById;
+}
 function productDiesOf(key) {
   if (!diesData) return [];
-  const byId = new Map(diesData.dies.map(d => [d.id, d]));
-  return diesData.links.filter(l => l.product_key === key && byId.has(l.die_id)).map(l => ({ ...byId.get(l.die_id), link: l }))
+  const byId = _ensureDiesById();
+  const links = _ensureDlByKey().get(prodKey(key)) || [];
+  return links.filter(l => byId.has(l.die_id)).map(l => ({ ...byId.get(l.die_id), link: l }))
     .sort((a, b) => (a.link.status === 'current' ? 0 : 1) - (b.link.status === 'current' ? 0 : 1));
 }
 // The product's plate size, set in its Plates window (owner, 2026-12-03).
@@ -38684,7 +38858,7 @@ async function saveProductTile(i) {
   showSaving(false);
 }
 function productTileHtml(g, i) {
-  const rateRow = productRates.find(r => prodKey(r.product) === g.key);
+  const rateRow = productRateRow(g.key);
   const savedRate = rateRow ? Number(rateRow.rate) : null;
   const avgRate = g.cartons > 0 && g.revenue > 0 ? g.revenue / g.cartons : savedRate;
   const companies = [...g.companies].sort().join(', ');
@@ -46242,11 +46416,45 @@ let usersLoadErrors = [], usersLoadFailed = false;   // a part of the Users tab 
 // week/month/custom pattern as the Stock Report. Defaults to a much higher
 // cap than the old fixed limit=50 so "All time" actually shows the history
 // instead of just the last few entries.
-let auditFeedState = { type: '', period: 'all', from: '', to: '', limit: 500, entityId: '' };
+let auditFeedState = { type: '', period: 'all', from: '', to: '', limit: 500, entityId: '', q: '' };
+// Granular action buckets - each option matches `action LIKE '<prefix>.%'`, so Design Tasks catches design_task.create,
+// design_task.update, …; Store catches every store.consumables.txn.*, and so on (owner, 2026-12-21).
 const AUDIT_TYPE_OPTS = [
-  ['', 'All Types'], ['job', 'Jobs'], ['inventory', 'Inventory'], ['user', 'Users'],
-  ['operator', 'Operators'], ['group', 'Groups'], ['import', 'Imports'],
-  ['transfer_note', 'Transfer Notes'], ['trash', 'Trash'], ['wastage_adjustment', 'Wastage Adjustment'],
+  ['', 'All Types'],
+  ['job', 'Jobs'],
+  ['design_task', 'Design Tasks'],
+  ['inventory', 'Inventory'],
+  ['offcut_queue', 'Offcut / Returns queue'],
+  ['store', 'Store (consumables, cartons)'],
+  ['carton', 'Cartons'],
+  ['line_clearance', 'Line Clearance'],
+  ['station', 'Station'],
+  ['production_plan', 'Production Planning'],
+  ['po_entry', 'PO Register'],
+  ['plate_stock', 'Plate Stock'],
+  ['plate_size', 'Plate Sizes'],
+  ['plates', 'Plates'],
+  ['die', 'Dies'],
+  ['product', 'Products'],
+  ['product_rate', 'Product Rates'],
+  ['product_alias', 'Product Aliases'],
+  ['company_settings', 'Company Settings'],
+  ['cost_setting', 'Cost Settings'],
+  ['party_receipt', 'Party Receipts'],
+  ['party_opening', 'Party Opening'],
+  ['chart_account', 'Chart of Accounts'],
+  ['waste_board_sales', 'Waste Board Sales'],
+  ['role_permission', 'Role Permissions'],
+  ['report_warning', 'Report Warnings'],
+  ['production', 'Daily Production'],
+  ['settings', 'Settings'],
+  ['user', 'Users'],
+  ['operator', 'Operators'],
+  ['group', 'Groups'],
+  ['import', 'Imports'],
+  ['transfer_note', 'Transfer Notes'],
+  ['trash', 'Trash'],
+  ['wastage_adjustment', 'Wastage Adjustment'],
 ];
 function auditFeedDateRange() {
   const now = new Date();
@@ -46313,6 +46521,11 @@ function auditFeedFilterBarHtml() {
         <input class="filter" type="date" id="audit-to" value="${esc(auditFeedState.to)}" onchange="setAuditFeedCustom()">
       </div>
     </div>
+    <div style="flex:1;min-width:200px;">
+      <div style="font-size:11px;color:var(--text2);text-transform:uppercase;letter-spacing:0.04em;margin-bottom:4px;">Search</div>
+      <input class="filter" id="audit-q" style="width:100%;" value="${esc(auditFeedState.q || '')}" placeholder="who did it, or any word from the line…"
+             oninput="setAuditFeedQuery(this.value)" title="Searches the loaded entries - try a name, a job no., or part of what was done">
+    </div>
   </div>`;
 }
 // Re-fetches just the activity feed (not the whole Users tab) so tweaking a
@@ -46323,10 +46536,20 @@ async function refreshAuditFeed() {
   list.innerHTML = 'Loading…';
   try {
     auditList = await api('GET', `/api/audit?${auditFeedQueryParams()}`);
-    list.innerHTML = renderAuditFeed(auditList);
+    list.innerHTML = renderAuditFeed(auditFiltered(auditList));
   } catch (e) {
     list.innerHTML = 'Error: ' + e.message;
   }
+}
+// Search box filter (owner, 2026-12-21): every word must appear in the row's action, summary or the user.
+function auditFiltered(rows) {
+  const q = String(auditFeedState.q || '').trim().toLowerCase();
+  if (!q || !Array.isArray(rows)) return rows || [];
+  const words = q.split(/\s+/).filter(Boolean);
+  return rows.filter(a => {
+    const hay = [a.action, a.summary, a.actor_name, a.user_email, a.entity_type, a.entity_id].filter(Boolean).join(' ').toLowerCase();
+    return words.every(w => hay.includes(w));
+  });
 }
 let _auditEntityTimer = null;
 function setAuditFeedEntity(v) {
@@ -46336,6 +46559,15 @@ function setAuditFeedEntity(v) {
   _auditEntityTimer = setTimeout(refreshAuditFeed, 250);
 }
 function setAuditFeedType(v) { auditFeedState.type = v; refreshAuditFeed(); }
+let _auditQTimer = null;
+function setAuditFeedQuery(v) {
+  auditFeedState.q = v;
+  clearTimeout(_auditQTimer);
+  _auditQTimer = setTimeout(() => {
+    const list = document.getElementById('audit-list');
+    if (list) list.innerHTML = renderAuditFeed(auditFiltered(auditList));
+  }, 100);
+}
 function setAuditFeedPeriod(v) {
   auditFeedState.period = v;
   const box = document.getElementById('audit-custom');
@@ -51086,7 +51318,7 @@ function renderUsersTab() {
   // Recent activity feed — type + date filtered, see auditFeedState above.
   const filterBarEl = document.getElementById('audit-filter-bar');
   if (filterBarEl) filterBarEl.innerHTML = auditFeedFilterBarHtml();
-  document.getElementById('audit-list').innerHTML = renderAuditFeed(auditList);
+  document.getElementById('audit-list').innerHTML = renderAuditFeed(auditFiltered(auditList));
 }
 
 // Super Admin-only sub-tab switcher for the Users page: "Team" (the
@@ -51481,6 +51713,7 @@ let _accRegTab = 'jobs';
 const ACC_REG_TABS = [
   ['jobs', 'Jobs'],
   ['design-tasks', 'Design Tasks'],
+  ['production-planning', 'Production Planning'],
   ['po-register', 'PO Register'],
   ['dashboard', 'Dashboard'],
   ['products', 'Products'],
@@ -51676,6 +51909,12 @@ const ACC_PO_REGISTER_TAB_ROWS = [
   { key: 'po_register_tab_access', type: 'tab' },
   { key: 'po_register_edit',       type: 'action' },
 ];
+// Production Planning (owner, 2026-12-16).
+const ACC_PROD_PLAN_TAB_ROWS = [
+  { key: 'prod_plan_tab_access', type: 'tab' },
+  { key: 'prod_plan_edit',       type: 'action' },
+  { key: 'prod_plan_lm_sign',    type: 'action' },
+];
 const ACC_DESIGN_TASKS_TAB_ROWS = [
   { key: 'design_tasks_tab_access', type: 'tab' },
   { key: 'design_tasks_assign',     type: 'action' },
@@ -51688,7 +51927,7 @@ const ACC_CLIENT_VIEW_TAB_ROWS = [
 // matching ROLE_PERMISSION_DEFAULTS block server-side) when a new tab
 // gets built — everything else (rendering, click-to-cycle, tab switcher)
 // already works generically off this map.
-const ACC_TAB_ROWS = { dashboard: ACC_DASHBOARD_TAB_ROWS, jobs: ACC_JOBS_TAB_ROWS, 'design-tasks': ACC_DESIGN_TASKS_TAB_ROWS, 'po-register': ACC_PO_REGISTER_TAB_ROWS, products: ACC_PRODUCTS_TAB_ROWS, station: ACC_STATION_TAB_ROWS, inventory: ACC_INVENTORY_TAB_ROWS, 'carton-shippers': ACC_CARTON_TAB_ROWS, plates: ACC_PLATES_TAB_ROWS, store: ACC_STORE_TAB_ROWS, reports: ACC_REPORTS_TAB_ROWS, users: ACC_USERS_TAB_ROWS, 'client-view': ACC_CLIENT_VIEW_TAB_ROWS };
+const ACC_TAB_ROWS = { dashboard: ACC_DASHBOARD_TAB_ROWS, jobs: ACC_JOBS_TAB_ROWS, 'design-tasks': ACC_DESIGN_TASKS_TAB_ROWS, 'production-planning': ACC_PROD_PLAN_TAB_ROWS, 'po-register': ACC_PO_REGISTER_TAB_ROWS, products: ACC_PRODUCTS_TAB_ROWS, station: ACC_STATION_TAB_ROWS, inventory: ACC_INVENTORY_TAB_ROWS, 'carton-shippers': ACC_CARTON_TAB_ROWS, plates: ACC_PLATES_TAB_ROWS, store: ACC_STORE_TAB_ROWS, reports: ACC_REPORTS_TAB_ROWS, users: ACC_USERS_TAB_ROWS, 'client-view': ACC_CLIENT_VIEW_TAB_ROWS };
 // key -> row type, flattened across every built tab. Used by
 // cycleRolePermission to pick the 2-state or 3-state cycle for a click.
 const ACC_ROW_TYPE = Object.fromEntries(Object.values(ACC_TAB_ROWS).flat().map(r => [r.key, r.type]));
@@ -53235,7 +53474,8 @@ window.addEventListener('focus', () => sessionCheck(true));
 init();
 </script>
 <!-- Design Tasks tab (owner, 2026-12-13). Bump ?v= when the file changes: static files are cached for a day. -->
-<script src="/design-tasks.js?v=13"></script>
+<script src="/design-tasks.js?v=14"></script>
 <script src="/po-register.js?v=3"></script>
+<script src="/production-planning.js?v=5"></script>
 </body>
 </html>

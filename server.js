@@ -757,6 +757,10 @@ const ROLE_PERMISSION_DEFAULTS = {
   design_tasks_tab_access: { label: 'Design Tasks tab — see both designers\' task lists and the history, and print the form', levels: { admin: 'view', production_manager: 'view', ceo: 'view', design: 'view' } },
   design_tasks_assign:     { label: 'Design Tasks — assign a task to a designer, edit / remove any task, send a task back for changes', levels: { admin: 'yes', production_manager: 'yes' } },
   design_tasks_work:       { label: 'Design Tasks — a designer: add tasks to their own list, change status, notes and files on their own tasks', levels: { design: 'yes' } },
+  // Production Planning (owner, 2026-12-16): the Production Planning form (PRD/QR/009-1) - see production-planning-routes.js.
+  prod_plan_tab_access: { label: 'Production Planning tab — see the plan and print the form', levels: { admin: 'view', production_manager: 'view', ceo: 'view' } },
+  prod_plan_edit:       { label: 'Production Planning — put jobs on the plan / take them off, dates, requirement ticks, remarks, the order', levels: { admin: 'yes', production_manager: 'yes' } },
+  prod_plan_lm_sign:    { label: 'Production Planning — the Line Manager\'s sign on a row (give it to the login the Line Manager uses)', levels: { admin: 'yes', production_manager: 'yes' } },
   // PO Register (owner, 2026-12-14): every PO line by company, and its job card - see po-register-routes.js.
   po_register_tab_access: { label: 'PO Register tab — see the PO lines by company, their job cards and delivery colours', levels: { admin: 'view', production_manager: 'view', ceo: 'view' } },
   po_register_edit:       { label: 'PO Register — add / edit / remove a PO line, make its job card, write a missing P.O. No., rename a company tab', levels: { admin: 'yes', production_manager: 'yes' } },
@@ -10300,10 +10304,14 @@ app.get('/api/dashboard/running-now', requirePermission('dashboard_tab_access', 
     const ids = [...new Set(shown.filter(r => !isCleared(r)).map(r => lcJobId(r.new_job)).filter(Boolean))];
     const jobs = ids.length ? await sql`SELECT id, name, client FROM jobs WHERE id = ANY(${ids}) AND deleted_at IS NULL` : [];
     const byId = new Map(jobs.map(j => [j.id, j]));
+    // The machine's own roles (print / diecut / coat, etc.) ride with each row, so the page can say what stage the
+    // machine is for next to its name (owner, 2026-12-17).
+    const rolesOf = r => { const m = mByName.get(low(r.machine)) || mByCode.get(low(r.machine_code)); return m && Array.isArray(m.roles) ? m.roles : []; };
     res.json(shown.map(r => {
-      if (isCleared(r)) return { id: r.id, machine: r.machine, machine_code: r.machine_code, sections: r.sections, new_job: '', new_company: '', prev_job: '', entry_date: r.entry_date, entry_time: '', job_id: null, job_name: '', cleared: true };
+      const roles = rolesOf(r);
+      if (isCleared(r)) return { id: r.id, machine: r.machine, machine_code: r.machine_code, sections: r.sections, new_job: '', new_company: '', prev_job: '', entry_date: r.entry_date, entry_time: '', job_id: null, job_name: '', cleared: true, roles };
       const j = byId.get(lcJobId(r.new_job));
-      return { ...r, job_id: j ? j.id : null, job_name: j ? j.name : '', new_company: r.new_company || (j ? j.client : '') || '' };
+      return { ...r, job_id: j ? j.id : null, job_name: j ? j.name : '', new_company: r.new_company || (j ? j.client : '') || '', roles };
     }));
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
@@ -11206,7 +11214,16 @@ function stationCartonsWanted(particulars) {
 }
 // Bring the job's Station carton issues in line with its rows. Returns the
 // carton types now below zero (for the operator's message).
+//
+// Owner, 2026-12-21: auto-issuance is OFF. The Pasting station and the job
+// card used to issue / return cartons on every save; from now on the store
+// keeper issues each carton themselves from the Carton page, same as any
+// other stock. So this function no-ops and the two callers (job-card entry
+// delete, Station save) stop touching carton stock. The Carton Shipper rows
+// are still saved on the job - only the stock move is skipped.
 async function syncStationCartons(sql, jobId, particulars, user, issuedTo, where = 'Station') {
+  return [];
+  // eslint-disable-next-line no-unreachable
   const held = await takeOpLocks(sql, [`job-cartons:${jobId}`], { wait: true });
   if (!held) throw new Error('Carton stock is being updated for this job - save again in a moment.');
   try {
@@ -12105,6 +12122,11 @@ async function offcutQueueTake(sql, q, move, req) {
   return left;
 }
 app.post('/api/offcut-queue/:id/accept', requirePermission('inv_btn_offcut_queue_accept'), async (req, res) => {
+  // The PM doesn't accept into the store (owner, 2026-12-18) - it's a store keeper action, no matter who the role
+  // table says has the button. A Super Admin PM is still allowed.
+  if (userHasRole(req.user, 'production_manager') && !userHasRole(req.user, 'super_admin')) {
+    return res.status(403).json({ error: 'Accepting into the store is the store keeper. Use Issue to job instead.' });
+  }
   try {
     await dbReady;
     const sql = getDb();
@@ -19411,6 +19433,8 @@ app.get('/api/admin/transfer-stats', async (req, res) => {
 
 // Design Tasks (owner, 2026-12-13): the PM gives the designers their tasks; see design-tasks-routes.js.
 require('./design-tasks-routes')(app, { getDb, dbReady, logAudit, userHasBtn, userHasRole, requireAuth, businessDateISO, webPush });
+// Production Planning (owner, 2026-12-16): the PM's plan of jobs to print; see production-planning-routes.js.
+require('./production-planning-routes')(app, { getDb, dbReady, logAudit, userHasBtn, userHasRole, requireAuth, businessDateISO });
 // PO Register (owner, 2026-12-14): the PM's PO lines by company; see po-register-routes.js.
 require('./po-register-routes')(app, { getDb, dbReady, logAudit, userHasBtn, userHasRole, requireAuth });
 // The Store - moved from the ERP (owner, 2026-11-24): its own routes and tables, see store-routes.js.
