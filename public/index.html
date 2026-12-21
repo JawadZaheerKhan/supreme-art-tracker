@@ -1538,9 +1538,26 @@
   select.filter { padding: 7px 32px 7px 12px; font-size: 13px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); color: var(--text); font-family: var(--font); min-width: 160px; }
   #date-filter { min-width: 170px; margin-left: 0; }
   #date-custom { margin-left: 8px; }
-  .btn { padding: 7px 16px; font-size: 13px; border: 1px solid rgba(121,31,31,0.45); border-radius: var(--radius-sm); cursor: pointer; background: var(--bg); color: var(--text); font-family: var(--font); transition: box-shadow 0.15s, background 0.12s, transform 0.08s; font-weight: 500; box-shadow: 0 0 0 1px rgba(163,45,45,0.10), 0 0 10px rgba(163,45,45,0.22); }
+  .btn { padding: 7px 16px; font-size: 13px; border: 1px solid rgba(121,31,31,0.45); border-radius: var(--radius-sm); cursor: pointer; background: var(--bg); color: var(--text); font-family: var(--font); font-weight: 500; box-shadow: 0 0 0 1px rgba(163,45,45,0.10), 0 0 10px rgba(163,45,45,0.22); }
   .btn:hover { background: var(--bg2); box-shadow: 0 0 0 1px rgba(163,45,45,0.40), 0 0 16px rgba(163,45,45,0.45); }
-  .btn:active { transform: translateY(1px); }
+  /* Owner, 2026-12-21: no more sink-on-press and no fade on hover. The
+     transitions felt heavy and a few buttons occasionally stuck mid-animation. */
+  /* .btn:active translate-down removed on purpose; hover now snaps instantly. */
+  /* Kill every transition / animation on common buttons, tabs and clickable
+     cards site-wide - color changes still happen, they just snap. Modals,
+     toasts and loading spinners keep theirs (see their own classes). */
+  .btn, .btn:hover, .btn:active, .btn-primary, .btn-primary:hover,
+  .btn-danger, .btn-danger:hover, .btn-sm,
+  .mode-btn, .mode-btn:hover, .mode-btn.active,
+  .tab, .tab:hover, .tab.active, .nav-tab, .nav-tab:hover,
+  .rsb-item, .rsb-item:hover,
+  .report-card, .report-card:hover,
+  .inv-card, .inv-card:hover,
+  .sr-tab-btn, .sr-tab-btn:hover,
+  button.filter-chip, .filter-chip, .filter-chip:hover {
+    transition: none !important;
+    animation: none !important;
+  }
   .btn-primary { background: var(--brand); color: white; border-color: var(--brand); }
   .btn-primary:hover { opacity: 0.92; box-shadow: 0 0 0 1px rgba(163,45,45,0.45), 0 0 18px rgba(163,45,45,0.55); }
   .btn-sm { padding: 4px 11px; font-size: 12px; }
@@ -9153,7 +9170,43 @@ let productsMaster = [];
 async function loadProductsMaster() {
   try { productsMaster = await api('GET', '/api/products'); } catch (e) { productsMaster = []; }
 }
-function productMasterOf(key) { const k = prodKey(key); return (productsMaster || []).find(p => prodKey(p.key) === k) || null; }
+// Owner, 2026-12-21: these three scanned productsMaster / productRates /
+// diesData.links on every lookup, and the Products tab calls them once per
+// tile (hundreds to thousands) - so N tiles x M rows is quadratic and the
+// tab hung for ~a minute on open. Keyed Maps, rebuilt only when the
+// underlying array reference changes, turn each lookup into O(1).
+let _pmByKey = null, _pmByKeySrc = null;
+function _ensurePmByKey() {
+  if (_pmByKeySrc === productsMaster) return _pmByKey;
+  _pmByKey = new Map();
+  for (const p of (productsMaster || [])) if (p && p.key) _pmByKey.set(prodKey(p.key), p);
+  _pmByKeySrc = productsMaster;
+  return _pmByKey;
+}
+function productMasterOf(key) { return _ensurePmByKey().get(prodKey(key)) || null; }
+let _prByKey = null, _prByKeySrc = null;
+function _ensurePrByKey() {
+  if (_prByKeySrc === productRates) return _prByKey;
+  _prByKey = new Map();
+  for (const r of (productRates || [])) if (r && r.product) _prByKey.set(prodKey(r.product), r);
+  _prByKeySrc = productRates;
+  return _prByKey;
+}
+function productRateRow(key) { return _ensurePrByKey().get(prodKey(key)) || null; }
+let _dlByKey = null, _dlByKeySrc = null;
+function _ensureDlByKey() {
+  const links = diesData && Array.isArray(diesData.links) ? diesData.links : null;
+  if (_dlByKeySrc === links) return _dlByKey;
+  _dlByKey = new Map();
+  for (const l of (links || [])) {
+    if (!l || !l.product_key) continue;
+    const k = prodKey(l.product_key);
+    if (!_dlByKey.has(k)) _dlByKey.set(k, []);
+    _dlByKey.get(k).push(l);
+  }
+  _dlByKeySrc = links;
+  return _dlByKey;
+}
 // The product a job name belongs to: { key, name } with the name as it is set now.
 function productOfName(jobName) {
   const own = String(jobName || '').trim();
@@ -38036,7 +38089,7 @@ function companyInfoLine(j) {
 let productsFilter = loadPersistedFilters('products', { search: '', code: '', company: '', type: '', dateRange: '', dfrom: '', dto: '', noRate: false });
 // "No rate" filter (owner, 2026-11-21): products with no Rate saved on their tile (none, or 0).
 function productSavedRate(g) {
-  const row = productRates.find(r => prodKey(r.product) === g.key);
+  const row = productRateRow(g.key);
   const v = row ? Number(row.rate) : null;
   return Number.isFinite(v) && v > 0 ? v : null;
 }
@@ -38158,10 +38211,24 @@ async function loadPlatesAll(force) {
   platesLoading = false;
 }
 // A product's dies: current first, then old.
+// Owner, 2026-12-21: this rebuilt the die-by-id Map on every call and scanned
+// every link - called once per product tile, so a Products tab with hundreds
+// of tiles paid die.length x tiles work. Build the die-by-id Map lazily
+// and look up each product's links through _dlByKey.
+let _diesById = null, _diesByIdSrc = null;
+function _ensureDiesById() {
+  const ds = diesData && Array.isArray(diesData.dies) ? diesData.dies : null;
+  if (_diesByIdSrc === ds) return _diesById;
+  _diesById = new Map();
+  for (const d of (ds || [])) if (d && d.id != null) _diesById.set(d.id, d);
+  _diesByIdSrc = ds;
+  return _diesById;
+}
 function productDiesOf(key) {
   if (!diesData) return [];
-  const byId = new Map(diesData.dies.map(d => [d.id, d]));
-  return diesData.links.filter(l => l.product_key === key && byId.has(l.die_id)).map(l => ({ ...byId.get(l.die_id), link: l }))
+  const byId = _ensureDiesById();
+  const links = _ensureDlByKey().get(prodKey(key)) || [];
+  return links.filter(l => byId.has(l.die_id)).map(l => ({ ...byId.get(l.die_id), link: l }))
     .sort((a, b) => (a.link.status === 'current' ? 0 : 1) - (b.link.status === 'current' ? 0 : 1));
 }
 // The product's plate size, set in its Plates window (owner, 2026-12-03).
@@ -38681,7 +38748,7 @@ async function saveProductTile(i) {
   showSaving(false);
 }
 function productTileHtml(g, i) {
-  const rateRow = productRates.find(r => prodKey(r.product) === g.key);
+  const rateRow = productRateRow(g.key);
   const savedRate = rateRow ? Number(rateRow.rate) : null;
   const avgRate = g.cartons > 0 && g.revenue > 0 ? g.revenue / g.cartons : savedRate;
   const companies = [...g.companies].sort().join(', ');
