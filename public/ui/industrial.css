@@ -54,8 +54,13 @@ body.ui-ind :is(.topbar, #jobs-mode, #right-notis, #warn-noti) *:not(svg):not(sv
   transition-property: background-color, border-color, color !important;
   transition-duration: .08s !important;
 }
-body.ui-ind #tabs-wrap .flowing-tab-indicator,
-body.ui-ind .whole-toggle::before { display: none !important; }
+/* The sliding pill behind the open tab, and the red light that swept across
+   buttons for ever (index.html draws it as ::after layers, which "*" above
+   doesn't reach). */
+body.ui-ind :is(#mode-switch, #tabs-wrap) > .flowing-tab-indicator,
+body.ui-ind .whole-toggle::before,
+body.ui-ind :is(#mode-switch .mode-btn, #tabs-wrap .tab, #app-date-refresh, #topbar-add, #create-group-btn, #shade-card-toggle)::after,
+body.ui-ind #jobs-mode button:is([onclick*="openEditWithDelivery"], [onclick*="openDeliverGroupModal"], [onclick*="openDeliverLinkedModal"])::after { display: none !important; }
 
 /* ---------- Header ---------- */
 body.ui-ind .topbar {
@@ -109,7 +114,7 @@ body.ui-ind .mode-btn {
 body.ui-ind .mode-btn:hover:not(.active):not(.mode-btn-locked) {
   background: rgba(255,255,255,.10) !important; color: #fff !important;
 }
-body.ui-ind .mode-btn.active {
+body.ui-ind #mode-switch > .mode-btn.active {
   background: #fff !important; color: var(--i-brand-dark) !important; font-weight: 600 !important;
 }
 
@@ -245,42 +250,53 @@ body.ui-ind .wn-item .wn-tag {
   body.ui-ind :is(.wn-item, .rn-item) { max-width: none !important; }
 }
 
-/* ---------- Figure tiles ---------- */
-body.ui-ind #jobs-mode .stats-row { gap: 10px !important; margin-bottom: 12px !important; }
-body.ui-ind #jobs-mode .stat {
-  background: var(--i-surface) !important;
-  border: 1px solid var(--i-line) !important; border-radius: var(--i-r) !important;
-  box-shadow: none !important; padding: 10px 14px !important;
+/* ---------- Figure tiles: small tables ----------
+   Heading row, then one clickable row per figure. The number columns have a
+   fixed width, so figures line up inside a tile and from tile to tile. */
+body.ui-ind #jobs-mode .stats-row {
+  display: grid !important; grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  gap: 10px !important; margin-bottom: 12px !important; align-items: stretch;
 }
-body.ui-ind #jobs-mode .stat-label {
-  color: var(--i-muted) !important;
-  font: 700 11px/1.2 var(--font) !important; letter-spacing: .06em !important; text-transform: uppercase;
+#stats-row .stat.stat-table,
+body.ui-ind #jobs-mode #stats-row .stat.stat-table {
+  display: block !important; padding: 0 0 4px !important; overflow: hidden;
+  background: var(--i-surface); border: 1px solid var(--i-line) !important; border-radius: var(--i-r) !important;
+  box-shadow: none !important;
 }
-body.ui-ind #jobs-mode .stat-value { color: var(--i-text) !important; font-variant-numeric: tabular-nums; }
-body.ui-ind #jobs-mode .stat-pick {
-  --pick-c: var(--i-text) !important;
-  border: 1px solid transparent !important; border-radius: 3px !important;
-  padding: 1px 6px !important; margin: 0 -6px 0 0 !important;
+#stats-row .stat-table > * {
+  display: grid; grid-template-columns: minmax(0, 1fr) 44px 92px; gap: 8px; align-items: center;
+  width: 100%; box-sizing: border-box; padding: 0 12px;
 }
-body.ui-ind #jobs-mode .stat-pick[onclick*="-mil"] { --pick-c: var(--i-mil) !important; }
-body.ui-ind #jobs-mode .stat-pick:hover { background: var(--i-hover) !important; border-color: var(--i-line-2) !important; }
-body.ui-ind #jobs-mode .stat-pick.is-on { background: var(--pick-c) !important; border-color: var(--pick-c) !important; color: #fff !important; }
-body.ui-ind #jobs-mode .pm-chk-toggle {
-  height: 24px; padding: 0 8px !important; margin-top: 4px;
-  display: inline-flex; align-items: center; gap: 4px;
-  border: 1px solid var(--i-line-2) !important; border-radius: 3px !important;
-  background: var(--i-surface) !important; color: var(--i-text) !important;
-  font: 600 12px/1 var(--font) !important; box-shadow: none !important; font-variant-numeric: tabular-nums;
+#stats-row .stat-table.no-qty > * { grid-template-columns: minmax(0, 1fr) 44px; }
+#stats-row .stat-table > * > :not(:first-child) { text-align: right; }
+body.ui-ind #jobs-mode .stat-head {
+  height: 30px; margin-bottom: 4px; border-bottom: 1px solid var(--i-line);
+  color: var(--i-muted); font: 500 11px/1 var(--font); white-space: nowrap;
 }
-body.ui-ind #jobs-mode .pm-chk-toggle:hover { background: var(--i-hover) !important; border-color: var(--i-line-3) !important; }
-body.ui-ind #jobs-mode .pm-chk-toggle.is-on { background: var(--i-text) !important; border-color: var(--i-text) !important; color: #fff !important; }
-
-@media (max-width: 1000px) {
-  /* Too narrow for label and figure side by side: label on top */
-  body.ui-ind #jobs-mode #stats-row .stat { display: flex !important; flex-direction: column !important; align-items: stretch !important; justify-content: flex-start !important; gap: 6px; }
-  body.ui-ind #jobs-mode #stats-row .stat-value { text-align: left !important; font-size: 17px !important; }
-  body.ui-ind #jobs-mode #stats-row .stat-label br { display: none; }
+body.ui-ind #jobs-mode #stats-row .stat-label {
+  margin: 0 !important; overflow: hidden; text-overflow: ellipsis;
+  color: var(--i-text) !important; font: 700 12px/1.2 var(--font) !important;
+  letter-spacing: .04em !important; text-transform: uppercase;
 }
+body.ui-ind #jobs-mode .stat-row {
+  height: 28px; border: 0; background: transparent; color: var(--i-text); cursor: pointer;
+  font: 500 13px/1 var(--font); text-align: left; white-space: nowrap;
+}
+body.ui-ind #jobs-mode .stat-row b { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+body.ui-ind #jobs-mode .stat-row[onclick*="-mil"] { color: var(--i-mil); }
+body.ui-ind #jobs-mode .stat-row:hover { background: var(--i-hover); }
+body.ui-ind #jobs-mode .stat-row:focus-visible { outline: 2px solid var(--i-info); outline-offset: -2px; }
+body.ui-ind #jobs-mode .stat-row.is-on { background: var(--i-text); color: #fff; }
+body.ui-ind #jobs-mode .stat-row.is-on[onclick*="-mil"] { background: var(--i-mil); }
+@media (max-width: 1439px) {
+  /* Narrow tiles: the title takes two lines rather than being cut off */
+  body.ui-ind #jobs-mode .stat-head { height: 36px; }
+  body.ui-ind #jobs-mode #stats-row .stat-label { white-space: normal; font-size: 11px !important; letter-spacing: .02em !important; }
+  #stats-row .stat-table > * { grid-template-columns: minmax(0, 1fr) 34px 78px; gap: 6px; padding: 0 10px; }
+  #stats-row .stat-table.no-qty > * { grid-template-columns: minmax(0, 1fr) 34px; }
+  body.ui-ind #jobs-mode .stat-row b { font-size: 14px; }
+}
+@media (max-width: 760px) { body.ui-ind #jobs-mode .stats-row { grid-template-columns: minmax(0, 1fr) !important; } }
 
 /* ---------- Buttons row under the tiles ---------- */
 body.ui-ind #jobs-mode .jobs-actions-row { margin-bottom: 14px !important; gap: 8px !important; }
@@ -317,7 +333,9 @@ body.ui-ind #jobs-mode #tabs-wrap > .tab {
 }
 body.ui-ind #jobs-mode #tabs-wrap > .tab:hover { color: var(--i-text) !important; background: var(--i-hover) !important; }
 body.ui-ind #jobs-mode #tabs-wrap > .tab.active {
-  color: var(--i-brand-dark) !important; border-bottom-color: var(--i-brand) !important; background: transparent !important;
+  color: var(--i-brand-dark) !important; background: #f3e1e0 !important;
+  border-bottom: 3px solid var(--i-brand) !important; border-radius: var(--i-r) var(--i-r) 0 0 !important;
+  font-weight: 700 !important;
 }
 
 /* ---------- Search + filters on one grid ---------- */

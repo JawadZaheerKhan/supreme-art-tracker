@@ -4284,7 +4284,7 @@ body[data-mode="dashboard"] { background: #eef2f7; }
 <link rel="preload" as="image" href="/logo-sticker.png">
 <!-- Industrial look (owner, 2026-12-16): its own file, switched on by the ui-ind class on <body>.
      Static files are cached for a day (a year on Vercel's edge): bump ?v= on every change to the file. -->
-<link rel="stylesheet" href="/ui/industrial.css?v=11">
+<link rel="stylesheet" href="/ui/industrial.css?v=13">
 </head>
 <body class="ui-ind">
 
@@ -11730,23 +11730,32 @@ function renderStats() {
     done: jobs.filter(isDone).length,
     blocked: jobs.filter(isBlocked).length
   };
-  // Text-only stat cards — earlier icon chips on the right read as too
-  // busy. Numbers and labels speak for themselves; warn colouring still
-  // flags the rows that need attention.
-  const stat = (label, value, valueCls = '') =>
-    `<div class="stat"><div class="stat-label">${label}</div><div class="stat-value ${valueCls}">${value}</div></div>`;
   // Daily Cartons (Printing started today) reuses the same number the
   // inventory dashboard computes — share dailyStats so we don't fetch twice.
   // Partly delivered (owner, 2026-11-25): normal and MIL apart, with the cartons still to ship.
   const partialLeft = j => Math.max(0, (deliveryTargetCartons(j) || 0) - totalDeliveredCartons(j));
   const pd = jobs.filter(j => isPartialDelivery(j) && !isMilJobRow(j)), pdMil = jobs.filter(j => isPartialDelivery(j) && isMilJobRow(j));
-  // A figure on a card is a filter (owner, 2026-11-25) - like ✓ Checked; click again for everything.
-  const pick = (k, html, title, color) => `<button type="button" class="stat-pick${filterStatCard === k ? ' is-on' : ''}" style="--pick-c:${color || '#7a1f1f'};" onclick="toggleStatCard('${k}')" title="${filterStatCard === k ? 'Showing only these - click to show everything' : esc(title) + ' - click to show only them'}">${html}</button>`;
+  // Each tile is a small table (owner, 2026-12-21): named rows, a Jobs column and a Cartons column, so "3 · 5,078,400"
+  // no longer leaves you guessing which is which. A row is a filter (owner, 2026-11-25); click again for everything.
+  const row = (name, on, click, title, count, qty) => `<button type="button" class="stat-row${on ? ' is-on' : ''}" onclick="${click}" title="${on ? 'Showing only these - click to show everything' : esc(title) + ' - click to show only them'}"><span>${name}</span><b>${count.toLocaleString()}</b>${qty == null ? '' : `<b>${qty.toLocaleString()}</b>`}</button>`;
+  const pick = (k, name, title, count, qty) => row(name, filterStatCard === k, `toggleStatCard('${k}')`, title, count, qty);
+  const tile = (label, qtyHead, rows) => `<div class="stat stat-table${qtyHead ? '' : ' no-qty'}"><div class="stat-head"><span class="stat-label">${label}</span><span>Jobs</span>${qtyHead ? `<span>${qtyHead}</span>` : ''}</div>${rows.join('')}</div>`;
+  const left = list => list.reduce((a, j) => a + partialLeft(j), 0);
   document.getElementById('stats-row').innerHTML = [
     // Pending Stock with In Progress under it (owner, 2026-11-25).
-    stat('Pending Stock', `${pick('pending', s.pending, 'Jobs waiting for their stock', s.pending > 0 ? '#b45309' : '#7a1f1f')}<div class="stat-sub" style="font-size:12px;font-weight:700;margin-top:3px;white-space:nowrap;color:var(--text2);">In Progress ${pick('active', s.active, 'Jobs in production', '#1d4ed8')}</div>`, s.pending>0?'stock-warn':''),
-    stat('Partial Delivered', `${pick('partial', `${pd.length} · ${pd.reduce((a, j) => a + partialLeft(j), 0).toLocaleString()}`, 'Partly delivered jobs (cartons still to ship)', '#c2410c')}${pdMil.length ? `<div class="stat-sub" style="font-size:12px;font-weight:700;margin-top:3px;white-space:nowrap;">${pick('partial-mil', `MIL ${pdMil.length} · ${pdMil.reduce((a, j) => a + partialLeft(j), 0).toLocaleString()}`, 'Partly delivered MIL jobs', '#7c3aed')}</div>` : ''}`),
-    stat('Ready to Deliver',        `${pick('ready', `${s.storage} · ${s.storageQty.toLocaleString()}`, 'Jobs ready to deliver (not MIL, not checked)')}${s.milStorage ? `<div class="stat-sub" style="font-size:12px;font-weight:700;margin-top:2px;white-space:nowrap;">${pick('ready-mil', `MIL ${s.milStorage} · ${s.milStorageQty.toLocaleString()}`, 'MIL jobs ready to deliver (not checked)', '#7c3aed')}</div>` : ''}<div><button type="button" class="pm-chk-toggle${filterPmChecked ? ' is-on' : ''}" onclick="togglePmCheckedFilter()" title="${filterPmChecked ? 'Showing only the jobs the PM checked - click to show all' : 'Jobs the PM checked (Ready / Partial Ready) - click to show only them'}">&#10003; Checked ${s.checked} · ${s.checkedQty.toLocaleString()}</button></div>`),
+    tile('In the factory', '', [
+      pick('pending', 'Pending stock', 'Jobs waiting for their stock', s.pending),
+      pick('active', 'In progress', 'Jobs in production', s.active),
+    ]),
+    tile('Partial delivered', 'Cartons left', [
+      pick('partial', 'Regular', 'Partly delivered jobs (cartons still to ship)', pd.length, left(pd)),
+      pick('partial-mil', 'MIL', 'Partly delivered MIL jobs', pdMil.length, left(pdMil)),
+    ]),
+    tile('Ready to deliver', 'Cartons', [
+      pick('ready', 'Regular', 'Jobs ready to deliver (not MIL, not checked)', s.storage, s.storageQty),
+      pick('ready-mil', 'MIL', 'MIL jobs ready to deliver (not checked)', s.milStorage, s.milStorageQty),
+      row('Checked by PM', filterPmChecked, 'togglePmCheckedFilter()', 'Jobs the PM checked (Ready / Partial Ready)', s.checked, s.checkedQty),
+    ]),
   ].join('');   // no Daily Printed UC Qty card (owner, 2026-11-30)
 }
 
