@@ -232,7 +232,8 @@ function poTickAll(on) {
   poRender();
 }
 
-function poRender() {
+function poRender() { poKeep(poDraw); }
+function poDraw() {
   const el = document.getElementById('po-register-mode');
   if (!el) return;
   if (!po.loaded) {
@@ -279,7 +280,19 @@ function poRender() {
   const sel = 'padding:6px 8px;border:1px solid var(--border);border-radius:8px;font-family:var(--font);';
   el.innerHTML = `
     <style>#po-register-mode .po-co-tab:not(.active) { background: #fff; border-color: #d6d3d1; color: #1f2937; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
-      #po-register-mode .po-co-tab:not(.active):hover { border-color: ${PO_BRAND}; }</style>
+      #po-register-mode .po-co-tab:not(.active):hover { border-color: ${PO_BRAND}; }
+      #po-register-mode .tabs .tab { padding: 4px 11px; font-size: 13px; }
+      #po-scroll { overflow: auto; background: #fff; border: 1px solid var(--border); border-radius: 10px; }
+      .po-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; table-layout: fixed; }
+      .po-table td, .po-table th { overflow-wrap: anywhere; }
+      .po-table td > div, .po-table td > div > span, .po-table td > span { white-space: normal !important; }
+      .po-table thead th { position: sticky; top: 0; z-index: 2; background: #fff; }
+      .po-table tfoot td { position: sticky; bottom: 0; z-index: 2; background: #f8f1ea; border-top: 2px solid var(--border); }
+      .po-table .po-r0 td { border-top: 2px solid var(--border); } .po-table .po-r1 td { border-top: 1px dashed var(--border); }
+      .po-table .jr-missing { white-space: normal !important; display: inline-block; }
+      .po-jref { width: 100%; box-sizing: border-box; padding: 4px 6px; border: 1px solid #f59e0b; border-radius: 6px; font-family: var(--font); }
+      @media (max-width: 999px) { .po-table { min-width: 980px; } }
+      @media (max-width: 1450px) { .po-table { font-size: 12px; } .po-table .btn-sm { font-size: 10.5px; padding: 3px 6px; } }</style>
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin:4px 0 10px;">
       <div style="font-size:20px;font-weight:800;color:${PO_BRAND};">&#128209; PO Register <span style="font-size:12px;font-weight:600;color:var(--text2);">with the PM Register</span></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
@@ -295,7 +308,7 @@ function poRender() {
     <div class="tabs" style="flex-wrap:wrap;gap:6px;margin:0 0 10px;">${tabsHtml}</div>
     <div class="tabs" style="flex-wrap:wrap;gap:6px;margin:0 0 12px;">${chips}</div>
     <div id="po-body"></div>`;
-  poRenderBody(rows);
+  poDrawBody(rows);
 }
 
 // What is shown: the tab, Period, filter and search; newest on top, each line at its own date (owner, 2026-12-22) - lines
@@ -324,7 +337,8 @@ function poTotals(list) {
   }, { qty: 0, uc: 0, del: 0, w: 0, m: 0, ms: 0 });
 }
 
-function poRenderBody(rowsIn) {
+function poRenderBody(rowsIn) { poKeep(() => poDrawBody(rowsIn)); }
+function poDrawBody(rowsIn) {
   const body = document.getElementById('po-body');
   if (!body) return;
   const sorted = poVisibleGroups(rowsIn);
@@ -336,12 +350,17 @@ function poRenderBody(rowsIn) {
   const showCo = po.tab === 'all';
   const tickCol = poDcCan() && flat.some(r => r.waiting.length);
   const waitingShown = flat.flatMap(r => r.waiting.map(x => x.j.id));
-  const th = (s, right, title) => `<th style="text-align:${right ? 'right' : 'left'};padding:8px 7px;font-size:11px;text-transform:uppercase;letter-spacing:.02em;color:var(--text2);border-bottom:2px solid var(--border);white-space:nowrap;"${title ? ` title="${esc(title)}"` : ''}>${s}</th>`;
+  const th = (s, right, title) => `<th style="text-align:${right ? 'right' : 'left'};padding:8px 7px;font-size:11px;text-transform:uppercase;letter-spacing:.02em;color:var(--text2);border-bottom:2px solid var(--border);"${title ? ` title="${esc(title)}"` : ''}>${s}</th>`;
   const tickAll = tickCol ? `<th style="padding:8px 6px;border-bottom:2px solid var(--border);width:28px;"><input type="checkbox" title="Tick every job in Billing (shown here)" ${waitingShown.length && waitingShown.every(id => pmcState.sel.has(id)) ? 'checked' : ''} onchange="poTickAll(this.checked)" style="width:16px;height:16px;cursor:pointer;"></th>` : '';
   const tot = poTotals(flat);
   const nCols = (tickCol ? 1 : 0) + (showCo ? 1 : 0) + 9 + (po.canEdit ? 1 : 0);   // PO, Product, Qty, Due, Job, UC, Delivered, Wastage, Status
-  let html = `<div style="overflow-x:auto;background:#fff;border:1px solid var(--border);border-radius:10px;">
-    <table style="width:100%;border-collapse:collapse;font-size:13px;">
+  // Fixed column widths (in shares), so the table is never wider than the screen; long text wraps inside its column.
+  const w = [...(tickCol ? [2.4] : []), 10, ...(showCo ? [9] : []), 14.5, 7, 12.5, 7.5, 7, 11, 9.5, 10.5, ...(po.canEdit ? [12] : [])];
+  const sum = w.reduce((a, b) => a + b, 0);
+  const cols = w.map(x => `<col style="width:${(x * 100 / sum).toFixed(2)}%;">`).join('');
+  let html = `<div id="po-scroll">
+    <table class="po-table${showCo ? '' : ' po-one-co'}">
+      <colgroup>${cols}</colgroup>
       <thead><tr>${tickAll}${th('P.O. No.')}${showCo ? th('Company') : ''}${th('Product')}${th('PO Qty', 1, 'With the PO date (blue)')}${th('Due Date', 0, "The client's delivery date - the delivery's date under it: green on time, red late")}${th('Job Card')}${th('Printed UC', 1)}${th('Delivered', 1)}${th('Wastage', 1, 'What the operators recorded; under it the Unrecorded - printed UC less delivered less recorded wastage')}${th('Status', 0, 'The stage the job is in')}${po.canEdit ? th('') : ''}</tr></thead><tbody>`;
   for (const g of sorted) g.forEach((r, i) => { html += poRowHtml(r, i, g.length, showCo, tickCol); });
   const tdT = 'padding:8px 7px;text-align:right;white-space:nowrap;';
@@ -403,10 +422,9 @@ function poStatusText(r) {
 function poRowHtml(r, i, n, showCo, tickCol) {
   const st = PO_STATUS[r.status];
   const td = (s, extra) => `<td style="padding:5px 7px;vertical-align:top;${extra || ''}">${s}</td>`;
-  const top = i === 0 ? 'border-top:2px solid var(--border);' : 'border-top:1px dashed var(--border);';
   let poCell;
   if (r.po_no) poCell = i === 0 ? `<b>${esc(r.po_no)}</b>${n > 1 ? `<div style="font-size:11px;color:var(--text2);">${n} products</div>` : ''}` : `<span style="color:var(--text3);">〃</span>`;
-  else if (r.kind === 'job' && po.canEdit && r.first) poCell = `<div style="display:flex;gap:4px;"><input id="po-jref-${r.j.id}" placeholder="Write P.O. No." style="width:110px;padding:4px 6px;border:1px solid #f59e0b;border-radius:6px;" onkeydown="if(event.key==='Enter')poSaveJobPo(${r.j.id})"><button class="btn btn-sm" onclick="poSaveJobPo(${r.j.id})">Save</button></div>`;
+  else if (r.kind === 'job' && po.canEdit && r.first) poCell = `<input id="po-jref-${r.j.id}" class="po-jref" placeholder="Write P.O. No." title="Saves by itself when you press Enter or leave the box" onchange="poSaveJobPo(${r.j.id}, this.value)" onkeydown="if(event.key==='Enter')this.blur()">`;
   else poCell = `<span style="color:#b45309;font-weight:600;">No PO number</span>`;
   // The job card with the day it was made, and the Transfer/Dispatch Note it is on.
   const lineJobs = poLineJobs(r);
@@ -442,7 +460,7 @@ function poRowHtml(r, i, n, showCo, tickCol) {
         </div>` : '';
   }
   const tick = tickCol ? td(r.waiting.map(x => `<input type="checkbox" ${pmcState.sel.has(x.j.id) ? 'checked' : ''} onchange="poTick(${x.j.id}, this.checked)" title="E-${x.j.id} in the Transfer/Dispatch Note" style="width:16px;height:16px;cursor:pointer;">`).join('<br>'), 'padding:8px 6px;') : '';
-  const right = 'text-align:right;white-space:nowrap;';
+  const right = 'text-align:right;';
   // Wastage (what the operators recorded) and, under it, the Unrecorded - both in UC (owner, 2026-12-22: printed UC
   // less delivered = all the waste; the operators' share is Wastage, the rest is Unrecorded, also in sheets).
   const wasteCell = (r.wastage ? `${poFmt(r.wastage)} <span style="font-size:10.5px;color:var(--text2);">UC</span>` : '')
@@ -451,9 +469,9 @@ function poRowHtml(r, i, n, showCo, tickCol) {
   const qtyCell = (qty ? poFmt(qty) : esc(r.qty || '—'))
     + (r.kind === 'entry' && poDateOf(r.e) ? `<div style="font-size:11px;color:#1d4ed8;font-weight:700;white-space:nowrap;" title="PO date">${fmtDMY(poDateOf(r.e))}</div>` : '');
   const notes = r.kind === 'entry' && r.e.notes ? `<div style="font-size:11px;color:var(--text2);">${esc(r.e.notes)}</div>` : '';
-  return `<tr style="background:${st.bg};${top}">
-    ${tick}${td(poCell)}${showCo ? td(`<span title="${esc(r.company)}">${esc(poShort(r.company))}</span>`, 'white-space:nowrap;') : ''}
-    ${td(`<b>${esc(r.product || '')}</b>${notes}`, 'min-width:150px;')}${td(qtyCell, right)}
+  return `<tr style="background:${st.bg};" class="${i === 0 ? 'po-r0' : 'po-r1'}">
+    ${tick}${td(poCell)}${showCo ? td(`<span title="${esc(r.company)}">${esc(poShort(r.company))}</span>`) : ''}
+    ${td(`<b>${esc(r.product || '')}</b>${notes}`)}${td(qtyCell, right)}
     ${td(date)}${td(jobsCell)}${td(r.uc ? poFmt(r.uc) : '', right)}${td(delivered, right)}${td(wasteCell, right)}
     ${td(status)}${po.canEdit ? td(actions, 'text-align:right;') : ''}
   </tr>`;
@@ -604,19 +622,52 @@ async function poLinkNewJob(entryId, jobId) {
 }
 
 // ── a job card with no P.O. No. ──
-async function poSaveJobPo(jobId) {
+// Saved by itself (owner, 2026-12-22 - no Save button): on Enter, or when the box is left. Not while typing, so a half
+// number never goes onto the job card.
+const poJrefSaving = new Set();
+async function poSaveJobPo(jobId, value) {
+  const v = String(value || '').trim();
+  if (!v || po.redrawing || poJrefSaving.has(jobId)) return;
+  poJrefSaving.add(jobId);
   const el = document.getElementById('po-jref-' + jobId);
-  const v = el ? el.value.trim() : '';
-  if (!v) { notify('Write the P.O. No.'); return; }
-  showSaving(true);
+  if (el) el.disabled = true;
   try {
     const r = await api('POST', `/api/po-register/job/${jobId}/po-no`, { po_no: v });
     jobs = jobs.map(x => Number(x.id) === Number(jobId) ? { ...x, ref: r.ref } : x);
-    poRender();
-    notify(`P.O. No. ${v} written on E-${jobId}`);
-  } catch (e) { notify('Error: ' + e.message); }
-  showSaving(false);
+    poJrefSaving.delete(jobId);
+    if (typeof mode === 'undefined' || mode === 'po-register') poRender();
+    notify(`P.O. No. ${v} saved on E-${jobId}`);
+  } catch (e) {
+    poJrefSaving.delete(jobId);
+    const box = document.getElementById('po-jref-' + jobId);
+    if (box) { box.disabled = false; box.style.borderColor = '#dc2626'; }
+    notify('P.O. No. not saved: ' + e.message);
+  }
 }
+// A redraw keeps what is being typed in the P.O. No. boxes, the cursor, and where the list was scrolled to.
+function poKeep(draw) {
+  const typed = [...document.querySelectorAll('#po-body .po-jref')].filter(x => x.value).map(x => [x.id, x.value]);
+  const a = document.activeElement;
+  const foc = a && (a.id === 'po-q' || (a.classList && a.classList.contains('po-jref'))) ? { id: a.id, at: a.selectionStart } : null;
+  const box = document.getElementById('po-scroll');
+  const top = box ? box.scrollTop : 0;
+  po.redrawing = true;
+  try { draw(); } finally { po.redrawing = false; }
+  for (const [id, v] of typed) { const x = document.getElementById(id); if (x) x.value = v; }
+  const box2 = document.getElementById('po-scroll');
+  if (box2 && top) box2.scrollTop = top;
+  if (foc) { const x = document.getElementById(foc.id); if (x && x !== document.activeElement) { x.focus({ preventScroll: true }); try { x.setSelectionRange(foc.at, foc.at); } catch (e) { /* a box without a cursor */ } } }
+  poFit();
+}
+// The list fits the screen (owner, 2026-12-22): it scrolls inside its own box, its headings and totals staying in view.
+function poFit() {
+  const box = document.getElementById('po-scroll');
+  if (!box) return;
+  if (window.innerWidth < 1000) { box.style.maxHeight = ''; return; }
+  const top = box.getBoundingClientRect().top + (window.scrollY || 0);
+  box.style.maxHeight = Math.max(300, window.innerHeight - top - 14) + 'px';
+}
+window.addEventListener('resize', poFit);
 
 // ── a company tab's short name ──
 async function poRenameTab() {
