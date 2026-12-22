@@ -555,7 +555,8 @@ td>.reorder-flag{margin-left:0;flex-direction:column;align-items:flex-start;gap:
 </style>
 <!-- The app's look (2026-12-22): colour names, then this page's styles in them. -->
 <link rel="stylesheet" href="/ui/industrial.css?v=19">
-<link rel="stylesheet" href="/ui/store.css?v=1">
+<link rel="stylesheet" href="/ui/components.css?v=3">
+<link rel="stylesheet" href="/ui/store.css?v=2">
 </head>
 <body class="ui-ind">
 
@@ -642,29 +643,31 @@ td>.reorder-flag{margin-left:0;flex-direction:column;align-items:flex-start;gap:
     <!-- INVENTORY -->
     <div class="page active" id="page-inventory">
       <div class="search-bar no-print">
-        <div class="ledger-check"></div>
-        <span id="inv-chips" class="st-contents"></span>
-        <div class="st-group">
-          <input type="text" placeholder="Search parts..." id="inv-search" oninput="renderInventory()">
-          <select id="inv-sort" class="st-sort" title="Sort by" onchange="renderInventory()">
-            <option value="">Sort: Default order</option>
-            <option value="name">Sort: Part name A-Z</option>
-            <option value="name-desc">Sort: Part name Z-A</option>
-            <option value="qty-desc">Sort: Qty high to low</option>
-            <option value="qty-asc">Sort: Qty low to high</option>
-            <option value="cat">Sort: Category</option>
-          </select>
-        </div>
+        <input type="text" placeholder="Search parts..." id="inv-search" oninput="renderInventory()">
         <select id="inv-cat-filter" onchange="renderInventory()" style="display:none"></select>
         <div class="cat-pick" id="inv-cat-pick"></div>
         <select id="inv-machine-filter" onchange="renderInventory()" style="width:150px"></select>
         <select id="inv-rack-filter" class="consumables-only" onchange="renderInventory()" style="width:150px"></select>
+        <select id="inv-sort" class="st-sort" title="Sort by" onchange="renderInventory()">
+          <option value="">Sort: Default order</option>
+          <option value="name">Sort: Part name A-Z</option>
+          <option value="name-desc">Sort: Part name Z-A</option>
+          <option value="qty-desc">Sort: Qty high to low</option>
+          <option value="qty-asc">Sort: Qty low to high</option>
+          <option value="cat">Sort: Category</option>
+        </select>
         <div class="st-actions">
-          <button class="btn btn-sm write-only consumables-only" title="See which suppliers and brands have how many items, and change them" onclick="openSupBrand()"><i class="ti ti-settings"></i> Suppliers &amp; Brands</button>
-          <button class="btn btn-sm" title="Print a sticker filled in by hand, without a stock in or out" onclick="openBlankSticker()"><i class="ti ti-tag"></i> Sticker</button>
-          <button class="btn btn-sm btn-print" onclick="openPrintModal('inventory')"><i class="ti ti-printer"></i> Print</button>
-          <button class="btn btn-sm btn-excel" onclick="openExportModal('inventory')"><i class="ti ti-file-spreadsheet"></i> Excel</button>
-          <button class="btn btn-sm btn-primary write-only" onclick="openModal('addPart')"><i class="ti ti-plus"></i> Add Part</button>
+          <button class="ui-btn ui-btn--primary write-only" onclick="openModal('addPart')">+ Add Part</button>
+        </div>
+      </div>
+      <div class="search-bar inv-tools no-print">
+        <div class="ledger-check"></div>
+        <span id="inv-chips" class="st-contents"></span>
+        <div class="st-actions ui-toolbar">
+          <button class="ui-btn write-only consumables-only" title="See which suppliers and brands have how many items, and change them" onclick="openSupBrand()"><i class="ti ti-settings"></i> Suppliers &amp; Brands</button>
+          <button class="ui-btn" title="Print a sticker filled in by hand, without a stock in or out" onclick="openBlankSticker()"><i class="ti ti-tag"></i> Sticker</button>
+          <button class="ui-btn" onclick="openPrintModal('inventory')"><i class="ti ti-printer"></i> Print</button>
+          <button class="ui-btn" onclick="openExportModal('inventory')"><i class="ti ti-file-spreadsheet"></i> Excel</button>
         </div>
       </div>
       <div class="card fit-card machinery-only" style="display:none">
@@ -4606,55 +4609,76 @@ function renderInkGroups(visible,sortV){
     const t=inkGroupTotal(all);
     const n=all.length;
     const inks=isInks();
+    // One line per product: the name, the quantity, + Stock, - Stock, History, and the rest behind the dots. A product
+    // with several brands (or part numbers) has a heading line with the total, then a line for each.
+    const one=n===1;
+    const btn=(label,call,tip,cls)=>'<button class="ig-b '+(cls||'ghost')+'" title="'+tip+'" onclick="'+call+'">'+label+'</button>';
+    const item=(label,call,tip,cls)=>'<button class="'+(cls||'')+'" title="'+tip+'" data-k="'+e(k)+'" onclick="'+call+'">'+label+'</button>';
+    const menu=items=>'<details class="ig-more"><summary class="ig-b" title="More" aria-label="More actions">\u22EF</summary><div class="ui-menu">'+items+'</div></details>';
+    const stock=p=>btn('+ Stock','openSingleIn('+p.id+')','Stock in','in write-only')+btn('\u2212 Stock','openSingleOut('+p.id+')','Issue / stock out','out write-only');
+    const reord=inks?reorderOf(all):null, short=reord?Math.round((reord.need-pendingOrdered(all.map(p=>p.id)))*1000)/1000:0;
+    const orderQty=short>0.0005?short:0;
+    const orderCall=inks?'openOrderForm({partId:'+all.slice().sort((a,b)=>usedSince3Months(b.id)-usedSince3Months(a.id))[0].id+',qty:'+orderQty+'})':'';
+    const groupItems=inks
+      ?item('+ Brand','openAddBrand(this.dataset.k)','Add another supplier / brand of this product','write-only')+item('Order',orderCall,'Book an order of this item','write-only')
+      :item('+ Part No.','openAddPartNo(this.dataset.k)','Add another part no. (size / model) of this part','write-only');
+    const partItems=p=>item('Edit','openEditPart('+p.id+')','Edit','write-only')+item('Delete','deletePart('+p.id+')','Move to trash','is-danger write-only');
+    const title='<span class="ig-name">'+e(all[0].name)+'</span>'+(all[0].category?'<span class="ig-chip">'+e(all[0].category)+'</span>':'');
     const rowHtml=rows.map(p=>{
       const flag=p.qty===0?'<span class="ig-flag out">Out</span>':(p.qty<=p.minQty?'<span class="ig-flag low">Low</span>':'');
+      const qty='<div class="ig-qty"><b>'+fmtQty(p.qty)+'</b><small>'+e(p.unit)+'</small></div>';
       if(!inks){
         // Parts Store: the photo, the part no., its machines, min qty / description; no batches.
         const img=p.imageUrl?_escHtml(p.imageUrl):'';
         const mach=parseMachines(p.machine).map(m=>'<span class="machine-chip">'+e(m)+'</span>').join('');
         const pmeta=[p.minQty?'Min '+fmtQty(p.minQty):'',p.desc?e(p.desc):''].filter(Boolean).join(' · ');
+        const no=p.sku?e(p.sku):'';
         return '<div class="ig-row">'
           +'<div class="inv-thumb ig-thumb"'+(img?' onclick="openLightbox(\''+img+'\')" title="Click to enlarge"':'')+'>'+(img?'<img src="'+img+'" alt="">':'<i class="ti ti-photo"></i>')+'</div>'
-          +'<div class="ig-who"><b>'+(p.sku?e(p.sku):'<i>No part no.</i>')+'</b>'+flag+(mach?'<div class="ig-mach">'+mach+'</div>':'')+(pmeta?'<div class="ig-meta">'+pmeta+'</div>':'')+'</div>'
-          +'<div class="ig-qty"><b>'+fmtQty(p.qty)+'</b><small>'+e(p.unit)+'</small></div>'
-          +'<div class="ig-btns">'
-          +'<button class="ig-b in write-only" title="Stock in this part" onclick="openSingleIn('+p.id+')">+ Stock</button>'
-          +'<button class="ig-b out write-only" title="Issue / stock out this part" onclick="openSingleOut('+p.id+')">\u2212 Stock</button>'
-          +'<button class="ig-b edit write-only" title="Edit this part" onclick="openEditPart('+p.id+')">Edit</button>'
-          +'<button class="ig-b del write-only" title="Move this part to trash" onclick="deletePart('+p.id+')">Delete</button>'
-          +'</div></div>';
+          +'<div class="ig-who">'+(one?'<div class="ig-line">'+title+flag+'</div>'+(no?'<span class="ig-sup">'+no+'</span>':''):'<b>'+(no||'<i>No part no.</i>')+'</b>'+flag)
+          +(mach?'<div class="ig-mach">'+mach+'</div>':'')+(pmeta?'<div class="ig-meta">'+pmeta+'</div>':'')+'</div>'
+          +qty+'<div class="ig-btns">'+stock(p)+btn('History','openPartHistory('+p.id+')','Every stock in and out of this part')
+          +menu((one?groupItems:'')+partItems(p))+'</div></div>';
       }
-      const meta=[p.sku?'['+e(p.sku)+']':'',p.rackNo?'Rack '+e(p.rackNo):''].filter(Boolean).join(' · ');
       const bl=partBatches(p);
+      const sku=p.sku&&!(one&&String(p.name||'').includes(p.sku))?'['+e(p.sku)+']':'';   // not when the name says it already
       const bmeta=bl.length>1?'<span class="ig-batches">'+bl.map(b=>e(batchCode(p.id,b.n))+' '+fmtQty(b.qty)).join(' \u00B7 ')+'</span>':'';
+      const meta=[sku,p.rackNo?'Rack '+e(p.rackNo):'',bmeta].filter(Boolean).join(' \u00B7 ');
+      const who=one
+        ?[p.supplier?'<span class="ig-sup">'+e(p.supplier)+'</span>':'',p.brand?e(p.brand):'',meta].filter(Boolean).join(' \u00B7 ')
+        :'<b>'+(p.supplier?e(p.supplier):'<i>No supplier</i>')+'</b> \u00B7 '+(p.brand?e(p.brand):'<i>no brand</i>')+flag+(meta?'<div class="ig-meta">'+meta+'</div>':'');
       return '<div class="ig-row">'
-        +'<div class="ig-who"><b>'+(p.supplier?e(p.supplier):'<i>No supplier</i>')+'</b> · '+(p.brand?e(p.brand):'<i>no brand</i>')+flag+((meta||bmeta)?'<div class="ig-meta">'+meta+(meta&&bmeta?' \u00B7 ':'')+bmeta+'</div>':'')+'</div>'
-        +'<div class="ig-qty"><b>'+fmtQty(p.qty)+'</b><small>'+e(p.unit)+'</small></div>'
-        +'<div class="ig-btns">'
-        +'<button class="ig-b ghost" title="How much is in each batch" onclick="openBatches('+p.id+')">Batch'+(bl.length>1?' ('+bl.length+')':'')+'</button>'
-        +'<button class="ig-b in write-only" title="Stock in this brand" onclick="openSingleIn('+p.id+')">+ Stock</button>'
-        +'<button class="ig-b out write-only" title="Issue / stock out this brand" onclick="openSingleOut('+p.id+')">\u2212 Stock</button>'
-        +'<button class="ig-b edit write-only" title="Edit this row" onclick="openEditPart('+p.id+')">Edit</button>'
-        +'<button class="ig-b del write-only" title="Move this row to trash" onclick="deletePart('+p.id+')">Delete</button>'
+        +'<div class="ig-who">'+(one?'<div class="ig-line">'+title+flag+'</div>'+(who?'<div class="ig-meta">'+who+'</div>':''):who)+'</div>'
+        +qty+'<div class="ig-btns">'+stock(p)
+        +(one?btn('History','openGroupHistory(this.dataset.k)" data-k="'+e(k),'Every stock in and out of this product'):btn('History','openPartHistory('+p.id+')','Every stock in and out of this brand'))
+        +menu(item('Batches'+(bl.length>1?' ('+bl.length+')':''),'openBatches('+p.id+')','How much is in each batch')+(one?groupItems:'')+partItems(p))
         +'</div></div>';
     }).join('');
-    return '<div class="ig">'
-      +'<div class="ig-head">'
-      +'<div class="ig-title"><span class="ig-name">'+e(all[0].name)+'</span>'+(all[0].category?'<span class="ig-chip">'+e(all[0].category)+'</span>':'')+'<span class="ig-badge">'+n+(inks?(n===1?' brand':' brands'):(n===1?' part':' parts'))+'</span>'
-      +'</div>'
-      +'<div class="ig-total"><span class="tot"><b>'+(t.mixed?'\u2014':fmtQty(t.sum))+'</b><small>'+e(t.mixed?'mixed units':t.unit)+' total</small></span>'
-      +(inks||n>1?'<button class="ig-b ghost" data-k="'+e(k)+'" title="'+(inks?'Every stock in and out of this product, all suppliers and brands':'Every stock in and out of these parts')+'" onclick="openGroupHistory(this.dataset.k)">History</button>'
-        :'<button class="ig-b ghost" title="Every stock in and out of this part" onclick="openPartHistory('+all[0].id+')">History</button>')
-      +(inks?'<button class="ig-b ghost write-only" data-k="'+e(k)+'" title="Add another supplier / brand of this product" onclick="openAddBrand(this.dataset.k)">+ Brand</button></div>'
-        :'<button class="ig-b ghost write-only" data-k="'+e(k)+'" title="Add another part no. (size / model) of this part" onclick="openAddPartNo(this.dataset.k)">+ Part No.</button></div>')
-      +'</div>'+rowHtml+'</div>'
-      // Parts Store: each part's own reorder warning beside the card (no orders in the Parts Store).
-      +(!inks?'<div class="ig-side">'+all.map(p=>{const f=reorderFlag([p]);return f?(n>1?'<div class="ig-side-sku">'+(p.sku?e(p.sku):'No part no.')+'</div>':'')+f:'';}).join('')+'</div>':'')
-      // Beside the card, in the space to its right: the reorder warning and + Order (owner, 2026-11-14).
-      +(!inks?'':'<div class="ig-side">'+reorderFlag(all)
-      +'<button class="ig-order write-only" title="Book an order of this item" onclick="openOrderForm({partId:'+all.slice().sort((a,b)=>usedSince3Months(b.id)-usedSince3Months(a.id))[0].id+',qty:'+(r=>r&&r.need-pendingOrdered(all.map(p=>p.id))>0.0005?Math.round((r.need-pendingOrdered(all.map(p=>p.id)))*1000)/1000:0)(reorderOf(all))+'})">+ Order</button></div>');
+    const head=one?'':'<div class="ig-head">'
+      +'<div class="ig-title">'+title+'<span class="ig-badge">'+n+(inks?' brands':' parts')+'</span></div>'
+      +'<div class="ig-qty">'+(t.mixed?'<small>mixed units</small>':'<b>'+fmtQty(t.sum)+'</b><small>'+e(t.unit)+' total</small>')+'</div>'
+      +'<div class="ig-btns">'+btn('History','openGroupHistory(this.dataset.k)" data-k="'+e(k),inks?'Every stock in and out of this product, all suppliers and brands':'Every stock in and out of these parts')
+      +menu(groupItems)+'</div></div>';
+    // Beside the card, in the space to its right: the reorder warning, and Order when something is still to be ordered.
+    // Parts Store: each part's own warning (no orders there).
+    const side=inks
+      ?reorderFlag(all)+(orderQty?'<button class="ig-order write-only" title="Book an order of this item" onclick="'+orderCall+'">Order</button>':'')
+      :all.map(p=>{const f=reorderFlag([p]);return f?(n>1?'<div class="ig-side-sku">'+(p.sku?e(p.sku):'No part no.')+'</div>':'')+f:'';}).join('');
+    return '<div class="ig'+(one?' ig-one':'')+'">'+head+rowHtml+'</div><div class="ig-side">'+side+'</div>';
   }).join('');
 }
+
+// The dots menu on an item: closes on a click anywhere or Esc, one open at a time; opens upwards near the bottom.
+document.addEventListener('click',ev=>{
+  document.querySelectorAll('details.ig-more[open]').forEach(d=>{if(!d.contains(ev.target)||ev.target.closest('.ui-menu'))d.open=false;});
+});
+document.addEventListener('keydown',ev=>{if(ev.key==='Escape')document.querySelectorAll('details.ig-more[open]').forEach(d=>{d.open=false;});});
+document.addEventListener('toggle',ev=>{
+  const d=ev.target;
+  if(!d.matches||!d.matches('details.ig-more')||!d.open)return;
+  d.classList.remove('up');
+  d.classList.toggle('up',d.lastElementChild.getBoundingClientRect().bottom>window.innerHeight-8);
+},true);
 
 // "+ Brand": the add form, with the product's name, category and unit already in.
 function openAddBrand(k){
