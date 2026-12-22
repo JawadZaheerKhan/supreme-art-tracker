@@ -481,7 +481,7 @@ function getDb() {
 // Bumped again for stock_groups.old_shipped (MIL Products report: shipped before the app, 2026-11-17).
 // Bumped again for stock_groups.remarks (MIL Products report Remarks column, 2026-11-17).
 // Bumped again for stock_groups.old_shipments (more than one old shipment per MIL product, 2026-11-17).
-const SCHEMA_VERSION = 'v2026-12-22-employees';   // + users.display_name (Users > Name)   // was v2026-12-12-offcut-paper   // + inventory_items.offcut_paper (in the unique key), + inv_btn_add_patti row   // was v2026-12-11-offcut-queue   // + offcut_queue, + job_btn_offcut_queue_issue / inv_btn_offcut_queue_accept / rpt_returns rows   // was v2026-12-07-product-design   // + finance.products.design, .revision_reason   // was v2026-12-07-delivery-forms   // + delivery_forms (one form, many jobs)   // was v2026-12-07-delivery-order   // + jobs.delivery_order (the PM's Delivery Form)   // was v2026-12-05-product-revisions   // + finance.product_revisions (the revision history)   // was v2026-12-04-product-revision   // + finance.products.revision   // was v2026-12-03-dies   // + dies, die_products, + die_btn_edit row   // was v2026-12-03-design-step   // + jobs.job_type, jobs.design, + job_btn_design row, Design on the Jobs tab   // was v2026-12-03-product-seq   // + jobs.product_seq (numbered once), jobs trigger skips it   // was v2026-12-03-design-role   // + 'design' in users_role_check, its Product Rate rows   // was v2026-12-02-push   // + push_subs, push_sent   // was v2026-12-01-lc-warn-ignore   // + line_clearance.warn_ignored, + rpt_line_clearance_warn_ignore row   // was v2026-12-01-lc-start-date   // + line_clearance.start_date   // was v2026-11-28-lc-start-time: + line_clearance.start_time   // was v2026-11-26-topups-in-packets   // Store / carton / plate-from-Store rows: Procurement only   // was v2026-11-24-cartons-in-store   // plate_btn_use / _stock_in -> Procurement   // was v2026-11-24-plates-from-store   // + plate_sizes_store_part_uq   // was v2026-11-24-store-procurement   // Store rows -> Procurement   // was v2026-11-24-plates-in-store   // + plate_sizes.store_part_id, plate_stock_tx.store_tx_ids   // + store_* Access Register rows (the Store's tables are made by store-routes.js)   // + plate_btn_add/_stock_in/_use/_pickup/_delete rows   // + plate_pickups   // + finance.products.plate_colors   // + plate_stock_tx.plate_names   // + plate_stock_tx.job_no   // + plate_sizes.brand/.supplier, plate_stock_tx.job_name/.damaged_by/.recorded_at   // + plate_sizes, plate_stock_tx, plates, plate_events tables (v2026-11-23-plates)   // + plate_sizes, plate_stock_tx, plates, plate_events tables, + inv_btn_plate_store row   // + finance.products table, + products_btn_new row   // + inv_btn_rename_paper row   // + inv_btn_edit_paper row   // + job_btn_low_issue_ignore row   // + qa_waiting_ignore table, + qa_btn_waiting_ignore row   // + jobs.pm_check, + rpt_pm_checked row, + jobs.warn_ignored, + job_btn_warning_ignore row   // + operators.machine_code, line_clearance.machine_code   // + line_clearance.qc_cleared, .waste, .prev_company, .new_company
+const SCHEMA_VERSION = 'v2026-12-22b-po-due';   // + jobs.po_due_date (the client's PO delivery date)   // was v2026-12-22-employees   // + users.display_name (Users > Name)   // was v2026-12-12-offcut-paper   // + inventory_items.offcut_paper (in the unique key), + inv_btn_add_patti row   // was v2026-12-11-offcut-queue   // + offcut_queue, + job_btn_offcut_queue_issue / inv_btn_offcut_queue_accept / rpt_returns rows   // was v2026-12-07-product-design   // + finance.products.design, .revision_reason   // was v2026-12-07-delivery-forms   // + delivery_forms (one form, many jobs)   // was v2026-12-07-delivery-order   // + jobs.delivery_order (the PM's Delivery Form)   // was v2026-12-05-product-revisions   // + finance.product_revisions (the revision history)   // was v2026-12-04-product-revision   // + finance.products.revision   // was v2026-12-03-dies   // + dies, die_products, + die_btn_edit row   // was v2026-12-03-design-step   // + jobs.job_type, jobs.design, + job_btn_design row, Design on the Jobs tab   // was v2026-12-03-product-seq   // + jobs.product_seq (numbered once), jobs trigger skips it   // was v2026-12-03-design-role   // + 'design' in users_role_check, its Product Rate rows   // was v2026-12-02-push   // + push_subs, push_sent   // was v2026-12-01-lc-warn-ignore   // + line_clearance.warn_ignored, + rpt_line_clearance_warn_ignore row   // was v2026-12-01-lc-start-date   // + line_clearance.start_date   // was v2026-11-28-lc-start-time: + line_clearance.start_time   // was v2026-11-26-topups-in-packets   // Store / carton / plate-from-Store rows: Procurement only   // was v2026-11-24-cartons-in-store   // plate_btn_use / _stock_in -> Procurement   // was v2026-11-24-plates-from-store   // + plate_sizes_store_part_uq   // was v2026-11-24-store-procurement   // Store rows -> Procurement   // was v2026-11-24-plates-in-store   // + plate_sizes.store_part_id, plate_stock_tx.store_tx_ids   // + store_* Access Register rows (the Store's tables are made by store-routes.js)   // + plate_btn_add/_stock_in/_use/_pickup/_delete rows   // + plate_pickups   // + finance.products.plate_colors   // + plate_stock_tx.plate_names   // + plate_stock_tx.job_no   // + plate_sizes.brand/.supplier, plate_stock_tx.job_name/.damaged_by/.recorded_at   // + plate_sizes, plate_stock_tx, plates, plate_events tables (v2026-11-23-plates)   // + plate_sizes, plate_stock_tx, plates, plate_events tables, + inv_btn_plate_store row   // + finance.products table, + products_btn_new row   // + inv_btn_rename_paper row   // + inv_btn_edit_paper row   // + job_btn_low_issue_ignore row   // + qa_waiting_ignore table, + qa_btn_waiting_ignore row   // + jobs.pm_check, + rpt_pm_checked row, + jobs.warn_ignored, + job_btn_warning_ignore row   // + operators.machine_code, line_clearance.machine_code   // + line_clearance.qc_cleared, .waste, .prev_company, .new_company
 
 // Extra papers on a job card beside the main one: the 2nd paper and the 3rd
 // paper (owner, 2026-10-21). Each lives in particulars[key] =
@@ -1053,6 +1053,9 @@ async function initDb() {
       END; $$ LANGUAGE plpgsql`;
     await sql`DROP TRIGGER IF EXISTS jobs_touch_updated_at ON jobs`;
     await sql`CREATE TRIGGER jobs_touch_updated_at BEFORE UPDATE ON jobs FOR EACH ROW EXECUTE FUNCTION jobs_touch_updated_at()`;
+    // The client's delivery date from the PO Register (owner, 2026-12-22), shown in red under the job's own Deadline
+    // (the date we planned). Kept in step by the PO Register (po-register-routes.js syncPoDue).
+    await sql`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS po_due_date TEXT`;
     await sql`CREATE INDEX IF NOT EXISTS jobs_updated_at_idx ON jobs(updated_at)`;
     await sql`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS inventory_item_id INTEGER`;
     // Stock issuance workflow: jobs start 'pending' until a stock-role user
@@ -7415,6 +7418,16 @@ function offcutQueueLiveMoves(q) {
 }
 
 // CREATE a job
+// A saved job card's PO date (owner, 2026-12-22): the PO Register line with the same company, product and P.O. No.
+// gives it the client's delivery date - shown in red in its Deadline. Never fails the save.
+async function jobPoDueSync(sql, job) {
+  try {
+    if (!job || !job.id || !app.locals.syncPoDue) return;
+    await app.locals.syncPoDue(sql, job.id);
+    const [r] = await sql`SELECT po_due_date FROM jobs WHERE id = ${job.id}`;
+    if (r) job.po_due_date = r.po_due_date;
+  } catch (e) { console.error('po due on job save:', e.message); }
+}
 app.post('/api/jobs', requireAnyBtn(['job_btn_new_job', 'job_btn_duplicate']), async (req, res) => {
   let reuseId = null;            // visible to the catch below
   try {
@@ -7505,6 +7518,7 @@ app.post('/api/jobs', requireAnyBtn(['job_btn_new_job', 'job_btn_duplicate']), a
         + (reuseId ? ` — issued on reclaimed number E-${reuseId}, which had never been used` : ''),
       metadata: reuseId ? { reused_number: reuseId } : {},
     });
+    await jobPoDueSync(sql, job);
     res.json(job);
   } catch (err) {
     console.error(err);
@@ -7603,10 +7617,34 @@ app.post('/api/jobs/:id/design', requirePermission('job_btn_design'), async (req
     await dbReady;
     const sql = getDb();
     const id = parseInt(req.params.id, 10);
-    const [job] = await sql`SELECT id, name, issuance_status, job_type, design, log FROM jobs WHERE id = ${id} AND deleted_at IS NULL`;
+    const [job] = await sql`SELECT id, name, issuance_status, job_type, design, log, jobcode, ups, particulars FROM jobs WHERE id = ${id} AND deleted_at IS NULL`;
     if (!job) return res.status(404).json({ error: 'Job not found' });
     const d = (job.design && typeof job.design === 'object') ? job.design : {};
     if (d.status !== 'in') return res.status(400).json({ error: `Job E-${id} is not with Design.` });
+    // Artwork details (owner, 2026-12-22: "the designer should fill all the artwork details"): what the designer types
+    // in the Design window goes onto this job card too - Item Code, UPS, No. of Colors / Plates, Inside Leaflet - and
+    // the die / plate size / plate names are kept with the design so the card prints them. The product gets them from
+    // its own routes (the page saves both), so the next job card of it fills itself.
+    const aw = (req.body && req.body.artwork && typeof req.body.artwork === 'object') ? req.body.artwork : null;
+    const awTxt = (v, n = 60) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n);
+    let jobArt = null, awChanges = [];
+    if (aw) {
+      const part = (job.particulars && typeof job.particulars === 'object') ? { ...job.particulars } : {};
+      const setPart = (k, q) => { part[k] = { ...((part[k] && typeof part[k] === 'object') ? part[k] : {}), quantity: q }; };
+      const next = { jobcode: job.jobcode || '', ups: job.ups || '' };
+      if ('code' in aw && awTxt(aw.code) !== String(job.jobcode || '')) { awChanges.push(`Code: "${job.jobcode || '—'}" -> "${awTxt(aw.code) || '—'}"`); next.jobcode = awTxt(aw.code); }
+      if ('ups' in aw && awTxt(aw.ups, 20) !== String(job.ups || '')) { awChanges.push(`UPS: "${job.ups || '—'}" -> "${awTxt(aw.ups, 20) || '—'}"`); next.ups = awTxt(aw.ups, 20); }
+      if ('colors' in aw) {
+        const c = awTxt(aw.colors, 20), was = String(((part.no_of_colors || {}).quantity) || '');
+        if (c !== was) { awChanges.push(`No. of Colors: "${was || '—'}" -> "${c || '—'}"`); setPart('no_of_colors', c); setPart('plates', c); }
+      }
+      if ('leaflet' in aw) {
+        const on = aw.leaflet === true, was = String(((part.inside_leaflet || {}).quantity) || '').trim().toLowerCase() === 'yes';
+        if (on !== was) { awChanges.push(`Inside Leaflet: ${was ? 'yes' : 'no'} -> ${on ? 'yes' : 'no'}`); setPart('inside_leaflet', on ? 'Yes' : ''); }
+      }
+      jobArt = { jobcode: next.jobcode, ups: next.ups, particulars: part };
+    }
+    const artwork = aw ? { die: awTxt(aw.die, 120), plate_size: awTxt(aw.plate_size), plates: awTxt(aw.plates, 400), special_colors: awTxt(aw.special_colors, 400) } : (d.artwork || null);
     const changes = String((req.body && req.body.changes) || '').replace(/\r\n/g, '\n').trim().slice(0, 4000);
     const send = !!(req.body && req.body.send);
     // A New product (owner, 2026-12-05): Design verifies it - ticks that it was checked; notes are optional. An
@@ -7628,6 +7666,7 @@ app.post('/api/jobs/:id/design', requirePermission('job_btn_design'), async (req
     } catch (e) { /* no designers list yet */ }
     const now = new Date().toISOString();
     const design = { ...d, kind: verify ? 'verify' : 'artwork', changes, remarks, edited_by: actorName(req), edited_at: now,
+      ...(artwork ? { artwork } : {}),
       ...(designer ? { designer: designer.name, designer_id: designer.id } : {}),
       ...(verify ? { verified, ...(verified ? { verified_by: actorName(req), verified_at: now } : { verified_by: null, verified_at: null }) } : {}),
       ...(send ? { status: 'done', done_by: actorName(req), done_at: now } : {}) };
@@ -7636,9 +7675,11 @@ app.post('/api/jobs/:id/design', requirePermission('job_btn_design'), async (req
     const log = Array.isArray(job.log) ? [...job.log] : [];
     if (send) log.push({ stage: 'Design', status: 'done', notes: verify ? (job.job_type === 'new_product' ? 'Design verified the new product - sent to CTP' : 'Design verified it - sent to CTP') : 'Design done - sent to CTP', by: designer ? designer.name : actorName(req), time: businessStamp() });
     // Sent on: into the CTP queue (and so the Store's Pending Stock) like Process to CTP.
+    if (jobArt) await sql`UPDATE jobs SET jobcode = ${jobArt.jobcode}, ups = ${jobArt.ups}, particulars = ${JSON.stringify(jobArt.particulars)}::jsonb WHERE id = ${id}`;
     const [row] = send && job.issuance_status === 'new'
       ? await sql`UPDATE jobs SET design = ${JSON.stringify(design)}::jsonb, log = ${JSON.stringify(log)}::jsonb, issuance_status = 'ctp' WHERE id = ${id} RETURNING *`
       : await sql`UPDATE jobs SET design = ${JSON.stringify(design)}::jsonb, log = ${JSON.stringify(log)}::jsonb WHERE id = ${id} RETURNING *`;
+    if (awChanges.length) await logAudit(sql, req, { action: 'job.design_artwork', entityType: 'job', entityId: id, summary: `Job E-${id}: ${job.name} — artwork details by Design: ${awChanges.join('; ')}` });
     if (send || String(d.changes || '') !== changes || (verify && !!d.verified !== verified)) {
       await logAudit(sql, req, { action: send ? 'job.design_done' : 'job.design_changes', entityType: 'job', entityId: id,
         summary: send
@@ -8614,6 +8655,7 @@ app.put('/api/jobs/:id', requirePermission('job_btn_edit'), async (req, res) => 
           summary: `Stock requested: ${e.label} paper needs ${owedE.toLocaleString()} more sheets`, metadata: { owed_sheets: owedE, paper: e.key } });
       }
     } catch (e) { console.error('more-paper check after save failed:', e.message); }   // never fails the save itself
+    await jobPoDueSync(sql, job);
     res.json(job);
   } catch (err) {
     console.error(err);
@@ -14897,6 +14939,10 @@ app.patch('/api/stock-groups/:id', requirePermission('job_btn_edit'), async (req
     const jobcode       = 'jobcode' in body ? (body.jobcode ? String(body.jobcode).trim() : null) : cur.jobcode;
     const specs         = 'specs' in body && body.specs && typeof body.specs === 'object' ? body.specs : cur.specs;
     let template        = 'template' in body && body.template && typeof body.template === 'object' ? body.template : cur.template;
+    // The Code is one value (owner, 2026-12-22: "data should be linked and shared"): a Code typed on the MIL group
+    // goes on the template its next sub jobs copy too.
+    const codeChanged = 'jobcode' in body && String(cur.jobcode || '') !== String(jobcode || '');
+    if (codeChanged && template && typeof template === 'object' && Object.keys(template).length) template = { ...template, jobcode: jobcode || '' };
     const clientVisible = 'client_visible' in body ? !!body.client_visible : cur.client_visible;
     const shipperNote   = 'shipper_note' in body ? (String(body.shipper_note || '').trim().slice(0, 200) || null) : (cur.shipper_note ?? null);
     const looseNote     = 'loose_note' in body ? (String(body.loose_note || '').trim().slice(0, 200) || null) : (cur.loose_note ?? null);
@@ -14961,9 +15007,19 @@ app.patch('/api/stock-groups/:id', requirePermission('job_btn_edit'), async (req
     if (clientVisible !== cur.client_visible) {
       await sql`UPDATE jobs SET stock_group_visible = ${clientVisible}, client_visible = (client_visible OR ${clientVisible}) WHERE group_job_id = ${id} AND deleted_at IS NULL`;
     }
+    // Cascade the Code (owner, 2026-12-22): every job card of the group and the product (Products tab) take it, so
+    // the MIL report, the group tile, the job cards and the product all say the same.
+    let codeJobs = [];
+    if (codeChanged) {
+      codeJobs = await sql`UPDATE jobs SET jobcode = ${jobcode || ''} WHERE group_job_id = ${id} AND deleted_at IS NULL RETURNING id`;
+      try {
+        const pkey = await productKeyOf(sql, (updated[0] && updated[0].product) || product || '');
+        if (pkey) await sql`UPDATE finance.products SET code = ${jobcode || ''}, updated_by = ${req.user.email}, updated_at = NOW() WHERE key = ${pkey}`;
+      } catch (e) { console.error('stock-group code -> product:', e.message); }
+    }
     // Name what changed (Code / MIL Qty edits come from the MIL Products report).
     const groupChanges = [];
-    if (String(cur.jobcode || '') !== String(jobcode || '')) groupChanges.push(`Code "${cur.jobcode || ''}" -> "${jobcode || ''}"`);
+    if (String(cur.jobcode || '') !== String(jobcode || '')) groupChanges.push(`Code "${cur.jobcode || ''}" -> "${jobcode || ''}"${codeJobs.length ? ` (also on its ${codeJobs.length} job card${codeJobs.length === 1 ? '' : 's'} and the product)` : ' (and the product)'}`);
     if (String(cur.po_qty || '') !== String(poQty || '')) groupChanges.push(`MIL Qty "${cur.po_qty || ''}" -> "${poQty || ''}"`);
     if (String(cur.shipper_note || '') !== String(shipperNote || '')) groupChanges.push(`Carton Shipper "${cur.shipper_note || ''}" -> "${shipperNote || ''}"`);
     if (String(cur.remarks || '') !== String(remarks || '')) groupChanges.push(`Remarks "${cur.remarks || ''}" -> "${remarks || ''}"`);
@@ -14976,7 +15032,7 @@ app.patch('/api/stock-groups/:id', requirePermission('job_btn_edit'), async (req
       summary: `Updated group "${product}"${groupChanges.length ? ': ' + groupChanges.join('; ') : ''}`,
       metadata: groupChanges.length ? { jobcode: { before: cur.jobcode, after: jobcode }, po_qty: { before: cur.po_qty, after: poQty } } : undefined,
     });
-    res.json(updated[0]);
+    res.json({ ...updated[0], code_job_ids: codeJobs.map(r => r.id) });
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
 

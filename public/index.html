@@ -12378,7 +12378,7 @@ function renderJobRowCompact(j, opts) {
               ? `<span><b>PO No.:</b> ${milShipFacts.poLine}</span>`
               : (j.ref?`<span><b>PO No.:</b> ${esc(j.ref)}</span>`:'')}
             ${readyQtyForTile?`<span><b>Ready to Deliver Qty:</b> ${esc(readyQtyForTile)}</span>`:''}
-            ${j.deadline?`<span style="color:${isDeadlinePassed(j)?'#dc2626':'var(--text)'};"><b>Deadline:</b> ${esc(fmtDMY(j.deadline))}</span>`:''}
+            ${j.deadline?`<span style="color:${isDeadlinePassed(j)?'#dc2626':'var(--text)'};"><b>Deadline:</b> ${esc(fmtDMY(j.deadline))}</span>`:''}${poDueHtml(j, 'PO date:')}
           </div>
           ${note?`<div class="job-notes">${esc(note)}</div>`:''}
         </div>
@@ -13150,12 +13150,14 @@ function renderJobCard(j, opts) {
         })(),
         j.dateissued ? `<span><b>Job Date</b> ${esc(fmtDMY(j.dateissued))}</span>` : '',
         j.deadline ? `<span style="color:${isDeadlinePassed(j)?'#dc2626':'var(--text)'};"><b>Deadline</b> ${esc(fmtDMY(j.deadline))}</span>` : '',
+        poDueHtml(j, 'PO date'),
       ].filter(Boolean).join('')
     : [
         (() => { const rt = rateFactText(j); return rt ? `<span><b>Rate</b> ${rt}</span>` : ''; })(),
         paperLabelT ? `<span><b>Paper</b> ${paperLabelT}</span>` : '',
         j.machine  ? `<span><b>M/C</b> ${esc(j.machine)}</span>` : '',
         j.deadline ? `<span style="color:${isDeadlinePassed(j)?'#dc2626':'var(--text)'};"><b>Due</b> ${esc(fmtDMY(j.deadline))}</span>` : '',
+        poDueHtml(j, 'PO date'),
       ].filter(Boolean).join('');
 
   // Right-side stats column on the tile: Day on top, Yield below. Hidden
@@ -24215,7 +24217,13 @@ async function saveMilGroupField(i, field, value) {
   try {
     const updated = await api('PATCH', `/api/stock-groups/${r.groupId}`, { [field]: v === '' ? null : v });
     const ix = (stockGroups || []).findIndex(g => g && g.id === r.groupId);
-    if (ix >= 0 && updated) stockGroups[ix] = { ...stockGroups[ix], ...updated };
+    if (ix >= 0 && updated) { const { code_job_ids, ...grp } = updated; stockGroups[ix] = { ...stockGroups[ix], ...grp }; }
+    // The Code went onto the group's job cards and the product too (owner, 2026-12-22) - show it here at once.
+    if (field === 'jobcode' && updated && Array.isArray(updated.code_job_ids)) {
+      const ids = new Set(updated.code_job_ids);
+      for (let k = 0; k < jobs.length; k++) if (jobs[k] && ids.has(jobs[k].id)) jobs[k] = { ...jobs[k], jobcode: v };
+      try { await loadProductsMaster(); } catch (e) { /* the Products tab reloads it when opened */ }
+    }
     notify({ jobcode: 'Code saved', po_qty: 'MIL Qty saved', old_shipped: 'Old Shipped saved', remarks: 'Remarks saved', shipper_note: 'Carton Shipper saved', loose_note: 'Loose Carton Shipper saved' }[field] || 'Saved');
   } catch (e) { notify('Error: ' + e.message); }
   renderJrMil();
@@ -36342,7 +36350,32 @@ function designChangesBoxHtml(j) {
       ? `<div id="f-design-body" style="margin-top:4px;font-size:13px;">${verifyLine}${d.changes ? `<div style="white-space:pre-wrap;margin-top:3px;">${esc(d.changes)}</div>` : ''}</div>`
       : `<div id="f-design-body" style="margin-top:4px;font-size:13px;white-space:pre-wrap;min-height:18px;">${d.changes ? esc(d.changes) : `<span style="color:var(--text3);font-style:italic;">${j && j.id ? 'The designers write the artwork changes here when the job is with Design.' : 'Save the job, then Process to Design - the designers write the artwork changes.'}</span>`}</div>`}
     <div style="margin-top:5px;font-size:13px;border-top:1px dashed #f9a8d4;padding-top:4px;"><span style="font-size:10.5px;font-weight:800;color:#9d174d;text-transform:uppercase;letter-spacing:.04em;">Remarks</span> <span style="white-space:pre-wrap;">${d.remarks ? esc(d.remarks) : '<span style="color:var(--text3);font-style:italic;">-</span>'}</span></div>
+    ${j && j.id ? `<div id="f-design-art" data-job="${j.id}" style="margin-top:5px;font-size:13px;border-top:1px dashed #f9a8d4;padding-top:4px;">${jobArtworkLineHtml(j)}</div>` : ''}
   </div>`;
+}
+// Artwork details on the job card on screen (owner, 2026-12-22 - not on the print): Die, Plate size, the plates by
+// name and Special Colors. The product's own (Products tab - what Design saved), else what Design kept on this job.
+function jobArtworkFor(j) {
+  const key = productOfName(j && j.name).key;
+  const snap = (j && j.design && j.design.artwork && typeof j.design.artwork === 'object') ? j.design.artwork : {};
+  const die = key && diesData ? productDiesOf(key).filter(d => d.link.status === 'current').map(dieLabel).join(', ') : '';
+  const slots = key ? productPlateSlots(key) : [];
+  const specials = key ? productSpecialsFor(key) : [];
+  return {
+    die: die || snap.die || '',
+    plate_size: (key && productPlateSizeOf(key)) || snap.plate_size || '',
+    plates: (slots.length ? slots.map(x => plateSlotText(x)).join(' | ') : '') || snap.plates || '',
+    special_colors: (specials.length ? specialColorsText(specials) : '') || snap.special_colors || '',
+  };
+}
+function jobArtworkLineHtml(j) {
+  if (!diesData) loadDies().then(() => { const el = document.getElementById('f-design-art'); const jj = el && jobs.find(x => x.id === +el.dataset.job); if (el && jj) el.innerHTML = jobArtworkLineHtml(jj); });
+  const a = jobArtworkFor(j);
+  const item = (label, val) => `<span style="margin-right:14px;white-space:nowrap;"><span style="font-size:10.5px;font-weight:800;color:#6d28d9;text-transform:uppercase;letter-spacing:.04em;">${label}</span> ${val ? `<b>${esc(val)}</b>` : '<span style="color:var(--text3);">-</span>'}</span>`;
+  return `<span style="font-size:10.5px;font-weight:800;color:#9d174d;text-transform:uppercase;letter-spacing:.04em;margin-right:10px;">Artwork</span>`
+    + item('Die', a.die) + item('Plate size', a.plate_size)
+    + `<div style="margin-top:2px;">${item('Plates', a.plates)}</div>`
+    + `<div style="margin-top:2px;white-space:normal;">${item('Special Colors', a.special_colors).replace('white-space:nowrap;', '')}</div>`;
 }
 // Designer - sign (owner, 2026-12-15): the designer picked in the Design window; an older check keeps the login's name.
 function designSignerName(d) { return d ? (d.designer || d.done_by || '') : ''; }
@@ -37383,7 +37416,7 @@ function jobForm(j={}, opts) {
       <tr>
         <td><span class="jc-lbl">Date</span><input type="date" id="f-dateissued" value="${v(j.dateissued || (j.id ? '' : localDateISO()))}"></td>
         <td><span class="jc-lbl">Received by LM</span>${(() => { const d = jcLmReceivedISO(j); return `<div style="padding:4px 0;font-size:14px;${d ? '' : 'color:#9ca3af;'}" title="Filled when CTP sends the job on to Pending Stock">${d ? esc(fmtDMY(d)) : 'When CTP is done'}</div>`; })()}</td>
-        <td><span class="jc-lbl">Deadline</span><input type="date" id="f-deadline" value="${v(j.deadline)}"></td>
+        <td><span class="jc-lbl">Deadline</span><input type="date" id="f-deadline" value="${v(j.deadline)}">${j.po_due_date ? `<div style="color:#dc2626;font-size:12px;font-weight:700;margin-top:2px;" title="The client's delivery date - from the PO Register. The date above is the one we planned.">PO date: ${esc(fmtDMY(j.po_due_date))}</div>` : ''}</td>
         <td>${qtyLabelHtml}<input type="text" id="f-qty" value="${v(qtyValueForForm)}"></td>
         <td colspan="2">
           <span class="jc-lbl">Machine Name</span>
@@ -44893,6 +44926,7 @@ function openDesignModal(id) {
       <span style="font-size:11.5px;color:var(--text2);">How many times the artwork was revised - type it; it prints on the Artwork Specification Form, the old one goes into its history.</span></div>`}
     <div class="form-group"><label class="form-label">Remarks <span style="font-weight:400;color:var(--text2);">(the reason - prints on the job card)</span></label>
       <textarea id="dz-remarks" rows="2" maxlength="1000" style="width:100%;box-sizing:border-box;" ${can ? '' : 'disabled'} placeholder="e.g. why it was changed / held ...">${esc(d.remarks || '')}</textarea></div>
+    ${designArtworkHtml(j, can)}
     <div class="form-group" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;"><label class="form-label" style="margin:0;">Designer - sign *</label>
       <select id="dz-designer" ${can ? '' : 'disabled'} style="min-width:200px;"><option value="">Loading designers ...</option></select>
       <span style="font-size:11.5px;color:var(--text2);">Who is signing - the name prints in Designer - sign.</span></div>
@@ -44906,6 +44940,118 @@ function openDesignModal(id) {
   </div>`);
   setTimeout(() => { const el = document.getElementById('dz-changes'); if (el && can) el.focus(); }, 50);
   designFillDesigners(d);
+  designArtworkFill(j);
+}
+// ── Artwork details in the Design window (owner, 2026-12-22: "the designer should fill all the artwork details") ──
+// The Artwork Specification Form's details: Item Code, UPS, No. of Colors / Plates, Inside Leaflet, Plate size, the
+// plates by name, Die, Special Colors. Saved on the product (Products tab - the next job card of it fills itself) and
+// on this job card, which prints them.
+function designArtworkCtx(j) {
+  const key = productOfName(j.name).key;
+  const g = key ? productGroupFresh(key) : null;
+  const v = g ? productDetailValues(g) : { code: j.jobcode || '', ups: j.ups || '' };
+  const c = key ? productColorsOf(key, g && g.jobs) : { colors: '', leaflet: false };
+  return { key, g, v, c, slots: key ? productPlateSlots(key, g && g.jobs) : [], size: key ? productPlateSizeOf(key) : '' };
+}
+function designArtCan(can) { return !!can && (isSuperAdmin() || hasPerm('products_btn_new', 'yes')); }
+function designDieCan(can) { return !!can && (isSuperAdmin() || hasPerm('die_btn_edit', 'yes')); }
+function designArtworkHtml(j, can) {
+  const x = designArtworkCtx(j);
+  if (!x.key) return '';
+  const canArt = designArtCan(can), canDie = designDieCan(can);
+  const dis = canArt ? '' : 'disabled';
+  const specials = productSpecialsFor(x.key);
+  const canSpecials = !!can && (isSuperAdmin() || hasPerm('products_btn_specials', 'yes'));
+  const box = 'width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid var(--border);border-radius:6px;font-size:13px;';
+  const f = (id, label, val, ph, w) => `<div style="flex:1 1 ${w || 140}px;min-width:0;"><div class="dash-flbl">${label}</div><input type="text" id="${id}" value="${esc(val || '')}" placeholder="${ph}" ${dis} style="${box}"></div>`;
+  return `<div id="dz-art" data-can="${canArt ? 1 : 0}" data-die="${canDie ? 1 : 0}" data-key="${esc(x.key)}" style="border:1.5px solid #c4b5fd;border-radius:10px;padding:10px 12px;margin-bottom:12px;background:#faf5ff;">
+    <div style="font-weight:800;color:#6d28d9;">&#127912; Artwork details</div>
+    <div style="font-size:11.5px;color:var(--text2);margin:2px 0 8px;">Fill these from the artwork. They go on this job card and on the product in the Products tab, so its next job card fills itself.${canArt ? '' : ' <b>Only someone with Products - New / Edit can change them.</b>'}</div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:8px;">
+      ${f('dz-code', 'Item Code', x.v.code, 'e.g. 4000004120')}
+      ${f('dz-ups', 'UPS', x.v.ups, 'e.g. 6', 80)}
+      <div style="flex:1 1 120px;min-width:0;"><div class="dash-flbl">No. of Colors / Plates</div><input type="text" id="pp-count" value="${esc(x.c.colors)}" placeholder="e.g. 4 or 4+1" ${dis} oninput="ppRedraw()" style="${box}"></div>
+      <label style="display:flex;align-items:center;gap:6px;font-weight:600;font-size:13px;padding-bottom:6px;cursor:pointer;"><input type="checkbox" id="pp-leaflet" ${x.c.leaflet ? 'checked' : ''} ${dis} onchange="ppRedraw()" style="width:18px;height:18px;"> Inside Leaflet</label>
+    </div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
+      <div style="flex:1 1 150px;min-width:0;"><div class="dash-flbl">Plate size</div><input type="text" id="pp-size" list="pp-size-dl" autocomplete="off" value="${esc(x.size)}" placeholder="pick or type" ${dis} style="${box}"><datalist id="pp-size-dl"></datalist></div>
+      <div style="flex:2 1 220px;min-width:0;"><div class="dash-flbl">Die</div>
+        <select id="dz-die" ${canDie ? '' : 'disabled'} onchange="document.getElementById('dz-die-new').style.display = this.value === 'new' ? '' : 'none'" style="${box}"><option value="">Loading dies ...</option></select>
+        <input type="text" id="dz-die-new" placeholder="the new die's size, e.g. 120x45x30" style="${box}display:none;margin-top:6px;"></div>
+    </div>
+    <div class="dash-flbl" style="margin-bottom:4px;">Plates - under each one, the colour it prints</div>
+    <div id="pp-slots">${ppSlotsHtml(x.slots, canArt, x.c)}</div>
+    <div style="margin-top:8px;font-size:12.5px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><span class="dash-flbl" style="margin:0;">Special Colors</span> <b>${specials.length ? esc(specialColorsText(specials)) : '&mdash;'}</b>
+      ${canSpecials ? `<button type="button" class="btn btn-sm" onclick="designOpenSpecials(${j.id})" title="Save first - this window closes and the product's Special Colors open">Edit Special Colors</button>` : ''}</div>
+  </div>`;
+}
+// The dies list and the plate sizes - fetched once the window is open.
+async function designArtworkFill(j) {
+  const art = document.getElementById('dz-art'); if (!art) return;
+  const key = art.dataset.key;
+  if (art.dataset.can === '1') api('GET', '/api/plates/sizes').then(list => { const dl = document.getElementById('pp-size-dl'); if (dl && Array.isArray(list)) dl.innerHTML = [...new Set(list.map(s => s.name).filter(Boolean))].map(n => `<option value="${esc(n)}">`).join(''); }).catch(() => {});
+  await loadDies();
+  const sel = document.getElementById('dz-die'); if (!sel) return;
+  const cur = productDiesOf(key).filter(d => d.link.status === 'current');
+  const all = (diesData && Array.isArray(diesData.dies)) ? diesData.dies : [];
+  sel.innerHTML = '<option value="">- no die / not known yet -</option>'
+    + all.map(d => `<option value="${d.id}" ${cur.length && cur[0].id === d.id ? 'selected' : ''}>${esc(dieLabel(d))}</option>`).join('')
+    + (art.dataset.die === '1' ? '<option value="new">+ A new die (type its size)</option>' : '');
+  sel.dataset.was = cur.length ? String(cur[0].id) : '';
+}
+function designOpenSpecials(id) {
+  const j = jobs.find(x => x.id === id); if (!j) return;
+  const g = productGroupFresh(productOfName(j.name).key); if (!g) return;
+  __productGroupsCache.push(g);
+  openProductSpecialsModal(__productGroupsCache.length - 1);
+}
+// Saves the product's details (the Products tab) and returns what goes on the job card. null = nothing to save here.
+async function designArtworkSave(job0) {
+  const art = document.getElementById('dz-art');
+  if (!art || (art.dataset.can !== '1' && art.dataset.die !== '1')) return null;
+  const key = art.dataset.key;
+  const x = designArtworkCtx(job0);
+  const name = (x.g && x.g.name) || productOfName(job0.name).name || job0.name;
+  const g = id => String((document.getElementById(id) || {}).value || '').trim();
+  const out = {};
+  if (art.dataset.can === '1') {
+    const colors = {}, slots = [];
+    for (const card of document.querySelectorAll('#dz-art .pp-card')) {
+      const s = card.querySelector('.pp-slot');
+      const slot = s ? (s.tagName === 'SELECT' ? s.value : s.dataset.slot) : '';
+      if (!slot) continue;
+      if (slots.includes(slot)) throw new Error(`Two plates are ${slot} - pick another letter for one of them`);
+      slots.push(slot);
+      colors[slot] = String((card.querySelector('.pp-name') || {}).value || '').trim();
+    }
+    colors.__slots = slots.filter(s => !/^Leaflet/.test(s));
+    const leaflet = !!(document.getElementById('pp-leaflet') || {}).checked;
+    colors.__leaflet = leaflet;
+    const size = g('pp-size'); if (size) colors.__size = size;
+    const count = g('pp-count');
+    await api('PUT', `/api/products/${encodeURIComponent(key)}`, { name, company: productCompanyOf(x.g) || job0.client || '', code: g('dz-code'), colors: count, ups: g('dz-ups'), leaflet });
+    await api('PUT', `/api/products/${encodeURIComponent(key)}/plate-colors`, { name, colors, count });
+    Object.assign(out, { code: g('dz-code'), ups: g('dz-ups'), colors: count, leaflet, plate_size: size,
+      plates: slots.map(s => colors[s] ? `${s} · ${colors[s]}` : s).join(' | ') });
+  }
+  let dieText = '';
+  const sel = document.getElementById('dz-die');
+  if (art.dataset.die === '1' && sel && !sel.disabled) {
+    let dieId = sel.value === 'new' ? null : (parseInt(sel.value, 10) || null);
+    if (sel.value === 'new') {
+      const sz = g('dz-die-new');
+      if (!sz) throw new Error('Type the new die\'s size');
+      dieId = (await api('POST', '/api/dies', { size: sz })).id;
+    }
+    if (dieId && String(dieId) !== sel.dataset.was) await api('POST', `/api/dies/${dieId}/link`, { product_key: key, product_name: name });
+    if (dieId) { await loadDies(true); dieText = productDiesOf(key).filter(d => d.link.status === 'current').map(dieLabel).join(', '); }
+  }
+  if (!dieText) dieText = productDiesOf(key).filter(d => d.link.status === 'current').map(dieLabel).join(', ');
+  out.die = dieText;
+  out.special_colors = specialColorsText(productSpecialsFor(key));
+  await loadProductsMaster();
+  _productPlatesCache.delete(key);
+  return out;
 }
 // The Design Tasks designers list (the designers share one login): the one signed in there with their PIN, else the
 // one who signed this job before, is picked.
@@ -44949,7 +45095,9 @@ async function saveDesign(id, send) {
       await api('PUT', `/api/products/${encodeURIComponent(pKey)}/revision`, { name: productOfName(job0.name).name || job0.name, revision: rev, snapshot: g0 ? productSnapshot(g0) : {}, job_id: job0.job_type === 'design_change' ? id : null, reason });
       await loadProductsMaster();
     }
-    const updated = await api('POST', `/api/jobs/${id}/design`, { changes, send, verified, remarks, designer_id: designerId });
+    // The artwork details: onto the product first (the Products tab), then onto this job card with the design.
+    const artwork = await designArtworkSave(job0);
+    const updated = await api('POST', `/api/jobs/${id}/design`, { changes, send, verified, remarks, designer_id: designerId, ...(artwork ? { artwork } : {}) });
     const idx = jobs.findIndex(x => x.id === id);
     if (idx >= 0) jobs[idx] = updated;
     closeModal(); render();
@@ -46181,6 +46329,12 @@ function fitPrintCardText() {
 // Direct print — opens Chrome's print dialog with the card laid out
 // for 8.5in × 12.5in paper. User should pick that same paper size in
 // the print dialog for the cleanest result.
+// The client's delivery date from the PO Register (owner, 2026-12-22), in red beside the job's own Deadline (the date
+// we planned). Screen only.
+function poDueHtml(j, label) {
+  if (!j || !j.po_due_date) return '';
+  return `<span style="color:#dc2626;font-weight:700;" title="The client's delivery date - from the PO Register. The Deadline is the date we planned."><b>${esc(label || 'PO date')}</b> ${esc(fmtDMY(j.po_due_date))}</span>`;
+}
 function printJobCard(id) {
   const j = jobs.find(x => x.id === id);
   if (!j) return;

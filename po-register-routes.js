@@ -48,6 +48,7 @@ module.exports = function registerPoRegisterRoutes(app, deps) {
           deleted_by    TEXT
         )`;
       await sql`CREATE INDEX IF NOT EXISTS po_entries_live_idx ON po_entries (company) WHERE deleted_at IS NULL`;
+      await sql`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS po_due_date TEXT`;
       // From when the register runs: a job delivered before this is not in it (set once, the first time).
       await sql`INSERT INTO schema_meta (key, value) VALUES ('po_register_from', ${new Date().toISOString()}) ON CONFLICT (key) DO NOTHING`;
     })().catch(e => { schemaReady = null; throw e; });
@@ -61,13 +62,40 @@ module.exports = function registerPoRegisterRoutes(app, deps) {
     company: txt(b.company), product: txt(b.product), po_no: txt(b.po_no, 80),
     po_qty: txt(b.po_qty, 40), delivery_date: isoDate(b.delivery_date) || null, notes: txt(b.notes, 500),
   });
-  const say = e => `PO ${e.po_no || '(no number)'} · ${e.product} · ${e.company}${e.po_qty ? ' · qty ' + e.po_qty : ''}${e.delivery_date ? ' · delivery ' + e.delivery_date : ''}`;
+  // The client's delivery date on each job card of a PO line (owner, 2026-12-22: shown in red in the job's Deadline,
+  // beside the date we planned). A job belongs to a line by "Make Job Card", or - made the usual way - by the same
+  // company, product and P.O. No. (as the page matches it). Only jobs whose date really changes are written, so the
+  // jobs' changed-only refresh carries it to every screen.
+  async function syncPoDue(sql, jobId) {
+    const one = jobId ? parseInt(jobId, 10) || null : null;
+    await sql`
+      UPDATE jobs j SET po_due_date = m.d
+      FROM (
+        SELECT j2.id, (
+          SELECT e.delivery_date FROM po_entries e
+          WHERE e.deleted_at IS NULL AND e.delivery_date IS NOT NULL
+            AND (e.job_ids @> to_jsonb(j2.id)
+                 OR (btrim(e.po_no) <> ''
+                     AND lower(regexp_replace(btrim(e.po_no), '\\s+', ' ', 'g')) = lower(regexp_replace(btrim(COALESCE(j2.ref, '')), '\\s+', ' ', 'g'))
+                     AND lower(regexp_replace(btrim(e.company), '\\s+', ' ', 'g')) = lower(regexp_replace(btrim(COALESCE(j2.client, '')), '\\s+', ' ', 'g'))
+                     AND lower(regexp_replace(btrim(e.product), '\\s+', ' ', 'g')) = lower(regexp_replace(btrim(COALESCE(j2.name, '')), '\\s+', ' ', 'g'))))
+          ORDER BY e.id DESC LIMIT 1) AS d
+        FROM jobs j2 WHERE j2.deleted_at IS NULL AND (${one}::int IS NULL OR j2.id = ${one}::int) AND (btrim(COALESCE(j2.ref, '')) <> '' OR j2.po_due_date IS NOT NULL
+          OR EXISTS (SELECT 1 FROM po_entries e2 WHERE e2.deleted_at IS NULL AND e2.job_ids @> to_jsonb(j2.id)))
+      ) m
+      WHERE j.id = m.id AND COALESCE(j.po_due_date, '') <> COALESCE(m.d, '')`;
+  }
+  // The job card routes (server.js) call it for the one job they saved.
+  if (app.locals) app.locals.syncPoDue = async (sql, jobId) => { await ensureSchema(); return syncPoDue(sql, jobId); };
+  const say = e =>`PO ${e.po_no || '(no number)'} · ${e.product} · ${e.company}${e.po_qty ? ' · qty ' + e.po_qty : ''}${e.delivery_date ? ' · delivery ' + e.delivery_date : ''}`;
 
   app.get('/api/po-register', requireAuth, async (req, res) => {
     try {
       if (!canSee(req.user)) return res.status(403).json({ error: 'Not allowed - PO Register access required' });
       await ensureSchema();
       const sql = getDb();
+      // Job cards made since the last look (the usual way, same company / product / P.O. No.) get their PO date.
+      try { await syncPoDue(sql); } catch (e) { console.error('po due sync:', e.message); }
       const entries = await sql`SELECT * FROM po_entries WHERE deleted_at IS NULL ORDER BY id`;
       const [f] = await sql`SELECT value FROM schema_meta WHERE key = 'po_register_from'`;
       res.json({ entries, from: (f && f.value) || null, short_names: await shortNames(sql), can_edit: canEdit(req.user) });
@@ -84,6 +112,7 @@ module.exports = function registerPoRegisterRoutes(app, deps) {
       const [e] = await sql`INSERT INTO po_entries (company, product, po_no, po_qty, delivery_date, notes, created_by)
         VALUES (${f.company}, ${f.product}, ${f.po_no}, ${f.po_qty}, ${f.delivery_date}, ${f.notes}, ${actor(req)}) RETURNING *`;
       await logAudit(sql, req, { action: 'po.create', entityType: 'po_entry', entityId: e.id, summary: `PO Register: added ${say(e)}` });
+      try { await syncPoDue(sql); } catch (er) { console.error('po due sync:', er.message); }
       res.json(e);
     } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
   });
@@ -109,6 +138,7 @@ module.exports = function registerPoRegisterRoutes(app, deps) {
           RETURNING id, ref`;
       }
       await logAudit(sql, req, { action: 'po.update', entityType: 'po_entry', entityId: id, summary: `PO Register: ${say(was)} → ${say(e)}${jobs.length ? ` (P.O. No. on ${jobs.map(j => 'E-' + j.id).join(', ')} too)` : ''}` });
+      try { await syncPoDue(sql); } catch (er) { console.error('po due sync:', er.message); }
       res.json({ entry: e, jobs });
     } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
   });
@@ -122,6 +152,7 @@ module.exports = function registerPoRegisterRoutes(app, deps) {
       const [e] = await sql`UPDATE po_entries SET deleted_at = NOW(), deleted_by = ${actor(req)} WHERE id = ${id} AND deleted_at IS NULL RETURNING *`;
       if (!e) return res.status(404).json({ error: 'That PO line is gone - refresh.' });
       await logAudit(sql, req, { action: 'po.delete', entityType: 'po_entry', entityId: id, summary: `PO Register: removed ${say(e)}` });
+      try { await syncPoDue(sql); } catch (er) { console.error('po due sync:', er.message); }
       res.json({ ok: true });
     } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
   });
@@ -140,6 +171,7 @@ module.exports = function registerPoRegisterRoutes(app, deps) {
           WHERE id = ${id} AND deleted_at IS NULL RETURNING *`;
       if (!e) return res.status(404).json({ error: 'That PO line is gone - refresh.' });
       await logAudit(sql, req, { action: 'po.link', entityType: 'po_entry', entityId: id, summary: `PO Register: job card E-${jobId} made for ${say(e)}` });
+      try { await syncPoDue(sql); } catch (er) { console.error('po due sync:', er.message); }
       res.json(e);
     } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
   });
