@@ -8800,6 +8800,8 @@ app.put('/api/jobs/:id', requirePermission('job_btn_edit'), async (req, res) => 
           summary: `Stock requested: ${e.label} paper needs ${owedE.toLocaleString()} more sheets`, metadata: { owed_sheets: owedE, paper: e.key } });
       }
     } catch (e) { console.error('more-paper check after save failed:', e.message); }   // never fails the save itself
+    // Its PO line follows it (a new product / company takes it off the line; a new Qty / P.O. No. goes onto it).
+    try { if (app.locals.syncPoFromJob) await app.locals.syncPoFromJob(sql, req, prior[0], job); } catch (e) { console.error('po line from job save:', e.message); }
     await jobPoDueSync(sql, job);
     res.json(job);
   } catch (err) {
