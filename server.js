@@ -481,7 +481,7 @@ function getDb() {
 // Bumped again for stock_groups.old_shipped (MIL Products report: shipped before the app, 2026-11-17).
 // Bumped again for stock_groups.remarks (MIL Products report Remarks column, 2026-11-17).
 // Bumped again for stock_groups.old_shipments (more than one old shipment per MIL product, 2026-11-17).
-const SCHEMA_VERSION = 'v2026-12-22c-po-date';   // + jobs.po_due_date (the client's delivery date) + jobs.po_date   // was v2026-12-22-employees   // + users.display_name (Users > Name)   // was v2026-12-12-offcut-paper   // + inventory_items.offcut_paper (in the unique key), + inv_btn_add_patti row   // was v2026-12-11-offcut-queue   // + offcut_queue, + job_btn_offcut_queue_issue / inv_btn_offcut_queue_accept / rpt_returns rows   // was v2026-12-07-product-design   // + finance.products.design, .revision_reason   // was v2026-12-07-delivery-forms   // + delivery_forms (one form, many jobs)   // was v2026-12-07-delivery-order   // + jobs.delivery_order (the PM's Delivery Form)   // was v2026-12-05-product-revisions   // + finance.product_revisions (the revision history)   // was v2026-12-04-product-revision   // + finance.products.revision   // was v2026-12-03-dies   // + dies, die_products, + die_btn_edit row   // was v2026-12-03-design-step   // + jobs.job_type, jobs.design, + job_btn_design row, Design on the Jobs tab   // was v2026-12-03-product-seq   // + jobs.product_seq (numbered once), jobs trigger skips it   // was v2026-12-03-design-role   // + 'design' in users_role_check, its Product Rate rows   // was v2026-12-02-push   // + push_subs, push_sent   // was v2026-12-01-lc-warn-ignore   // + line_clearance.warn_ignored, + rpt_line_clearance_warn_ignore row   // was v2026-12-01-lc-start-date   // + line_clearance.start_date   // was v2026-11-28-lc-start-time: + line_clearance.start_time   // was v2026-11-26-topups-in-packets   // Store / carton / plate-from-Store rows: Procurement only   // was v2026-11-24-cartons-in-store   // plate_btn_use / _stock_in -> Procurement   // was v2026-11-24-plates-from-store   // + plate_sizes_store_part_uq   // was v2026-11-24-store-procurement   // Store rows -> Procurement   // was v2026-11-24-plates-in-store   // + plate_sizes.store_part_id, plate_stock_tx.store_tx_ids   // + store_* Access Register rows (the Store's tables are made by store-routes.js)   // + plate_btn_add/_stock_in/_use/_pickup/_delete rows   // + plate_pickups   // + finance.products.plate_colors   // + plate_stock_tx.plate_names   // + plate_stock_tx.job_no   // + plate_sizes.brand/.supplier, plate_stock_tx.job_name/.damaged_by/.recorded_at   // + plate_sizes, plate_stock_tx, plates, plate_events tables (v2026-11-23-plates)   // + plate_sizes, plate_stock_tx, plates, plate_events tables, + inv_btn_plate_store row   // + finance.products table, + products_btn_new row   // + inv_btn_rename_paper row   // + inv_btn_edit_paper row   // + job_btn_low_issue_ignore row   // + qa_waiting_ignore table, + qa_btn_waiting_ignore row   // + jobs.pm_check, + rpt_pm_checked row, + jobs.warn_ignored, + job_btn_warning_ignore row   // + operators.machine_code, line_clearance.machine_code   // + line_clearance.qc_cleared, .waste, .prev_company, .new_company
+const SCHEMA_VERSION = 'v2026-12-22d-audit-key';   // + jobs.po_due_date (the client's delivery date) + jobs.po_date   // was v2026-12-22-employees   // + users.display_name (Users > Name)   // was v2026-12-12-offcut-paper   // + inventory_items.offcut_paper (in the unique key), + inv_btn_add_patti row   // was v2026-12-11-offcut-queue   // + offcut_queue, + job_btn_offcut_queue_issue / inv_btn_offcut_queue_accept / rpt_returns rows   // was v2026-12-07-product-design   // + finance.products.design, .revision_reason   // was v2026-12-07-delivery-forms   // + delivery_forms (one form, many jobs)   // was v2026-12-07-delivery-order   // + jobs.delivery_order (the PM's Delivery Form)   // was v2026-12-05-product-revisions   // + finance.product_revisions (the revision history)   // was v2026-12-04-product-revision   // + finance.products.revision   // was v2026-12-03-dies   // + dies, die_products, + die_btn_edit row   // was v2026-12-03-design-step   // + jobs.job_type, jobs.design, + job_btn_design row, Design on the Jobs tab   // was v2026-12-03-product-seq   // + jobs.product_seq (numbered once), jobs trigger skips it   // was v2026-12-03-design-role   // + 'design' in users_role_check, its Product Rate rows   // was v2026-12-02-push   // + push_subs, push_sent   // was v2026-12-01-lc-warn-ignore   // + line_clearance.warn_ignored, + rpt_line_clearance_warn_ignore row   // was v2026-12-01-lc-start-date   // + line_clearance.start_date   // was v2026-11-28-lc-start-time: + line_clearance.start_time   // was v2026-11-26-topups-in-packets   // Store / carton / plate-from-Store rows: Procurement only   // was v2026-11-24-cartons-in-store   // plate_btn_use / _stock_in -> Procurement   // was v2026-11-24-plates-from-store   // + plate_sizes_store_part_uq   // was v2026-11-24-store-procurement   // Store rows -> Procurement   // was v2026-11-24-plates-in-store   // + plate_sizes.store_part_id, plate_stock_tx.store_tx_ids   // + store_* Access Register rows (the Store's tables are made by store-routes.js)   // + plate_btn_add/_stock_in/_use/_pickup/_delete rows   // + plate_pickups   // + finance.products.plate_colors   // + plate_stock_tx.plate_names   // + plate_stock_tx.job_no   // + plate_sizes.brand/.supplier, plate_stock_tx.job_name/.damaged_by/.recorded_at   // + plate_sizes, plate_stock_tx, plates, plate_events tables (v2026-11-23-plates)   // + plate_sizes, plate_stock_tx, plates, plate_events tables, + inv_btn_plate_store row   // + finance.products table, + products_btn_new row   // + inv_btn_rename_paper row   // + inv_btn_edit_paper row   // + job_btn_low_issue_ignore row   // + qa_waiting_ignore table, + qa_btn_waiting_ignore row   // + jobs.pm_check, + rpt_pm_checked row, + jobs.warn_ignored, + job_btn_warning_ignore row   // + operators.machine_code, line_clearance.machine_code   // + line_clearance.qc_cleared, .waste, .prev_company, .new_company
 
 // Extra papers on a job card beside the main one: the 2nd paper and the 3rd
 // paper (owner, 2026-10-21). Each lives in particulars[key] =
@@ -1829,6 +1829,10 @@ async function initDb() {
     await sql`ALTER TABLE sessions ADD COLUMN IF NOT EXISTS pin_locked_until TIMESTAMPTZ`;
     // The person's name on each Activity Log line made through a shared login.
     await sql`ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS actor_name TEXT`;
+    // A text id (a product's key) beside the number one (owner, 2026-12-22: each product's change history). entity_id
+    // is a number, so a product's key there failed the whole entry - its changes were never logged.
+    await sql`ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS entity_key TEXT`;
+    await sql`CREATE INDEX IF NOT EXISTS audit_log_entity_key_idx ON audit_log(entity_key)`;
     await sql`
       INSERT INTO floor_people (name, name_ur)
       SELECT DISTINCT ON (lower(btrim(p->>'name'))) btrim(p->>'name'), COALESCE(p->>'name_ur', '')
@@ -3125,12 +3129,16 @@ function deliveryFactsText(d) {
   ];
   return parts.filter(Boolean).join(', ');
 }
-async function logAudit(sql, req, { action, entityType, entityId, summary, metadata }) {
+async function logAudit(sql, req, { action, entityType, entityId, entityKey, summary, metadata }) {
   if (!req.user) return;
+  // entity_id is a number: a text id (a product's key) goes in entity_key - in entity_id it failed the whole entry.
+  let id = entityId == null || entityId === '' ? null : entityId;
+  let key = entityKey == null || entityKey === '' ? null : String(entityKey).slice(0, 200);
+  if (id !== null && !/^\d+$/.test(String(id))) { if (key === null) key = String(id).slice(0, 200); id = null; }
   try {
     await sql`
-      INSERT INTO audit_log (user_id, user_email, action, entity_type, entity_id, summary, metadata, actor_name)
-      VALUES (${req.user.id}, ${req.user.email}, ${action}, ${entityType || null}, ${entityId || null}, ${summary}, ${JSON.stringify(metadata || {})}, ${req.user.person_name || null})
+      INSERT INTO audit_log (user_id, user_email, action, entity_type, entity_id, entity_key, summary, metadata, actor_name)
+      VALUES (${req.user.id}, ${req.user.email}, ${action}, ${entityType || null}, ${id}, ${key}, ${summary}, ${JSON.stringify(metadata || {})}, ${req.user.person_name || null})
     `;
   } catch (e) {
     // Audit failures should never break the user-facing request.
@@ -7660,7 +7668,7 @@ app.post('/api/jobs/:id/design', requirePermission('job_btn_design'), async (req
     const [row] = send && job.issuance_status === 'new'
       ? await sql`UPDATE jobs SET design = ${JSON.stringify(design)}::jsonb, log = ${JSON.stringify(log)}::jsonb, issuance_status = 'ctp' WHERE id = ${id} RETURNING *`
       : await sql`UPDATE jobs SET design = ${JSON.stringify(design)}::jsonb, log = ${JSON.stringify(log)}::jsonb WHERE id = ${id} RETURNING *`;
-    if (awChanges.length) await logAudit(sql, req, { action: 'job.design_artwork', entityType: 'job', entityId: id, summary: `Job E-${id}: ${job.name} — artwork details by Design: ${awChanges.join('; ')}` });
+    if (awChanges.length) await logAudit(sql, req, { action: 'job.design_artwork', entityType: 'job', entityId: id, entityKey: await productKeyOf(sql, job.name), summary: `Job E-${id}: ${job.name} — artwork details by Design: ${awChanges.join('; ')}` });
     if (send || String(d.changes || '') !== changes || (verify && !!d.verified !== verified)) {
       await logAudit(sql, req, { action: send ? 'job.design_done' : 'job.design_changes', entityType: 'job', entityId: id,
         summary: send
@@ -7746,7 +7754,7 @@ app.post('/api/jobs/:id/artwork', requirePermission('job_btn_design'), async (re
     if (awChanges.length) log.push({ stage: 'Design', status: 'done', notes: `Artwork details by Design: ${awChanges.join('; ')}`, by: who, time: businessStamp() });
     const [row] = await sql`UPDATE jobs SET jobcode = ${jobArt.jobcode}, ups = ${jobArt.ups}, particulars = ${JSON.stringify(jobArt.particulars)}::jsonb,
       coatings = ${jobArt.coatings}, design = ${JSON.stringify(design)}::jsonb, log = ${JSON.stringify(log)}::jsonb WHERE id = ${id} RETURNING *`;
-    await logAudit(sql, req, { action: 'job.design_artwork', entityType: 'job', entityId: id,
+    await logAudit(sql, req, { action: 'job.design_artwork', entityType: 'job', entityId: id, entityKey: await productKeyOf(sql, job.name),
       summary: `Job E-${id}: ${job.name} — artwork details checked by ${who}${awChanges.length ? ': ' + awChanges.join('; ') : ' (nothing changed)'}` });
     res.json(row);
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
@@ -10349,7 +10357,7 @@ app.post('/api/dies/:id/link', requirePermission('die_btn_edit'), async (req, re
       VALUES (${id}, ${key}, ${name || key}, 'current', ${actorName(req)})
       ON CONFLICT (die_id, product_key) DO UPDATE SET status = 'current', old_at = NULL, old_by = NULL, product_name = COALESCE(NULLIF(EXCLUDED.product_name, ''), die_products.product_name)
       RETURNING *`;
-    await logAudit(sql, req, { action: 'die.link', entityType: 'die', entityId: id, summary: `Die ${die.size} -> "${name || key}" (current)${madeOld.length ? ` · its earlier die${madeOld.length === 1 ? '' : 's'} marked old` : ''}` });
+    await logAudit(sql, req, { action: 'die.link', entityType: 'die', entityId: id, entityKey: key, summary: `Die ${die.size} -> "${name || key}" (current)${madeOld.length ? ` · its earlier die${madeOld.length === 1 ? '' : 's'} marked old` : ''}` });
     res.json({ link: row, made_old: madeOld.map(r => r.die_id) });
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
@@ -10368,7 +10376,7 @@ app.post('/api/dies/:id/link-status', requirePermission('die_btn_edit'), async (
     if (to === 'remove') await sql`DELETE FROM die_products WHERE die_id = ${id} AND product_key = ${key}`;
     else if (to === 'old') await sql`UPDATE die_products SET status = 'old', old_at = NOW(), old_by = ${actorName(req)} WHERE die_id = ${id} AND product_key = ${key}`;
     else await sql`UPDATE die_products SET status = 'current', old_at = NULL, old_by = NULL WHERE die_id = ${id} AND product_key = ${key}`;
-    await logAudit(sql, req, { action: 'die.link_' + to, entityType: 'die', entityId: id, summary: `Die ${die.size} / "${link.product_name || key}": ${to === 'remove' ? 'link removed' : 'now ' + to}` });
+    await logAudit(sql, req, { action: 'die.link_' + to, entityType: 'die', entityId: id, entityKey: key, summary: `Die ${die.size} / "${link.product_name || key}": ${to === 'remove' ? 'link removed' : 'now ' + to}` });
     res.json({ ok: true });
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
@@ -13716,7 +13724,7 @@ app.post('/api/product-rates', requirePermission('products_btn_rate'), async (re
       RETURNING *
     `;
     await logAudit(sql, req, {
-      action: 'product_rate.create', entityType: 'product_rate', entityId: inserted[0].id,
+      action: 'product_rate.create', entityType: 'product_rate', entityId: inserted[0].id, entityKey: await productKeyOf(sql, product),
       summary: `Product Rate added: "${product}" = ${rate}`,
     });
     res.json(inserted[0]);
@@ -13741,7 +13749,7 @@ app.put('/api/product-rates/:id', requirePermission('products_btn_rate'), async 
     `;
     if (!updated.length) return res.status(404).json({ error: 'Product Rate row not found' });
     await logAudit(sql, req, {
-      action: 'product_rate.update', entityType: 'product_rate', entityId: id,
+      action: 'product_rate.update', entityType: 'product_rate', entityId: id, entityKey: await productKeyOf(sql, product),
       summary: `Product Rate updated: "${product}" = ${rate}`,
     });
     res.json(updated[0]);
@@ -13755,7 +13763,7 @@ app.delete('/api/product-rates/:id', requirePermission('products_btn_rate'), asy
     const deleted = await sql`DELETE FROM finance.product_rates WHERE id = ${id} RETURNING *`;
     if (!deleted.length) return res.status(404).json({ error: 'Product Rate row not found' });
     await logAudit(sql, req, {
-      action: 'product_rate.delete', entityType: 'product_rate', entityId: id,
+      action: 'product_rate.delete', entityType: 'product_rate', entityId: id, entityKey: await productKeyOf(sql, deleted[0].product),
       summary: `Product Rate removed: "${deleted[0].product}"`,
     });
     res.json({ ok: true });
@@ -13866,6 +13874,8 @@ app.post('/api/products/rename', requirePermission('products_btn_name'), async (
     // Its plates and their register go with it (owner, 2026-11-23).
     await sql`UPDATE plates SET product_key = ${toKey}, product_name = ${to} WHERE product_key = ${from}`;
     if (toKey !== from) await sql`UPDATE plate_events SET product_key = ${toKey} WHERE product_key = ${from}`;
+    // Its change history goes with it (owner, 2026-12-22).
+    if (toKey !== from) await sql`UPDATE audit_log SET entity_key = ${toKey} WHERE entity_key = ${from}`;
     // Its details (company, code, colours, UPS) go with it too, unless the new name already has its own.
     if (toKey !== from) {
       const hasDetails = await sql`SELECT 1 FROM finance.products WHERE key = ${toKey}`;
@@ -14078,6 +14088,27 @@ app.get('/api/products/:key/revisions', requireAuth, async (req, res) => {
     res.json(await sql`SELECT revision, snapshot, saved_by, saved_at FROM finance.product_revisions WHERE product_key = ${key} ORDER BY revision DESC`);
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
+// A product's change history (owner, 2026-12-22: "there should be history of each product in product tab so we know
+// who made what changes"): every logged change to it - its details, plates and colours, plate size, revision, die,
+// Special Colors, rate, and the artwork details Design saved on its job cards - newest first. Logged from today: a
+// product's changes failed to log before (entity_id is a number); Special Colors were logged with the product in
+// metadata, so those show from before.
+app.get('/api/products/:key/history', requireAuth, async (req, res) => {
+  try {
+    if (userHasRole(req.user, 'client')) return res.json([]);
+    await dbReady;
+    const sql = getDb();
+    const key = String(req.params.key || '').trim().toLowerCase();
+    if (!key) return res.json([]);
+    res.json(await sql`
+      SELECT a.id, a.action, a.summary, a.created_at, a.actor_name, a.user_email, COALESCE(u.display_name, u.name) AS user_name, a.entity_type, a.entity_id
+        FROM audit_log a LEFT JOIN users u ON u.id = a.user_id
+       WHERE a.entity_key = ${key}
+          OR (a.entity_type = 'product_specials' AND a.metadata->>'product' = ${key})
+       ORDER BY a.created_at DESC, a.id DESC
+       LIMIT 500`);
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
 // A product's plate names (owner, 2026-11-24): under each plate (C, M, Y, K, Spot 1 ...) the colour it prints. A
 // product from job cards with no row yet gets one.
 const productH = {};
@@ -14166,8 +14197,8 @@ app.put('/api/product-specials', requirePermission('products_btn_specials'), asy
     }
     const txt = l => l.length ? l.map(s => (s.name || '(no name)') + (s.mix.length ? ' [' + s.mix.map(m => [m.color, m.pct && m.pct + '%'].filter(Boolean).join(' ')).join(', ') + ']' : '')).join('; ') : 'none';
     await logAudit(sql, req, {
-      // audit_log.entity_id is an INTEGER - the product goes in metadata instead.
-      action: 'product_specials.update', entityType: 'product_specials', entityId: null,
+      // audit_log.entity_id is an INTEGER - the product goes in entity_key (and metadata, as before).
+      action: 'product_specials.update', entityType: 'product_specials', entityId: null, entityKey: key,
       summary: `Special Colors for product "${key}": ${txt(prior)} -> ${txt(list)}`,
       metadata: { product: key, before: prior, after: list },
     });

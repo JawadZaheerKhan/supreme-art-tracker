@@ -39007,11 +39007,43 @@ function productTileHtml(g, i) {
       ${btn(`printProductSheet(${i})`, '&#128424; Artwork Specification Form', 'Every detail on one page (Revision-' + rev + ') - staple it with the job card' + (rev > 1 ? '; the Destruction Form prints with it as page 2' : ''))}
       ${rev > 1 ? btn(`printProductSheet(${i}, 'destruction')`, '&#128424; Destruction form', 'Old artwork, plates and shade card of Revision-' + (rev - 1) + ' destroyed - signed by Design, CTP and the Production Manager') : ''}
       ${btn(`openRevisionHistory(${i})`, '&#128366; Revision history', 'The current revision (as saved now) and every earlier one as its Artwork Specification Form was')}
+      ${btn(`openProductChangeHistory(${i})`, '&#128340; Change history', 'Who changed what on this product, and when')}
       ${btn(`openProductPlates(${i})`, 'Plate history', "Plates made / used at CTP, and plates made before the app (+ Old plates)", 'border:none;background:none;text-decoration:underline;padding:2px 4px;')}
       ${noJob && canDetails ? btn(`deleteProductNoJobs(${i})`, 'Delete', 'Delete this product - it has no jobs', 'border-color:#fca5a5;color:#b91c1c;') : ''}
     </div>
     ${productSpecialsTileRow(g, i)}
   </div>`;
+}
+// A product's change history (owner, 2026-12-22: "there should be history of each product in product tab so we know
+// who made what changes"): its details, plates and colours, plate size, revision, die, Special Colors, rate, and the
+// artwork details Design saved on its job cards - who, when and what, newest first. Searchable.
+async function openProductChangeHistory(i) {
+  const g = __productGroupsCache[i];
+  if (!g) return;
+  openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:820px;">
+    <h2 style="margin:0 0 4px;">&#128340; Change history &middot; ${esc(g.name)}</h2>
+    <div style="font-size:12px;color:var(--text2);margin-bottom:8px;">Every change to this product - from the Products tab, the CTP Station, Design and the dies - who made it and when. Logged from 22/12/2026 (product changes were not being logged before; Special Colors were).</div>
+    <input type="text" id="pch-q" class="filter" placeholder="&#128269; Search - a person, a plate, a word ..." oninput="productHistoryFilter()" style="width:100%;box-sizing:border-box;margin-bottom:8px;">
+    <div id="pch-body" style="max-height:60vh;overflow:auto;">Loading ...</div>
+    <div class="modal-actions"><button class="btn" onclick="closeModal()">Close</button></div>
+  </div>`);
+  let rows = [];
+  try { rows = await api('GET', `/api/products/${encodeURIComponent(g.key)}/history`); } catch (e) { const b = document.getElementById('pch-body'); if (b) b.textContent = 'Error: ' + e.message; return; }
+  window.__pchRows = Array.isArray(rows) ? rows : [];
+  productHistoryFilter();
+}
+function productHistoryFilter() {
+  const body = document.getElementById('pch-body'); if (!body) return;
+  const q = String((document.getElementById('pch-q') || {}).value || '').trim();
+  const who = r => r.actor_name || r.user_name || (typeof userLabel === 'function' && r.user_email ? userLabel(r.user_email) : (r.user_email || ''));
+  const where = r => ({ product: 'Product', product_specials: 'Special Colors', product_rate: 'Rate', die: 'Die', job: r.entity_id ? `Job E-${r.entity_id}` : 'Job' }[r.entity_type] || '');
+  const list = (window.__pchRows || []).filter(r => !q || searchMatch([who(r), r.summary, where(r)].join(' '), q.toLowerCase()));
+  if (!list.length) { body.innerHTML = `<div style="color:var(--text2);font-style:italic;padding:10px;">${(window.__pchRows || []).length ? 'Nothing matches.' : 'No changes logged for this product yet.'}</div>`; return; }
+  const td = 'padding:6px 8px;border-bottom:1px solid var(--border);vertical-align:top;font-size:12.5px;';
+  body.innerHTML = `<table style="width:100%;border-collapse:collapse;"><thead><tr style="background:var(--bg2);">
+      <th style="${td}text-align:left;white-space:nowrap;">When</th><th style="${td}text-align:left;">Who</th><th style="${td}text-align:left;">Where</th><th style="${td}text-align:left;">What changed</th></tr></thead><tbody>
+    ${list.map(r => `<tr><td style="${td}white-space:nowrap;">${esc(fmtDMYT12(new Date(r.created_at)))}</td><td style="${td}font-weight:700;">${esc(who(r))}</td><td style="${td}white-space:nowrap;color:var(--text2);">${esc(where(r))}</td><td style="${td}">${esc(String(r.summary || ''))}</td></tr>`).join('')}
+    </tbody></table>`;
 }
 // "Special Colors" line on a product tile. Kept with the product only -
 // never applied to any job (owner, 2026-10-06) - and printed from here as
@@ -39360,8 +39392,18 @@ function stationCtpProductsHtml() {
 // A product at the CTP Station (owner, 2026-12-04: "same like the products tab, with the info he needs and can edit"):
 // the wide tile - name, revision, company, item code, UPS, die, jobs as text; what CTP sets - No. of Colors, plate size,
 // Inside Leaflet and each plate's letter and colour - edited on it, "Changed - save it?" before it is saved.
-function stationCtpProductTileHtml(g, i) {
+function stationCtpProductTileHtml(g, i, job) {
   const v = productDetailValues(g), rev = productRevisionOf(g.key), slots = productPlateSlots(g.key, g.jobs);
+  // On a job's CTP screen (owner, 2026-12-22: "this should also be same shared data not different"): No. of Colors and
+  // Inside Leaflet are the job's own boxes above - the plates here follow them, and the product is saved with the
+  // job's Save numbers / Done. Hidden here so there is one box for each.
+  const onJob = !!job;
+  const colorsCell = onJob
+    ? `<span data-ctp-colors-txt>${esc(v.colors || '')}</span> <span style="font-weight:400;font-size:11px;color:var(--text3);">(the box above)</span>${ptIn('colors', v.colors, '', 'type="hidden"')}`
+    : ptIn('colors', v.colors, 'e.g. 4 or 4+1', `inputmode="text" oninput="ptRedrawSlots(${i})"`);
+  const leafletCell = onJob
+    ? `<span data-ctp-leaflet-txt>${v.leaflet ? '&#10004; Yes' : 'No'}</span> <span style="font-weight:400;font-size:11px;color:var(--text3);">(the box above)</span><input type="checkbox" data-f="leaflet" ${v.leaflet ? 'checked' : ''} style="display:none;">`
+    : `<label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" data-f="leaflet" ${v.leaflet ? 'checked' : ''} onchange="ptRedrawSlots(${i})" style="width:20px;height:20px;"> Yes</label>`;
   const noJob = !g.jobs.length;
   const dash = '<span style="color:var(--text3);font-weight:400;">&mdash;</span>';
   const cell = (label, val, x) => `<div style="min-width:0;${x || ''}"><div style="color:var(--text3);font-size:10.5px;text-transform:uppercase;letter-spacing:.03em;">${label}</div><div style="font-weight:700;font-size:13.5px;word-break:break-word;">${val || dash}</div></div>`;
@@ -39372,9 +39414,9 @@ function stationCtpProductTileHtml(g, i) {
       <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px 14px;margin-top:8px;">
         ${cell('Company', esc(v.company || [...g.companies].sort().join(', ')), 'grid-column:span 2;')}
         ${cell('Item Code', esc(v.code || ''))}
-        ${cell('No. of Colors', ptIn('colors', v.colors, 'e.g. 4 or 4+1', `inputmode="text" oninput="ptRedrawSlots(${i})"`))}
+        ${cell('No. of Colors', colorsCell)}
         ${cell('Plate size', ptIn('size', productPlateSizeOf(g.key), 'pick or type', 'list="pt-size-dl" autocomplete="off"'))}
-        ${cell('Inside Leaflet', `<label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" data-f="leaflet" ${v.leaflet ? 'checked' : ''} onchange="ptRedrawSlots(${i})" style="width:20px;height:20px;"> Yes</label>`)}
+        ${cell('Inside Leaflet', leafletCell)}
         ${cell('UPS', esc(v.ups || ''))}
         ${cell('Die', dies)}
         ${cell('Jobs', String(g.jobs.length))}
@@ -39383,12 +39425,16 @@ function stationCtpProductTileHtml(g, i) {
       <div style="margin-top:8px;"><div style="color:var(--text3);font-size:10.5px;text-transform:uppercase;letter-spacing:.03em;">Plates <span style="text-transform:none;">- under each plate, the colour it prints</span></div>
         <div data-pt-slots style="display:flex;flex-wrap:wrap;gap:6px;margin-top:3px;">${ptSlotsHtml(slots)}</div></div>
       <div data-pt-save style="display:none;align-items:center;gap:8px;margin-top:10px;padding:8px 10px;background:#fef3c7;border:1px solid #fcd34d;border-radius:8px;">
-        <span style="font-size:13px;font-weight:700;color:#92400e;flex:1;">Changed - save it?</span>
+        ${onJob
+          ? `<span style="font-size:13px;font-weight:700;color:#92400e;flex:1;">Changed - saved on the product with Save numbers or Done.</span>
+        <button type="button" class="btn" onclick="ptCancel()">Undo</button>`
+          : `<span style="font-size:13px;font-weight:700;color:#92400e;flex:1;">Changed - save it?</span>
         <button type="button" class="btn" onclick="ptCancel()">Cancel</button>
-        <button type="button" class="btn btn-primary" onclick="stationSaveCtpProduct(${i})">Save</button>
+        <button type="button" class="btn btn-primary" onclick="stationSaveCtpProduct(${i})">Save</button>`}
       </div>
     </div>
-    <div style="margin-top:8px;"><button type="button" onclick="openProductPlates(${i})" title="Plates made / used at CTP" style="border:none;background:none;text-decoration:underline;padding:2px 0;font-size:12.5px;cursor:pointer;color:var(--text2);">Plate history</button></div>
+    <div style="margin-top:8px;display:flex;gap:14px;flex-wrap:wrap;"><button type="button" onclick="openProductPlates(${i})" title="Plates made / used at CTP" style="border:none;background:none;text-decoration:underline;padding:2px 0;font-size:12.5px;cursor:pointer;color:var(--text2);">Plate history</button>
+      <button type="button" onclick="openProductChangeHistory(${i})" title="Who changed what on this product" style="border:none;background:none;text-decoration:underline;padding:2px 0;font-size:12.5px;cursor:pointer;color:var(--text2);">Change history</button></div>
   </div>`;
 }
 // The job's product on the CTP job screen (owner, 2026-12-22: "this ctp station should also have all his related
@@ -39402,12 +39448,47 @@ function stationCtpJobProductHtml(j) {
   __productGroupsCache = [g];
   if (!diesData) loadDies().then(() => { if (mode === 'station' && stationJobId === j.id && !ptAnyDirty()) { stationSnapshotDraft(); stationRender(); } });
   if (ptSizeNames === null) loadPtSizeNames();
+  setTimeout(stationCtpSyncProduct, 0);   // the boxes above are what the plates follow
   return `<div style="margin:14px 0 6px;">
     <div style="font-weight:800;font-size:14px;letter-spacing:.03em;text-transform:uppercase;margin-bottom:4px;">&#127912; Product - plates, colours and plate size</div>
-    <div style="font-size:12.5px;color:var(--text2);margin-bottom:6px;">Check them against the artwork. A change is saved on the product (its Save), so this job card and its next ones show it.</div>
+    <div style="font-size:12.5px;color:var(--text2);margin-bottom:6px;">One set of details with the boxes above: the plates follow No. of Colors and Inside Leaflet. Check each plate's colour and the plate size against the artwork - Save numbers or Done saves them on the product, so the job card and its next jobs show the same.</div>
     <datalist id="pt-size-dl">${(ptSizeNames || []).map(n => `<option value="${esc(n)}">`).join('')}</datalist>
-    <div class="st-ctp-prods">${stationCtpProductTileHtml(g, 0)}</div>
+    <div class="st-ctp-prods">${stationCtpProductTileHtml(g, 0, j)}</div>
   </div>`;
+}
+// The job's No. of Colors / Inside Leaflet boxes -> the product's plates on the same screen: one number, not two.
+// Runs once the screen is drawn and on every change of those boxes (the number pad fires input too).
+function stationCtpSyncProduct() {
+  if (typeof mode === 'undefined' || mode !== 'station' || stationView !== 'update' || !stationOperator || stationOperator.stage_index !== 0) return;
+  const el = ptTile(0); if (!el) return;
+  const boxes = [...document.querySelectorAll('.station-update input[id^="sf-no_of_colors-p"]')].sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
+  const colorsNow = (boxes.map(b => String(b.value || '').trim()).filter(Boolean).pop()) || '';
+  const leafBox = document.getElementById('sf-inside_leaflet-p0');
+  const cIn = el.querySelector('[data-f="colors"]'), lIn = el.querySelector('[data-f="leaflet"]');
+  let changed = false;
+  // The job's box empty, the product has one: the box starts with the product's.
+  if (!colorsNow && boxes.length && cIn && cIn.value && !boxes.some(b => b === document.activeElement)) boxes[boxes.length - 1].value = cIn.value;
+  if (cIn && colorsNow && cIn.value !== colorsNow) { cIn.value = colorsNow; changed = true; }
+  // Inside Leaflet never saved on this job: its box starts with the product's tick (a box not ticked yet is not a "no").
+  const jj = jobs.find(x => x.id === stationJobId), leafPart = jj && jj.particulars && jj.particulars.inside_leaflet;
+  if (leafBox && !leafBox.checked && lIn && lIn.checked && !(leafPart && String(leafPart.quantity || '').trim() !== '') && stationDraftValues[leafBox.id] === undefined) leafBox.checked = true;
+  if (lIn && leafBox && lIn.checked !== leafBox.checked) { lIn.checked = leafBox.checked; changed = true; }
+  const ct = el.querySelector('[data-ctp-colors-txt]'); if (ct && cIn) ct.textContent = cIn.value || '';
+  const lt = el.querySelector('[data-ctp-leaflet-txt]'); if (lt && lIn) lt.innerHTML = lIn.checked ? '&#10004; Yes' : 'No';
+  if (changed) ptRedrawSlots(0);   // keeps the colour names typed, marks it to be saved
+}
+if (typeof window !== 'undefined' && !window._ctpSyncInstalled) {
+  window._ctpSyncInstalled = true;
+  const onBox = e => { const t = e.target; if (t && t.id && /^sf-(no_of_colors|inside_leaflet)-p\d+$/.test(t.id)) stationCtpSyncProduct(); };
+  document.addEventListener('input', onBox);
+  document.addEventListener('change', onBox);
+}
+// Save numbers / Done at CTP saves the product too, when its plates changed: the plates the tile shows, or null.
+function stationCtpProductPending() {
+  if (!stationOperator || stationOperator.stage_index !== 0) return null;
+  const el = ptTile(0), bar = el && el.querySelector('[data-pt-save]');
+  const g = __productGroupsCache && __productGroupsCache[0];
+  return el && g && bar && bar.style.display === 'flex' ? { el, g } : null;
 }
 // Saved through the PIN-checked Station route - the plates, No. of Colors, Inside Leaflet and plate size together.
 async function stationSaveCtpProduct(i) {
@@ -51520,6 +51601,13 @@ async function stationSubmit(advance, skipTo) {
     if (!bothQty) { notify(`Enter the sheets first - the same sheets go to ${bothX.label}`); return; }
     if (bothX.finishes) { const r = document.querySelector('input[name="both-extra-finish"]:checked'); bothFinish = r ? r.value : bothX.finishes[0]; }
   }
+  // CTP: the product's plates (owner, 2026-12-22: one shared set with the job's No. of Colors) - checked now (two plates
+  // on one letter stops it), saved after the job's numbers.
+  stationCtpSyncProduct();
+  const ctpProd = stationCtpProductPending();
+  const ctpPlate = ctpProd ? await ptPlateOf(ctpProd.el) : null;
+  if (ctpProd && !ctpPlate) return;
+  const ctpCount = ctpProd ? String((ctpProd.el.querySelector('[data-f="colors"]') || {}).value || '').trim() : '';
   const pendingText  = (document.getElementById('sn-text') || {}).value?.trim() || '';
   const pendingClips = stationRecBlobs.slice();
   showSaving(true);
@@ -51559,6 +51647,15 @@ async function stationSubmit(advance, skipTo) {
     let updated = await api('POST', `/api/jobs/${j.id}/station-update`, stationBody);
     jobs = jobs.map(x => x.id === j.id ? { ...x, ...updated } : x);
     let bothMsg = '';
+    if (ctpProd && ctpPlate) {
+      try {
+        if (stationOperator.viaJobCard) await api('PUT', `/api/products/${encodeURIComponent(ctpProd.g.key)}/plate-colors`, { name: ctpProd.g.name, colors: ctpPlate, count: ctpCount });
+        else await api('POST', `/api/station/products/${encodeURIComponent(ctpProd.g.key)}/plate-colors`, { name: ctpProd.g.name, colors: ctpPlate, count: ctpCount, pin: stationOperator.pin, person_name: (stationPerson && stationPerson.name) || '' });
+        await loadProductsMaster();
+        _productPlatesCache.delete(ctpProd.g.key);
+        bothMsg += ' · product plates saved';
+      } catch (e) { bothMsg += ` · product plates NOT saved (${e.message})`; }
+    }
     if (bothX && bothQty) {
       // The other stage's entry: its sheets so far + this run. Die Cutting moves the job on only when this Save sent it
       // to Die Cutting; a coating entry for a job already past Coating is numbers only (the server holds it there).
@@ -51573,8 +51670,8 @@ async function stationSubmit(advance, skipTo) {
         const u2 = await api('POST', `/api/jobs/${j.id}/station-update`, xb);
         updated = { ...updated, ...u2 };
         jobs = jobs.map(x => x.id === j.id ? { ...x, ...u2 } : x);
-        bothMsg = ` · ${bothX.label} entered too`;
-      } catch (e) { bothMsg = ` · ${bothX.label} NOT entered (${e.message}) - enter it on its own`; }
+        bothMsg += ` · ${bothX.label} entered too`;
+      } catch (e) { bothMsg += ` · ${bothX.label} NOT entered (${e.message}) - enter it on its own`; }
     }
     stationExtraOn = false;
     const sent = (pendingText ? 1 : 0) + pendingClips.length;
