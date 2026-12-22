@@ -39397,13 +39397,11 @@ function stationCtpProductTileHtml(g, i, job) {
   // On a job's CTP screen (owner, 2026-12-22: "this should also be same shared data not different"): No. of Colors and
   // Inside Leaflet are the job's own boxes above - the plates here follow them, and the product is saved with the
   // job's Save numbers / Done. Hidden here so there is one box for each.
+  // owner, 2026-12-22: "the colors column is above - and below too so there should be one" - on a job no cell here at
+  // all; the values the plates are drawn from are kept out of sight and filled from the boxes above.
   const onJob = !!job;
-  const colorsCell = onJob
-    ? `<span data-ctp-colors-txt>${esc(v.colors || '')}</span> <span style="font-weight:400;font-size:11px;color:var(--text3);">(the box above)</span>${ptIn('colors', v.colors, '', 'type="hidden"')}`
-    : ptIn('colors', v.colors, 'e.g. 4 or 4+1', `inputmode="text" oninput="ptRedrawSlots(${i})"`);
-  const leafletCell = onJob
-    ? `<span data-ctp-leaflet-txt>${v.leaflet ? '&#10004; Yes' : 'No'}</span> <span style="font-weight:400;font-size:11px;color:var(--text3);">(the box above)</span><input type="checkbox" data-f="leaflet" ${v.leaflet ? 'checked' : ''} style="display:none;">`
-    : `<label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" data-f="leaflet" ${v.leaflet ? 'checked' : ''} onchange="ptRedrawSlots(${i})" style="width:20px;height:20px;"> Yes</label>`;
+  const colorsCell = ptIn('colors', v.colors, 'e.g. 4 or 4+1', `inputmode="text" oninput="ptRedrawSlots(${i})"`);
+  const leafletCell = `<label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" data-f="leaflet" ${v.leaflet ? 'checked' : ''} onchange="ptRedrawSlots(${i})" style="width:20px;height:20px;"> Yes</label>`;
   const noJob = !g.jobs.length;
   const dash = '<span style="color:var(--text3);font-weight:400;">&mdash;</span>';
   const cell = (label, val, x) => `<div style="min-width:0;${x || ''}"><div style="color:var(--text3);font-size:10.5px;text-transform:uppercase;letter-spacing:.03em;">${label}</div><div style="font-weight:700;font-size:13.5px;word-break:break-word;">${val || dash}</div></div>`;
@@ -39414,9 +39412,9 @@ function stationCtpProductTileHtml(g, i, job) {
       <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px 14px;margin-top:8px;">
         ${cell('Company', esc(v.company || [...g.companies].sort().join(', ')), 'grid-column:span 2;')}
         ${cell('Item Code', esc(v.code || ''))}
-        ${cell('No. of Colors', colorsCell)}
+        ${onJob ? `<div style="display:none;">${colorsCell}${leafletCell}</div>` : cell('No. of Colors', colorsCell)}
         ${cell('Plate size', ptIn('size', productPlateSizeOf(g.key), 'pick or type', 'list="pt-size-dl" autocomplete="off"'))}
-        ${cell('Inside Leaflet', leafletCell)}
+        ${onJob ? '' : cell('Inside Leaflet', leafletCell)}
         ${cell('UPS', esc(v.ups || ''))}
         ${cell('Die', dies)}
         ${cell('Jobs', String(g.jobs.length))}
@@ -39451,7 +39449,7 @@ function stationCtpJobProductHtml(j) {
   setTimeout(stationCtpSyncProduct, 0);   // the boxes above are what the plates follow
   return `<div style="margin:14px 0 6px;">
     <div style="font-weight:800;font-size:14px;letter-spacing:.03em;text-transform:uppercase;margin-bottom:4px;">&#127912; Product - plates, colours and plate size</div>
-    <div style="font-size:12.5px;color:var(--text2);margin-bottom:6px;">One set of details with the boxes above: the plates follow No. of Colors and Inside Leaflet. Check each plate's colour and the plate size against the artwork - Save numbers or Done saves them on the product, so the job card and its next jobs show the same.</div>
+    <div style="font-size:12.5px;color:var(--text2);margin-bottom:6px;">The plates follow No. of Colors and Inside Leaflet above. Check each plate's colour and the plate size against the artwork - Save numbers or Done saves them on the product, so the job card and its next jobs show the same.</div>
     <datalist id="pt-size-dl">${(ptSizeNames || []).map(n => `<option value="${esc(n)}">`).join('')}</datalist>
     <div class="st-ctp-prods">${stationCtpProductTileHtml(g, 0, j)}</div>
   </div>`;
@@ -39473,8 +39471,6 @@ function stationCtpSyncProduct() {
   const jj = jobs.find(x => x.id === stationJobId), leafPart = jj && jj.particulars && jj.particulars.inside_leaflet;
   if (leafBox && !leafBox.checked && lIn && lIn.checked && !(leafPart && String(leafPart.quantity || '').trim() !== '') && stationDraftValues[leafBox.id] === undefined) leafBox.checked = true;
   if (lIn && leafBox && lIn.checked !== leafBox.checked) { lIn.checked = leafBox.checked; changed = true; }
-  const ct = el.querySelector('[data-ctp-colors-txt]'); if (ct && cIn) ct.textContent = cIn.value || '';
-  const lt = el.querySelector('[data-ctp-leaflet-txt]'); if (lt && lIn) lt.innerHTML = lIn.checked ? '&#10004; Yes' : 'No';
   if (changed) ptRedrawSlots(0);   // keeps the colour names typed, marks it to be saved
 }
 if (typeof window !== 'undefined' && !window._ctpSyncInstalled) {
