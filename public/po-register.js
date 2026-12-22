@@ -36,7 +36,7 @@ const PO_FILTERS = [
 const po = {
   entries: [], from: null, shortMap: {}, canEdit: false, loaded: false, loading: false, err: '',
   tab: (() => { try { return localStorage.getItem('sa_po_tab') || 'all'; } catch (e) { return 'all'; } })(),
-  filter: 'all', q: '', period: 'all', dfrom: '', dto: '',
+  filter: 'all', type: 'all', q: '', period: 'all', dfrom: '', dto: '',
 };
 
 // ── names ──
@@ -194,7 +194,9 @@ function poInPeriod(r) {
   if (!po.dfrom && !po.dto) return true;
   return !!r.day && (!po.dfrom || r.day >= po.dfrom) && (!po.dto || r.day <= po.dto);
 }
-function poInTab(r) { return (po.tab === 'all' || r.tab === po.tab) && poInPeriod(r); }
+// Type (owner, 2026-12-22): Box / Labels / Leaflets by the product's name, the Sale Report's own rule and list.
+function poInType(r) { return po.type === 'all' || saleReportTabFor({ name: r.product }) === po.type; }
+function poInTab(r) { return (po.tab === 'all' || r.tab === po.tab) && poInType(r) && poInPeriod(r); }
 
 // ── loading ──
 async function poLoad() {
@@ -217,6 +219,7 @@ async function enterPoRegister() {
 // ── the tab ──
 function poSetTab(k) { po.tab = k; try { localStorage.setItem('sa_po_tab', k); } catch (e) { /* private mode */ } poRender(); }
 function poSetFilter(f) { po.filter = f; poRender(); }
+function poSetType(v) { po.type = v; poRender(); }
 function poSearch(v) { po.q = v; poRenderBody(); }
 function poSetPeriod(v) {
   po.period = v;
@@ -296,6 +299,7 @@ function poDraw() {
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin:4px 0 10px;">
       <div style="font-size:20px;font-weight:800;color:${PO_BRAND};">&#128209; PO Register <span style="font-size:12px;font-weight:600;color:var(--text2);">with the PM Register</span></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <select id="po-type" onchange="poSetType(this.value)" title="Type of product - the same as in the Sale Report" style="${sel}">${JOBS_REPORT_TABS().map(t => `<option value="${t.key}"${po.type === t.key ? ' selected' : ''}>${t.key === 'all' ? 'All types' : esc(t.label)}</option>`).join('')}</select>
         <select onchange="poSetPeriod(this.value)" title="Period: a delivery's date, or the PO's date while it is not delivered" style="${sel}">${typeof reportPeriodOptions === 'function' ? reportPeriodOptions(po.period) : '<option value="all">All</option>'}</select>
         ${po.period === 'custom' ? `<input type="date" value="${esc(po.dfrom)}" onchange="poSetDate('dfrom', this.value)" style="${sel}"><input type="date" value="${esc(po.dto)}" onchange="poSetDate('dto', this.value)" style="${sel}">` : ''}
         <input type="search" id="po-q" value="${esc(po.q)}" oninput="poSearch(this.value)" placeholder="Search PO No., product, job no." style="padding:7px 10px;border:1px solid var(--border);border-radius:8px;min-width:240px;font-family:var(--font);">
@@ -492,7 +496,7 @@ function poPrint() {
   const f = n => n ? poFmt(n) : '';
   const filter = (PO_FILTERS.find(x => x[0] === po.filter) || [, 'All'])[1];
   const tabName = po.tab === 'all' ? 'All companies' : (list[0] ? poShort(list[0].company) : po.tab);
-  const scope = `${tabName} · ${filter}${po.dfrom || po.dto ? ' · ' + (po.dfrom ? fmtDMY(po.dfrom) : '…') + ' to ' + (po.dto ? fmtDMY(po.dto) : '…') : ''}${po.q.trim() ? ' · Search: ' + po.q.trim() : ''} · green = delivered, yellow = partial`;
+  const scope = `${tabName}${po.type === 'all' ? '' : ' · ' + (JOBS_REPORT_TABS().find(t => t.key === po.type) || {}).label} · ${filter}${po.dfrom || po.dto ? ' · ' + (po.dfrom ? fmtDMY(po.dfrom) : '…') + ' to ' + (po.dto ? fmtDMY(po.dto) : '…') : ''}${po.q.trim() ? ' · Search: ' + po.q.trim() : ''} · green = delivered, yellow = partial`;
   const html = `<div style="${REPORT_PRINT_WRAP}">
     <div style="margin-bottom:6px;">${reportPrintHeading({ title: 'PO REGISTER', scope, dateText: `Printed: ${fmtDMYT12(new Date())}` })}</div>
     <table style="width:100%;font-size:8pt;border-collapse:collapse;">
