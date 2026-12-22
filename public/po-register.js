@@ -621,7 +621,8 @@ function poOpenEntry(id, keep) {
     <h2>${id ? 'Edit PO line' : 'Add PO'}</h2>
     ${lbl('Company *')}<input id="po-f-company" list="po-dl-company" style="${inp}" value="${id || keep ? v('company') : (curTab ? esc(curTab.company) : '')}" oninput="poProductOptions()" placeholder="Pick or type the company">
     <datalist id="po-dl-company">${companies.map(c => `<option value="${esc(c)}"></option>`).join('')}</datalist>
-    ${lbl('Product (job name) *')}<input id="po-f-product" list="po-dl-product" style="${inp}" value="${v('product')}" placeholder="Pick the product - or type a new one">
+    ${lbl('Product (job name) *')}<input id="po-f-product" list="po-dl-product" style="${inp}" value="${v('product')}" placeholder="Pick the product - or type a new one" oninput="newProductCheck('po-f-product', 'po-f-product-new')" onchange="newProductCheck('po-f-product', 'po-f-product-new', true)">
+    <div id="po-f-product-new"></div>
     <datalist id="po-dl-product"></datalist>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
       <div>${lbl('P.O. No.')}<input id="po-f-po" style="${inp}" value="${v('po_no')}"></div>
@@ -639,6 +640,7 @@ function poOpenEntry(id, keep) {
     </div>
   </div>`);
   poProductOptions();
+  newProductCheck('po-f-product', 'po-f-product-new', true);
   setTimeout(() => { const f = document.getElementById(id || keep ? 'po-f-product' : 'po-f-company'); if (f) f.focus(); }, 50);
 }
 async function poSaveEntry(id, another) {

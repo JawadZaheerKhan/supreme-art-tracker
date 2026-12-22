@@ -2746,6 +2746,10 @@
   #products-grid .pt-in:focus, .st-ctp-prods .pt-in:focus { outline: none; border-color: #2563eb; background: #fff; box-shadow: 0 0 0 2px rgba(37,99,235,.15); }
   #products-grid .pt-in::placeholder, .st-ctp-prods .pt-in::placeholder { font-weight: 400; color: var(--text3); }
   .st-ctp-prods .pt-in { font-size: 14px; padding: 5px 6px; }   /* CTP Station tablet: a bigger box to tap */
+  /* "New product" under the Job Name / PO product box. */
+  .new-product-note { margin-top:5px; padding:6px 9px; background:#fef3c7; border:1px solid #f59e0b; border-radius:6px; color:#78350f; font-size:12px; line-height:1.4; text-align:left; white-space:normal; }
+  .new-product-note .npn-close { margin-top:4px; }
+  .new-product-note button { margin:2px 2px 0 0; padding:2px 8px; background:#fff; border:1px solid #d97706; border-radius:999px; color:#78350f; font:inherit; font-weight:700; cursor:pointer; }
   /* The job card's ticks (Shade Card, New product, Repeat, Artwork changed ...) each on one line; the row wraps. */
   .jc-head-opts > label { white-space: nowrap; }
   /* Which job card of its product (owner, 2026-12-03) - small, under the job number. */
@@ -9407,7 +9411,7 @@ function productNameForNewJob(typed) {
   return same ? productOfName(same.name).name : t;
 }
 // The Job Name box's dropdown: every product's name, as set now.
-function productNamesDatalistHtml() {
+function productNamesByKey() {
   const seen = new Map();
   for (const j of (jobs || [])) {
     const p = productOfName(j.name);
@@ -9415,7 +9419,36 @@ function productNamesDatalistHtml() {
   }
   for (const [k, n] of _pnNames) if (!seen.has(k)) seen.set(k, n);
   for (const p of (productsMaster || [])) if (p.key && !seen.has(p.key)) seen.set(p.key, _pnNames.get(p.key) || p.name);   // products with no job yet
-  return '<datalist id="product-names-dl">' + [...seen.values()].sort((a, b) => a.localeCompare(b)).map(n => `<option value="${esc(n)}">`).join('') + '</datalist>';
+  return seen;
+}
+function productNamesDatalistHtml() {
+  return '<datalist id="product-names-dl">' + [...productNamesByKey().values()].sort((a, b) => a.localeCompare(b)).map(n => `<option value="${esc(n)}">`).join('') + '</datalist>';
+}
+// A name no product has (owner, 2026-12-22): said under the box, on the job card and the PO Register's Add PO, with the
+// closest names to pick from - so a spelling mistake is caught. It never stops the save. While typing it waits for a
+// pause; `now` (leaving the box) says it at once. Nothing is said while the job list is not the full one.
+let _newProductTimer = null;
+function newProductCheck(inputId, noteId, now) {
+  clearTimeout(_newProductTimer);
+  const el = document.getElementById(inputId), note = document.getElementById(noteId);
+  if (!el || !note) return;
+  const p = productOfName(el.value);
+  const names = p.key && jobsSyncAt ? productNamesByKey() : null;
+  if (!names || names.has(p.key)) { note.innerHTML = ''; return; }
+  if (!now) { _newProductTimer = setTimeout(() => newProductCheck(inputId, noteId, true), 600); return; }
+  if (note.innerHTML && note.dataset.key === p.key) return;   // said already - a redraw on leaving the box would swallow a click on a name
+  note.dataset.key = p.key;
+  const close = [...names.values()].map(n => ({ n, score: productNameSimilarity(p.name, n) }))
+    .filter(x => x.score >= 0.45).sort((a, b) => b.score - a.score).slice(0, 3);
+  note.innerHTML = `<div class="new-product-note"><b>&#9888; New product</b> - no product has this name yet. If it is not new, check the spelling.${close.length
+    ? `<div class="npn-close">Did you mean: ${close.map(x => `<button type="button" data-name="${esc(x.n)}" onclick="newProductPick('${inputId}', this.dataset.name)">${esc(x.n)}</button>`).join(' ')}</div>` : ''}</div>`;
+}
+function newProductPick(inputId, name) {
+  const el = document.getElementById(inputId);
+  if (!el) return;
+  el.value = name;
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+  el.dispatchEvent(new Event('change', { bubbles: true }));
 }
 async function loadProductAliases() {
   try {
@@ -36826,7 +36859,7 @@ function jobForm(j={}, opts) {
         <td class="jc-dz" title="Design checks the UPS"><span class="jc-lbl">Ups</span><input type="text" id="f-ups" value="${v(j.ups)}" oninput="jobCartonQtySync()"></td>
       </tr>
       <tr>
-        <td colspan="4"><span class="jc-lbl">Job Name *</span><input type="text" id="f-name" class="lc-input" value="${v(j.name)}" placeholder="e.g. biscuit box 200g" list="product-names-dl" autocomplete="off">${productNamesDatalistHtml()}</td>
+        <td colspan="4"><span class="jc-lbl">Job Name *</span><input type="text" id="f-name" class="lc-input" value="${v(j.name)}" placeholder="e.g. biscuit box 200g" list="product-names-dl" autocomplete="off" oninput="newProductCheck('f-name', 'f-name-new')" onchange="newProductCheck('f-name', 'f-name-new', true)">${productNamesDatalistHtml()}<div id="f-name-new"></div></td>
         <td colspan="3"><span class="jc-lbl">Company *</span><input type="text" id="f-client" class="lc-input" value="${v(j.client)}" placeholder="national foods" list="company-names-dl" autocomplete="off">${companyNamesDatalistHtml()}</td>
       </tr>
       <tr>
@@ -53360,7 +53393,7 @@ init();
 <!-- Design Tasks tab (owner, 2026-12-13). Bump ?v= when the file changes: static files are cached for a day. -->
 <script src="/design-tasks.js?v=14"></script>
 <datalist id="po-dl-deliv"></datalist>
-<script src="/po-register.js?v=12"></script>
+<script src="/po-register.js?v=13"></script>
 <script src="/production-planning.js?v=5"></script>
 </body>
 </html>
