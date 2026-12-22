@@ -130,7 +130,7 @@ function dtPinPadHtml(shake) {
       : k === 'enter' ? `<button class="pin-key pin-fn" onclick="dtPinSubmit()">&#8629;</button>`
         : `<button class="pin-key" onclick="dtPinPress('${k}')">${k}</button>`).join('');
   return `<div class="station-pin${shake ? ' shake' : ''}" style="display:flex;flex-direction:column;align-items:center;gap:14px;padding:30px 10px;">
-      <div style="font-size:20px;font-weight:800;color:${DT_BRAND};">&#127912; Who is working?</div>
+      <div style="font-size:18px;font-weight:700;color:var(--i-text);">Who is working?</div>
       <div style="color:var(--text2);font-size:14px;">Enter your 3-digit designer PIN to open your task list</div>
       <div class="pin-dots">${dots}</div>
       <div class="pin-grid">${keys}</div>
@@ -215,21 +215,21 @@ function dtSetView(v) {
 function dtRender() {
   const el = document.getElementById('design-tasks-mode');
   if (!el) return;
-  const sub = [['board', '&#128203; Task Lists'], ['history', '&#128344; History']].map(([k, l]) =>
+  const sub = [['board', 'Task lists'], ['history', 'History']].map(([k, l]) =>
     `<button type="button" class="tab${dt.view === k ? ' active' : ''}" onclick="dtSetView('${k}')">${l}</button>`).join('');
   const addBtn = dt.can.assign ? `<button class="btn btn-primary" onclick="dtGoAdd()">+ Assign Task</button>`
     : (dtIsDesigner() && !dtNeedPin() ? `<button class="btn btn-primary" onclick="dtGoAdd(true)">+ Add Task</button>` : '');
-  const whoChip = dt.who && !dt.can.assign ? `<span style="display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;background:#fff;border:1px solid var(--border);font-size:13px;">&#128100; <b>${esc(dt.who.name)}</b> <button class="btn btn-sm" onclick="dtSignOut()" title="Another designer: enter their PIN">Switch</button></span>` : '';
-  const head = `<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin:4px 0 12px;">
-      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-        <div style="font-size:20px;font-weight:800;color:${DT_BRAND};">&#127912; Design Tasks</div>
-        <div class="tabs" style="margin:0;">${sub}</div>
+  const whoChip = dt.who && !dt.can.assign ? `<span style="display:inline-flex;align-items:center;gap:6px;font-size:13px;"><b>${esc(dt.who.name)}</b> <button class="btn btn-sm" onclick="dtSignOut()" title="Another designer: enter their PIN">Switch</button></span>` : '';
+  const head = `<div class="ui-head">
+      <div class="ui-row">
+        <h2>Design Tasks</h2>
+        <div class="tabs">${sub}</div>
       </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+      <div class="ui-row">
         ${whoChip}
-        <button class="btn" style="font-weight:700;border-color:${DT_BRAND};color:${DT_BRAND};background:#fff;" onclick="${dt.view === 'history' ? 'dtPrintHistory()' : 'dtOpenPrint()'}" title="Print in the Design Task Assignment form layout">&#128424; Print Form</button>
-        <button class="btn" onclick="printDesignForm()" title="The blank paper form">Blank Form</button>
-        ${dt.can.assign ? `<button class="btn" onclick="dtOpenDesigners()" title="Who is on the designers' lists - add a designer">&#128101; Designers (${dt.designers.length})</button>` : ''}
+        <button class="btn" onclick="${dt.view === 'history' ? 'dtPrintHistory()' : 'dtOpenPrint()'}" title="Print in the Design Task Assignment form layout">Print form</button>
+        <button class="btn" onclick="printDesignForm()" title="The blank paper form">Blank form</button>
+        ${dt.can.assign ? `<button class="btn" onclick="dtOpenDesigners()" title="Who is on the designers' lists - add a designer">Designers (${dt.designers.length})</button>` : ''}
         ${addBtn}
       </div>
     </div>`;
@@ -343,7 +343,7 @@ function dtBoardHtml() {
   const openOf = id => dt.tasks.filter(t => String(t.designer_id) === String(id) && t.status !== 'done');
   const tabs = dtVisible().map(d => {
     const open = openOf(d.id), late = open.filter(t => dtState(t).red).length;
-    return `<button type="button" class="tab${String(d.id) === cur ? ' active' : ''}" onclick="dtSetTab('${d.id}')">${esc(d.name)} <span style="font-size:11px;opacity:.8;">${open.length}</span>${late ? ` <span style="background:#dc2626;color:#fff;border-radius:999px;padding:0 6px;font-size:10.5px;font-weight:800;">${late} late</span>` : ''}</button>`;
+    return `<button type="button" class="tab${String(d.id) === cur ? ' active' : ''}" onclick="dtSetTab('${d.id}')">${esc(d.name)} <span style="font-size:11px;opacity:.8;">${open.length}</span>${late ? ` <span class="ui-tag ui-tag--bad">${late} late</span>` : ''}</button>`;
   }).join('');
   const d = dt.designers.find(x => String(x.id) === cur);
   const rows = openOf(cur).sort(dtSortOpen);
@@ -356,35 +356,35 @@ function dtBoardHtml() {
   const body = rows.map((t, i) => {
     const s = dtState(t), can = dtCanEdit(t);
     const by = (DT_BY.find(b => b[0] === t.assigned_by) || [, ''])[1];
-    const delay = [s.carried > 0 ? `<span style="color:#92400e;">${dtPlural(s.carried, 'day')}</span>` : '<span style="color:var(--text3);">today</span>',
-      s.late > 0 ? `<b style="color:#dc2626;">Late ${dtPlural(s.late, 'day')}</b>` : ''].filter(Boolean).join('<br>');
+    const delay = [s.carried > 0 ? `<span style="color:var(--i-warn);">${dtPlural(s.carried, 'day')}</span>` : '<span style="color:var(--text3);">today</span>',
+      s.late > 0 ? `<b style="color:var(--i-bad);">Late ${dtPlural(s.late, 'day')}</b>` : ''].filter(Boolean).join('<br>');
     // Owner, 2026-12-14: the Sr. No. is the priority - 1 is done first. The PM drags a row to move it.
     const dragAttrs = drag ? ` draggable="true" ondragstart="dtDragStart(event, ${t.id})" ondragover="dtDragOver(event, ${t.id})" ondragend="dtDragEnd()" onmousedown="this.draggable=!event.target.closest('textarea,input,button,select')"` : '';
     const arrows = drag ? `<div style="display:flex;flex-direction:column;align-items:center;gap:0;margin-top:2px;" onclick="event.stopPropagation()">
         ${i > 0 ? `<button type="button" title="Move up" onclick="dtMove(${t.id}, -1)" style="border:none;background:none;cursor:pointer;color:var(--text3);font-size:10px;line-height:1;padding:1px;">&#9650;</button>` : ''}
         ${i < rows.length - 1 ? `<button type="button" title="Move down" onclick="dtMove(${t.id}, 1)" style="border:none;background:none;cursor:pointer;color:var(--text3);font-size:10px;line-height:1;padding:1px;">&#9660;</button>` : ''}</div>` : '';
-    return `<tr id="dt-row-${t.id}" data-tid="${t.id}"${dragAttrs} onclick="dtOpenTask(${t.id})" style="cursor:${drag ? 'grab' : 'pointer'};${s.red ? 'background:#fef2f2;' : 'background:#fff;'}">
-      <td style="${td}text-align:center;font-weight:800;font-size:14px;${dt.sort === 'order' && i === 0 ? 'color:' + DT_BRAND + ';' : ''}">${i + 1}${arrows}</td>
+    return `<tr id="dt-row-${t.id}" data-tid="${t.id}"${dragAttrs} onclick="dtOpenTask(${t.id})" style="cursor:${drag ? 'grab' : 'pointer'};${s.red ? 'background:var(--i-bad-bg);' : 'background:var(--i-surface);'}">
+      <td style="${td}text-align:center;font-weight:800;font-size:14px;${dt.sort === 'order' && i === 0 ? 'color:var(--i-brand);' : ''}">${i + 1}${arrows}</td>
       <td style="${td}">${dtJobCell(t)}</td>
       <td style="${td}white-space:pre-wrap;">${esc(t.description)}</td>
       <td style="${td}">${esc(t.company)}</td>
       <td style="${td}text-align:center;">${by}</td>
       <td style="${td}text-align:center;white-space:nowrap;">${dtAssignedCell(t)}</td>
-      <td style="${td}text-align:center;white-space:nowrap;${s.red ? 'color:#dc2626;font-weight:700;' : ''}">${fmtDMY(t.target_date)}</td>
+      <td style="${td}text-align:center;white-space:nowrap;${s.red ? 'color:var(--i-bad);font-weight:700;' : ''}">${fmtDMY(t.target_date)}</td>
       <td style="${td}text-align:center;font-size:12px;">${delay}</td>
       <td style="${td}" onclick="event.stopPropagation()">${can
-        ? `<textarea rows="${Math.min(4, Math.max(1, Math.ceil(String(t.remarks || '').length / 22)))}" maxlength="500" placeholder="Remarks…" onchange="dtSaveRemarks(${t.id}, this)" style="width:100%;min-height:30px;resize:vertical;border:1px solid transparent;background:transparent;border-radius:6px;padding:4px 6px;font:inherit;font-size:12.5px;" onfocus="this.style.borderColor='var(--border)';this.style.background='#fff';" onblur="this.style.borderColor='transparent';this.style.background='transparent';">${esc(t.remarks)}</textarea>`
+        ? `<textarea rows="${Math.min(4, Math.max(1, Math.ceil(String(t.remarks || '').length / 22)))}" maxlength="500" placeholder="Remarks…" onchange="dtSaveRemarks(${t.id}, this)" style="width:100%;min-height:30px;resize:vertical;border:1px solid transparent;background:transparent;border-radius:var(--i-r);padding:4px 6px;font:inherit;font-size:12.5px;" onfocus="this.style.borderColor='var(--border)';this.style.background='var(--i-surface)';" onblur="this.style.borderColor='transparent';this.style.background='transparent';">${esc(t.remarks)}</textarea>`
         : `<span style="font-size:12.5px;white-space:pre-wrap;">${esc(t.remarks)}</span>`}</td>
       <td style="${td}text-align:center;" onclick="event.stopPropagation()">${can
-        ? `<input type="checkbox" title="Done - moves it to History" onchange="dtTick(${t.id}, this)" style="width:20px;height:20px;cursor:pointer;accent-color:#16a34a;">`
-        : '<span style="display:inline-block;width:16px;height:16px;border:1.5px solid #94a3b8;border-radius:3px;"></span>'}</td>
+        ? `<input type="checkbox" title="Done - moves it to History" onchange="dtTick(${t.id}, this)" style="width:20px;height:20px;cursor:pointer;accent-color:var(--i-ok);">`
+        : '<span style="display:inline-block;width:16px;height:16px;border:1.5px solid var(--i-line-3);border-radius:3px;"></span>'}</td>
     </tr>`;
   }).join('');
   // The new-task row at the bottom (owner, 2026-12-13: "adding a task should be like the table").
-  const inp = 'width:100%;min-width:0;padding:6px 5px;border:1px solid var(--border);border-radius:6px;font:inherit;font-size:13px;background:#fff;';
+  const inp = 'width:100%;min-width:0;padding:6px 5px;border:1px solid var(--border);border-radius:var(--i-r);font:inherit;font-size:13px;background:var(--i-surface);';
   const enter = `onkeydown="if(event.key==='Enter'){event.preventDefault();dtAddRow();}"`;
-  const addRow = canAdd ? `<tr style="background:#f0fdf4;">
-      <td style="${td}text-align:center;font-weight:800;color:#15803d;">+</td>
+  const addRow = canAdd ? `<tr style="background:var(--i-ok-bg);">
+      <td style="${td}text-align:center;font-weight:800;color:var(--i-ok);">+</td>
       <td style="${td}"><input type="hidden" id="dt-n-jobid"><input id="dt-n-jobno" list="dt-jobs-dl" placeholder="E-1234" autocomplete="off" onchange="dtJobPicked('dt-n')" oninput="dtJobInput(event, 'dt-n')" onkeydown="if(event.key==='Enter'){event.preventDefault();dtJobPicked('dt-n');const d=document.getElementById('dt-n-desc');if(d)d.focus();}" style="${inp}"><div id="dt-n-jobhint" style="display:none;"></div><input id="dt-n-jobname" placeholder="Job name" maxlength="200" ${enter} style="${inp}margin-top:4px;font-size:12px;"></td>
       <td style="${td}"><input id="dt-n-desc" placeholder="Description" maxlength="500" ${enter} style="${inp}"></td>
       <td style="${td}"><input id="dt-n-company" placeholder="Company" maxlength="120" ${enter} style="${inp}"></td>
@@ -395,17 +395,17 @@ function dtBoardHtml() {
       <td style="${td}"><input id="dt-n-remarks" placeholder="Remarks" maxlength="500" ${enter} style="${inp}"></td>
       <td style="${td}text-align:center;"><button class="btn btn-sm btn-primary" onclick="dtAddRow()" style="padding:5px 6px;min-width:0;">Add</button></td>
     </tr>` : '';
-  const table = (rows.length || canAdd) ? `<datalist id="dt-jobs-dl">${canAdd ? dtJobOptions() : ''}</datalist><div style="overflow-x:auto;border-radius:10px;"><table class="ui-heads" style="width:100%;min-width:760px;table-layout:fixed;border-collapse:collapse;background:#fff;">
+  const table = (rows.length || canAdd) ? `<datalist id="dt-jobs-dl">${canAdd ? dtJobOptions() : ''}</datalist><div style="overflow-x:auto;border-radius:var(--i-r);"><table class="ui-heads" style="width:100%;min-width:760px;table-layout:fixed;border-collapse:collapse;background:var(--i-surface);">
       <colgroup><col style="width:4%"><col style="width:14%"><col style="width:20%"><col style="width:12%"><col style="width:7%"><col style="width:7.5%"><col style="width:8.5%"><col style="width:7.5%"><col style="width:14%"><col style="width:5.5%"></colgroup>
       <thead><tr>${['Sr.', 'Job', 'Description', 'Company', 'Assigned By', 'Assigned', 'Target Date', 'Delay', 'Remarks', 'Done'].map(h => `<th style="${th}">${h}</th>`).join('')}</tr></thead>
       <tbody id="dt-board-body">${body}${addRow}</tbody></table></div>${rows.length ? '' : `<div style="padding:10px;color:var(--text3);font-size:13px;">No open tasks for ${esc(d.name)}. Type a new one in the green row.</div>`}`
-    : `<div class="empty" style="padding:30px;background:#fff;border:1px solid var(--border);border-radius:10px;">No open tasks for ${esc(d.name)} &#127881;</div>`;
+    : `<div class="empty" style="padding:30px;background:var(--i-surface);border:1px solid var(--border);border-radius:var(--i-r);">No open tasks for ${esc(d.name)}</div>`;
   const sortSel = `<label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--text2);">Sort by
       <select class="filter" onchange="dtSetSort(this.value)" style="padding:6px 8px;">${DT_SORTS.map(([k, l]) => `<option value="${k}"${dt.sort === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`;
   return `<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:10px;">
       <div class="tabs" style="margin:0;">${tabs}</div>${sortSel}${addBtn}</div>
-    ${dt.who && !canAdd ? `<div style="font-size:12.5px;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:6px 10px;margin-bottom:8px;">You are looking at ${esc(d.name)}'s list. Only ${esc(d.name)} or the PM can change it.</div>` : ''}
-    <div style="font-size:12px;color:var(--text2);margin-bottom:8px;">Not done today? It stays here tomorrow. <b>Delay</b> = days on the list; <b style="color:#dc2626;">Late</b> = days past the target date. Tick <b>Done</b> and the task moves to History. Click a row to edit it.${dt.sort === 'order' ? ` <b>Sr.</b> = priority: 1 is done first.${drag ? ' Drag a row up or down (or use &#9650;&#9660;) to change the order.' : ''}` : ` Sorted by ${DT_SORTS.find(x => x[0] === dt.sort)[1].toLowerCase()} - pick <b>Priority</b> to see the PM's order${dt.can.assign ? ' and drag rows' : ''}.`}</div>
+    ${dt.who && !canAdd ? `<div style="font-size:12.5px;color:var(--i-warn);background:var(--i-warn-bg);border:1px solid var(--i-warn-line);border-radius:var(--i-r);padding:6px 10px;margin-bottom:8px;">You are looking at ${esc(d.name)}'s list. Only ${esc(d.name)} or the PM can change it.</div>` : ''}
+    <div style="font-size:12px;color:var(--text2);margin-bottom:8px;">Not done today? It stays here tomorrow. <b>Delay</b> = days on the list; <b style="color:var(--i-bad);">Late</b> = days past the target date. Tick <b>Done</b> and the task moves to History. Click a row to edit it.${dt.sort === 'order' ? ` <b>Sr.</b> = priority: 1 is done first.${drag ? ' Drag a row up or down (or use &#9650;&#9660;) to change the order.' : ''}` : ` Sorted by ${DT_SORTS.find(x => x[0] === dt.sort)[1].toLowerCase()} - pick <b>Priority</b> to see the PM's order${dt.can.assign ? ' and drag rows' : ''}.`}</div>
     ${table}`;
 }
 // The green row's Add: a task on the open designer's list, then the row is empty again for the next one.
@@ -454,14 +454,14 @@ function dtAddDesigner() { dtOpenDesigners(true); }
 function dtOpenDesigners(focusAdd) {
   const can = dtCanAddDesigner();
   openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:460px;">
-    <h2>&#128101; Designers</h2>
+    <h2>Designers</h2>
     <div style="font-size:12.5px;color:var(--text2);margin-bottom:10px;">Each name gets its own tab with its own task list. The designers all sign in with the same Design login; give each a <b>3-digit PIN</b> and the app asks for it there, then opens that designer's own list.</div>
     ${dt.designers.length ? dt.designers.map(d => `<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--border);">
-        <div style="width:26px;height:26px;border-radius:50%;background:${DT_BRAND};color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:12px;flex:none;">${esc((d.name || '?')[0].toUpperCase())}</div>
-        ${can ? `<input type="text" value="${esc(d.name)}" maxlength="60" onchange="dtRenameDesigner(${d.id}, this)" style="flex:1;padding:6px 8px;border:1px solid var(--border);border-radius:6px;font-weight:700;">
-          <input type="text" inputmode="numeric" maxlength="3" placeholder="PIN" title="3-digit PIN"  value="${esc(d.pin || '')}" onchange="dtSetPin(${d.id}, this)" style="width:62px;padding:6px 8px;border:1px solid var(--border);border-radius:6px;text-align:center;letter-spacing:2px;">
-          <button class="btn btn-sm" title="Take off the list" style="color:#b91c1c;" onclick="dtRemoveDesigner(${d.id})">&times;</button>` : `<b>${esc(d.name)}</b>`}</div>`).join('') : '<div style="color:var(--text3);font-size:13px;">No designers yet.</div>'}
-    ${can ? `<div style="display:flex;gap:6px;margin-top:12px;"><input type="text" id="dt-new-designer" maxlength="60" placeholder="Designer's name" onkeydown="if(event.key==='Enter'){event.preventDefault();dtSaveDesigner();}" style="flex:1;padding:8px 10px;border:1px solid var(--border);border-radius:6px;"><input type="text" inputmode="numeric" maxlength="3" placeholder="PIN" title="3-digit PIN" id="dt-new-pin" value="" onkeydown="if(event.key==='Enter'){event.preventDefault();dtSaveDesigner();}" style="width:62px;padding:6px 8px;border:1px solid var(--border);border-radius:6px;text-align:center;letter-spacing:2px;"><button class="btn btn-primary" onclick="dtSaveDesigner()">+ Add</button></div>
+        <div style="width:26px;height:26px;border-radius:50%;background:var(--i-brand);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:12px;flex:none;">${esc((d.name || '?')[0].toUpperCase())}</div>
+        ${can ? `<input type="text" value="${esc(d.name)}" maxlength="60" onchange="dtRenameDesigner(${d.id}, this)" style="flex:1;padding:6px 8px;border:1px solid var(--border);border-radius:var(--i-r);font-weight:700;">
+          <input type="text" inputmode="numeric" maxlength="3" placeholder="PIN" title="3-digit PIN"  value="${esc(d.pin || '')}" onchange="dtSetPin(${d.id}, this)" style="width:62px;padding:6px 8px;border:1px solid var(--border);border-radius:var(--i-r);text-align:center;letter-spacing:2px;">
+          <button class="btn btn-sm btn-danger" title="Take off the list" style="" onclick="dtRemoveDesigner(${d.id})">&times;</button>` : `<b>${esc(d.name)}</b>`}</div>`).join('') : '<div style="color:var(--text3);font-size:13px;">No designers yet.</div>'}
+    ${can ? `<div style="display:flex;gap:6px;margin-top:12px;"><input type="text" id="dt-new-designer" maxlength="60" placeholder="Designer's name" onkeydown="if(event.key==='Enter'){event.preventDefault();dtSaveDesigner();}" style="flex:1;padding:8px 10px;border:1px solid var(--border);border-radius:var(--i-r);"><input type="text" inputmode="numeric" maxlength="3" placeholder="PIN" title="3-digit PIN" id="dt-new-pin" value="" onkeydown="if(event.key==='Enter'){event.preventDefault();dtSaveDesigner();}" style="width:62px;padding:6px 8px;border:1px solid var(--border);border-radius:var(--i-r);text-align:center;letter-spacing:2px;"><button class="btn btn-primary" onclick="dtSaveDesigner()">+ Add</button></div>
       <div style="font-size:11.5px;color:var(--text3);margin-top:6px;">Change a name or PIN and click away to save it; an empty PIN means no PIN. Renaming changes the name on all their tasks. Removing takes the tab away; their done tasks stay in History.</div>` : ''}
     <div class="modal-actions"><button class="btn" onclick="closeModal()">Close</button></div>
   </div>`);
@@ -524,7 +524,7 @@ function dtJobPicked(px = 'dt-f') {
     document.getElementById(px + '-jobname').value = j.name || '';
     document.getElementById(px + '-company').value = j.client || '';
     document.getElementById(px + '-jobid').value = j.id;
-    if (hint) hint.innerHTML = `<span style="color:#15803d;">&#10003; Job E-${j.id} found</span>`;
+    if (hint) hint.innerHTML = `<span style="color:var(--i-ok);">&#10003; Job E-${j.id} found</span>`;
   } else {
     document.getElementById(px + '-jobid').value = '';
     if (hint) hint.innerHTML = v ? 'Not a job in the app - type the job name and company.' : '';
@@ -539,7 +539,7 @@ function dtFormHtml(t, opts) {
   const dis = full ? '' : ' disabled';
   const radio = (name, val, label, cur) => `<label style="display:inline-flex;align-items:center;gap:4px;margin-right:12px;font-size:13px;cursor:pointer;"><input type="radio" name="${name}" value="${val}"${cur === val ? ' checked' : ''}${dis}> ${label}</label>`;
   const designerSel = (pm || (dt.can.work && !dt.who))
-    ? `<div class="form-group"><label class="form-label">Designer *</label><select id="dt-f-designer" onchange="dtDesignerPicked(this)" style="width:100%;padding:9px 10px;border:1px solid var(--border);border-radius:8px;background:#fff;font-size:14px;"><option value="">Pick the designer…</option>${dt.designers.map(d => `<option value="${d.id}"${Number(d.id) === Number(t.designer_id) ? ' selected' : ''}>${esc(d.name)}</option>`).join('')}${dtCanAddDesigner() ? '<option value="__add">+ Add a designer…</option>' : ''}</select></div>`
+    ? `<div class="form-group"><label class="form-label">Designer *</label><select id="dt-f-designer" onchange="dtDesignerPicked(this)" style="width:100%;padding:9px 10px;border:1px solid var(--border);border-radius:var(--i-r);background:var(--i-surface);font-size:14px;"><option value="">Pick the designer…</option>${dt.designers.map(d => `<option value="${d.id}"${Number(d.id) === Number(t.designer_id) ? ' selected' : ''}>${esc(d.name)}</option>`).join('')}${dtCanAddDesigner() ? '<option value="__add">+ Add a designer…</option>' : ''}</select></div>`
     : `<div class="form-group"><label class="form-label">Designer</label><div style="padding:6px 0;font-weight:700;">${esc(dtDesignerName(t.designer_id) || t.designer_name || '')}</div></div>`;
   return `
     <datalist id="dt-jobs-dl-m">${full ? dtJobOptions() : ''}</datalist>
@@ -604,11 +604,11 @@ function dtOpenTask(id) {
   const done = t.status === 'done';
   openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:640px;">
     <h2>${can ? '&#9998; Edit task' : 'Task'} <span style="font-size:13px;color:var(--text2);font-weight:600;">${esc(dtDesignerName(t.designer_id) || t.designer_name)}</span></h2>
-    ${addedByOther ? `<div style="margin:0 0 10px;padding:6px 10px;border-radius:7px;background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;font-size:12px;">Added by <b>${esc(t.created_by)}</b> - only they can change the job / dates / description or remove it. You can still change the status and remarks.</div>` : ''}
+    ${addedByOther ? `<div style="margin:0 0 10px;padding:6px 10px;border-radius:7px;background:var(--i-warn-bg);border:1px solid var(--i-warn-line);color:var(--i-warn);font-size:12px;">Added by <b>${esc(t.created_by)}</b> - only they can change the job / dates / description or remove it. You can still change the status and remarks.</div>` : ''}
     ${dtFormHtml(t, { isNew: false, canFields })}
-    ${can ? `<label style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px;margin:4px 0 6px;cursor:pointer;"><input type="checkbox" id="dt-f-done"${done ? ' checked' : ''} style="width:18px;height:18px;accent-color:#16a34a;"> Done${done ? ` <span style="font-weight:400;color:var(--text2);font-size:12.5px;">(${fmtDMY(t.completed_date)} - untick to put it back on the list)</span>` : ''}</label>` : ''}
+    ${can ? `<label style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px;margin:4px 0 6px;cursor:pointer;"><input type="checkbox" id="dt-f-done"${done ? ' checked' : ''} style="width:18px;height:18px;accent-color:var(--i-ok);"> Done${done ? ` <span style="font-weight:400;color:var(--text2);font-size:12.5px;">(${fmtDMY(t.completed_date)} - untick to put it back on the list)</span>` : ''}</label>` : ''}
     <div class="modal-actions" style="flex-wrap:wrap;">
-      ${canFields ? `<button class="btn" style="color:#b91c1c;margin-right:auto;" onclick="dtDeleteTask(${t.id})">Remove</button>` : ''}
+      ${canFields ? `<button class="btn btn-danger" style="margin-right:auto;" onclick="dtDeleteTask(${t.id})">Remove</button>` : ''}
       <button class="btn" onclick="closeModal()">${can ? 'Cancel' : 'Close'}</button>
       ${can ? `<button class="btn btn-primary" onclick="dtSaveEdit(${t.id})">Save</button>` : ''}
     </div>
@@ -688,19 +688,19 @@ function dtHistoryHtml() {
     const done = st.filter(s => s.done), late = done.filter(s => s.late > 0);
     const avg = done.length ? (done.reduce((a, s) => a + s.taken, 0) / done.length) : 0;
     const openLate = st.filter(s => !s.done && s.red).length;
-    return `<div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;background:#fff;min-width:220px;flex:1;">
+    return `<div style="border:1px solid var(--border);border-radius:var(--i-r);padding:10px 12px;background:var(--i-surface);min-width:220px;flex:1;">
       <div style="font-weight:800;">${esc(d.name)}</div>
-      <div style="font-size:12.5px;margin-top:4px;line-height:1.6;">${dtPlural(mine.length, 'task')} · <b style="color:#15803d;">${done.length} done</b> (${done.length - late.length} on time, <span style="color:#b91c1c;">${late.length} late</span>)<br>
-        ${mine.length - done.length} still open${openLate ? ` · <b style="color:#b91c1c;">${openLate} late</b>` : ''} · avg ${avg ? avg.toFixed(1) : '0'} days to finish</div></div>`;
+      <div style="font-size:12.5px;margin-top:4px;line-height:1.6;">${dtPlural(mine.length, 'task')} · <b style="color:var(--i-ok);">${done.length} done</b> (${done.length - late.length} on time, <span style="color:var(--i-bad);">${late.length} late</span>)<br>
+        ${mine.length - done.length} still open${openLate ? ` · <b style="color:var(--i-bad);">${openLate} late</b>` : ''} · avg ${avg ? avg.toFixed(1) : '0'} days to finish</div></div>`;
   }).join('');
   const td = 'padding:6px 8px;border-bottom:1px solid var(--border);font-size:12.5px;vertical-align:top;overflow-wrap:anywhere;word-break:break-word;';
   const th = 'padding:6px 8px;border-bottom:2px solid var(--border);font-size:11.5px;text-align:left;overflow-wrap:anywhere;position:sticky;top:0;';
-  const table = rows.length ? `<div style="overflow-y:auto;overflow-x:auto;max-height:65vh;border:1px solid var(--border);border-radius:10px;background:#fff;"><table class="ui-heads" style="width:100%;min-width:760px;table-layout:fixed;border-collapse:collapse;">
+  const table = rows.length ? `<div style="overflow-y:auto;overflow-x:auto;max-height:65vh;border:1px solid var(--border);border-radius:var(--i-r);background:var(--i-surface);"><table class="ui-heads" style="width:100%;min-width:760px;table-layout:fixed;border-collapse:collapse;">
     <colgroup><col style="width:7.5%"><col style="width:14%"><col style="width:19%"><col style="width:11.5%"><col style="width:5.5%"><col style="width:7.5%"><col style="width:7.5%"><col style="width:6%"><col style="width:4.5%"><col style="width:5.5%"><col></colgroup>
     <thead><tr>${['Assigned', 'Job', 'Description', 'Company', 'By', 'Target', 'Completed', 'Days taken', 'Late', 'Status', 'Remarks'].map(x => `<th style="${th}">${x}</th>`).join('')}</tr></thead>
     <tbody>${rows.map(t => {
       const s = dtState(t, end);
-      return `<tr onclick="dtOpenTask(${t.id})" style="cursor:pointer;${s.red ? 'background:#fef2f2;' : ''}">
+      return `<tr onclick="dtOpenTask(${t.id})" style="cursor:pointer;${s.red ? 'background:var(--i-bad-bg);' : ''}">
         <td style="${td}white-space:nowrap;">${dtAssignedCell(t)}</td>
         <td style="${td}">${dtJobCell(t)}</td>
         <td style="${td}white-space:pre-wrap;">${esc(t.description)}</td>
@@ -708,9 +708,9 @@ function dtHistoryHtml() {
         <td style="${td}">${(DT_BY.find(b => b[0] === t.assigned_by) || [, ''])[1]}</td>
         <td style="${td}white-space:nowrap;">${fmtDMY(t.target_date)}</td>
         <td style="${td}white-space:nowrap;">${s.done ? fmtDMY(t.completed_date) : ''}</td>
-        <td style="${td}text-align:center;">${s.done ? s.taken : `<span style="color:#92400e;">${s.carried} (open)</span>`}</td>
-        <td style="${td}text-align:center;${s.late && !s.waiting ? 'color:#b91c1c;font-weight:800;' : ''}">${s.late ? s.late + (s.waiting ? ' (client)' : '') : ''}</td>
-        <td style="${td}">${s.done ? '<span style="background:#dcfce7;color:#15803d;border-radius:999px;padding:2px 8px;font-size:11.5px;font-weight:700;">Done</span>' : '<span style="background:#f1f5f9;color:#475569;border-radius:999px;padding:2px 8px;font-size:11.5px;font-weight:700;">Open</span>'}</td>
+        <td style="${td}text-align:center;">${s.done ? s.taken : `<span style="color:var(--i-warn);">${s.carried} (open)</span>`}</td>
+        <td style="${td}text-align:center;${s.late && !s.waiting ? 'color:var(--i-bad);font-weight:800;' : ''}">${s.late ? s.late + (s.waiting ? ' (client)' : '') : ''}</td>
+        <td style="${td}">${s.done ? '<span class="ui-tag ui-tag--ok">Done</span>' : '<span class="ui-tag">Open</span>'}</td>
         <td style="${td}">${esc(t.remarks)}</td></tr>`;
     }).join('')}</tbody></table></div>` : `<div class="empty" style="padding:30px;">No tasks in this period.</div>`;
   const sel = (k, opts) => `<select class="filter" onchange="dtSetHist('${k}', this.value)">${opts.map(([v, l]) => `<option value="${esc(v)}"${String(h[k]) === String(v) ? ' selected' : ''}>${l}</option>`).join('')}</select>`;

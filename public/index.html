@@ -2668,8 +2668,8 @@
     border-radius:999px; font-size:10px; line-height:1.25; font-weight:800;
     letter-spacing:.07em; text-transform:uppercase; white-space:nowrap;
   }
-  .mil-sign { color:#fff; background:var(--i-mil); }
-  .shade-card-sign { color:#fff; background:var(--i-muted); }
+  .mil-sign { color:#6d28d9; background:rgba(237,233,254,.78); border:1px solid rgba(167,139,250,.72); } /* ui-ok: the Station keeps its old look */
+  .shade-card-sign { color:#166534; background:rgba(220,252,231,.72); border:1px solid rgba(134,239,172,.72); } /* ui-ok: the Station keeps its old look */
   /* CTP Register: the columns typed in the table (2026-12-03) - look like text until pointed at / typed in. */
   #plate-store-body .pr-in { width: 100%; min-width: 0; box-sizing: border-box; font: inherit; font-size: 12px; color: inherit; padding: 2px 4px; border: 1px solid transparent; border-radius: 5px; background: transparent; }
   #plate-store-body select.pr-in { padding: 1px 0; cursor: pointer; }
@@ -4245,8 +4245,9 @@ body[data-mode="dashboard"] { background: #eef2f7; }
 <link rel="preload" as="image" href="/logo-sticker.png">
 <!-- Industrial look (owner, 2026-12-16): its own file, switched on by the ui-ind class on <body>.
      Static files are cached for a day (a year on Vercel's edge): bump ?v= on every change to the file. -->
-<link rel="stylesheet" href="/ui/industrial.css?v=18">
+<link rel="stylesheet" href="/ui/industrial.css?v=19">
 <link rel="stylesheet" href="/ui/components.css?v=2">
+<link rel="stylesheet" href="/ui/screens.css?v=1">
 </head>
 <body class="ui-ind">
 
@@ -4300,9 +4301,9 @@ body[data-mode="dashboard"] { background: #eef2f7; }
     <button class="mode-btn" data-mode="store" id="mode-store-btn" onclick="setMode('store')" style="display:none;">Store</button>
     <button class="mode-btn" data-mode="reports" id="mode-reports-btn" onclick="openReportsTab()">Reports</button>
     <button class="mode-btn" data-mode="stickers" id="mode-stickers-btn" onclick="setMode('stickers')">Stickers</button>
-    <button class="mode-btn" data-mode="station" id="mode-station-btn" onclick="setMode('station')">Station</button>
-    <button class="mode-btn" data-mode="mgr-dp" id="mode-mgr-dp-btn" onclick="setMode('mgr-dp')" style="display:none;">Daily Production</button>
-    <button class="mode-btn" data-mode="mgr-operators" id="mode-mgr-operators-btn" onclick="setMode('mgr-operators')" style="display:none;">Operators</button>
+    <button class="mode-btn" data-mode="station" id="mode-station-btn" onclick="setMode('station')"><span class="floor-icon">&#127981;&nbsp;</span>Station</button>
+    <button class="mode-btn" data-mode="mgr-dp" id="mode-mgr-dp-btn" onclick="setMode('mgr-dp')" style="display:none;"><span class="floor-icon">&#127981;&nbsp;</span>Daily Production</button>
+    <button class="mode-btn" data-mode="mgr-operators" id="mode-mgr-operators-btn" onclick="setMode('mgr-operators')" style="display:none;"><span class="floor-icon">&#128101;&nbsp;</span>Operators</button>
     <button class="mode-btn" data-mode="users" onclick="setMode('users')" id="mode-users-btn">Users</button>
     <button class="mode-btn" data-mode="client-view" onclick="setMode('client-view')" id="mode-client-view-btn">Client View</button>
     <button class="mode-btn" data-mode="factory" onclick="setMode('factory')" id="mode-factory-btn" style="display:none;">Factory</button>
@@ -4435,12 +4436,12 @@ body[data-mode="dashboard"] { background: #eef2f7; }
     <!-- Offcut only: a toggle in the offcut colour, like MIL Products only in the Jobs Report (owner, 2026-11-10). -->
     <label class="jr-mil-whole-toggle whole-toggle inv-offcut-whole-toggle" id="inv-offcut-toggle" title="Show only offcut items">
       <input class="jr-mil-toggle-input" type="checkbox" id="inv-offcut-only" onchange="setInvOffcutFilter(this.checked ? 'offcut' : '')">
-      <span class="whole-toggle-text">&#9986;&#65039; Offcut only</span>
+      <span class="whole-toggle-text">Offcut only</span>
     </label>
     <!-- Patti only (owner, 2026-12-12): paper offcut kept as Patti items. -->
     <label class="jr-mil-whole-toggle whole-toggle inv-patti-whole-toggle" id="inv-patti-toggle" title="Show only Patti items (paper)">
       <input class="jr-mil-toggle-input" type="checkbox" id="inv-patti-only" onchange="setInvOffcutFilter(this.checked ? 'patti' : '')">
-      <span class="whole-toggle-text">&#128220; Patti only</span>
+      <span class="whole-toggle-text">Patti only</span>
     </label>
     <!-- Pending Stock toggle: switches the list below from inventory items
          to the queue of jobs waiting for stock to be issued. Highlighted
@@ -4448,15 +4449,16 @@ body[data-mode="dashboard"] { background: #eef2f7; }
          glance how many jobs are waiting. Sits next to Stock In (Bulk)
          on the right edge of the toolbar so the two store-keeper actions
          are grouped together. -->
-    <button id="inv-pending-toggle" class="whole-toggle" onclick="toggleInvViewMode()" style="margin-left:auto;">
-      <span class="whole-toggle-text">&#9201; <span id="inv-pending-label">Pending Stock</span></span>
+    <span class="ui-break"></span>
+    <button id="inv-pending-toggle" class="whole-toggle" onclick="toggleInvViewMode()">
+      <span class="whole-toggle-text"><span id="inv-pending-label">Pending Stock</span></span>
     </button>
     <!-- Offcut / Returns queue (owner, 2026-12-11): offcut and sent-back paper waiting for the store to accept it. -->
-    <button id="inv-offcut-queue-btn" class="oq-btn" style="display:none;" onclick="openOffcutQueue()" title="Offcut / Returns queue - offcut and sent-back paper waiting to be accepted into the store">&#9986; Offcut / Returns <span id="inv-oq-n" class="offcut-issue-n" style="display:none;"></span></button>
-    <button class="btn btn-primary ceo-hide" style="background:#166534;border-color:#166534;color:#fff;" onclick="openBulkStockIn()">&#128230; Stock In (Bulk)</button>
-    <button class="btn ceo-hide" onclick="openBulkStockOut()" style="background:#DC2626;color:#fff;border-color:#DC2626;">&#128228; Stock Out (Bulk)</button>
-    <button class="btn" data-acc="inv_btn_print_sticker" onclick="openInvSticker(0)" title="Print a pallet sticker with every detail typed by hand - no Stock In needed">&#128424; Print Sticker</button>
-    <button class="btn" id="inv-brands-btn" data-acc="inv_btn_brands" data-acc-need="view" onclick="openInvBrands()" title="Every brand and supplier - fix a spelling, or change an item's brand / supplier">&#127991; Brands &amp; Suppliers</button>
+    <button id="inv-offcut-queue-btn" class="oq-btn" style="display:none;" onclick="openOffcutQueue()" title="Offcut / Returns queue - offcut and sent-back paper waiting to be accepted into the store">Offcut / Returns <span id="inv-oq-n" class="offcut-issue-n" style="display:none;"></span></button>
+    <button class="btn btn-primary ceo-hide" style="background:#166534;border-color:#166534;color:#fff;" onclick="openBulkStockIn()">Stock In (Bulk)</button>
+    <button class="btn ceo-hide" onclick="openBulkStockOut()" style="background:#DC2626;color:#fff;border-color:#DC2626;">Stock Out (Bulk)</button>
+    <button class="btn" data-acc="inv_btn_print_sticker" onclick="openInvSticker(0)" title="Print a pallet sticker with every detail typed by hand - no Stock In needed">Print Sticker</button>
+    <button class="btn" id="inv-brands-btn" data-acc="inv_btn_brands" data-acc-need="view" onclick="openInvBrands()" title="Every brand and supplier - fix a spelling, or change an item's brand / supplier">Brands &amp; Suppliers</button>
   </div>
   <div class="inventory-list" id="inventory-list"></div>
 </div>
@@ -4514,7 +4516,7 @@ body[data-mode="dashboard"] { background: #eef2f7; }
       #products-norate-btn.is-on { background: #f59e0b; color: #fff; }
     </style>
     <button type="button" id="products-new-btn" class="btn btn-primary" data-acc="products_btn_new" onclick="openNewProductModal()" style="display:none;white-space:nowrap;" title="Add a product without a job card - name, company, code, colours, UPS and rate">+ New Product</button>
-    <button type="button" id="products-norate-btn" onclick="toggleProductsNoRate()" title="Show only the products with no Rate saved - click again for all">&#9888; No rate <span id="products-norate-n"></span></button>
+    <button type="button" id="products-norate-btn" onclick="toggleProductsNoRate()" title="Show only the products with no Rate saved - click again for all">No rate <span id="products-norate-n"></span></button>
     <span id="products-count" style="margin-left:auto;font-size:12px;color:var(--text2);align-self:center;"></span>
   </div>
   <div id="products-grid" style="display:grid;grid-template-columns:minmax(0, 1fr);gap:10px;padding:4px 2px;"></div>
@@ -4781,9 +4783,9 @@ body[data-mode="dashboard"] { background: #eef2f7; }
               <input type="date" id="dp-date" style="padding:6px 10px;border:1px solid var(--border);border-radius:6px;font-family:var(--font);">
             </label>
             <button class="btn btn-sm" onclick="loadDailyProductionForCurrentTab()">Refresh</button>
-            <button class="btn btn-sm" data-acc="rpt_days_off" onclick="openOffDays()" title="Days with no work time (holidays). Sundays are always off.">&#128197; Days off</button>
-            <button class="btn btn-sm" style="margin-left:auto;" onclick="exportDailyRegister()">&#128202; Excel</button>
-            <button class="btn btn-primary btn-sm" onclick="printDailyRegister()">&#128424; Print</button>
+            <button class="btn btn-sm" data-acc="rpt_days_off" onclick="openOffDays()" title="Days with no work time (holidays). Sundays are always off."><span class="floor-icon">&#128197;&nbsp;</span>Days off</button>
+            <button class="btn btn-sm" style="margin-left:auto;" onclick="exportDailyRegister()"><span class="floor-icon">&#128202;&nbsp;</span>Excel</button>
+            <button class="btn btn-primary btn-sm" onclick="printDailyRegister()">Print</button>
           </div>
           <div id="dp-printing-body"><div class="empty">Pick a date to see the day's production.</div></div>
         </div>
@@ -4794,9 +4796,9 @@ body[data-mode="dashboard"] { background: #eef2f7; }
               <input type="date" id="dp-die-date" style="padding:6px 10px;border:1px solid var(--border);border-radius:6px;font-family:var(--font);">
             </label>
             <button class="btn btn-sm" onclick="loadDailyProductionForCurrentTab()">Refresh</button>
-            <button class="btn btn-sm" data-acc="rpt_days_off" onclick="openOffDays()" title="Days with no work time (holidays). Sundays are always off.">&#128197; Days off</button>
-            <button class="btn btn-sm" style="margin-left:auto;" onclick="exportDailyRegister()">&#128202; Excel</button>
-            <button class="btn btn-primary btn-sm" onclick="printDailyRegister()">&#128424; Print</button>
+            <button class="btn btn-sm" data-acc="rpt_days_off" onclick="openOffDays()" title="Days with no work time (holidays). Sundays are always off."><span class="floor-icon">&#128197;&nbsp;</span>Days off</button>
+            <button class="btn btn-sm" style="margin-left:auto;" onclick="exportDailyRegister()"><span class="floor-icon">&#128202;&nbsp;</span>Excel</button>
+            <button class="btn btn-primary btn-sm" onclick="printDailyRegister()">Print</button>
           </div>
           <div id="dp-die-body"><div class="empty">Pick a date to see the day's die-cutting production.</div></div>
         </div>
@@ -4807,9 +4809,9 @@ body[data-mode="dashboard"] { background: #eef2f7; }
               <input type="date" id="dp-coatings-date" style="padding:6px 10px;border:1px solid var(--border);border-radius:6px;font-family:var(--font);">
             </label>
             <button class="btn btn-sm" onclick="loadDailyProductionForCurrentTab()">Refresh</button>
-            <button class="btn btn-sm" data-acc="rpt_days_off" onclick="openOffDays()" title="Days with no work time (holidays). Sundays are always off.">&#128197; Days off</button>
-            <button class="btn btn-sm" style="margin-left:auto;" onclick="exportDailyRegister()">&#128202; Excel</button>
-            <button class="btn btn-primary btn-sm" onclick="printDailyRegister()">&#128424; Print</button>
+            <button class="btn btn-sm" data-acc="rpt_days_off" onclick="openOffDays()" title="Days with no work time (holidays). Sundays are always off."><span class="floor-icon">&#128197;&nbsp;</span>Days off</button>
+            <button class="btn btn-sm" style="margin-left:auto;" onclick="exportDailyRegister()"><span class="floor-icon">&#128202;&nbsp;</span>Excel</button>
+            <button class="btn btn-primary btn-sm" onclick="printDailyRegister()">Print</button>
           </div>
           <div id="dp-coatings-body"><div class="empty">Pick a date to see the day's coatings production.</div></div>
         </div>
@@ -4820,9 +4822,9 @@ body[data-mode="dashboard"] { background: #eef2f7; }
               <input type="date" id="dp-breaking-date" style="padding:6px 10px;border:1px solid var(--border);border-radius:6px;font-family:var(--font);">
             </label>
             <button class="btn btn-sm" onclick="loadDailyProductionForCurrentTab()">Refresh</button>
-            <button class="btn btn-sm" data-acc="rpt_days_off" onclick="openOffDays()" title="Days with no work time (holidays). Sundays are always off.">&#128197; Days off</button>
-            <button class="btn btn-sm" style="margin-left:auto;" onclick="exportDailyRegister()">&#128202; Excel</button>
-            <button class="btn btn-primary btn-sm" onclick="printDailyRegister()">&#128424; Print</button>
+            <button class="btn btn-sm" data-acc="rpt_days_off" onclick="openOffDays()" title="Days with no work time (holidays). Sundays are always off."><span class="floor-icon">&#128197;&nbsp;</span>Days off</button>
+            <button class="btn btn-sm" style="margin-left:auto;" onclick="exportDailyRegister()"><span class="floor-icon">&#128202;&nbsp;</span>Excel</button>
+            <button class="btn btn-primary btn-sm" onclick="printDailyRegister()">Print</button>
           </div>
           <div id="dp-breaking-body"><div class="empty">Pick a date to see the day's breaking entries.</div></div>
         </div>
@@ -4833,9 +4835,9 @@ body[data-mode="dashboard"] { background: #eef2f7; }
               <input type="date" id="dp-pasting-date" style="padding:6px 10px;border:1px solid var(--border);border-radius:6px;font-family:var(--font);">
             </label>
             <button class="btn btn-sm" onclick="loadDailyProductionForCurrentTab()">Refresh</button>
-            <button class="btn btn-sm" data-acc="rpt_days_off" onclick="openOffDays()" title="Days with no work time (holidays). Sundays are always off.">&#128197; Days off</button>
-            <button class="btn btn-sm" style="margin-left:auto;" onclick="exportDailyRegister()">&#128202; Excel</button>
-            <button class="btn btn-primary btn-sm" onclick="printDailyRegister()">&#128424; Print</button>
+            <button class="btn btn-sm" data-acc="rpt_days_off" onclick="openOffDays()" title="Days with no work time (holidays). Sundays are always off."><span class="floor-icon">&#128197;&nbsp;</span>Days off</button>
+            <button class="btn btn-sm" style="margin-left:auto;" onclick="exportDailyRegister()"><span class="floor-icon">&#128202;&nbsp;</span>Excel</button>
+            <button class="btn btn-primary btn-sm" onclick="printDailyRegister()">Print</button>
           </div>
           <div id="dp-pasting-body"><div class="empty">Pick a date to see the day's pasting production.</div></div>
         </div>
@@ -4846,9 +4848,9 @@ body[data-mode="dashboard"] { background: #eef2f7; }
               <input type="date" id="dp-sorting-date" style="padding:6px 10px;border:1px solid var(--border);border-radius:6px;font-family:var(--font);">
             </label>
             <button class="btn btn-sm" onclick="loadDailyProductionForCurrentTab()">Refresh</button>
-            <button class="btn btn-sm" data-acc="rpt_days_off" onclick="openOffDays()" title="Days with no work time (holidays). Sundays are always off.">&#128197; Days off</button>
-            <button class="btn btn-sm" style="margin-left:auto;" onclick="exportDailyRegister()">&#128202; Excel</button>
-            <button class="btn btn-primary btn-sm" onclick="printDailyRegister()">&#128424; Print</button>
+            <button class="btn btn-sm" data-acc="rpt_days_off" onclick="openOffDays()" title="Days with no work time (holidays). Sundays are always off."><span class="floor-icon">&#128197;&nbsp;</span>Days off</button>
+            <button class="btn btn-sm" style="margin-left:auto;" onclick="exportDailyRegister()"><span class="floor-icon">&#128202;&nbsp;</span>Excel</button>
+            <button class="btn btn-primary btn-sm" onclick="printDailyRegister()">Print</button>
           </div>
           <div id="dp-sorting-body"><div class="empty">Pick a date, then use + to add the day's sorting entries.</div></div>
         </div>
@@ -4898,9 +4900,9 @@ body[data-mode="dashboard"] { background: #eef2f7; }
       <!-- Source toggle: jobs pre-fill the read-only fields below; manual
            lets the user type any sticker without a job tied to it. -->
       <div class="stk-row" style="margin-bottom:12px;">
-        <div class="mode-switch" style="display:inline-flex;margin:0;">
-          <button type="button" class="mode-btn active" id="stk-source-job"    onclick="setStickerMode('job')">From Job</button>
-          <button type="button" class="mode-btn"        id="stk-source-manual" onclick="setStickerMode('manual')">Manual Entry</button>
+        <div class="tabs" style="margin:0;">
+          <button type="button" class="tab active" id="stk-source-job"    onclick="setStickerMode('job')">From Job</button>
+          <button type="button" class="tab" id="stk-source-manual" onclick="setStickerMode('manual')">Manual entry</button>
         </div>
       </div>
 
@@ -4973,7 +4975,7 @@ body[data-mode="dashboard"] { background: #eef2f7; }
       </div>
 
       <div class="stk-actions">
-        <button class="btn btn-primary" onclick="printStickers()">&#128424; Print Stickers</button>
+        <button class="btn btn-primary" onclick="printStickers()">Print Stickers</button>
         <span id="stk-count-hint" style="margin-left:12px;color:var(--text2);font-size:13px;"></span>
       </div>
     </div>
@@ -5083,7 +5085,7 @@ body[data-mode="dashboard"] { background: #eef2f7; }
   <!-- The client's own Factory view (owner, 2026-10-26): what the client sees. -->
   <div class="tabs" id="client-view-subtabs" style="margin:0 0 12px;">
     <button class="tab active" data-sub="jobs" onclick="setClientSubTab('client-view','jobs')">Jobs</button>
-    <button class="tab" data-sub="animation" onclick="setClientSubTab('client-view','animation')">&#127981; Factory</button>
+    <button class="tab" data-sub="animation" onclick="setClientSubTab('client-view','animation')">Factory</button>
   </div>
   <div id="client-view-jobs-pane">
     <div id="client-view-summary" style="margin:0 0 16px;"></div>
@@ -5102,7 +5104,7 @@ body[data-mode="dashboard"] { background: #eef2f7; }
   <div id="client-portal-hero" class="hero-card"></div>
   <div class="tabs" id="client-portal-subtabs" style="margin:16px 0 0;">
     <button class="tab active" data-sub="jobs" onclick="setClientSubTab('client-portal','jobs')">Jobs</button>
-    <button class="tab" data-sub="animation" onclick="setClientSubTab('client-portal','animation')">&#127981; Factory</button>
+    <button class="tab" data-sub="animation" onclick="setClientSubTab('client-portal','animation')">Factory</button>
   </div>
   <div id="client-portal-jobs-pane">
     <div id="client-portal-summary" style="margin-top:16px;"></div>
@@ -6088,10 +6090,15 @@ function linkedJobBadgeHtml(j, clientPreview) {
 // Any zero bucket is omitted. Returns segmented HTML for the top badge.
 // A partly delivered job says so in words (owner, 2026-11-25) - on the Jobs tab tiles and at the Station.
 // As the Deliveries box says it (owner, 2026-11-26): "PARTIAL — 53,600 UNIT CARTONS LEFT", small so it fits the tile.
+// The Station and its line manager screens keep the look the floor knows (owner, 2026-12-22): the industrial look is
+// off there (setMode drops ui-ind) and the shared labels below draw the way they always did.
+const STATION_LOOK_MODES = ['station', 'mgr-operators', 'mgr-dp'];
+function stationLook() { return STATION_LOOK_MODES.includes(document.body.dataset.mode); }
 function partialDeliveredSignHtml(j) {
   const left = j ? Math.max(0, (deliveryTargetCartons(j) || 0) - totalDeliveredCartons(j)) : 0;
   // "PARTIAL — 53,600uc left in PO" (owner, 2026-11-26).
   const unit = j && j.is_shade_card ? ' copies' : 'uc';
+  if (stationLook()) return `<span class="badge" style="background:#f59e0b;color:#fff;font-weight:800;letter-spacing:0.02em;white-space:nowrap;font-size:10px;padding:2px 8px;" title="Partly delivered - ${left.toLocaleString()}${unit} still to ship on the PO">PARTIAL${left ? ` &mdash; ${left.toLocaleString()}${unit} left in PO` : ''}</span>`; // ui-ok: the Station keeps its old look
   return `<span class="ui-tag ui-tag--warn" title="Partly delivered - ${left.toLocaleString()}${unit} still to ship on the PO">Partial${left ? ` &mdash; ${left.toLocaleString()}${unit} left in PO` : ''}</span>`;
 }
 // A stage pill's colour exactly as the Jobs tab paints it (owner, 2026-11-25: the Station's pills the same) - done /
@@ -6136,6 +6143,20 @@ function partialSegmentsHtml(j, booked, shipped, opts) {
   // IN PROCESS chips are visually identical everywhere they appear —
   // group tile, normal job tile (admin + client). One consistent size
   // across the whole app.
+  if (stationLook()) {
+    const pill = (txt, bg, fg) => `<span class="badge" style="background:${bg};color:${fg || '#fff'};font-weight:800;letter-spacing:0.04em;white-space:nowrap;">${txt}</span>`;
+    let out = pill(`&#128230; DELIVERED - ${shipped.toLocaleString()}`, '#facc15', '#422006');
+    // Once something has shipped, the Ready cartons still on the shelf say "left" (owner, 2026-11-26).
+    // opts.waste (the Dispatch Incharge): a red "Wasted" joined to the right end of the green READY chip.
+    if (ready > 0) {
+      const readyTxt = `READY - ${ready.toLocaleString()}${shipped > 0 ? ' LEFT' : ''}`;
+      out += ` ` + ((opts && opts.waste && shipped > 0)
+        ? `<span style="display:inline-flex;align-items:stretch;white-space:nowrap;vertical-align:middle;"><span class="badge" style="background:#16a34a;color:#fff;font-weight:800;letter-spacing:0.04em;border-radius:20px 0 0 20px;">${readyTxt}</span><span class="badge" role="button" tabindex="0" onclick="event.stopPropagation();${opts.waste}" title="Waste some or all of these Ready cartons" style="background:#dc2626;color:#fff;font-weight:800;letter-spacing:0.03em;border-radius:0 20px 20px 0;cursor:pointer;padding-left:7px;padding-right:9px;border-left:1px solid rgba(255,255,255,.55);">&#128465; Wasted</span></span>` // ui-ok: the Station keeps its old look
+        : pill(readyTxt, '#16a34a'));
+    }
+    if (inProcess > 0) out += ` ` + pill(`IN PROCESS - ${inProcess.toLocaleString()}`, '#2563eb');
+    return out;
+  }
   const pill = (txt, kind) => `<span class="ui-tag${kind ? ' ui-tag--' + kind : ''}">${txt}</span>`;
   let out = pill(`Delivered ${shipped.toLocaleString()}`);
   // Once something has shipped, the Ready cartons still on the shelf say "left" (owner, 2026-11-26).
@@ -7043,7 +7064,7 @@ function lowIssueChipHtml(j) {
   const ps = invIt ? packetSize(invIt.paper_type) : 100;
   const unit = invIt ? packetUnitLabel(invIt.paper_type).toLowerCase() : 'packets';
   const pkts = ps ? +(remaining / ps).toFixed(2) : 0;
-  return `<button type="button" class="li-chip" onclick="event.stopPropagation(); openLowIssue(${j.id})" title="Low issuance - still needs ${pkts} ${unit} (${remaining.toLocaleString()} sheets). Click for Ignore.">&#9888; Low issuance &middot; ${pkts} ${unit}</button>`;
+  return `<button type="button" class="li-chip" onclick="event.stopPropagation(); openLowIssue(${j.id})" title="Low issuance - still needs ${pkts} ${unit} (${remaining.toLocaleString()} sheets). Click for Ignore.">Low issuance &middot; ${pkts} ${unit}</button>`;
 }
 // Job warnings (owner, 2026-11-18): six checks, each its own small red sign; click = the reason + Ignore.
 // Jobs still running, and delivered ones for 30 days after delivery. Not shade cards or Finalized jobs.
@@ -8280,7 +8301,7 @@ function renderCeoDash() {
   const tile = (key, fam, label, value, sub, more) => {
     const action = { created: 'View jobs', delivered: 'View deliveries', uc: 'View deliveries' }[key] || 'View breakdown';
     if (more) details[key] = { fam, label, more };
-    return `<div class="cd-tile cd-${fam}"><div class="cd-label">${label}</div><div class="cd-value">${value}</div>${sub ? `<div class="cd-sub">${sub}</div>` : ''}${more ? `<div class="cd-foot"><button class="cd-more" onclick="ceoDashMore('${key}')"><span class="cd-action-label">${action}</span> <span aria-hidden="true">&rsaquo;</span></button></div>` : ''}</div>`;
+    return `<div class="cd-tile cd-${fam}${String(value) === '0' ? ' is-zero' : ''}"><div class="cd-label">${label}</div><div class="cd-value">${value}</div>${sub ? `<div class="cd-sub">${sub}</div>` : ''}${more ? `<div class="cd-foot"><button class="cd-more" onclick="ceoDashMore('${key}')"><span class="cd-action-label">${action}</span> <span aria-hidden="true">&rsaquo;</span></button></div>` : ''}</div>`;
   };
   const job = j => `<a onclick="ceoDashOpenJob(${j.id})">E-${j.id}</a> ${esc(j.name || '')}`;
   // The same with the purple MIL sign on a MIL job (Ready to Deliver, Partly delivered).
@@ -9400,7 +9421,7 @@ function openCompanyTolerances() {
   </style>`);
   const can = isSuperAdmin() || hasPerm('job_btn_company_settings', 'yes');
   openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:640px;">
-    <h2>&#127970; Company Settings</h2>
+    <h2>Company Settings</h2>
     <div style="font-size:12px;color:var(--text2);margin-bottom:10px;">Tolerance % = how far a delivery may go over or under the PO. 5% on a PO of 10,000 = 9,500 to 10,500: the delivery box fills up to 10,500, and the Jobs Report shows more in red and a closed job with less in orange.</div>
     ${can ? `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px;">
       <div style="flex:1 1 220px;min-width:0;"><label class="form-label">New company</label><input type="text" id="ct-new-name" list="company-names-dl" autocomplete="off" placeholder="Company name"></div>
@@ -9493,7 +9514,7 @@ function companyJobsList(company) {
   const list = (row ? row.ids : []).map(id => (jobs || []).find(j => j.id === id)).filter(Boolean).sort((a, b) => b.id - a.id);
   const body = document.querySelector('#modal-root .modal'); if (!body) return;
   const td = 'padding:6px 8px;border-bottom:1px solid var(--border);';
-  body.innerHTML = `<h2>&#127970; ${esc(company)}</h2>
+  body.innerHTML = `<h2>${esc(company)}</h2>
     <div style="margin-bottom:8px;"><button class="btn btn-sm" onclick="openCompanyTolerances()">&lsaquo; All companies</button></div>
     <div style="font-size:12px;color:var(--text2);margin-bottom:8px;">${list.length} job${list.length === 1 ? '' : 's'}. Click a job to open its job card - change its Company, or anything else, and save there.</div>
     <div style="max-height:60vh;overflow:auto;"><table class="ui-heads" style="width:100%;border-collapse:collapse;font-size:13px;">
@@ -9893,6 +9914,7 @@ function setMode(m) {
   if (m !== 'jobs' && m !== 'station') jobsArchiveFor(() => { if (mode === m) setMode(m); });
   // For CSS: the phone / tablet rules leave the Station tab alone.
   document.body.dataset.mode = m;
+  document.body.classList.toggle('ui-ind', !stationLook());   // the Station never gets the new look
   document.querySelectorAll('.mode-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === m));
   requestAnimationFrame(() => syncFlowingTabIndicator('mode-switch'));
   document.getElementById('jobs-mode').style.display      = m === 'jobs' ? 'block' : 'none';
@@ -10132,15 +10154,15 @@ function renderCartons() {
   root.innerHTML = `
     <div class="toolbar carton-toolbar">
       <div class="tabs">
-        <button class="tab ${cartonView === 'stock' ? 'active' : ''}" onclick="setCartonView('stock')">&#128230; Stock</button>
-        <button class="tab ${cartonView === 'in' ? 'active' : ''}" onclick="setCartonView('in')">&#128229; Stock In</button>
-        <button class="tab ${cartonView === 'out' ? 'active' : ''}" onclick="setCartonView('out')">&#128228; Stock Out</button>
-        <button class="tab ${cartonView === 'summary' ? 'active' : ''}" onclick="setCartonView('summary')">&#128202; Summary</button>
+        <button class="tab ${cartonView === 'stock' ? 'active' : ''}" onclick="setCartonView('stock')">Stock</button>
+        <button class="tab ${cartonView === 'in' ? 'active' : ''}" onclick="setCartonView('in')">Stock In</button>
+        <button class="tab ${cartonView === 'out' ? 'active' : ''}" onclick="setCartonView('out')">Stock Out</button>
+        <button class="tab ${cartonView === 'summary' ? 'active' : ''}" onclick="setCartonView('summary')">Summary</button>
       </div>
       <div class="carton-top-actions" style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;">
         ${seeBtn('carton_btn_types') ? `<button class="btn" onclick="openCartonTypeModal()">+ Carton Type</button>` : ''}
-        ${seeBtn('carton_btn_stock_in') ? `<button class="btn btn-primary" style="background:#166534;border-color:#166534;color:#fff;" onclick="openCartonBulkIn()">&#128230; Stock In (Bulk)</button>` : ''}
-        ${seeBtn('carton_btn_issue') ? `<button class="btn" style="background:#DC2626;color:#fff;border-color:#DC2626;" onclick="openCartonBulkOut()">&#128228; Stock Out (Bulk)</button>` : ''}
+        ${seeBtn('carton_btn_stock_in') ? `<button class="btn btn-primary" style="background:#166534;border-color:#166534;color:#fff;" onclick="openCartonBulkIn()">Stock In (Bulk)</button>` : ''}
+        ${seeBtn('carton_btn_issue') ? `<button class="btn" style="background:#DC2626;color:#fff;border-color:#DC2626;" onclick="openCartonBulkOut()">Stock Out (Bulk)</button>` : ''}
       </div>
     </div>
     ${cartonView === 'stock' ? cartonStockViewHtml() : cartonView === 'summary' ? cartonSummaryViewHtml() : cartonLogViewHtml(cartonView)}`;
@@ -10235,8 +10257,8 @@ function cartonLogViewHtml(kind) {
       <label style="font-size:12px;color:var(--text2);display:flex;align-items:center;gap:4px;">To <input type="date" value="${esc(f.to)}" onchange="setCartonLogF('${kind}', 'to', this.value)"></label>
       <button class="btn btn-sm" onclick="clearCartonLogFilters('${kind}')">Clear</button>
       <div style="margin-left:auto;display:flex;gap:6px;">
-        <button class="btn btn-sm" onclick="printCartonLog('${kind}')">&#128424; Print</button>
-        <button class="btn btn-sm" onclick="exportCartonLog('${kind}')">&#128202; Excel</button>
+        <button class="btn btn-sm" onclick="printCartonLog('${kind}')">Print</button>
+        <button class="btn btn-sm" onclick="exportCartonLog('${kind}')">Excel</button>
       </div>
     </div>
     <div id="carton-log-list"></div>`;
@@ -10343,8 +10365,8 @@ function cartonSummaryViewHtml() {
         </select>
       </div>
       <div style="margin-left:auto;display:flex;gap:8px;">
-        <button class="btn btn-sm" onclick="exportCartonSummary()">&#128202; Export to Excel</button>
-        <button class="btn btn-sm" onclick="printCartonSummary()">&#128424; Print Summary</button>
+        <button class="btn btn-sm" onclick="exportCartonSummary()">Export to Excel</button>
+        <button class="btn btn-sm" onclick="printCartonSummary()">Print Summary</button>
       </div>
     </div>
     <div id="carton-sum-content" style="font-size:12px;overflow-x:auto;"></div>`;
@@ -10672,7 +10694,7 @@ async function cartonNeedTypes() {
 async function openCartonStockIn(typeId) {
   if (!(await cartonNeedTypes())) return;
   openModal(`<div class="modal" onclick="event.stopPropagation()">
-    <h2>&#128229; Carton Stock In</h2>
+    <h2>Carton Stock In</h2>
     <div class="form-group"><label class="form-label">Carton Type *</label>${cartonTypeSelectHtml('ci-type', typeId, true)}</div>
     <div class="form-group"><label class="form-label">Quantity (cartons) *</label><input type="number" id="ci-qty" min="1" step="1" inputmode="numeric"></div>
     <div class="form-group"><label class="form-label">Supplier *</label><input type="text" id="ci-supplier" list="ci-supplier-list" autocomplete="off">${cartonDatalist('ci-supplier-list', cartonTx.map(t => t.supplier))}</div>
@@ -10707,7 +10729,7 @@ async function openCartonIssue(typeId) {
   if (!(await cartonNeedTypes())) return;
   const people = (cartonPeople || []).concat(cartonTx.map(t => t.issued_to));
   openModal(`<div class="modal" onclick="event.stopPropagation()">
-    <h2>&#128228; Issue Carton Shippers</h2>
+    <h2>Issue Carton Shippers</h2>
     <div class="form-group"><label class="form-label">Carton Type *</label>${cartonTypeSelectHtml('co-type', typeId, true)}</div>
     <div class="form-group"><label class="form-label">Quantity (cartons) *</label><input type="number" id="co-qty" min="1" step="1" inputmode="numeric"></div>
     <div class="form-group"><label class="form-label">Issued To *</label><input type="text" id="co-to" list="co-to-list" autocomplete="off" placeholder="Who took them">${cartonDatalist('co-to-list', people)}</div>
@@ -10874,7 +10896,7 @@ async function openCartonBulkIn() {
   if (!(await cartonNeedTypes())) return;
   cartonBulkSeq = 0;
   openModal(`<div class="modal modal-wide" onclick="event.stopPropagation()">
-    <h2>&#128230; Carton Stock In · Bulk</h2>
+    <h2>Carton Stock In · Bulk</h2>
     <div class="form-row">
       <div class="form-group"><label class="form-label">Supplier *</label><input type="text" id="cbi-supplier" list="cbi-supplier-list" autocomplete="off">${cartonDatalist('cbi-supplier-list', cartonTx.map(t => t.supplier))}</div>
       <div class="form-group"><label class="form-label">Challan No. (optional)</label><input type="text" id="cbi-challan"></div>
@@ -10900,7 +10922,7 @@ async function openCartonBulkOut() {
   cartonBulkSeq = 0;
   const people = (cartonPeople || []).concat(cartonTx.map(t => t.issued_to));
   openModal(`<div class="modal modal-wide" onclick="event.stopPropagation()">
-    <h2 style="color:#991B1B;">&#128228; Carton Stock Out · Bulk</h2>
+    <h2 style="color:#991B1B;">Carton Stock Out · Bulk</h2>
     <div class="form-row">
       <div class="form-group"><label class="form-label">Challan No. (optional)</label><input type="text" id="cbo-challan"></div>
       ${stockEntryDateHtml('cbo-date')}
@@ -11732,7 +11754,7 @@ function renderNotiPermChip() {
   if (chip && chip.dataset.kind === want) return;
   if (chip) chip.remove();
   chip = document.createElement('div'); chip.id = 'noti-perm-chip'; chip.className = 'noti-perm-chip'; chip.dataset.kind = want;
-  chip.innerHTML = `<button type="button" class="npc-go">&#128276; ${want === 'ios' ? 'Get alerts on this iPhone' : 'Turn on alerts'}</button><button type="button" class="npc-x" title="Hide for a week">&times;</button>`;
+  chip.innerHTML = `<button type="button" class="npc-go">${want === 'ios' ? 'Get alerts on this iPhone' : 'Turn on alerts'}</button><button type="button" class="npc-x" title="Hide for a week">&times;</button>`;
   chip.querySelector('.npc-x').onclick = () => { try { localStorage.setItem('sa_noti_chip_hide', String(Date.now() + 7 * 864e5)); } catch (e) { /* ok */ } chip.remove(); };
   chip.querySelector('.npc-go').onclick = async () => {
     if (want === 'ios') return alertDialog({ title: 'Alerts on iPhone', message:
@@ -11942,7 +11964,7 @@ function renderNewJobsBulkBar() {
     <div class="njb-inner">
       <span class="njb-count">${n} selected${total ? ` of ${total}` : ''}</span>
       <button class="btn btn-sm" onclick="${allSelected ? 'clearNewJobSelection()' : 'selectAllNewJobs()'}" ${total ? '' : 'disabled'}>${allSelected ? 'Clear' : 'Select All'}</button>
-      ${canPrint ? `<button class="btn btn-sm btn-primary" onclick="printSelectedJobs()" ${n ? '' : 'disabled'} title="Print every ticked job card in one dialog">&#128424; Print Selected${n ? ' ('+n+')' : ''}</button>` : ''}
+      ${canPrint ? `<button class="btn btn-sm btn-primary" onclick="printSelectedJobs()" ${n ? '' : 'disabled'} title="Print every ticked job card in one dialog">Print Selected${n ? ' ('+n+')' : ''}</button>` : ''}
       ${canBulkCtp ? `<button class="btn btn-sm" style="background:#2563eb;border-color:#2563eb;color:#fff;font-weight:700;" onclick="processSelectedToCtp()" ${n ? '' : 'disabled'} title="Move every ticked job into the CTP queue">&rarr; Process Selected to CTP${n ? ' ('+n+')' : ''}</button>` : ''}
     </div>`;
 }
@@ -12466,7 +12488,7 @@ function canIssuePatti() { return isSuperAdmin() || hasPerm('inv_btn_add_patti')
 const PATTI_BTN_STYLE = 'background:#d97706;border-color:#b45309;color:#fff;font-weight:700;';
 function pattiIssueBtnHtml(j) {
   if (!j || !canIssuePatti()) return '';
-  return pattiIssueRows(j).map(x => `<button class="btn btn-sm ceo-hide" style="${PATTI_BTN_STYLE}" onclick="event.stopPropagation(); issueStock(${j.id}${x.src ? `, '${x.src}'` : ''})" title="This job's ${x.ord ? x.ord + ' ' : ''}paper is Patti - issue it">&#128220; Issue Patti Stock${x.ord ? ` (${x.ord} paper)` : ''}</button>`).join('');
+  return pattiIssueRows(j).map(x => `<button class="btn btn-sm ceo-hide" style="${PATTI_BTN_STYLE}" onclick="event.stopPropagation(); issueStock(${j.id}${x.src ? `, '${x.src}'` : ''})" title="This job's ${x.ord ? x.ord + ' ' : ''}paper is Patti - issue it">Issue Patti Stock${x.ord ? ` (${x.ord} paper)` : ''}</button>`).join('');
 }
 // Stock the store issues from Inventory's Pending Stock: a job that only owes Patti is left out - the PM issues it.
 function invPendingForStore(j) {
@@ -12517,11 +12539,11 @@ function openOffcutIssueList() {
       <td style="padding:7px 8px;border-bottom:1px solid var(--border);">${x.ord ? `<b>${x.ord} paper</b> · ` : ''}${esc([x.it.paper_type, x.it.size, x.it.gsm ? x.it.gsm + 'gsm' : ''].filter(Boolean).join(' '))}${x.it.brand ? ' · ' + esc(x.it.brand) : ''}</td>
       <td style="padding:7px 8px;border-bottom:1px solid var(--border);text-align:right;white-space:nowrap;font-weight:700;">${fmtP(x.need / ps)} ${unit}</td>
       <td style="padding:7px 8px;border-bottom:1px solid var(--border);text-align:right;white-space:nowrap;color:${enough ? '#166534' : '#b91c1c'};">${fmtP(have / ps)} ${unit}</td>
-      <td style="padding:7px 8px;border-bottom:1px solid var(--border);text-align:right;"><button class="btn btn-sm" style="${OFFCUT_BTN_STYLE}" data-acc="inv_btn_offcut_issuance" onclick="closeModal(); issueStock(${x.j.id}${x.src ? `, '${x.src}'` : ''})">&#9986; Issue</button></td>
+      <td style="padding:7px 8px;border-bottom:1px solid var(--border);text-align:right;"><button class="btn btn-sm" style="${OFFCUT_BTN_STYLE}" data-acc="inv_btn_offcut_issuance" onclick="closeModal(); issueStock(${x.j.id}${x.src ? `, '${x.src}'` : ''})">Issue</button></td>
     </tr>`;
   }).join('');
   openModal(`<div class="modal modal-wide" onclick="event.stopPropagation()">
-    <h2>&#9986; Offcut Issuance</h2>
+    <h2>Offcut Issuance</h2>
     <div style="font-size:12px;color:var(--text2);margin-bottom:10px;">Jobs waiting for offcut paper - their paper, or a 2nd / 3rd paper that is offcut. Issue it right from here.</div>
     ${q.length ? `<div style="overflow-x:auto;"><table class="ui-heads" style="width:100%;border-collapse:collapse;font-size:13px;">
       <thead><tr style="color:var(--text2);font-size:11px;text-transform:uppercase;letter-spacing:.03em;">
@@ -12648,7 +12670,7 @@ async function openOffcutQueue(showAll) {
       .map(m => m.type === 'job' ? `${oqPkts(q, m.sheets)} to E-${m.job_id}` : `${oqPkts(q, m.sheets)} into the store`).join(' · ');
     const acts = waiting ? [
       canAcceptOffcutQueue() ? `<button class="btn btn-sm" style="background:#166534;border-color:#166534;color:#fff;font-weight:700;" onclick="oqAcceptForm(${q.id})" title="${q.kind === 'offcut' ? 'Into stock tagged OFFCUT - the Returns report' : 'Back into the paper it was issued from - the Returns report'}">&#10003; Accept</button>` : '',
-      canIssueOffcutQueue() ? `<button class="btn btn-sm" style="${OFFCUT_BTN_STYLE}" onclick="oqIssueForm(${q.id})" title="Give it to another job whose paper is this paper and size">&#9986; Issue to job</button>` : '',
+      canIssueOffcutQueue() ? `<button class="btn btn-sm" style="${OFFCUT_BTN_STYLE}" onclick="oqIssueForm(${q.id})" title="Give it to another job whose paper is this paper and size">Issue to job</button>` : '',
       isSuperAdmin() ? `<button class="btn btn-sm btn-danger" onclick="oqRemove(${q.id})" title="Super Admin: take it off with no stock (thrown away, or sent by mistake)">&#10005;</button>` : '',
     ].join(' ') : `<span style="font-size:11.5px;color:var(--text2);">${q.status === 'cancelled' ? 'Taken off' : 'Done'}</span>`;
     const assigned = oqAssignedHtml(oqAssignedRows({ queueId: q.id }));
@@ -12671,7 +12693,7 @@ async function openOffcutQueue(showAll) {
     }).join('');
   const comingN = offcutComingRows().length;
   openModal(`<div class="modal modal-wide" onclick="event.stopPropagation()" style="max-width:1100px !important;">
-    <h2 style="margin-bottom:4px;">&#9986; Offcut / Returns queue</h2>
+    <h2 style="margin-bottom:4px;">Offcut / Returns queue</h2>
     <div style="font-size:12px;color:var(--text2);margin-bottom:10px;">Offcut cut off a job's board, over-issued paper (Send as Offcut / Send to Store) and old paper sent back to the store wait here - none of it is in stock yet. The PM can issue it to another job; the store accepts the rest: offcut goes into its paper tagged OFFCUT, a return back into the paper it came from - both in the Returns report, not Stock In.</div>
     <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;margin-bottom:8px;cursor:pointer;"><input type="checkbox" ${_oqShowAll ? 'checked' : ''} onchange="openOffcutQueue(this.checked)"> Show done and taken off too (last 90 days)</label>
     ${(list.length || comingN) ? `<div style="overflow-x:auto;"><table class="ui-heads" style="width:100%;border-collapse:collapse;font-size:13px;">
@@ -12747,7 +12769,7 @@ function offcutQueueJobBtnHtml(j) {
   if (!rows.length) return '';
   const sameUnit = rows.every(r => oqUnit(r) === oqUnit(rows[0]));
   const amt = sameUnit ? oqPkts(rows[0], rows.reduce((a, r) => a + r.remaining, 0)) : rows.length + ' rows';
-  return `<button class="btn btn-sm ceo-hide" style="${OFFCUT_BTN_STYLE}" onclick="event.stopPropagation(); openOffcutIssueForJob(${j.id})" title="Offcut / sent-back paper of this job waits in the Offcut queue - issue it to another job (or the store accepts it)">&#9986; Issue Offcut Stock (${amt})</button>`;
+  return `<button class="btn btn-sm ceo-hide" style="${OFFCUT_BTN_STYLE}" onclick="event.stopPropagation(); openOffcutIssueForJob(${j.id})" title="Offcut / sent-back paper of this job waits in the Offcut queue - issue it to another job (or the store accepts it)">Issue Offcut Stock (${amt})</button>`;
 }
 function openOffcutIssueForJob(jobId) {
   const j = (jobs || []).find(x => x && x.id === jobId);
@@ -12756,13 +12778,13 @@ function openOffcutIssueForJob(jobId) {
   if (rows.length === 1) { oqIssueForm(rows[0].id, null, '', true); return; }
   const td = 'padding:7px 8px;border-bottom:1px solid var(--border);';
   openModal(`<div class="modal modal-wide" onclick="event.stopPropagation()">
-    <h2>&#9986; Issue Offcut Stock &middot; from E-${jobId}</h2>
+    <h2>Issue Offcut Stock &middot; from E-${jobId}</h2>
     <div style="font-size:12px;color:var(--text2);margin-bottom:10px;">${esc(j.name || '')} - its paper waiting in the Offcut queue. Pick one to give to another job.</div>
     <table style="width:100%;border-collapse:collapse;font-size:13px;"><tbody>${rows.map(q => `<tr>
       <td style="${td}">${oqTag(q)}<div style="font-size:11px;color:var(--text2);margin-top:3px;">${esc(OQ_ORIGIN[q.origin] || q.origin)}</div></td>
       <td style="${td}"><b>${esc(oqPaper(q))}</b>${q.notes ? `<div style="font-size:11px;color:var(--text2);">${esc(q.notes)}</div>` : ''}</td>
       <td style="${td}text-align:right;white-space:nowrap;font-weight:700;">${oqPkts(q, q.remaining)}</td>
-      <td style="${td}text-align:right;"><button class="btn btn-sm" style="${OFFCUT_BTN_STYLE}" onclick="oqIssueForm(${q.id}, null, '', true)">&#9986; Issue to job</button></td></tr>`).join('')}</tbody></table>
+      <td style="${td}text-align:right;"><button class="btn btn-sm" style="${OFFCUT_BTN_STYLE}" onclick="oqIssueForm(${q.id}, null, '', true)">Issue to job</button></td></tr>`).join('')}</tbody></table>
     <div class="modal-actions"><button class="btn" onclick="closeModal()">Close</button></div>
   </div>`);
 }
@@ -12793,7 +12815,7 @@ function oqIssueForm(id, jobId, source, fromTile) {
   const targets = j ? [] : oqTargetJobs(q);
   const back = (jobId || fromTile) ? 'closeModal()' : 'openOffcutQueue()';
   openModal(`<div class="modal" onclick="event.stopPropagation()">
-    <h2>&#9986; Issue Offcut Stock</h2>
+    <h2>Issue Offcut Stock</h2>
     <div style="margin-bottom:8px;">${oqTag(q)} <b>${esc(oqPaper(q))}</b> from <b>E-${q.job_id}</b> ${esc(q.job_name || '')} &middot; ${oqPkts(q, q.remaining)} waiting</div>
     <div style="font-size:12px;color:var(--text2);margin-bottom:10px;">It goes into stock (Returns${q.kind === 'offcut' ? ', tagged OFFCUT' : ''}) and straight out to the job you enter (Stock Out). Any job: if its paper is not this one yet, its job card opens with this paper filled in (its paper when not issued yet, its 2nd paper when issued) - press Save Changes and it is issued.</div>
     ${j ? '' : `<div style="margin-bottom:10px;"><div class="form-label" style="margin-bottom:4px;">Jobs that need this paper</div>${targets.length
@@ -12807,7 +12829,7 @@ function oqIssueForm(id, jobId, source, fromTile) {
       <div class="form-group"><label class="form-label">${esc(oqUnit(q))}</label><input type="number" id="oq-pkts" min="0" step="any" value="${+(sheets / ps).toFixed(2)}"></div>
     </div>
     <div class="form-group"><label class="form-label">Challan No.</label><input type="text" id="oq-challan" value="${esc(q.challan_no || '')}" placeholder="optional"></div>
-    <div class="modal-actions"><button class="btn" onclick="${back}">${(jobId || fromTile) ? 'Cancel' : 'Back'}</button><button class="btn btn-primary" style="${OFFCUT_BTN_STYLE}" onclick="oqIssue(${q.id}, (document.getElementById('oq-src') || {}).value || '')">&#9986; Issue</button></div>
+    <div class="modal-actions"><button class="btn" onclick="${back}">${(jobId || fromTile) ? 'Cancel' : 'Back'}</button><button class="btn btn-primary" style="${OFFCUT_BTN_STYLE}" onclick="oqIssue(${q.id}, (document.getElementById('oq-src') || {}).value || '')">Issue</button></div>
   </div>`);
 }
 async function oqIssue(id, source) {
@@ -14005,7 +14027,7 @@ function openOverIssuedList() {
     </div>`;
   }).join('');
   openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:560px;">
-    <h2>&#9888; Over-issued jobs (${list.length})</h2>
+    <h2>Over-issued jobs (${list.length})</h2>
     <div style="font-size:12px;color:var(--text2);margin:-6px 0 12px;">More paper went out than these jobs need. Click a job to go to it and decide.</div>
     ${rows}
     <div class="modal-actions"><button class="btn" onclick="closeModal()">Close</button></div>
@@ -15051,6 +15073,18 @@ function renderInventoryFilters() {
 // Single-row card body for one inventory item. Pulled out as a helper so
 // the grouped multi-brand card (renderInvBrandRow) can reuse the same
 // pill / spec / brand-line logic for each brand row inside the group.
+// The card's rare actions: Batches, Edit and, last, Delete.
+function invMoreMenuHtml(it, what) {
+  const batches = seeBtn('inv_btn_batches') && !it.is_offcut, del = seeBtn('inv_btn_delete');
+  return `<details class="job-more job-more-list${batches || del ? '' : ' ceo-hide'}">
+          <summary class="btn btn-sm job-more-btn" title="More: Batches, Edit, Delete" aria-label="More actions">&#8943;</summary>
+          <div class="job-more-menu">
+            ${batches ? `<button data-acc="inv_btn_batches" data-acc-need="view" onclick="closeJobMore(this); openInvBatches(${it.id})" title="Batches of this ${what || 'paper'} and their stickers">Batches</button>` : ''}
+            <button class="ceo-hide" onclick="closeJobMore(this); openInvEdit(${it.id})">Edit</button>
+            ${del ? `<button class="danger job-more-sep" onclick="closeJobMore(this); deleteInvItem(${it.id})" title="Admin only: removes this item and its full stock history">Delete</button>` : ''}
+          </div>
+        </details>`;
+}
 function renderInvCardHtml(it) {
     const state = invStockState(it);
     // Stock state on this branch only has 'out' or 'ok' (reorder-threshold
@@ -15101,9 +15135,7 @@ function renderInvCardHtml(it) {
         <button class="btn btn-sm btn-primary ceo-hide" style="background:#166534;border-color:#166534;color:#fff;" onclick="openInvAddStock(${it.id})">+ Stock</button>
         <button class="btn btn-sm ceo-hide" onclick="openInvRemoveStock(${it.id})" style="background:#DC2626;color:#fff;border-color:#DC2626;">&minus; Stock</button>
         <button class="btn btn-sm" onclick="openInvHistory(${it.id})">History${hasRecentCorrection(it) ? correctionDot(0, 'Balance was corrected today — a manual edit or a Reverse.', it.id) : ''}</button>
-        ${seeBtn('inv_btn_batches') && !it.is_offcut ? `<button class="btn btn-sm" data-acc="inv_btn_batches" data-acc-need="view" onclick="openInvBatches(${it.id})" title="Batches of this paper and their stickers">Batches</button>` : ''}
-        <button class="btn btn-sm ceo-hide" onclick="openInvEdit(${it.id})">Edit</button>
-        ${seeBtn('inv_btn_delete')?`<button class="btn btn-sm btn-danger" onclick="deleteInvItem(${it.id})" title="Admin only — removes this item and its full stock history">Delete</button>`:''}
+        ${invMoreMenuHtml(it)}
       </div>
     </div>`;
 }
@@ -15135,9 +15167,7 @@ function renderInvBrandRow(it, offcutRow) {
       <div class="ibr-actions">
         <button class="btn btn-sm btn-primary ceo-hide" style="background:#166534;border-color:#166534;color:#fff;" onclick="openInvAddStock(${it.id})">+ Stock</button>
         <button class="btn btn-sm ceo-hide" onclick="openInvRemoveStock(${it.id})" style="background:#DC2626;color:#fff;border-color:#DC2626;">&minus; Stock</button>
-        ${seeBtn('inv_btn_batches') && !it.is_offcut ? `<button class="btn btn-sm" data-acc="inv_btn_batches" data-acc-need="view" onclick="openInvBatches(${it.id})" title="Batches of this brand and their stickers">Batches</button>` : ''}
-        <button class="btn btn-sm ceo-hide" onclick="openInvEdit(${it.id})">Edit</button>
-        ${seeBtn('inv_btn_delete')?`<button class="btn btn-sm btn-danger" onclick="deleteInvItem(${it.id})" title="Admin only">Delete</button>`:''}
+        ${invMoreMenuHtml(it, 'brand')}
       </div>
     </div>`;
 }
@@ -15788,7 +15818,7 @@ function openManageInvField(field) {
       <td style="padding:6px 10px;border-bottom:1px solid var(--border);">${esc(v)}</td>
       <td style="padding:6px 10px;text-align:right;color:var(--text2);border-bottom:1px solid var(--border);">${count} item${count !== 1 ? 's' : ''}</td>
       <td style="padding:6px 10px;border-bottom:1px solid var(--border);text-align:right;">
-        <button class="btn btn-sm btn-danger btn-dark-maroon" onclick="deleteInvFieldValue('${field}', '${esc1}')">&#128465; Hide</button>
+        <button class="btn btn-sm btn-danger btn-dark-maroon" onclick="deleteInvFieldValue('${field}', '${esc1}')">Hide</button>
       </td>
     </tr>`;
   }).join('');
@@ -15880,7 +15910,7 @@ function openInvBrands(field) {
   }).join('');
   openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:640px;">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;">
-      <h2 style="margin:0;">&#127991; Brands &amp; Suppliers</h2>
+      <h2 style="margin:0;">Brands &amp; Suppliers</h2>
       <button class="btn btn-sm" onclick="closeModal()" style="padding:2px 8px;font-size:14px;line-height:1;" title="Close">&times;</button>
     </div>
     <div style="display:flex;gap:6px;margin-bottom:10px;">
@@ -18672,7 +18702,7 @@ function canEditPaperTx(t) {
 function editPaperBtnHtml(t, ids, itemId) {
   if (!canEditPaperTx(t) || !itemId) return '';
   const list = (ids && ids.length ? ids : [t.id]).join(',');
-  return `<button class="btn btn-sm" data-acc="inv_btn_edit_paper" style="${EDIT_PAPER_BTN_STYLE}" onclick="event.stopPropagation(); editTxPaper([${list}], ${itemId}, ${Math.abs(+t.change || 0)}, ${t.job_id || 'null'}, '${esc(String(t.created_at || ''))}', ${t.reason === 'job-consumed' && t.job_id ? 'true' : 'false'})" title="Wrong paper or wrong job? Move this stock-out to the right paper / job - same date; the job card follows">&#9998; Edit paper</button>`;
+  return `<button class="btn btn-sm" data-acc="inv_btn_edit_paper" style="${EDIT_PAPER_BTN_STYLE}" onclick="event.stopPropagation(); editTxPaper([${list}], ${itemId}, ${Math.abs(+t.change || 0)}, ${t.job_id || 'null'}, '${esc(String(t.created_at || ''))}', ${t.reason === 'job-consumed' && t.job_id ? 'true' : 'false'})" title="Wrong paper or wrong job? Move this stock-out to the right paper / job - same date; the job card follows">Edit paper</button>`;
 }
 function editPaperLabel(it) {
   return [it.paper_type, it.size, it.gsm ? it.gsm + 'gsm' : ''].filter(Boolean).join(' ') + (it.is_offcut ? ' (offcut)' : '') + (it.brand ? ' · ' + it.brand : '');
@@ -18815,7 +18845,7 @@ function jobCardEditPaperBtns(j) {
   if (!items.length) return '';
   const srcs = [...new Set(items.map(x => x.source || 'primary'))];
   const lbl = { primary: '1st', secondary: '2nd', third: '3rd' };
-  return `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">${srcs.map(s => `<button type="button" class="btn btn-sm" data-acc="inv_btn_edit_paper" style="${EDIT_PAPER_BTN_STYLE}" onclick="event.stopPropagation(); jobCardEditPaper(${j.id}, '${s}')" title="Wrong paper or wrong job? Change the paper issued to this job, or move it to another job">&#9998; Edit paper${srcs.length > 1 ? ' (' + (lbl[s] || s) + ')' : ''}</button>`).join('')}</div>`;
+  return `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">${srcs.map(s => `<button type="button" class="btn btn-sm" data-acc="inv_btn_edit_paper" style="${EDIT_PAPER_BTN_STYLE}" onclick="event.stopPropagation(); jobCardEditPaper(${j.id}, '${s}')" title="Wrong paper or wrong job? Change the paper issued to this job, or move it to another job">Edit paper${srcs.length > 1 ? ' (' + (lbl[s] || s) + ')' : ''}</button>`).join('')}</div>`;
 }
 async function jobCardEditPaper(jobId, source) {
   const j = (jobs || []).find(x => x && x.id === jobId); if (!j) return;
@@ -18896,7 +18926,7 @@ async function openInvBatches(id) {
       <td style="${td}white-space:nowrap;text-align:right;">${b.received != null ? invQtyHtml(b.received, it) : '—'}</td>
       <td style="${td}white-space:nowrap;text-align:right;color:#993C1D;">${b.received != null ? invQtyHtml(Math.max(0, b.received - b.left), it) : '—'}</td>
       <td style="${td}white-space:nowrap;text-align:right;${b.left > 0 ? 'color:#166534;' : 'color:var(--text3);'}">${b.left > 0 ? invQtyHtml(b.left, it) : 'used up'}</td>
-      <td style="${td}white-space:nowrap;">${seeBtn('inv_btn_print_sticker') && (b.received != null || b.left > 0) ? `<button class="btn btn-sm" data-acc="inv_btn_print_sticker" onclick="openInvSticker(${it.id}, ${b.n})" title="Print the stickers for this batch">&#128424; Sticker</button>` : ''}</td>
+      <td style="${td}white-space:nowrap;">${seeBtn('inv_btn_print_sticker') && (b.received != null || b.left > 0) ? `<button class="btn btn-sm" data-acc="inv_btn_print_sticker" onclick="openInvSticker(${it.id}, ${b.n})" title="Print the stickers for this batch">Sticker</button>` : ''}</td>
     </tr>`).join('')
     : `<tr><td colspan="6" style="padding:18px;text-align:center;color:var(--text2);">No stock yet. The first Stock In will be the 1st batch.</td></tr>`;
   openModal(`<div class="modal" style="max-width:900px;" onclick="event.stopPropagation()">
@@ -18978,7 +19008,7 @@ async function openInvSticker(itemId, n, tx) {
     </div>
     <div class="modal-actions" style="position:sticky;bottom:-1px;background:var(--bg);padding-top:10px;z-index:1;">
       <button class="btn" onclick="closeModal()">Cancel</button>
-      <button class="btn btn-primary" onclick="printInvSticker()">&#128424; Print</button>
+      <button class="btn btn-primary" onclick="printInvSticker()">Print</button>
     </div>
   </div>`);
   istRenderRows();
@@ -18991,7 +19021,7 @@ function invStickerTxOk(t) {
 }
 function invStickerBtnHtml(t) {
   if (!invStickerTxOk(t) || !seeBtn('inv_btn_print_sticker')) return '';
-  return `<button class="btn btn-sm" data-acc="inv_btn_print_sticker" style="padding:3px 8px;font-size:11px;" onclick="event.stopPropagation(); openInvStickerTx(${t.id})" title="Print the stickers for this Stock In">&#128424; Sticker</button>`;
+  return `<button class="btn btn-sm" data-acc="inv_btn_print_sticker" style="padding:3px 8px;font-size:11px;" onclick="event.stopPropagation(); openInvStickerTx(${t.id})" title="Print the stickers for this Stock In">Sticker</button>`;
 }
 function openInvStickerTx(txId) {
   const pools = [_invHistRows, (stockMovementStates.in || {}).rows || [], (stockMovementStates.out || {}).rows || []];
@@ -19435,7 +19465,7 @@ function openStockReport() {
           <input class="filter" type="date" id="sr-to" onchange="setStockReportCustom()">
         </div>
       </div>
-      <button class="btn btn-sm" style="margin-left:auto;" onclick="printStockReport()">&#128424; Print</button>
+      <button class="btn btn-sm" style="margin-left:auto;" onclick="printStockReport()">Print</button>
     </div>
     <div id="sr-summary" style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px;"></div>
     <div id="sr-content" style="font-size:13px;color:var(--text2);">Loading…</div>
@@ -19776,8 +19806,8 @@ function openInventoryReport() {
         </select>
       </div>
       <div style="margin-left:auto;display:flex;gap:8px;">
-        <button class="btn btn-sm" onclick="exportInventoryReport()">&#128202; Excel</button>
-        <button class="btn btn-sm" onclick="printInventoryReport()">&#128424; Print</button>
+        <button class="btn btn-sm" onclick="exportInventoryReport()">Excel</button>
+        <button class="btn btn-sm" onclick="printInventoryReport()">Print</button>
       </div>
     </div>
     <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end;">
@@ -20677,8 +20707,8 @@ function openStockSummary() {
         </select>
       </div>
       <div style="margin-left:auto;display:flex;gap:8px;">
-        <button class="btn btn-sm" onclick="exportStockSummary()">&#128202; Excel</button>
-        <button class="btn btn-sm" onclick="printStockSummary()">&#128424; Print</button>
+        <button class="btn btn-sm" onclick="exportStockSummary()">Excel</button>
+        <button class="btn btn-sm" onclick="printStockSummary()">Print</button>
       </div>
     </div>
     <div id="ss-content" style="font-size:12px;color:var(--text);overflow-x:auto;">Loading…</div>
@@ -21473,8 +21503,8 @@ function renderImportsPage() {
       <button class="btn btn-sm" onclick="resetImportsFilters()">Reset filters</button>
       <div style="margin-left:auto;display:flex;gap:8px;">
         <button class="btn btn-sm btn-primary ceo-hide" onclick="openImportAdd()">+ New Import</button>
-        <button class="btn btn-sm" onclick="exportImports()">&#128202; Excel</button>
-        <button class="btn btn-sm" onclick="printImports()">&#128424; Print</button>
+        <button class="btn btn-sm" onclick="exportImports()">Excel</button>
+        <button class="btn btn-sm" onclick="printImports()">Print</button>
       </div>
     </div>
     <div id="imports-table" style="font-size:13px;color:var(--text2);">Loading…</div>
@@ -21625,7 +21655,7 @@ function renderImportsBulkBar() {
     <span class="bulk-spacer"></span>
     ${allPending ? `<button class="btn btn-sm btn-bulk-receive ceo-hide" onclick="bulkReceiveImports()">&#10003; Receive Selected</button>` : ''}
     ${allPending ? `<button class="btn btn-sm btn-bulk-cancel  ceo-hide" onclick="bulkCancelImports()">&#10006; Cancel Selected</button>` : ''}
-    ${(seeBtn('rpt_btn_delete_history') && noneReceived) ? `<button class="btn btn-sm btn-bulk-delete" onclick="bulkDeleteImports()">&#128465; Delete from History</button>` : ''}
+    ${(seeBtn('rpt_btn_delete_history') && noneReceived) ? `<button class="btn btn-sm btn-bulk-delete" onclick="bulkDeleteImports()">Delete from History</button>` : ''}
   `;
 }
 
@@ -21918,8 +21948,8 @@ function renderJobNumbers() {
     <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
       ${chip('live', c.live)} ${chip('archived', c.archived)} ${chip('gone', c.gone)} ${chip('unused', c.unused)}
       <div style="margin-left:auto;display:flex;gap:8px;">
-        <button class="btn btn-sm" onclick="exportJobNumbers()">&#128202; Excel</button>
-        <button class="btn btn-sm" onclick="printJobNumbers()">&#128424; Print</button>
+        <button class="btn btn-sm" onclick="exportJobNumbers()">Excel</button>
+        <button class="btn btn-sm" onclick="printJobNumbers()">Print</button>
       </div>
     </div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;">
@@ -22220,8 +22250,8 @@ function openJobsReport() {
         <button class="btn btn-sm" id="jr-sort-dir" onclick="toggleJrSortDir()" title="Toggle ascending/descending">${jobsReportState.sortDir === 'asc' ? '&#8593; Asc' : '&#8595; Desc'}</button>
       </div>
       <div style="margin-left:auto;display:flex;gap:8px;">
-        <button class="btn btn-sm" onclick="exportJobsReport()">&#128202; Excel</button>
-        <button class="btn btn-sm" onclick="printJobsReport()">&#128424; Print</button>
+        <button class="btn btn-sm" onclick="exportJobsReport()">Excel</button>
+        <button class="btn btn-sm" onclick="printJobsReport()">Print</button>
       </div>
     </div>
     <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end;">
@@ -22386,7 +22416,7 @@ function renderJobsReportBulkBar() {
     <button class="btn btn-sm btn-clear" onclick="clearJobsReportSel()">Clear</button>
     <span class="bulk-spacer"></span>
     ${seeBtn('rpt_btn_delete_history')
-      ? `<button class="btn btn-sm btn-bulk-delete" onclick="bulkDeleteJobsReport()">&#128465; Delete from History</button>`
+      ? `<button class="btn btn-sm btn-bulk-delete" onclick="bulkDeleteJobsReport()">Delete from History</button>`
       : ''}
   `;
 }
@@ -23689,8 +23719,8 @@ function renderPmCheckedReport() {
       <div style="flex:1;min-width:220px;max-width:380px;"><div class="dash-flbl">Search</div><input class="filter" type="search" style="width:100%;" placeholder="Job no., name, company..." value="${esc(pmcState.q)}" oninput="pmcState.q = this.value; clearTimeout(window._pmcT); window._pmcT = setTimeout(renderPmCheckedReport, 250);"></div>
       <div style="margin-left:auto;display:flex;align-items:center;gap:12px;">
         <span style="font-size:12px;color:var(--text2);"><span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:#bbf7d0;border:1px solid #22c55e;vertical-align:-2px;"></span> Delivered &nbsp;<span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:rgba(245,158,11,0.3);border:1px solid #f59e0b;vertical-align:-2px;"></span> Partial delivery</span>
-        ${pmcOrderCanEdit() ? `<button class="btn btn-sm" id="pmc-df-btn" onclick="openDeliveryForm()" ${pmcSelected().length ? '' : 'disabled'} title="One form for the Delivery Incharge with the jobs ticked - deliver by date and time, vehicle and driver" style="font-weight:700;border-color:#1e40af;color:#1e40af;">&#128666; Transfer/Dispatch Note (${pmcSelected().length})</button>` : ''}
-        <button class="btn btn-sm" onclick="printPmRegister()" title="Print - oldest first">&#128424; Print</button>
+        ${pmcOrderCanEdit() ? `<button class="btn btn-sm" id="pmc-df-btn" onclick="openDeliveryForm()" ${pmcSelected().length ? '' : 'disabled'} title="One form for the Delivery Incharge with the jobs ticked - deliver by date and time, vehicle and driver" style="font-weight:700;border-color:#1e40af;color:#1e40af;">Transfer/Dispatch Note (${pmcSelected().length})</button>` : ''}
+        <button class="btn btn-sm" onclick="printPmRegister()" title="Print - oldest first">Print</button>
       </div>
     </div>
     <div style="font-size:12px;color:var(--text2);margin-bottom:6px;">${all.length} job${all.length === 1 ? '' : 's'} &middot; ${nChk} checked by the PM &middot; <b style="color:#166534;">${nShip} deliver${nShip === 1 ? 'y' : 'ies'}</b>${nPart ? ` (<b style="color:#92400e;">${nPart} partial</b>)` : ''} &middot; <b style="color:#e10600;">${nOpen} waiting to be delivered</b> &middot; one row per delivery &middot; newest first</div>
@@ -23784,7 +23814,7 @@ function openDcPicker() {
   const th = 'padding:6px 8px;text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.03em;background:var(--bg2);white-space:nowrap;';
   const td = 'padding:6px 8px;border-bottom:1px solid var(--border);vertical-align:top;font-size:13px;';
   openModal(`<div class="modal modal-wide" onclick="event.stopPropagation()" style="max-width:860px !important;">
-    <h2 style="margin:0 0 4px;">&#128666; Transfer/Dispatch Note &middot; pick the jobs</h2>
+    <h2 style="margin:0 0 4px;">Transfer/Dispatch Note &middot; pick the jobs</h2>
     <div style="font-size:12px;color:var(--text2);margin-bottom:10px;">Jobs you checked that are not delivered yet. Tick the ones going on this Transfer/Dispatch Note.</div>
     <div class="report-scroll-wrap" style="min-height:0;"><table class="ui-heads" style="width:100%;border-collapse:collapse;">
       <thead><tr><th style="${th}width:30px;"><input type="checkbox" onchange="document.querySelectorAll('.dcp-tick').forEach(x => { x.checked = this.checked; }); dcPickCount()" style="width:17px;height:17px;cursor:pointer;"></th><th style="${th}">Job No.</th><th style="${th}">Job Name</th><th style="${th}">Company</th><th style="${th}">On a DC</th></tr></thead>
@@ -23825,7 +23855,7 @@ function openDeliveryForm() {
   const toBox = (to, id, on) => `<input type="checkbox" class="do-to" data-to="${to}" data-id="${id}" ${on ? 'checked' : ''} onchange="dcToTick(this)" title="${to === 'dispatch' ? 'Dispatched to the customer' : 'Goes to the store'}" style="width:17px;height:17px;cursor:pointer;">`;
   const toHead = (to, label) => `<th style="${th}text-align:center;"><label style="cursor:pointer;display:inline-flex;align-items:center;gap:4px;"><input type="checkbox" onchange="dcToTickAll('${to}', this.checked)" title="Tick every job" style="width:14px;height:14px;cursor:pointer;">${label}</label></th>`;
   openModal(`<div class="modal modal-wide" onclick="event.stopPropagation()" style="max-width:1060px !important;">
-    <h2 style="margin:0 0 4px;">&#128666; ${DC_NAME} &middot; ${list.length} job${list.length === 1 ? '' : 's'}</h2>
+    <h2 style="margin:0 0 4px;">${DC_NAME} &middot; ${list.length} job${list.length === 1 ? '' : 's'}</h2>
     <div style="font-size:12px;color:var(--text2);margin-bottom:10px;">One form for the Delivery Incharge: these jobs, delivered by the date and time, with the vehicle and driver below. Qty to deliver, Cases and P.O. # come from the delivery details the PM saved on each job card.</div>
     <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
       ${inp('do-date', 'Deliver by - date *', '', 'type="date"')}
@@ -23844,7 +23874,7 @@ function openDeliveryForm() {
     <div class="form-group" style="margin:0;"><label class="form-label">Notes</label><textarea id="do-notes" rows="2" maxlength="1000" style="width:100%;box-sizing:border-box;"></textarea></div>
     <div class="modal-actions">
       <button class="btn" onclick="closeModal()">Cancel</button>
-      <button class="btn btn-primary" onclick="saveDeliveryForm()">&#128424; Save &amp; Print</button>
+      <button class="btn btn-primary" onclick="saveDeliveryForm()">Save &amp; Print</button>
     </div></div>`);
 }
 async function saveDeliveryForm() {
@@ -24077,8 +24107,8 @@ function openMilProductsReport() {
         <button class="btn btn-sm" onclick="Object.assign(milRptState, { asOf: '', q: '', client: '' }); openMilProductsReport();" title="Back to today, all companies, no search">&#8634; Reset filters</button>
       </div>
       <div style="margin-left:auto;display:flex;gap:8px;">
-        <button class="btn btn-sm" onclick="exportJrMil()">&#128202; Excel</button>
-        <button class="btn btn-sm" onclick="printJrMil()">&#128424; Print</button>
+        <button class="btn btn-sm" onclick="exportJrMil()">Excel</button>
+        <button class="btn btn-sm" onclick="printJrMil()">Print</button>
       </div>
     </div>
     <div id="mil-content" style="font-size:12px;"></div>`;
@@ -24693,8 +24723,8 @@ function renderPartyLedger() {
       <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;">
         ${canEnter ? `<button class="btn btn-sm btn-primary" onclick="openPartyReceiptModal(0)">+ Receipt Voucher</button>` : ''}
         ${canEnter && s.company ? `<button class="btn btn-sm" onclick="openPartyOpeningModal()">Opening Balance</button>` : ''}
-        <button class="btn btn-sm" onclick="exportPartyLedger()">&#128202; Excel</button>
-        <button class="btn btn-sm" onclick="printPartyLedger()">&#128424; Print</button>
+        <button class="btn btn-sm" onclick="exportPartyLedger()">Excel</button>
+        <button class="btn btn-sm" onclick="printPartyLedger()">Print</button>
       </div>
     </div>`;
   if (d.error) { pane.innerHTML = toolbar + `<div class="empty">Could not load the ledger: ${esc(d.error)}</div>`; return; }
@@ -24922,7 +24952,7 @@ function openPartyReceiptModal(id, presetMode) {
     <div class="form-group"><label class="form-label">Notes</label><input type="text" id="plr-notes" value="${esc(r ? (r.notes || '') : '')}"></div>
     <div class="modal-actions">
       ${r ? `<button class="btn btn-danger" style="margin-right:auto;" onclick="deletePartyReceipt(${r.id})">Delete</button>` : ''}
-      ${r && plIsVoucher(r) ? `<button class="btn" onclick="printPartyVoucher(${r.id})">&#128424; Print Voucher</button>` : ''}
+      ${r && plIsVoucher(r) ? `<button class="btn" onclick="printPartyVoucher(${r.id})">Print Voucher</button>` : ''}
       <button class="btn" onclick="closeModal()">Cancel</button>
       <button class="btn btn-primary" onclick="savePartyReceipt(${r ? r.id : 0})">Save</button>
     </div>
@@ -25028,7 +25058,7 @@ function openReceiptVoucherPaper(id) {
     </div>
     <div class="modal-actions">
       ${r && canEdit ? `<button class="btn btn-danger" style="margin-right:auto;" onclick="deletePartyReceipt(${r.id})">Delete</button>` : ''}
-      ${r ? `<button class="btn" onclick="printPartyVoucher(${r.id})" title="Print the saved voucher">&#128424; Print</button>` : ''}
+      ${r ? `<button class="btn" onclick="printPartyVoucher(${r.id})" title="Print the saved voucher">Print</button>` : ''}
       <button class="btn" onclick="closeModal()">${canEdit ? 'Cancel' : 'Close'}</button>
       ${canEdit ? `<button class="btn" onclick="savePartyReceipt(${r ? r.id : 0}, true)">Save &amp; Print</button>
       <button class="btn btn-primary" onclick="savePartyReceipt(${r ? r.id : 0})">Save</button>` : ''}
@@ -25653,8 +25683,8 @@ function renderAgingReport() {
         </select>
       </div>` : ''}
       <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;">
-        <button class="btn btn-sm" onclick="exportAgingReport()" title="Unpaid invoices by age - due ${AGING_DUE_DAYS} days after the invoice date; payments go to the invoices named on the voucher first, then to the oldest">&#128202; Excel</button>
-        <button class="btn btn-sm" onclick="printAgingReport()">&#128424; Print</button>
+        <button class="btn btn-sm" onclick="exportAgingReport()" title="Unpaid invoices by age - due ${AGING_DUE_DAYS} days after the invoice date; payments go to the invoices named on the voucher first, then to the oldest">Excel</button>
+        <button class="btn btn-sm" onclick="printAgingReport()">Print</button>
       </div>
     </div>`;
   if (d.error) { pane.innerHTML = toolbar + `<div class="empty">Could not load: ${esc(d.error)}</div>`; return; }
@@ -25964,7 +25994,7 @@ function renderChartAccounts() {
       <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;"><input type="checkbox" ${chartState.showInactive ? 'checked' : ''} onchange="setChartInactive(this.checked)" style="width:auto;"> Show inactive</label>
       <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;">
         ${canEdit ? `<button class="btn btn-sm btn-primary" onclick="openChartAccountModal(0)">+ Account</button>` : ''}
-        <button class="btn btn-sm" onclick="exportChartAccounts()">&#128202; Excel</button>
+        <button class="btn btn-sm" onclick="exportChartAccounts()">Excel</button>
       </div>
     </div>
     <div id="chart-table"></div>`;
@@ -26214,7 +26244,7 @@ function openSaleReport() {
         <button class="btn btn-sm" id="sr-sort-dir" onclick="toggleSrSortDir()" title="Toggle ascending/descending">${saleReportState.sortDir === 'asc' ? '&#8593; Asc' : '&#8595; Desc'}</button>
       </div>
       <div style="margin-left:auto;display:flex;gap:8px;">
-        <button class="btn btn-sm sale-company-only" onclick="openCompanySettings()" title="Set NTN and Destination per company — feeds this report's Company/Destination/NTN columns">&#127970; Company Settings</button>
+        <button class="btn btn-sm sale-company-only" onclick="openCompanySettings()" title="Set NTN and Destination per company — feeds this report's Company/Destination/NTN columns">Company Settings</button>
       </div>
     </div>
     <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end;">
@@ -26230,7 +26260,7 @@ function openSaleReport() {
       </div>
       ${seeBtn('rpt_sale_report_bill') ? (() => { const n = srBillCount(); return `<div>
         <div class="dash-flbl">&nbsp;</div>
-        <button class="btn btn-sm" id="sr-bill-btn" data-acc="rpt_sale_report_bill" data-acc-need="view" onclick="setSrBillOnly(!saleReportState.billOnly)" title="Deliveries still missing their Invoice No., E-FBR No., MSI No., PO No. or Rate - fill them in the boxes on each row; a row leaves this list once it is complete" style="font-weight:700;${saleReportState.billOnly ? 'background:#dc2626;color:#fff;border-color:#dc2626;' : (n ? 'background:#fff;color:#b91c1c;border-color:#f87171;' : '')}">&#129534; Bill${n ? ' (' + n + ')' : ''}</button>
+        <button class="btn btn-sm" id="sr-bill-btn" data-acc="rpt_sale_report_bill" data-acc-need="view" onclick="setSrBillOnly(!saleReportState.billOnly)" title="Deliveries still missing their Invoice No., E-FBR No., MSI No., PO No. or Rate - fill them in the boxes on each row; a row leaves this list once it is complete" style="font-weight:700;${saleReportState.billOnly ? 'background:#dc2626;color:#fff;border-color:#dc2626;' : (n ? 'background:#fff;color:#b91c1c;border-color:#f87171;' : '')}">Bill${n ? ' (' + n + ')' : ''}</button>
       </div>`; })() : ''}
       ${dateFilterToolbarHtml('sr', saleReportState.dateRange, saleReportState.dfrom, saleReportState.dto, 'setSrDateRange', 'setSrDateCustom', true)}
       <div>
@@ -26238,9 +26268,9 @@ function openSaleReport() {
         <button class="btn btn-sm" onclick="resetReportFilters('sale')" title="Clear every filter and search, including the column filters">&#8634; Reset filters</button>
       </div>
       <div style="margin-left:auto;display:flex;gap:8px;">
-        <button class="btn btn-sm" onclick="openSaleReportExportModal()">&#128202; Excel</button>
-        <button class="btn btn-sm" onclick="openSaleReportExportModal('details')" title="Your DETAILS workbook's layout - BOX, Label, Leaflets, Waste of board - with its formulas in the calculated columns, so rows pasted into it keep calculating">&#128215; DETAILS</button>
-        <button class="btn btn-sm" onclick="printSaleReport()">&#128424; Print</button>
+        <button class="btn btn-sm" onclick="openSaleReportExportModal()">Excel</button>
+        <button class="btn btn-sm" onclick="openSaleReportExportModal('details')" title="Your DETAILS workbook's layout - BOX, Label, Leaflets, Waste of board - with its formulas in the calculated columns, so rows pasted into it keep calculating">DETAILS</button>
+        <button class="btn btn-sm" onclick="printSaleReport()">Print</button>
       </div>
     </div>
     </div>
@@ -27626,7 +27656,7 @@ function openSaleReportExportModal(kind) {
   if (kind === 'details') { openDetailsExportModal(); return; }
   const picked = saleReportState.exportTabs || SALE_REPORT_TABS.map(t => t.key);
   openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:460px;">
-    <h2>&#128202; Export to Excel</h2>
+    <h2>Export to Excel</h2>
     <div style="font-size:12px;color:var(--text2);margin-bottom:12px;">Each tab you pick becomes its own sheet in the workbook. Every other filter on the report still applies.</div>
     <div style="display:flex;flex-direction:column;gap:2px;margin-bottom:8px;">
       ${SALE_REPORT_TABS.map(t => `
@@ -27843,7 +27873,7 @@ function openDetailsExportModal() {
   const tabs = SALE_REPORT_TABS.filter(t => DETAILS_SHEET_NAMES[t.key]);
   const cur = DETAILS_SHEET_NAMES[saleReportState.tab] ? saleReportState.tab : 'box';
   openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:480px;">
-    <h2>&#128215; Export for DETAILS sheet</h2>
+    <h2>Export for DETAILS sheet</h2>
     <div style="font-size:12px;color:var(--text2);margin-bottom:12px;">Your DETAILS workbook's columns and formulas. Put the row you will paste at, <b>Copy rows</b>, then in that tab of your DETAILS sheet click that row's cell in <b>column A</b> and paste (Ctrl+V) - the formulas come out like yours (=M512*100*N512*2) and calculate on their own. Every filter on the report still applies.</div>
     <div style="display:flex;flex-direction:column;gap:2px;margin-bottom:8px;">
       ${tabs.map(t => `
@@ -27861,7 +27891,7 @@ function openDetailsExportModal() {
     <div class="modal-actions">
       <button class="btn" onclick="closeModal()">Cancel</button>
       <button class="btn" onclick="runSaleReportDetailsExport()" title="A file with this tab, formulas as the workbook writes them">&#11015; Download file</button>
-      <button class="btn btn-primary" onclick="copySaleReportDetails()">&#128203; Copy rows</button>
+      <button class="btn btn-primary" onclick="copySaleReportDetails()">Copy rows</button>
     </div>
   </div>`);
 }
@@ -28275,8 +28305,8 @@ function renderProductionReport() {
       </div>
       ${clearBtn}
       <div style="margin-left:auto;display:flex;gap:8px;">
-        <button class="btn btn-sm" onclick="exportProductionReport()">&#128202; Excel</button>
-        <button class="btn btn-sm" onclick="printProductionReport()">&#128424; Print</button>
+        <button class="btn btn-sm" onclick="exportProductionReport()">Excel</button>
+        <button class="btn btn-sm" onclick="printProductionReport()">Print</button>
       </div>
     </div>
     <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end;">
@@ -31112,8 +31142,8 @@ function renderCostReportFilters() {
         <input type="date" class="hg-select" value="${esc(s.to)}" onchange="costSetFilter('to',this.value)" style="min-width:0;">
       </span>` : ''}
       <button class="btn btn-sm" id="cr-clear" onclick="costClearFilters()">Clear filters</button>
-      <button class="btn btn-sm" data-acc="rpt_cost_settings" data-acc-need="view" onclick="openCostSettings()" style="margin-left:auto;background:transparent;color:var(--text2);border:1px solid var(--border);">&#9881;&#65039; Cost Settings</button>
-      <button class="btn btn-sm" onclick="exportCostReport()" style="background:#166534;color:#fff;border-color:#166534;">&#128202; Export to Excel</button>
+      <button class="btn btn-sm" data-acc="rpt_cost_settings" data-acc-need="view" onclick="openCostSettings()" style="margin-left:auto;background:transparent;color:var(--text2);border:1px solid var(--border);">Cost Settings</button>
+      <button class="btn btn-sm" onclick="exportCostReport()">Export to Excel</button>
     </div>
     <div id="cr-note" style="font-size:12px;color:var(--text2);margin-bottom:10px;"></div>
     <div id="cr-table"></div>`;
@@ -31420,7 +31450,7 @@ function openCostSettings() {
   const dis = canEdit ? '' : ' disabled';
   openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:900px;">
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
-      <h2 style="margin:0;font-size:17px;">&#9881;&#65039; Cost Settings</h2>
+      <h2 style="margin:0;font-size:17px;">Cost Settings</h2>
       <button class="btn btn-sm" onclick="closeModal()" style="padding:2px 8px;font-size:14px;line-height:1;" title="Close">&times;</button>
     </div>
     <div style="font-size:11px;color:var(--text2);margin-bottom:14px;line-height:1.5;">
@@ -31429,7 +31459,7 @@ function openCostSettings() {
       Cost Report &rarr; Board Cost (at the board's Net Rs / kg, GST included) + Coating Cost columns read from here.
     </div>
     <div style="margin-bottom:22px;">
-      <h3 style="margin:0 0 8px;font-size:14px;color:var(--text2);letter-spacing:0.06em;text-transform:uppercase;">&#128230; Board / Paper &mdash; Rate per <span style="color:var(--brand);">kg or packet</span></h3>
+      <h3 style="margin:0 0 8px;font-size:14px;color:var(--text2);letter-spacing:0.06em;text-transform:uppercase;">Board / Paper &mdash; Rate per <span style="color:var(--brand);">kg or packet</span></h3>
       <div style="font-size:11px;color:var(--text2);margin-bottom:8px;">
         ${paperRows.length ? `Each paper type + brand: its rate applies to all its batches. The green count under the brand is how many batches it has - click it to open them, newest first (green: still in stock, red: empty). Type a rate on a batch to change just that batch; clear it and the batch takes the paper rate again. Pick kg or packet (ream) for how the vendor prices it. ${paperRows.length} from Inventory.` : 'No inventory rows yet.'}
       </div>
@@ -31738,7 +31768,7 @@ function renderStockMovementBulkBar(dir) {
     <button class="btn btn-sm btn-clear" onclick="clearStockMovementSel('${dir}')">Clear</button>
     <span class="bulk-spacer"></span>
     ${seeBtn('rpt_btn_delete_history')
-      ? `<button class="btn btn-sm btn-bulk-delete" onclick="bulkDeleteStockMovement('${dir}')">&#128465; Delete from History</button>`
+      ? `<button class="btn btn-sm btn-bulk-delete" onclick="bulkDeleteStockMovement('${dir}')">Delete from History</button>`
       : ''}
   `;
 }
@@ -31831,8 +31861,8 @@ function openStockMovementPane(direction) {
                style="min-width:140px;">
       </div>
       <div style="margin-left:auto;display:flex;gap:8px;">
-        <button class="btn btn-sm" onclick="exportCurrentMovement('${direction}')">&#128202; Excel</button>
-        <button class="btn btn-sm" onclick="printCurrentMovement('${direction}')">&#128424; Print</button>
+        <button class="btn btn-sm" onclick="exportCurrentMovement('${direction}')">Excel</button>
+        <button class="btn btn-sm" onclick="printCurrentMovement('${direction}')">Print</button>
       </div>
     </div>
     <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end;">
@@ -32726,9 +32756,9 @@ function renderWastageAdjBar() {
   bar.innerHTML = `
     <div style="display:flex;align-items:center;gap:10px;width:100%;flex-wrap:wrap;">
       <span style="font-size:14px;font-weight:700;color:#7c3aed;">&#9881; Finalized Jobs</span>
-      <button class="btn btn-sm" style="background:#1a1a18;border-color:#1a1a18;color:#fff;font-weight:700;" data-acc="super_admin" onclick="openWastageAdjSettingsModal()">&#9881; Wastage Settings</button>
+      <button class="btn btn-sm" style="background:#1a1a18;border-color:#1a1a18;color:#fff;font-weight:700;" data-acc="super_admin" onclick="openWastageAdjSettingsModal()">Wastage Settings</button>
       ${n ? `<span class="njb-count">${n} selected</span>
-        <button class="btn btn-sm btn-danger" style="background:#1a1a18;border-color:#1a1a18;color:#fff;" onclick="bulkDeleteSelectedFinalizedJobs()" title="Permanently move the selected finalized jobs to Archive">&#128465; Delete Selected (${n})</button>` : ''}
+        <button class="btn btn-sm btn-danger" style="background:#1a1a18;border-color:#1a1a18;color:#fff;" onclick="bulkDeleteSelectedFinalizedJobs()" title="Permanently move the selected finalized jobs to Archive">Delete Selected (${n})</button>` : ''}
       <span style="font-size:12px;color:var(--text2);margin-left:auto;">
         Default: Printing ${_wastageAdjSettings.printing_pct}% · Die ${_wastageAdjSettings.die_pct}% · Coating ${_wastageAdjSettings.coating_pct}% · Pasting ${_wastageAdjSettings.pasting_pct}% · Sorting ${_wastageAdjSettings.sorting_pct}% · Max ${_wastageAdjSettings.max_packets_per_job} pkts/job
       </span>
@@ -33211,8 +33241,8 @@ function openManualConsumptionPane() {
         <input class="filter" type="text" id="mc-search" value="${esc(state.search || '')}" placeholder="e.g. 11729" oninput="setMcSearch(this.value)" style="min-width:160px;">
       </div>
       <div style="margin-left:auto;display:flex;gap:8px;">
-        <button class="btn btn-sm" onclick="exportManualConsumption()">&#128202; Excel</button>
-        <button class="btn btn-sm" onclick="printManualConsumption()">&#128424; Print</button>
+        <button class="btn btn-sm" onclick="exportManualConsumption()">Excel</button>
+        <button class="btn btn-sm" onclick="printManualConsumption()">Print</button>
       </div>
     </div>
     <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end;">
@@ -33529,7 +33559,7 @@ function renderManualConsumptionBulkBar(rows) {
     <span class="bulk-count">${n} selected${manualConsumptionSelectedQtyLabel(rows)}</span>
     <button class="btn btn-sm btn-clear" onclick="clearManualConsumptionSelection()">Clear</button>
     <span class="bulk-spacer"></span>
-    <button class="btn btn-sm btn-bulk-delete" onclick="deleteSelectedManualConsumption()">&#128465; Delete Selected</button>
+    <button class="btn btn-sm btn-bulk-delete" onclick="deleteSelectedManualConsumption()">Delete Selected</button>
   `;
 }
 function clearManualConsumptionSelection() {
@@ -33700,7 +33730,7 @@ function openOffcutConsumptionPane() {
     <div id="oc-dir" class="oc-dir">
       <button type="button" data-dir="out" class="${state.dir !== 'in' && state.dir !== 'stock' ? 'is-on' : ''}" onclick="setOffcutDir('out')">&#8593; Stock Out</button>
       <button type="button" data-dir="in" class="${state.dir === 'in' ? 'is-on' : ''}" onclick="setOffcutDir('in')">&#8595; Stock In</button>
-      <button type="button" data-dir="stock" class="${state.dir === 'stock' ? 'is-on' : ''}" onclick="setOffcutDir('stock')" title="The Patti in stock now">&#128220; Patti in Stock</button>
+      <button type="button" data-dir="stock" class="${state.dir === 'stock' ? 'is-on' : ''}" onclick="setOffcutDir('stock')" title="The Patti in stock now">Patti in Stock</button>
     </div>
     <div style="margin-bottom:14px;display:flex;flex-direction:column;gap:10px;">
     <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end;">
@@ -33714,8 +33744,8 @@ function openOffcutConsumptionPane() {
         <input class="filter" type="search" id="oc-paper-q" value="${esc(state.paperQ || '')}" placeholder="e.g. art 23x36 80 nivea" title="Search the paper - type, size, GSM or brand; every word must match" oninput="setOffcutPaperSearch(this.value)" style="min-width:200px;">
       </div>
       <div style="margin-left:auto;display:flex;gap:8px;">
-        <button class="btn btn-sm" onclick="exportOffcutConsumption()">&#128202; Excel</button>
-        <button class="btn btn-sm" onclick="printOffcutConsumption()">&#128424; Print</button>
+        <button class="btn btn-sm" onclick="exportOffcutConsumption()">Excel</button>
+        <button class="btn btn-sm" onclick="printOffcutConsumption()">Print</button>
       </div>
     </div>
     <div style="display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap;">
@@ -33964,7 +33994,7 @@ function renderOffcutConsumptionBulkBar(rows, canDelete) {
     <span class="bulk-count">${n} selected${qtyLabel}</span>
     <button class="btn btn-sm btn-clear" onclick="clearOffcutConsumptionSelection()">Clear</button>
     <span class="bulk-spacer"></span>
-    <button class="btn btn-sm btn-bulk-delete" onclick="deleteSelectedOffcutConsumption()">&#128465; Delete Selected</button>
+    <button class="btn btn-sm btn-bulk-delete" onclick="deleteSelectedOffcutConsumption()">Delete Selected</button>
   `;
 }
 function clearOffcutConsumptionSelection() {
@@ -35440,7 +35470,7 @@ function openCalculator() {
   calcLastEdit = null;
   pop.innerHTML = `
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
-      <h2 style="margin:0;font-size:16px;">&#129518; Calculator</h2>
+      <h2 style="margin:0;font-size:16px;">Calculator</h2>
       <button class="btn btn-sm" onclick="closeCalculator()" style="padding:2px 8px;font-size:14px;line-height:1;" title="Close">&times;</button>
     </div>
     ${calcTabsHTML('paper')}
@@ -35706,7 +35736,7 @@ function openCalculatorJobMode() {
   if (!pop) return;
   pop.innerHTML = `
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
-      <h2 style="margin:0;font-size:16px;">&#129518; Calculator</h2>
+      <h2 style="margin:0;font-size:16px;">Calculator</h2>
       <button class="btn btn-sm" onclick="closeCalculator()" style="padding:2px 8px;font-size:14px;line-height:1;" title="Close">&times;</button>
     </div>
     ${calcTabsHTML('job')}
@@ -35786,7 +35816,7 @@ function openCalculatorHistoryMode() {
   const clients = [...new Set(jobs.map(j => j.client).filter(Boolean))].sort((a,b) => String(a).localeCompare(String(b)));
   pop.innerHTML = `
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
-      <h2 style="margin:0;font-size:16px;">&#129518; Calculator</h2>
+      <h2 style="margin:0;font-size:16px;">Calculator</h2>
       <button class="btn btn-sm" onclick="closeCalculator()" style="padding:2px 8px;font-size:14px;line-height:1;" title="Close">&times;</button>
     </div>
     ${calcTabsHTML('history')}
@@ -38296,7 +38326,7 @@ function dieSearchNorm(v) { return String(v || '').toLowerCase().replace(/[×*]/
 function renderProductsSubtabs() {
   const el = document.getElementById('products-subtabs');
   if (!el) return;
-  el.innerHTML = [['products', 'Products'], ['plates', '&#129513; Plates'], ['dies', '&#9986; Dies']]
+  el.innerHTML = [['products', 'Products'], ['plates', 'Plates'], ['dies', 'Dies']]
     .map(([k, l]) => `<button class="tab ${productsSub === k ? 'active' : ''}" onclick="setProductsSub('${k}')">${l}</button>`).join('');
   const onProducts = productsSub === 'products';
   // The grid keeps its own layout (display: grid - clearing it made every tile a full-width row, 2026-12-04).
@@ -38549,7 +38579,7 @@ function openProductDiePicker(i) {
   const g = __productGroupsCache[i]; if (!g || !diesData) return;
   const mine = productDiesOf(g.key);
   openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:520px;">
-    <h2>&#9986; Die &middot; ${esc(g.name)}</h2>
+    <h2>Die &middot; ${esc(g.name)}</h2>
     ${mine.length ? `<div style="font-size:12.5px;margin-bottom:8px;">${mine.map(d => `<div>${d.link.status === 'current' ? '<b>Now:</b>' : '<span style="color:var(--text3);">Old:</span>'} ${esc(dieLabel(d))}${d.link.status === 'old' && d.link.old_at ? ` <span style="color:var(--text3);">(until ${esc(fmtDMY(d.link.old_at))})</span>` : ''}</div>`).join('')}</div>` : ''}
     <div class="form-group"><label class="form-label">Die</label><select id="pdie-pick"><option value="">— pick a die —</option>${diesData.dies.map(d => `<option value="${d.id}">${esc(dieLabel(d))}</option>`).join('')}</select></div>
     <div style="font-size:12px;color:var(--text2);">Not in the list? Add it in <b>Dies</b> (+ New Die) first. The product's other dies stay as they are.</div>
@@ -38821,8 +38851,8 @@ function productTileHtml(g, i) {
   const canDetails = seeBtn('products_btn_new');
   const detailBits = [m.colors ? `<b>Colors:</b> ${esc(m.colors)}` : '', m.ups ? `<b>UPS:</b> ${esc(m.ups)}` : ''].filter(Boolean).join(' &middot; ');
   const tileStyle = noJob
-    ? 'border:2px solid #dc2626;border-radius:10px;padding:13px;background:#fef2f2;cursor:pointer;box-shadow:0 0 0 3px rgba(220,38,38,.10);'
-    : 'border:1px solid var(--border);border-radius:10px;padding:14px;background:#fff;cursor:pointer;';
+    ? 'border:1px solid var(--i-line);border-left:3px solid var(--i-bad);border-radius:var(--i-r);padding:14px;background:var(--i-surface);cursor:pointer;'
+    : 'border:1px solid var(--i-line);border-left:3px solid var(--i-line-2);border-radius:var(--i-r);padding:14px;background:var(--i-surface);cursor:pointer;';
   // Wide row with everything (owner, 2026-12-04: "all its info should show up on it"): the details - filled from the
   // newest job card where the product has none - across the width: code, company, colours and plates, plate size,
   // inside leaflet, UPS, die, revision, jobs / cartons / revenue.
@@ -38837,7 +38867,7 @@ function productTileHtml(g, i) {
   const btn = (onclick, label, title, x) => `<button type="button" onclick="event.stopPropagation(); ${onclick}" title="${title}" style="border:1px solid var(--border);background:#fff;border-radius:6px;padding:2px 9px;font-size:11.5px;cursor:pointer;color:var(--text2);${x || ''}">${label}</button>`;
   return `<div class="${noJob ? 'pt-nojob' : ''}" style="${tileStyle}" onclick="openProductHistoryModal(${i})" title="${noJob ? 'No job card yet - a new job with this name joins this tile' : 'Click to view shipment history'}">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
-      <div style="font-weight:700;font-size:15px;color:var(--text);flex:1;min-width:0;word-break:break-word;">${esc(g.name)}${seeBtn('products_btn_name') ? ` <button type="button" onclick="event.stopPropagation(); openRenameProductModal(${i})" title="Rename this product - new and duplicated jobs take the new name" style="border:none;background:none;padding:0 2px;cursor:pointer;color:var(--text2);font-size:13px;vertical-align:middle;">&#9998;</button>` : ''}${g.type ? ` <span style="font-size:10px;font-weight:700;background:#eef2ff;color:#3730a3;padding:1px 6px;border-radius:999px;vertical-align:middle;white-space:nowrap;">${esc(g.type)}</span>` : ''} <span title="How many times the artwork was revised - typed on the product" style="font-size:10px;font-weight:800;padding:1px 7px;border-radius:999px;vertical-align:middle;white-space:nowrap;background:${rev > 1 ? '#fdf2f8;color:#9d174d' : '#ecfeff;color:#155e75'};">Revision-${rev}</span>${noJob ? ` <span title="A new product - no job card yet. Its first job card will be a New product job." style="display:inline-block;font-size:10.5px;font-weight:800;color:#fff;background:#dc2626;border-radius:999px;padding:1px 8px;letter-spacing:.03em;vertical-align:middle;">NEW &middot; NO JOB YET</span>` : ''}</div>
+      <div style="font-weight:700;font-size:15px;color:var(--text);flex:1;min-width:0;word-break:break-word;">${esc(g.name)}${seeBtn('products_btn_name') ? ` <button type="button" onclick="event.stopPropagation(); openRenameProductModal(${i})" title="Rename this product - new and duplicated jobs take the new name" style="border:none;background:none;padding:0 2px;cursor:pointer;color:var(--text2);font-size:13px;vertical-align:middle;">&#9998;</button>` : ''}${g.type ? ` <span class="ui-tag" style="vertical-align:middle;">${esc(g.type)}</span>` : ''} <span title="How many times the artwork was revised - typed on the product" class="ui-tag${rev > 1 ? ' ui-tag--info' : ''}" style="vertical-align:middle;">Revision-${rev}</span>${noJob ? ` <span title="A new product - no job card yet. Its first job card will be a New product job." class="ui-tag ui-tag--bad" style="vertical-align:middle;">New &middot; no job yet</span>` : ''}</div>
       ${canSeeRate ? `<span onclick="event.stopPropagation()" style="display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--text2);white-space:nowrap;">
         Rate
         <input type="number" min="0" step="any" value="${savedRate !== null ? esc(String(savedRate)) : ''}" placeholder="&mdash;" ${canEditRate ? '' : 'disabled'} onchange="saveProductRateInline(${i}, this.value)" style="width:70px;padding:3px 5px;border:1px solid var(--border);border-radius:5px;text-align:right;">
@@ -38884,9 +38914,9 @@ function productTileHtml(g, i) {
       ${cell('Design (reason)', m.design ? `<span style="white-space:pre-wrap;">${esc(m.design)}</span>` : '', 'grid-column:1/-1;')}
     </div>`}
     <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:10px;">
-      ${btn(`printProductSheet(${i})`, '&#128424; Artwork Specification Form', 'Every detail on one page (Revision-' + rev + ') - staple it with the job card' + (rev > 1 ? '; the Destruction Form prints with it as page 2' : ''))}
-      ${rev > 1 ? btn(`printProductSheet(${i}, 'destruction')`, '&#128424; Destruction form', 'Old artwork, plates and shade card of Revision-' + (rev - 1) + ' destroyed - signed by Design, CTP and the Production Manager') : ''}
-      ${btn(`openRevisionHistory(${i})`, '&#128366; Revision history', 'The current revision (as saved now) and every earlier one as its Artwork Specification Form was')}
+      ${btn(`printProductSheet(${i})`, 'Artwork Specification Form', 'Every detail on one page (Revision-' + rev + ') - staple it with the job card' + (rev > 1 ? '; the Destruction Form prints with it as page 2' : ''))}
+      ${rev > 1 ? btn(`printProductSheet(${i}, 'destruction')`, 'Destruction form', 'Old artwork, plates and shade card of Revision-' + (rev - 1) + ' destroyed - signed by Design, CTP and the Production Manager') : ''}
+      ${btn(`openRevisionHistory(${i})`, 'Revision history', 'The current revision (as saved now) and every earlier one as its Artwork Specification Form was')}
       ${btn(`openProductPlates(${i})`, 'Plate history', "Plates made / used at CTP, and plates made before the app (+ Old plates)", 'border:none;background:none;text-decoration:underline;padding:2px 4px;')}
       ${noJob && canDetails ? btn(`deleteProductNoJobs(${i})`, 'Delete', 'Delete this product - it has no jobs', 'border-color:#fca5a5;color:#b91c1c;') : ''}
     </div>
@@ -38911,7 +38941,7 @@ function productSpecialsTileRow(g, i) {
   return `<div onclick="event.stopPropagation()" style="margin-top:10px;padding-top:8px;border-top:1px dashed var(--border);display:flex;align-items:center;gap:8px;font-size:11px;cursor:default;">
       <span style="color:var(--text3);font-size:10px;text-transform:uppercase;white-space:nowrap;">Special Colors</span>
       <span style="flex:1;min-width:0;color:${list.length ? 'var(--text)' : 'var(--text3)'};word-break:break-word;">${list.length ? esc(specialColorsText(list)) : '&mdash;'}</span>
-      ${list.length ? `<button type="button" class="btn btn-sm" onclick="event.stopPropagation(); printProductSpecialsTile(${i})" title="Print these Special Colors as 4x3 stickers (4 colours per sticker)" style="padding:2px 8px;font-size:11px;">&#128424; Print</button>` : ''}
+      ${list.length ? `<button type="button" class="btn btn-sm" onclick="event.stopPropagation(); printProductSpecialsTile(${i})" title="Print these Special Colors as 4x3 stickers (4 colours per sticker)" style="padding:2px 8px;font-size:11px;">Print</button>` : ''}
       ${canEdit ? `<button type="button" class="btn btn-sm" onclick="event.stopPropagation(); openProductSpecialsModal(${i})" title="Set this product's Special Colors" style="padding:2px 8px;font-size:11px;">${list.length ? 'Edit' : '+ Add Special Color'}</button>` : ''}
     </div>`;
 }
@@ -38937,7 +38967,7 @@ function openProductSpecialsModal(i) {
     <div id="f-specials-wrap" data-specials="${esc(JSON.stringify(list))}"></div>
     <div class="modal-actions">
       <button class="btn" onclick="closeModal()">Cancel</button>
-      <button class="btn" onclick="printProductSpecialsFromEditor()" title="Print what is in the boxes above (saved or not)">&#128424; Print</button>
+      <button class="btn" onclick="printProductSpecialsFromEditor()" title="Print what is in the boxes above (saved or not)">Print</button>
       <button class="btn btn-primary" onclick="saveProductSpecials()">Save</button>
     </div>
   </div>`);
@@ -39820,7 +39850,7 @@ function prFit(ta) { ta.style.height = 'auto'; if (ta.scrollHeight) ta.style.hei
 async function openProductPlates(i) {
   const g = __productGroupsCache[i]; if (!g) return;
   openModal(`<div class="modal modal-wide" onclick="event.stopPropagation()" style="max-width:900px !important;">
-    <h2>&#129513; Plates &middot; ${esc(g.name)}</h2><div id="product-plates-body">Loading…</div>
+    <h2><span class="floor-icon">&#129513;&nbsp;</span>Plates &middot; ${esc(g.name)}</h2><div id="product-plates-body">Loading…</div>
     <div class="modal-actions">${(typeof mode !== 'undefined' && mode === 'station') || !(isSuperAdmin() || hasPerm('products_btn_new', 'yes') || hasPerm('plate_btn_add', 'yes')) ? '' : `<button class="btn" onclick="openOldPlatesModal(${i})" title="Plates made before the app - so its plate count is right">+ Old plates</button>`}<button class="btn btn-primary" onclick="closeModal()">Close</button></div></div>`);
   const el = document.getElementById('product-plates-body');
   let d;
@@ -40096,10 +40126,10 @@ async function openRevisionHistory(i) {
   const g = __productGroupsCache[i]; if (!g) return;
   const rev = productRevisionOf(g.key);
   openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:820px;">
-    <h2 style="margin:0 0 4px;">&#128366; Revision history &middot; ${esc(g.name)}</h2>
+    <h2 style="margin:0 0 4px;">Revision history &middot; ${esc(g.name)}</h2>
     <div style="font-size:12px;color:var(--text2);margin-bottom:10px;">Now <b>Revision-${rev}</b> - on top, as saved on the product (what you write in Design (reason) and Save is this revision's). Below, each earlier revision as it was when the revision went up - print them with Print old revisions.</div>
     <div id="rev-hist-body">Loading…</div>
-    <div class="modal-actions">${rev > 1 ? `<button class="btn" onclick="closeModal(); printProductSheet(${i}, 'history')" title="The earlier revisions, each as its form was">&#128424; Print old revisions</button>` : ''}<button class="btn" onclick="closeModal(); printProductSheet(${i})" title="The current Artwork Specification Form">&#128424; Print current form</button><button class="btn btn-primary" onclick="closeModal()">Close</button></div></div>`);
+    <div class="modal-actions">${rev > 1 ? `<button class="btn" onclick="closeModal(); printProductSheet(${i}, 'history')" title="The earlier revisions, each as its form was">Print old revisions</button>` : ''}<button class="btn" onclick="closeModal(); printProductSheet(${i})" title="The current Artwork Specification Form">Print current form</button><button class="btn btn-primary" onclick="closeModal()">Close</button></div></div>`);
   const list = await loadProductRevisions(g.key);
   const el = document.getElementById('rev-hist-body'); if (!el) return;
   const byRev = new Map(list.map(x => [x.revision, x]));
@@ -40239,7 +40269,7 @@ function openProductDetailsModal(i) {
     ${productDieLineHtml(g, i)}
     <div class="modal-actions">
       <button class="btn" onclick="closeModal()">${can ? 'Cancel' : 'Close'}</button>
-      <button class="btn" onclick="closeModal(); printProductSheet(${i})" title="Every detail of the product on one page - attach it to the job card; the designer signs it. Save first if you changed something.">&#128424; Print</button>
+      <button class="btn" onclick="closeModal(); printProductSheet(${i})" title="Every detail of the product on one page - attach it to the job card; the designer signs it. Save first if you changed something.">Print</button>
       ${can ? `<button class="btn btn-primary" onclick="saveProductDetails(${i})">Save</button>` : ''}
     </div>
   </div>`);
@@ -40568,7 +40598,7 @@ async function saveHistoryPricing(jobId, groupKey, field, valueStr) {
 // company (companyInfoLine, matched by job.client).
 function openCompanySettings() {
   openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:640px;">
-    <h2>&#127970; Company Settings</h2>
+    <h2>Company Settings</h2>
     <div style="font-size:12px;color:var(--text2);margin-bottom:12px;">NTN and Destination per company — auto-fills on every job card for that company (matched by name, case-insensitive).</div>
     <div id="company-settings-list">Loading&hellip;</div>
     <div class="modal-actions">
@@ -41164,7 +41194,7 @@ function openDeliverLinkedModal(jobId) {
       </div>
     </div>`;
   openModal(`<div class="modal" onclick="event.stopPropagation()">
-    <h2>&#128279; Deliver Linked Jobs</h2>
+    <h2>Deliver Linked Jobs</h2>
     <div style="font-size:12px;color:var(--text2);margin-bottom:12px;">One invoice, both jobs. Enter total unit cartons — they split automatically by ready qty (or unit carton qty).</div>
     <div style="margin-bottom:14px;">
       <label class="form-label" style="font-weight:700;font-size:13px;">Total Delivered UC Qty (both jobs) *</label>
@@ -41287,6 +41317,12 @@ function groupRepresentative(groupJobs) {
 // partial-delivery segment chip so shipped totals read consistently
 // across the app.
 function groupStatChipsHtml(stats) {
+  if (stationLook()) {
+    const r = stats.ready > 0     ? `<span class="badge" style="background:#16a34a;color:#fff;font-weight:800;letter-spacing:0.04em;white-space:nowrap;">READY - ${stats.ready.toLocaleString()}</span> ` : ''; // ui-ok: the Station keeps its old look
+    const p = stats.inProcess > 0 ? `<span class="badge" style="background:#2563eb;color:#fff;font-weight:800;letter-spacing:0.04em;white-space:nowrap;">IN PROCESS - ${stats.inProcess.toLocaleString()}</span> ` : ''; // ui-ok: the Station keeps its old look
+    const d = stats.delivered > 0 ? `<span class="badge" style="background:#facc15;color:#422006;font-weight:800;letter-spacing:0.04em;white-space:nowrap;">&#128230; DELIVERED - ${stats.delivered.toLocaleString()}</span> ` : '';
+    return p + r + d;
+  }
   const r = stats.ready > 0     ? `<span class="ui-tag ui-tag--ok">Ready ${stats.ready.toLocaleString()}</span> ` : '';
   const p = stats.inProcess > 0 ? `<span class="ui-tag ui-tag--info">In process ${stats.inProcess.toLocaleString()}</span> ` : '';
   const d = stats.delivered > 0 ? `<span class="ui-tag">Delivered ${stats.delivered.toLocaleString()}</span> ` : '';
@@ -41818,7 +41854,7 @@ function openGroupJobsModal(groupName) {
   openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:1200px;width:calc(100vw - 40px);max-height:calc(100vh - 40px);max-height:calc(100dvh - 40px);display:flex;flex-direction:column;">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:10px;flex:0 0 auto;">
       <div>
-        <h2 style="margin:0 0 4px;">&#128230; ${esc(groupName)}</h2>
+        <h2 style="margin:0 0 4px;">${esc(groupName)}</h2>
         <div style="font-size:12px;color:var(--text2);">
           ${groupJobs.length} job${groupJobs.length===1?'':'s'}
           ${stats.ready > 0 ? ` &middot; <span style="color:#166534;font-weight:600;">Ready: ${stats.ready.toLocaleString()}</span>` : ''}
@@ -41865,7 +41901,7 @@ function openDeliverGroupModal(groupName) {
   const ratePrefill = firstStd !== null ? firstStd : (firstEff ? firstEff.value : '');
   const taxPrefill = (available.length && available[0].j.tax_pct !== null && available[0].j.tax_pct !== undefined && available[0].j.tax_pct !== '') ? available[0].j.tax_pct : 18;
   openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:520px;">
-    <h2 style="margin:0 0 4px;">&#128230; Deliver from Group</h2>
+    <h2 style="margin:0 0 4px;">Deliver from Group</h2>
     <div style="font-size:12px;color:#5b21b6;font-weight:600;margin-bottom:10px;">${esc(groupName)}</div>
     <div style="background:#f5f3ff;border:1px solid #ddd6fe;border-radius:8px;padding:8px 10px;margin-bottom:12px;">
       <div style="font-size:10px;font-weight:700;text-transform:uppercase;color:#5b21b6;margin-bottom:4px;">Deliver from</div>
@@ -41908,7 +41944,7 @@ function openDeliverGroupModal(groupName) {
     `}
     <div class="modal-actions">
       <button class="btn" onclick="closeModal()">Cancel</button>
-      <button class="btn btn-primary" style="background:#facc15;border-color:#eab308;color:#422006;" onclick="submitGroupDelivery(${gName})">&#128230; Record Delivery</button>
+      <button class="btn btn-primary" onclick="submitGroupDelivery(${gName})">Record Delivery</button>
     </div>
   </div>`);
 }
@@ -42016,7 +42052,7 @@ async function openCreateGroupPicker() {
   // newest, so an older job (E-541) could not be picked at all.
   _cgpJobs = ungrouped;
   openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:460px;">
-    <h2 style="margin:0 0 4px;">&#128230; Create Mil Job</h2>
+    <h2 style="margin:0 0 4px;">Create Mil Job</h2>
     <div style="font-size:12px;color:var(--text2);margin-bottom:12px;">Pick the seed job. The group is named after it and its tile shows the seed job's details. More jobs can be added later.</div>
     <div class="form-group">
       <label class="form-label">Seed Job *</label>
@@ -42208,7 +42244,7 @@ function renderClientGroupTile(groupName, groupJobs, opts) {
   // Real client only counts individually-visible jobs; admin sees the full count.
   const viewCount = adminControls ? groupJobs.length : groupJobs.filter(j => j.client_visible !== false).length;
   const viewJobsBtn = viewCount > 0
-    ? `<button class="btn btn-sm" onclick="openClientGroupJobsModal(${gName})" title="See every job in this group" style="background:#A32D2D;color:#fff;border-color:#A32D2D;">&#128194; View Jobs (${viewCount})</button>`
+    ? `<button class="btn btn-sm" onclick="openClientGroupJobsModal(${gName})" title="See every job in this group">View Jobs (${viewCount})</button>`
     : '';
   const statChips = groupStatChipsHtml(stats);
 
@@ -42351,7 +42387,7 @@ function openClientGroupJobsModal(groupName) {
   openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:1100px;max-height:calc(100vh - 40px);max-height:calc(100dvh - 40px);display:flex;flex-direction:column;">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:10px;flex:0 0 auto;">
       <div>
-        <h2 style="margin:0 0 4px;">&#128230; ${esc(groupName)}</h2>
+        <h2 style="margin:0 0 4px;">${esc(groupName)}</h2>
         <div style="font-size:12px;color:var(--text2);">${groupJobs.length} job${groupJobs.length===1?'':'s'} in this group</div>
       </div>
       <button class="btn btn-sm" onclick="closeModal()">Close</button>
@@ -49468,12 +49504,12 @@ function stationDiDetailsHtml(j) {
   const num = v => parseFloat(String(v || '').replace(/[^0-9.\-]/g, '')) || 0;
   const booked = num(j.qty);
   const shipped = totalDeliveredCartons(j) || num(j.delqty);
-  const chip = txt => `<span class="ui-tag ui-tag--ok">${txt}</span>`;
+  const chip = (txt, bg) => `<span class="badge" style="background:${bg};color:#fff;font-weight:800;letter-spacing:0.04em;white-space:nowrap;">${txt}</span>`; // ui-ok: the Station keeps its old look
   let badges = '';
   const canWaste = isSuperAdmin() || hasPerm('station_btn_waste_ready');
   if (shipped > 0) badges = (isPartialDelivery(j) ? partialDeliveredSignHtml(j) + ' ' : '') + partialSegmentsHtml(j, booked || num(j.cartonqty), shipped, canWaste ? { waste: `stationWasteReady(${j.id})` } : null);
-  else if ((j.stage_index || 0) >= STAGES.length - 2) { const r = readyCartonsTotal(j); badges = chip(`Ready to deliver${r ? ' ' + r.toLocaleString() : ''}`); }
-  else if (isPartialReady(j)) badges = chip(`Ready ${earlyReadyTotal(j).toLocaleString()}`);
+  else if ((j.stage_index || 0) >= STAGES.length - 2) { const r = readyCartonsTotal(j); badges = chip(`&#128230; READY TO DELIVER${r ? ' - ' + r.toLocaleString() : ''}`, '#16a34a'); }
+  else if (isPartialReady(j)) badges = chip(`READY - ${earlyReadyTotal(j).toLocaleString()}`, '#16a34a');
   const p = j.particulars || {};
   const rc = String((p.delivered_cartons_qty || {}).quantity || '').trim() || (readyCartonsTotal(j) ? String(readyCartonsTotal(j)) : '');
   const rp = String((p.ready_packets_qty || {}).quantity || '').trim();
@@ -51225,7 +51261,7 @@ function renderUsersTab() {
     <div class="inv-card">
       <img src="${esc(u.picture||'')}" alt="" style="width:36px;height:36px;border-radius:50%;${u.picture?'':'display:none;'}">
       <div class="inv-main">
-        <div class="inv-name">${esc(u.display_name || u.name || u.email)}${u.display_name && u.name && u.display_name !== u.name ? ` <span style="font-weight:400;color:var(--text2);font-size:12px;">(Google: ${esc(u.name)})</span>` : ''}${seeBtn('user_btn_change_role') ? ` <button class="btn btn-sm" data-acc="user_btn_change_role" onclick="renameUser(${u.id})" title="The name shown in place of this email in every &quot;done by&quot;" style="padding:1px 8px;font-size:11px;">&#9998; Name</button>` : ''}${isMe?' <span class="inv-badge" style="background:#dbeafe;color:#1e40af;">You</span>':''}${u.blocked_at?' <span class="badge badge-blocked">Blocked</span>':''}</div>
+        <div class="inv-name">${esc(u.display_name || u.name || u.email)}${u.display_name && u.name && u.display_name !== u.name ? ` <span style="font-weight:400;color:var(--text2);font-size:12px;">(Google: ${esc(u.name)})</span>` : ''}${seeBtn('user_btn_change_role') ? ` <button class="btn btn-sm" data-acc="user_btn_change_role" onclick="renameUser(${u.id})" title="The name shown in place of this email in every &quot;done by&quot;" style="padding:1px 8px;font-size:11px;">Name</button>` : ''}${isMe?' <span class="inv-badge" style="background:#dbeafe;color:#1e40af;">You</span>':''}${u.blocked_at?' <span class="badge badge-blocked">Blocked</span>':''}</div>
         <div class="inv-sub">${esc(u.email)} · Last login: ${last} · ${devicesLabel}${u.invited_by_email?' · Invited by '+esc(u.invited_by_email):''}</div>
       </div>
       <div class="inv-balance">
@@ -52627,7 +52663,7 @@ function renderClientSummary(rows, containerId) {
       <div style="margin-bottom:16px;">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
           <div style="font-size:12px;color:var(--text2);text-transform:uppercase;letter-spacing:0.05em;font-weight:700;">Mil Products · ${groupedByName.size} record${groupedByName.size===1?'':'s'}</div>
-          <button class="btn btn-sm" onclick="exportClientMilProducts('${containerId}')">&#128202; Export to Excel</button>
+          <button class="btn btn-sm" onclick="exportClientMilProducts('${containerId}')">Export to Excel</button>
         </div>
         <div class="report-scroll-wrap" style="max-height:calc(100vh - 520px);max-height:calc(100dvh - 520px);min-height:180px;">
           <table class="ss-table" style="width:100%;border-collapse:collapse;font-size:12.5px;min-width:max-content;">
@@ -52725,7 +52761,7 @@ function renderClientSummary(rows, containerId) {
         <div style="font-size:14px;font-weight:700;color:var(--text);">&#128203; Summary</div>
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
           <div style="font-size:11px;color:var(--text2);">${normalCount} job${normalCount===1?'':'s'}${groupCount ? ` · ${groupCount} mil product${groupCount===1?'':'s'}` : ''} · ${ships.length} shipment${ships.length===1?'':'s'}</div>
-          <button class="btn btn-sm" onclick="exportClientSummary('${containerId}')">&#128202; Export to Excel</button>
+          <button class="btn btn-sm" onclick="exportClientSummary('${containerId}')">Export to Excel</button>
         </div>
       </div>
       ${jobsTable}
@@ -53419,8 +53455,8 @@ window.addEventListener('focus', () => sessionCheck(true));
 init();
 </script>
 <!-- Design Tasks tab (owner, 2026-12-13). Bump ?v= when the file changes: static files are cached for a day. -->
-<script src="/design-tasks.js?v=15"></script>
-<script src="/po-register.js?v=4"></script>
-<script src="/production-planning.js?v=6"></script>
+<script src="/design-tasks.js?v=16"></script>
+<script src="/po-register.js?v=5"></script>
+<script src="/production-planning.js?v=7"></script>
 </body>
 </html>

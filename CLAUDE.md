@@ -36,8 +36,9 @@ Follow `public/production-planning.js` + `production-planning-routes.js`. `index
 
 ## UI rules
 
-The style guide is `public/ui/guide.html` (open `/ui/guide.html`). Building blocks: `public/ui/components.css`. Colour names and the Jobs page look: `public/ui/industrial.css`.
+The style guide is `public/ui/guide.html` (open `/ui/guide.html`). Building blocks: `public/ui/components.css`. Colour names and the Jobs page look: `public/ui/industrial.css`. The other tabs' older classes: `public/ui/screens.css`. The Store page: `public/ui/store.css`.
 
+- **Never change how the Station looks** (Station, and the manager's Daily Production and Operators tabs). Floor staff know it by sight. `setMode` takes the class `ui-ind` off the body there, so every new rule in `public/ui/` must start with `body.ui-ind`. A picture (emoji) only the floor should see goes in `<span class="floor-icon">`. When a function is shared with the Station, check `stationLook()`.
 - Use the `ui-` classes: `ui-btn`, `ui-toolbar`, `ui-tabs`, `ui-stages`, `ui-tag`, `ui-figure`, `ui-table`, `ui-field`, `ui-card`, `ui-panel`, `ui-menu`, `ui-head`.
 - Never write a colour code. Use a name: `var(--i-ok)`, `var(--i-text)` and so on.
 - Colour means status: green done, blue current, amber waiting, red blocked or late. Purple is only for MIL.

@@ -12,12 +12,11 @@
 // openDuplicateJob, localDateISO).
 'use strict';
 
-const PO_BRAND = '#9b2743';
 const PO_STATUS = {
-  open:    { label: 'No job card yet',  bg: '#ffffff', fg: '#475569', chip: '#f1f5f9' },
-  made:    { label: 'Job card made',    bg: '#eff6ff', fg: '#1d4ed8', chip: '#dbeafe' },
-  partial: { label: 'Partly delivered', bg: '#fefce8', fg: '#a16207', chip: '#fef08a' },
-  done:    { label: 'Delivered',        bg: '#f0fdf4', fg: '#15803d', chip: '#bbf7d0' },
+  open:    { label: 'No job card yet',  tag: '' },
+  made:    { label: 'Job card made',    tag: ' ui-tag--info' },
+  partial: { label: 'Partly delivered', tag: ' ui-tag--warn' },
+  done:    { label: 'Delivered',        tag: ' ui-tag--ok' },
 };
 const PO_FILTERS = [
   ['all', 'All'], ['open', 'No job card yet'], ['made', 'Job card made'], ['partial', 'Partly delivered'],
@@ -160,25 +159,22 @@ function poRender() {
   const inTab = rows.filter(r => po.tab === 'all' || r.tab === po.tab);
   const chips = PO_FILTERS.map(([k, l]) => {
     const n = inTab.filter(r => poMatches(r, k)).length;
-    const st = PO_STATUS[k];
-    const dot = st ? `<span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${st.chip};border:1px solid ${st.fg};margin-right:5px;"></span>`
-      : k === 'late' ? `<span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:#fecaca;border:1px solid #b91c1c;margin-right:5px;"></span>` : '';
-    return `<button type="button" class="tab${po.filter === k ? ' active' : ''}" onclick="poSetFilter('${k}')">${dot}${l} <span style="opacity:.7;font-size:11px;">${n}</span></button>`;
+    return `<button type="button" class="tab${po.filter === k ? ' active' : ''}" onclick="poSetFilter('${k}')">${l} <span style="opacity:.7;font-size:11px;">${n}</span></button>`;
   }).join('');
   const cur = tabs.get(po.tab);
   const renameBtn = po.canEdit && cur
-    ? `<button class="btn btn-sm" onclick="poRenameTab()" title="Change this tab's short name (${esc([...cur.fulls].join(' / '))})">&#9998; Rename tab</button>` : '';
+    ? `<button class="btn btn-sm" onclick="poRenameTab()" title="Change this tab's short name (${esc([...cur.fulls].join(' / '))})">Rename tab</button>` : '';
   el.innerHTML = `
-    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin:4px 0 10px;">
-      <div style="font-size:20px;font-weight:800;color:${PO_BRAND};">&#128209; PO Register</div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-        <input type="search" id="po-q" value="${esc(po.q)}" oninput="poSearch(this.value)" placeholder="Search PO No., product, job no." style="padding:7px 10px;border:1px solid var(--border);border-radius:8px;min-width:240px;font-family:var(--font);">
+    <div class="ui-head">
+      <h2>PO Register</h2>
+      <div class="ui-row">
+        <input type="search" id="po-q" value="${esc(po.q)}" oninput="poSearch(this.value)" placeholder="Search PO No., product, job no." class="filter" style="width:260px;">
         ${renameBtn}
         ${po.canEdit ? `<button class="btn btn-primary" onclick="poOpenEntry()">+ Add PO</button>` : ''}
       </div>
     </div>
-    <div class="tabs" style="flex-wrap:wrap;gap:6px;margin:0 0 10px;">${tabsHtml}</div>
-    <div class="tabs" style="flex-wrap:wrap;gap:6px;margin:0 0 12px;">${chips}</div>
+    <div class="tabs ui-chips" style="flex-wrap:wrap;margin:0 0 10px;">${tabsHtml}</div>
+    <div class="tabs" style="flex-wrap:wrap;margin:0 0 12px;">${chips}</div>
     <div id="po-body"></div>`;
   poRenderBody(rows);
 }
@@ -207,7 +203,7 @@ function poRenderBody(rowsIn) {
     a.k[0] - b.k[0] || b.k[1] - a.k[1]).map(x => x.g);
   const showCo = po.tab === 'all';
   const th = s => `<th style="text-align:left;padding:8px 10px;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--text2);border-bottom:2px solid var(--border);white-space:nowrap;">${s}</th>`;
-  let html = `<div style="overflow-x:auto;background:#fff;border:1px solid var(--border);border-radius:10px;">
+  let html = `<div style="overflow-x:auto;background:var(--i-surface);border:1px solid var(--border);border-radius:var(--i-r);">
     <table class="ui-heads" style="width:100%;border-collapse:collapse;font-size:13px;">
       <thead><tr>${th('P.O. No.')}${showCo ? th('Company') : ''}${th('Product')}${th('PO Qty')}${th('Delivery Date')}${th('Job Card')}${th('Delivered')}${th('Status')}${po.canEdit ? th('') : ''}</tr></thead><tbody>`;
   for (const g of sorted) {
@@ -223,30 +219,30 @@ function poRowHtml(r, i, n, showCo) {
   const top = i === 0 ? 'border-top:2px solid var(--border);' : 'border-top:1px dashed var(--border);';
   let poCell;
   if (r.po_no) poCell = i === 0 ? `<b>${esc(r.po_no)}</b>${n > 1 ? `<div style="font-size:11px;color:var(--text2);">${n} products</div>` : ''}` : `<span style="color:var(--text3);">〃</span>`;
-  else if (r.kind === 'job' && po.canEdit) poCell = `<div style="display:flex;gap:4px;"><input id="po-jref-${r.j.id}" placeholder="Write P.O. No." style="width:110px;padding:4px 6px;border:1px solid #f59e0b;border-radius:6px;" onkeydown="if(event.key==='Enter')poSaveJobPo(${r.j.id})"><button class="btn btn-sm" onclick="poSaveJobPo(${r.j.id})">Save</button></div>`;
-  else poCell = `<span style="color:#b45309;font-weight:600;">No PO number</span>`;
+  else if (r.kind === 'job' && po.canEdit) poCell = `<div style="display:flex;gap:4px;"><input id="po-jref-${r.j.id}" placeholder="Write P.O. No." style="width:110px;padding:4px 6px;border:1px solid var(--i-warn-line);border-radius:var(--i-r);" onkeydown="if(event.key==='Enter')poSaveJobPo(${r.j.id})"><button class="btn btn-sm" onclick="poSaveJobPo(${r.j.id})">Save</button></div>`;
+  else poCell = `<span style="color:var(--i-warn);font-weight:600;">No PO number</span>`;
   const jobsCell = r.jobs.length
-    ? r.jobs.map(j => `<span onclick="openEdit(${j.id})" title="Open the job card" style="cursor:pointer;color:#1d4ed8;font-weight:700;text-decoration:underline;white-space:nowrap;">E-${j.id}</span>`).join(', ')
+    ? r.jobs.map(j => `<span onclick="openEdit(${j.id})" title="Open the job card" style="cursor:pointer;color:var(--i-info);font-weight:700;text-decoration:underline;white-space:nowrap;">E-${j.id}</span>`).join(', ')
       + (r.jobs.length > 1 ? `<div style="font-size:11px;color:var(--text2);">split over ${r.jobs.length} job cards</div>` : '')
     : `<span style="color:var(--text3);">—</span>`;
   const qty = poNum(r.qty);
   const delivered = r.jobs.length ? `${poFmt(r.delivered)}${qty ? ` <span style="color:var(--text2);">/ ${poFmt(qty)}</span>` : ''}` : '—';
   const date = r.date
-    ? `<span style="white-space:nowrap;${r.late ? 'color:#b91c1c;font-weight:800;' : ''}" ${r.late ? 'title="Past the delivery date and not delivered"' : ''}>${fmtDMY(r.date)}</span>${r.late ? `<div style="font-size:11px;color:#b91c1c;font-weight:700;">${poDaysLate(r.date)} late</div>` : ''}`
+    ? `<span style="white-space:nowrap;${r.late ? 'color:var(--i-bad);font-weight:800;' : ''}" ${r.late ? 'title="Past the delivery date and not delivered"' : ''}>${fmtDMY(r.date)}</span>${r.late ? `<div style="font-size:11px;color:var(--i-bad);font-weight:700;">${poDaysLate(r.date)} late</div>` : ''}`
     : '<span style="color:var(--text3);">—</span>';
-  const status = `<span style="display:inline-block;background:${st.chip};color:${st.fg};font-weight:700;font-size:11px;padding:2px 8px;border-radius:999px;white-space:nowrap;">${st.label}</span>`
+  const status = `<span class="ui-tag${st.tag}">${st.label}</span>`
     + (r.kind === 'job' ? `<div style="font-size:10.5px;color:var(--text2);margin-top:2px;" title="This job card was made without a PO line">from the job card</div>` : '');
   let actions = '';
   if (po.canEdit) {
     actions = r.kind === 'entry'
       ? `<div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;">
-          ${r.status === 'done' ? '' : `<button class="btn btn-sm" style="background:${PO_BRAND};color:#fff;border-color:${PO_BRAND};" onclick="poMakeJob(${r.e.id})" title="${r.jobs.length ? 'Make another job card for this line (a split)' : 'A new job card filled from this product\'s last job card, with this PO'}">${r.jobs.length ? '+ Job Card' : 'Make Job Card'}</button>`}
+          ${r.status === 'done' ? '' : `<button class="btn btn-sm is-on" onclick="poMakeJob(${r.e.id})" title="${r.jobs.length ? 'Make another job card for this line (a split)' : 'A new job card filled from this product\'s last job card, with this PO'}">${r.jobs.length ? '+ Job Card' : 'Make Job Card'}</button>`}
           <button class="btn btn-sm" onclick="poOpenEntry(${r.e.id})" title="Edit this PO line">&#9998;</button>
           <button class="btn btn-sm" onclick="poDeleteEntry(${r.e.id})" title="Remove this PO line">&#128465;</button>
         </div>` : '';
   }
   const notes = r.kind === 'entry' && r.e.notes ? `<div style="font-size:11px;color:var(--text2);">${esc(r.e.notes)}</div>` : '';
-  return `<tr style="background:${st.bg};${top}">
+  return `<tr style="${top}">
     ${td(poCell)}${showCo ? td(`<span title="${esc(r.company)}">${esc(poShort(r.company))}</span>`, 'white-space:nowrap;') : ''}
     ${td(`<b>${esc(r.product || '')}</b>${notes}`)}${td(qty ? poFmt(qty) : esc(r.qty || '—'), 'white-space:nowrap;')}
     ${td(date)}${td(jobsCell)}${td(delivered, 'white-space:nowrap;')}${td(status)}${po.canEdit ? td(actions, 'text-align:right;') : ''}
@@ -278,7 +274,7 @@ function poOpenEntry(id, keep) {
   const curTab = !id && !keep && po.tab !== 'all' ? poKnownPairs().find(p => poTabKey(p.company) === po.tab) : null;
   const v = k => esc(e[k] == null ? '' : e[k]);
   const lbl = s => `<div style="font-size:12px;font-weight:700;color:var(--text2);margin:10px 0 4px;">${s}</div>`;
-  const inp = 'width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:8px;font-family:var(--font);font-size:14px;box-sizing:border-box;';
+  const inp = 'width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:var(--i-r);font-family:var(--font);font-size:14px;box-sizing:border-box;';
   openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:520px;">
     <h2>${id ? 'Edit PO line' : 'Add PO'}</h2>
     ${lbl('Company *')}<input id="po-f-company" list="po-dl-company" style="${inp}" value="${id || keep ? v('company') : (curTab ? esc(curTab.company) : '')}" oninput="poProductOptions()" placeholder="Pick or type the company">
