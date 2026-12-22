@@ -6869,10 +6869,10 @@ function newJobActionBtnHtml(j, cls) {
   const pink = 'background:#be185d;border-color:#be185d;color:#fff;font-weight:700;';
   if (isInDesign(j)) return canDesign() ? `<button class="${cls}" style="${pink}" onclick="event.stopPropagation(); openDesignModal(${j.id})" title="${j.job_type === 'design_change' ? 'Write the artwork changes, sign' : 'Check the artwork, tick it verified'}, and send it to CTP">&#9998; Send to CTP</button>` : '';
   if (!isNewJob(j) || !seeBtn('job_btn_stage_moves')) return '';
-  // A New product goes to Design too, to be verified (owner, 2026-12-05).
-  return jobTypeGoesToDesign(j.job_type)
-    ? `<button class="${cls}" style="${pink}" onclick="event.stopPropagation(); processJobToCtp(${j.id})" title="${j.job_type === 'new_product' ? 'New product: the job goes to Design first to be verified' : 'Artwork changed: the job goes to Design first'}; Design sends it to CTP.">&rarr; Process to Design</button>`
-    : `<button class="${cls}" style="${blue}" onclick="event.stopPropagation(); processJobToCtp(${j.id})" title="Move this job into the CTP queue. The CTP operator will pick it up and make plates.">&rarr; Process to CTP</button>`;
+  // Both on every New Job (owner, 2026-12-22: "here should be two buttons process to design . process to ctp"): a New
+  // product / Artwork changed job may go straight to CTP, a Repeat / Shade Card to Design to verify.
+  return `<button class="${cls}" style="${pink}" onclick="event.stopPropagation(); processJobToCtp(${j.id}, 'design')" title="Design checks the artwork (writes the changes for Artwork changed), signs, and sends it to CTP.">&rarr; Process to Design</button>`
+    + `<button class="${cls}" style="${blue}" onclick="event.stopPropagation(); processJobToCtp(${j.id}, 'ctp')" title="${jobTypeGoesToDesign(j.job_type) ? 'Straight to the CTP queue, without Design. ' : ''}The CTP operator picks it up and makes plates.">&rarr; Process to CTP</button>`;
 }
 // A CTP-queue job whose MAIN paper has not been issued yet. It shows in
 // two queues at once: the CTP tab (plates being made) and the store
@@ -44449,8 +44449,8 @@ function openEdit(id, opts) {
   const processBtn = (adjustMode || managerMode) ? '' : isInDesign(j)
     ? (canDesign() ? `<button class="btn" style="background:#be185d;border-color:#be185d;color:#fff;font-weight:700;" onclick="openDesignModal(${j.id})" title="Opens the Design window - verify / write the changes, sign, and send it to CTP">&#9998; Send to CTP</button>` : '')
     : (isNewJob(j) && seeBtn('job_btn_stage_moves'))
-    ? `<button id="jc-process-btn" class="btn ceo-hide" style="background:${jobTypeGoesToDesign(j.job_type) ? '#be185d' : '#2563eb'};border-color:${jobTypeGoesToDesign(j.job_type) ? '#be185d' : '#2563eb'};color:#fff;font-weight:700;" onclick="processJobToCtp(${j.id})">&rarr; Process to ${jobTypeGoesToDesign(j.job_type) ? 'Design' : 'CTP'}</button>`
-      + `<button id="jc-send-design-btn" class="btn ceo-hide" style="${jobTypeGoesToDesign(j.job_type) ? 'display:none;' : ''}background:#fff;border-color:#be185d;color:#be185d;font-weight:700;" onclick="processJobToCtp(${j.id}, true)" title="A Repeat / Shade Card does not need Design - send it there anyway, for the designers to verify">&#9998; Send to Design</button>`
+    ? `<button id="jc-send-design-btn" class="btn ceo-hide" style="background:#be185d;border-color:#be185d;color:#fff;font-weight:700;" onclick="processJobToCtp(${j.id}, 'design')" title="Design checks the artwork (writes the changes for Artwork changed), signs, and sends it to CTP">&rarr; Process to Design</button>`
+      + `<button id="jc-process-btn" class="btn ceo-hide" style="background:#2563eb;border-color:#2563eb;color:#fff;font-weight:700;" onclick="processJobToCtp(${j.id}, 'ctp')" title="Into the CTP queue - a New product / Artwork changed job goes without Design">&rarr; Process to CTP</button>`
     : (isCtpQueue(j) && seeBtn('job_btn_stage_moves'))
       ? `<button class="btn ceo-hide" style="background:#2563eb;border-color:#2563eb;color:#fff;font-weight:700;" onclick="processJobFromCtp(${j.id})">&rarr; Process to Printing</button>`
       : (isPartialDelivery(j) && seeBtn('job_btn_stage_moves'))
@@ -44971,12 +44971,16 @@ async function processJobToCtp(id, sendToDesign) {
   // The job card open on the screen may have a type not saved yet (owner, 2026-12-03).
   const openHere = jobTypeTicksOnCard() && String((document.getElementById('f-editing-id') || {}).value || '') === String(id);
   const type = openHere ? jobTypeFromForm() : (j.job_type || '');
-  // A Repeat / Shade Card sent to Design by the PM to verify (owner, 2026-12-15).
-  const forced = !!sendToDesign && !jobTypeGoesToDesign(type);
-  const toDesign = forced || jobTypeGoesToDesign(type);
+  // A Repeat / Shade Card sent to Design by the PM to verify (owner, 2026-12-15). sendToDesign 'ctp': the Process to CTP
+  // button beside Process to Design (owner, 2026-12-22) - straight to CTP, a New product / Artwork changed job too.
+  const skip = sendToDesign === 'ctp' && jobTypeGoesToDesign(type);
+  const forced = (sendToDesign === true || sendToDesign === 'design') && !jobTypeGoesToDesign(type);
+  const toDesign = !skip && (forced || jobTypeGoesToDesign(type));
   const ok = await confirmDialog({
     title: toDesign ? `Send Job E-${id} to Design?` : `Process Job E-${id} to CTP?`,
-    message: forced
+    message: skip
+      ? `"${j.name}" is ${type === 'new_product' ? 'a New product' : 'Artwork changed'} - it goes straight to the CTP queue, WITHOUT Design checking it. The CTP operator can then pick it up.`
+      : forced
       ? `"${j.name}" goes to Design to verify: the designers check the artwork, tick it verified, sign, and send it to CTP. The Store's Pending Stock gets it then too.`
       : toDesign
       ? (type === 'new_product'
@@ -44988,7 +44992,7 @@ async function processJobToCtp(id, sendToDesign) {
   if (!ok) return;
   showSaving(true);
   try {
-    const body = { ...(openHere ? { job_type: type } : {}), ...(forced ? { to_design: true } : {}) };
+    const body = { ...(openHere ? { job_type: type } : {}), ...(forced ? { to_design: true } : {}), ...(skip ? { skip_design: true } : {}) };
     const updated = await api('POST', `/api/jobs/${id}/process-to-ctp`, Object.keys(body).length ? body : undefined);
     const idx = jobs.findIndex(x => x.id === id);
     if (idx >= 0) jobs[idx] = updated;
@@ -45047,13 +45051,7 @@ function jobTypeApply() {
         : '<span style="color:var(--text3);font-style:italic;">Not sent to Design.</span>';
     }
   }
-  const sd = document.getElementById('jc-send-design-btn');
-  if (sd) sd.style.display = toDesign ? 'none' : '';
-  const btn = document.getElementById('jc-process-btn');
-  if (btn) {
-    btn.innerHTML = toDesign ? '&rarr; Process to Design' : '&rarr; Process to CTP';
-    btn.style.background = btn.style.borderColor = toDesign ? '#be185d' : '#2563eb';
-  }
+  // Process to Design and Process to CTP both stay on the card, whatever the type (owner, 2026-12-22).
 }
 // Set the ticks to a type (the card's own filling - a product with jobs makes it Repeat).
 function jobTypeSetTicks(type) {

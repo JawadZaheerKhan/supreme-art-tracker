@@ -7599,7 +7599,10 @@ app.post('/api/jobs/:id/process-to-ctp', requirePermission('job_btn_stage_moves'
     // A New product goes to Design too (owner, 2026-12-05: "so they can verify it") - Design checks it and verifies.
     // A Repeat / Shade Card does not need Design, but the PM may send it there to verify (owner, 2026-12-15).
     const toDesign = !!(req.body && req.body.to_design);
-    if (type === 'design_change' || type === 'new_product' || toDesign) {
+    // Process to CTP beside Process to Design on every New Job (owner, 2026-12-22): the PM may send a New product /
+    // Artwork changed job straight to CTP, without Design.
+    const skipDesign = !toDesign && !!(req.body && req.body.skip_design);
+    if ((type === 'design_change' || type === 'new_product' || toDesign) && !skipDesign) {
       const why = type === 'design_change' ? 'artwork changed' : type === 'new_product' ? 'new product - to verify' : 'sent by the PM to verify';
       const design = { ...((job.design && typeof job.design === 'object') ? job.design : {}), status: 'in', kind: type === 'design_change' ? 'artwork' : 'verify', sent_by: actorName(req), sent_at: new Date().toISOString() };
       const log = Array.isArray(job.log) ? [...job.log] : [];
@@ -7615,7 +7618,7 @@ app.post('/api/jobs/:id/process-to-ctp', requirePermission('job_btn_stage_moves'
       action: 'job.process_to_ctp',
       entityType: 'job',
       entityId: id,
-      summary: `Processed Job E-${id}: ${job.name} to CTP — now in CTP queue`,
+      summary: `Processed Job E-${id}: ${job.name} to CTP — now in CTP queue${skipDesign && (type === 'design_change' || type === 'new_product') ? ` (${JOB_TYPE_LABELS[type]} - straight to CTP, without Design)` : ''}`,
     });
     res.json(updated[0]);
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
