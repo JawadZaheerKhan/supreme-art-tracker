@@ -9021,48 +9021,43 @@ async function showPersonGate(msg) {
   if (_personGateOpen) return;
   _personGateOpen = true;
   hideLoadingScreen();
-  let data = { people: [] };
-  try { data = await apiSend('GET', '/api/person/people'); } catch (e) { msg = e.message; }
-  const people = data.people || [];
+  // Only the PIN (owner, 2026-12-22: "it should just ask for pin ok so 1 employee doesnt know that another have this
+  // same email too") - no names, no "shared". The 4th digit goes in by itself; Enter does too.
   const el = document.createElement('div');
   el.id = 'person-gate';
   el.style.cssText = 'position:fixed;inset:0;z-index:100000;background:rgba(30,10,10,.72);display:flex;align-items:center;justify-content:center;padding:16px;';
-  el.innerHTML = `<div style="background:#fff;border-radius:16px;max-width:460px;width:100%;padding:22px 22px 18px;box-shadow:0 20px 60px rgba(0,0,0,.35);">
-    <div style="font-size:18px;font-weight:800;color:var(--text);">Who are you?</div>
-    <div style="font-size:13px;color:var(--text2);margin:4px 0 14px;">${esc((currentUser && currentUser.email) || '')} is shared - pick your name and enter your PIN.</div>
-    <div id="pg-people" style="display:flex;flex-wrap:wrap;gap:8px;">${people.length ? people.map(p => `<button type="button" class="btn" data-pid="${p.id}" ${p.has_pin ? '' : 'disabled title="No PIN yet - ask the admin to set one in Users > Employees"'} onclick="personGatePick(${p.id})" style="padding:9px 14px;">${esc(p.name)}${p.code ? ` <span style="opacity:.7;font-size:11px;">${esc(p.code)}</span>` : ''}${p.has_pin ? '' : ' <span style="color:#b91c1c;font-size:11px;">no PIN</span>'}</button>`).join('') : '<div style="color:var(--text3);">Nobody is on this login yet.</div>'}</div>
-    <div id="pg-pin-row" style="display:none;margin-top:14px;">
-      <div style="font-size:13px;color:var(--text2);margin-bottom:6px;">PIN for <b id="pg-who"></b></div>
-      <div style="display:flex;gap:8px;">
-        <input type="password" id="pg-pin" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="4 digits" style="flex:1;font-size:20px;letter-spacing:.4em;text-align:center;" onkeydown="if(event.key==='Enter')personGateEnter()">
-        <button type="button" class="btn btn-primary" onclick="personGateEnter()">Enter</button>
-      </div>
-    </div>
-    <div id="pg-msg" style="color:#b91c1c;font-size:13px;min-height:18px;margin-top:10px;">${esc(msg || '')}</div>
-    <div style="display:flex;justify-content:flex-end;margin-top:6px;"><button type="button" class="btn btn-sm" onclick="logout().then(() => location.reload())">Sign out of this login</button></div>
-  </div>`;
+  el.innerHTML = `<form onsubmit="event.preventDefault(); personGateEnter()" style="background:#fff;border-radius:16px;max-width:380px;width:100%;padding:22px 22px 18px;box-shadow:0 20px 60px rgba(0,0,0,.35);box-sizing:border-box;">
+    <div style="font-size:18px;font-weight:800;color:var(--text);text-align:center;">Enter your PIN</div>
+    <div style="font-size:13px;color:var(--text2);margin:4px 0 14px;text-align:center;">Your own 4-digit PIN</div>
+    <input type="password" id="pg-pin" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="••••"
+      oninput="this.value = this.value.replace(/\\D/g, '').slice(0, 4); document.getElementById('pg-msg').textContent = ''; if (this.value.length === 4) personGateEnter()"
+      style="display:block;width:100%;box-sizing:border-box;font-size:28px;letter-spacing:.5em;text-align:center;padding:10px;">
+    <button type="submit" id="pg-go" class="btn btn-primary" style="display:block;width:100%;margin-top:12px;padding:12px;font-size:16px;font-weight:800;">Enter</button>
+    <div id="pg-msg" style="color:#b91c1c;font-size:13px;min-height:18px;margin-top:10px;text-align:center;">${esc(msg || '')}</div>
+    <div style="display:flex;justify-content:center;margin-top:4px;"><button type="button" class="btn btn-sm" onclick="logout().then(() => location.reload())">Sign out</button></div>
+  </form>`;
   document.body.appendChild(el);
+  setTimeout(() => { const i = document.getElementById('pg-pin'); if (i) i.focus(); }, 50);
 }
-let _personGatePick = null;
-function personGatePick(id) {
-  _personGatePick = id;
-  document.querySelectorAll('#pg-people [data-pid]').forEach(b => b.classList.toggle('btn-primary', Number(b.dataset.pid) === id));
-  const b = document.querySelector(`#pg-people [data-pid="${id}"]`);
-  document.getElementById('pg-who').textContent = b ? b.firstChild.textContent : '';
-  document.getElementById('pg-pin-row').style.display = '';
-  document.getElementById('pg-msg').textContent = '';
-  const inp = document.getElementById('pg-pin'); inp.value = ''; inp.focus();
-}
+let _personGateBusy = false;
 async function personGateEnter() {
-  const pin = (document.getElementById('pg-pin').value || '').trim();
-  const msg = document.getElementById('pg-msg');
-  if (!_personGatePick) { msg.textContent = 'Pick your name first'; return; }
+  const inp = document.getElementById('pg-pin'), msg = document.getElementById('pg-msg'), go = document.getElementById('pg-go');
+  const pin = String((inp && inp.value) || '').trim();
   if (!/^\d{4}$/.test(pin)) { msg.textContent = 'Enter your 4-digit PIN'; return; }
+  if (_personGateBusy) return;
+  _personGateBusy = true;
+  if (go) { go.disabled = true; go.textContent = 'Checking…'; }
   try {
-    await apiSend('POST', '/api/person/enter', { person_id: _personGatePick, pin });
+    await apiSend('POST', '/api/person/enter', { pin });
     try { sessionStorage.removeItem('sa_dt_who'); } catch (e) { /* private mode */ }
+    if (go) go.textContent = 'Opening…';
     location.reload();   // a fresh start as this person - every list and name comes from the server again
-  } catch (e) { msg.textContent = e.message; document.getElementById('pg-pin').select(); }
+  } catch (e) {
+    msg.textContent = e.message;
+    if (inp) { inp.value = ''; inp.focus(); }
+    if (go) { go.disabled = false; go.textContent = 'Enter'; }
+    _personGateBusy = false;
+  }
 }
 async function personLeave() {
   const ok = await confirmDialog({ title: 'Switch person?', message: 'You leave this login for the next person - they enter their own PIN. The login itself stays signed in.', confirmText: 'Switch person' });
@@ -47321,7 +47316,8 @@ async function openFloorPersonModal(id) {
     ${withLogin ? `<div class="form-group" style="border-top:1px solid var(--border);padding-top:12px;">
       <label class="form-label">App login <span style="font-weight:400;color:var(--text2);">— the email this person signs in with; two people can share one</span></label>
       <select id="fp-login">${loginOpts}</select>
-      <label class="form-label" style="margin-top:10px;">Personal PIN <span style="font-weight:400;color:var(--text2);">— 4 digits; asked after sign-in when the login is shared</span></label>
+      <label class="form-label" style="margin-top:10px;">Personal PIN <span style="font-weight:400;color:var(--text2);">— 4 digits; asked after sign-in when the login is shared - each person on a login has their own</span></label>
+      ${p && p.has_pin && isSuperAdmin() ? `<div style="margin-bottom:6px;font-size:13px;">Current PIN: ${p.pin ? `<b id="fp-pin-now" data-pin="${esc(p.pin)}" style="font-size:16px;letter-spacing:.2em;">••••</b> <button type="button" class="btn btn-sm" onclick="const b = document.getElementById('fp-pin-now'); const on = b.textContent === '••••'; b.textContent = on ? b.dataset.pin : '••••'; this.textContent = on ? 'Hide' : 'Show';">Show</button>` : '<span style="color:var(--text2);">set before PINs could be shown - it shows once this person enters it, or type a new one</span>'}</div>` : ''}
       <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
         <input type="password" id="fp-pin" inputmode="numeric" maxlength="4" autocomplete="new-password" placeholder="${p && p.has_pin ? 'PIN set - type a new one to change' : '4 digits'}" style="max-width:230px;">
         ${p && p.has_pin ? '<label style="display:flex;align-items:center;gap:5px;font-size:13px;cursor:pointer;"><input type="checkbox" id="fp-clear-pin"> Clear the PIN</label>' : ''}
