@@ -7618,7 +7618,7 @@ app.post('/api/jobs/:id/design', requirePermission('job_btn_design'), async (req
     await dbReady;
     const sql = getDb();
     const id = parseInt(req.params.id, 10);
-    const [job] = await sql`SELECT id, name, issuance_status, job_type, design, log, jobcode, ups, particulars FROM jobs WHERE id = ${id} AND deleted_at IS NULL`;
+    const [job] = await sql`SELECT id, name, issuance_status, job_type, design, log, jobcode, ups, particulars, coatings FROM jobs WHERE id = ${id} AND deleted_at IS NULL`;
     if (!job) return res.status(404).json({ error: 'Job not found' });
     const d = (job.design && typeof job.design === 'object') ? job.design : {};
     if (d.status !== 'in') return res.status(400).json({ error: `Job E-${id} is not with Design.` });
@@ -7627,25 +7627,8 @@ app.post('/api/jobs/:id/design', requirePermission('job_btn_design'), async (req
     // the die / plate size / plate names are kept with the design so the card prints them. The product gets them from
     // its own routes (the page saves both), so the next job card of it fills itself.
     const aw = (req.body && req.body.artwork && typeof req.body.artwork === 'object') ? req.body.artwork : null;
-    const awTxt = (v, n = 60) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n);
-    let jobArt = null, awChanges = [];
-    if (aw) {
-      const part = (job.particulars && typeof job.particulars === 'object') ? { ...job.particulars } : {};
-      const setPart = (k, q) => { part[k] = { ...((part[k] && typeof part[k] === 'object') ? part[k] : {}), quantity: q }; };
-      const next = { jobcode: job.jobcode || '', ups: job.ups || '' };
-      if ('code' in aw && awTxt(aw.code) !== String(job.jobcode || '')) { awChanges.push(`Code: "${job.jobcode || '—'}" -> "${awTxt(aw.code) || '—'}"`); next.jobcode = awTxt(aw.code); }
-      if ('ups' in aw && awTxt(aw.ups, 20) !== String(job.ups || '')) { awChanges.push(`UPS: "${job.ups || '—'}" -> "${awTxt(aw.ups, 20) || '—'}"`); next.ups = awTxt(aw.ups, 20); }
-      if ('colors' in aw) {
-        const c = awTxt(aw.colors, 20), was = String(((part.no_of_colors || {}).quantity) || '');
-        if (c !== was) { awChanges.push(`No. of Colors: "${was || '—'}" -> "${c || '—'}"`); setPart('no_of_colors', c); setPart('plates', c); }
-      }
-      if ('leaflet' in aw) {
-        const on = aw.leaflet === true, was = String(((part.inside_leaflet || {}).quantity) || '').trim().toLowerCase() === 'yes';
-        if (on !== was) { awChanges.push(`Inside Leaflet: ${was ? 'yes' : 'no'} -> ${on ? 'yes' : 'no'}`); setPart('inside_leaflet', on ? 'Yes' : ''); }
-      }
-      jobArt = { jobcode: next.jobcode, ups: next.ups, particulars: part };
-    }
-    const artwork = aw ? { die: awTxt(aw.die, 120), plate_size: awTxt(aw.plate_size), plates: awTxt(aw.plates, 400), special_colors: awTxt(aw.special_colors, 400) } : (d.artwork || null);
+    const { jobArt, awChanges, artwork: artwork0 } = designArtworkApply(job, aw);
+    const artwork = artwork0 || d.artwork || null;
     const changes = String((req.body && req.body.changes) || '').replace(/\r\n/g, '\n').trim().slice(0, 4000);
     const send = !!(req.body && req.body.send);
     // A New product (owner, 2026-12-05): Design verifies it - ticks that it was checked; notes are optional. An
@@ -7658,16 +7641,13 @@ app.post('/api/jobs/:id/design', requirePermission('job_btn_design'), async (req
     const remarks = req.body && req.body.remarks !== undefined ? String(req.body.remarks || '').replace(/\r\n/g, '\n').trim().slice(0, 1000) : (d.remarks || '');
     // The designer who signs (owner, 2026-12-15): the designers share one login, so the name comes from the Design
     // Tasks designers list - picked in the Design window - not the login's name.
-    let designer = null;
-    const designerId = parseInt(req.body && req.body.designer_id, 10);
-    try {
-      const list = await sql`SELECT id, name FROM design_designers WHERE deleted_at IS NULL`;
-      const hit = list.find(x => x.id === designerId);
-      if (hit) designer = { id: hit.id, name: hit.name };
-    } catch (e) { /* no designers list yet */ }
+    const designer = await designDesignerOf(sql, req.body && req.body.designer_id);
     const now = new Date().toISOString();
     const design = { ...d, kind: verify ? 'verify' : 'artwork', changes, remarks, edited_by: actorName(req), edited_at: now,
       ...(artwork ? { artwork } : {}),
+      // Who checked the job card's details (owner, 2026-12-22: "designer when check and forwards so his name will come
+      // too in his own place") - beside CTP's name on the card.
+      ...(aw ? { checked_by: designer ? designer.name : actorName(req), checked_at: now } : {}),
       ...(designer ? { designer: designer.name, designer_id: designer.id } : {}),
       ...(verify ? { verified, ...(verified ? { verified_by: actorName(req), verified_at: now } : { verified_by: null, verified_at: null }) } : {}),
       ...(send ? { status: 'done', done_by: actorName(req), done_at: now } : {}) };
@@ -7676,7 +7656,7 @@ app.post('/api/jobs/:id/design', requirePermission('job_btn_design'), async (req
     const log = Array.isArray(job.log) ? [...job.log] : [];
     if (send) log.push({ stage: 'Design', status: 'done', notes: verify ? (job.job_type === 'new_product' ? 'Design verified the new product - sent to CTP' : 'Design verified it - sent to CTP') : 'Design done - sent to CTP', by: designer ? designer.name : actorName(req), time: businessStamp() });
     // Sent on: into the CTP queue (and so the Store's Pending Stock) like Process to CTP.
-    if (jobArt) await sql`UPDATE jobs SET jobcode = ${jobArt.jobcode}, ups = ${jobArt.ups}, particulars = ${JSON.stringify(jobArt.particulars)}::jsonb WHERE id = ${id}`;
+    if (jobArt) await sql`UPDATE jobs SET jobcode = ${jobArt.jobcode}, ups = ${jobArt.ups}, particulars = ${JSON.stringify(jobArt.particulars)}::jsonb, coatings = ${jobArt.coatings} WHERE id = ${id}`;
     const [row] = send && job.issuance_status === 'new'
       ? await sql`UPDATE jobs SET design = ${JSON.stringify(design)}::jsonb, log = ${JSON.stringify(log)}::jsonb, issuance_status = 'ctp' WHERE id = ${id} RETURNING *`
       : await sql`UPDATE jobs SET design = ${JSON.stringify(design)}::jsonb, log = ${JSON.stringify(log)}::jsonb WHERE id = ${id} RETURNING *`;
@@ -7687,6 +7667,87 @@ app.post('/api/jobs/:id/design', requirePermission('job_btn_design'), async (req
           ? (verify ? `Job E-${id}: ${job.name} — new product verified by Design, sent to CTP${changes ? `. Notes: ${changes}` : ''}` : `Job E-${id}: ${job.name} — Design done, sent to CTP. Changes: ${changes}`)
           : (verify ? `Job E-${id}: design check ${verified ? 'ticked verified' : 'not verified yet'}${changes ? ` · notes: ${changes}` : ''}` : `Job E-${id}: artwork changes written: ${changes || '—'}`) });
     }
+    res.json(row);
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+// The designer picked in a Design window (the designers share one login) - { id, name }, or null.
+async function designDesignerOf(sql, idIn) {
+  const id = parseInt(idIn, 10);
+  if (!id) return null;
+  try {
+    const [hit] = await sql`SELECT id, name FROM design_designers WHERE id = ${id} AND deleted_at IS NULL`;
+    return hit ? { id: hit.id, name: hit.name } : null;
+  } catch (e) { return null; }   // no designers list yet
+}
+// The artwork details a designer saves onto a job card: Item Code, UPS, No. of Colors, Plates, Inside Leaflet, and
+// (owner, 2026-12-22: "artwork matter color plates leaflet or not these are also designer checks too also the
+// coatings") Artworks & Matter Approval, Shade Card and the coatings. Only what was sent changes. The die / plate size /
+// plate names / special colours are kept with the design (artwork) so the card shows them.
+const DESIGN_COATINGS = ['UV', 'Spot UV', 'Varnish', 'Lacquer', 'Water Base', 'Lamination', 'Emboss', 'Color Seal', 'Dripup', 'Cylinder Emboss', 'Hot Foiling'];
+function designArtworkApply(job, aw) {
+  if (!aw) return { jobArt: null, awChanges: [], artwork: null };
+  const awTxt = (v, n = 60) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n);
+  const awChanges = [];
+  const part = (job.particulars && typeof job.particulars === 'object') ? { ...job.particulars } : {};
+  const setPart = (k, q) => { part[k] = { ...((part[k] && typeof part[k] === 'object') ? part[k] : {}), quantity: q }; };
+  const qOf = k => String(((part[k] || {}).quantity) || '');
+  const yes = k => qOf(k).trim().toLowerCase() === 'yes';
+  const next = { jobcode: job.jobcode || '', ups: job.ups || '' };
+  if ('code' in aw && awTxt(aw.code) !== String(job.jobcode || '')) { awChanges.push(`Code: "${job.jobcode || '—'}" -> "${awTxt(aw.code) || '—'}"`); next.jobcode = awTxt(aw.code); }
+  if ('ups' in aw && awTxt(aw.ups, 20) !== String(job.ups || '')) { awChanges.push(`UPS: "${job.ups || '—'}" -> "${awTxt(aw.ups, 20) || '—'}"`); next.ups = awTxt(aw.ups, 20); }
+  if ('colors' in aw) {
+    const c = awTxt(aw.colors, 20), was = qOf('no_of_colors');
+    if (c !== was) { awChanges.push(`No. of Colors: "${was || '—'}" -> "${c || '—'}"`); setPart('no_of_colors', c); if (!('plates_qty' in aw)) setPart('plates', c); }
+  }
+  if ('plates_qty' in aw) {
+    const c = awTxt(aw.plates_qty, 20), was = qOf('plates');
+    if (c !== was) { awChanges.push(`Plates: "${was || '—'}" -> "${c || '—'}"`); setPart('plates', c); }
+  }
+  for (const [k, row, label] of [['leaflet', 'inside_leaflet', 'Inside Leaflet'], ['amma', 'artworks_matter_approval', 'Artworks & Matter Approval'], ['shade', 'shade_card', 'Shade Card']]) {
+    if (!(k in aw)) continue;
+    const on = aw[k] === true, was = yes(row);
+    if (on !== was) { awChanges.push(`${label}: ${was ? 'yes' : 'no'} -> ${on ? 'yes' : 'no'}`); setPart(row, on ? 'Yes' : ''); }
+  }
+  const coatsWas = Array.isArray(job.coatings) ? job.coatings.filter(Boolean) : [];
+  let coatings = coatsWas;
+  if (Array.isArray(aw.coatings)) {
+    const pick = new Set(aw.coatings.map(x => String(x || '').trim()));
+    coatings = DESIGN_COATINGS.filter(c => pick.has(c));
+    // A coating the job had that this window does not list stays.
+    for (const c of coatsWas) if (!DESIGN_COATINGS.includes(c) && !coatings.includes(c)) coatings.push(c);
+    const a = [...coatsWas].sort().join(', '), b = [...coatings].sort().join(', ');
+    if (a !== b) awChanges.push(`Coatings: "${coatsWas.join(', ') || '—'}" -> "${coatings.join(', ') || '—'}"`);
+  }
+  const keepArt = (job.design && job.design.artwork && typeof job.design.artwork === 'object') ? job.design.artwork : {};
+  const artTxt = (k, n) => (k in aw ? awTxt(aw[k], n) : String(keepArt[k] || ''));
+  const artwork = { die: artTxt('die', 120), plate_size: artTxt('plate_size', 60), plates: artTxt('plates', 400), special_colors: artTxt('special_colors', 400) };
+  return { jobArt: { jobcode: next.jobcode, ups: next.ups, particulars: part, coatings }, awChanges, artwork };
+}
+// Artwork details from the job card (owner, 2026-12-22: "designer should be able to edit these details here in this job
+// card ... there should be add button"): a designer changes the artwork details and checks of a job at any stage, not
+// only while it is with Design. Nothing else on the job (its stage, the Design check) changes. The designer's name goes
+// beside CTP's on the card.
+app.post('/api/jobs/:id/artwork', requirePermission('job_btn_design'), async (req, res) => {
+  try {
+    await dbReady;
+    const sql = getDb();
+    const id = parseInt(req.params.id, 10);
+    const [job] = await sql`SELECT id, name, design, log, jobcode, ups, particulars, coatings FROM jobs WHERE id = ${id} AND deleted_at IS NULL`;
+    if (!job) return res.status(404).json({ error: 'Job not found' });
+    const aw = (req.body && req.body.artwork && typeof req.body.artwork === 'object') ? req.body.artwork : null;
+    if (!aw) return res.status(400).json({ error: 'Nothing to save.' });
+    const d = (job.design && typeof job.design === 'object') ? job.design : {};
+    const { jobArt, awChanges, artwork } = designArtworkApply(job, aw);
+    const designer = await designDesignerOf(sql, req.body.designer_id);
+    const who = designer ? designer.name : actorName(req);
+    const now = new Date().toISOString();
+    const design = { ...d, artwork, checked_by: who, checked_at: now };
+    const log = Array.isArray(job.log) ? [...job.log] : [];
+    if (awChanges.length) log.push({ stage: 'Design', status: 'done', notes: `Artwork details by Design: ${awChanges.join('; ')}`, by: who, time: businessStamp() });
+    const [row] = await sql`UPDATE jobs SET jobcode = ${jobArt.jobcode}, ups = ${jobArt.ups}, particulars = ${JSON.stringify(jobArt.particulars)}::jsonb,
+      coatings = ${jobArt.coatings}, design = ${JSON.stringify(design)}::jsonb, log = ${JSON.stringify(log)}::jsonb WHERE id = ${id} RETURNING *`;
+    await logAudit(sql, req, { action: 'job.design_artwork', entityType: 'job', entityId: id,
+      summary: `Job E-${id}: ${job.name} — artwork details checked by ${who}${awChanges.length ? ': ' + awChanges.join('; ') : ' (nothing changed)'}` });
     res.json(row);
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });

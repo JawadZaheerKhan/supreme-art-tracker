@@ -36384,7 +36384,7 @@ function designChangesBoxHtml(j) {
   return `<div id="f-design-box" data-always="${d.status ? '1' : ''}" style="${show ? '' : 'display:none;'}margin:8px 0;border:1.5px solid #f9a8d4;border-radius:8px;background:#fdf2f8;padding:8px 10px;">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
       <span id="f-design-title" style="font-weight:800;color:#9d174d;font-size:12px;letter-spacing:.04em;text-transform:uppercase;">${verify ? '&#9998; Design check' : '&#9998; Design check - artwork changes'}</span>
-      <span style="font-size:11.5px;color:var(--text2);">${signed}${canWrite ? ` <button type="button" class="btn btn-sm" onclick="openDesignModal(${j.id})" style="margin-left:6px;padding:1px 8px;">${verify ? 'Verify' : 'Write'} / Send to CTP</button>` : ''}</span>
+      <span style="font-size:11.5px;color:var(--text2);">${signed}${canWrite ? ` <button type="button" class="btn btn-sm" onclick="openDesignModal(${j.id})" style="margin-left:6px;padding:1px 8px;">${verify ? 'Verify' : 'Write'} / Send to CTP</button>` : ''}${j && j.id && !isInDesign(j) && canDesign() ? ` <button type="button" class="btn btn-sm" onclick="openArtworkModal(${j.id})" title="Change the artwork details, the checks and the coatings - your name goes beside CTP's" style="margin-left:6px;padding:1px 8px;border-color:#c4b5fd;color:#6d28d9;">&#127912; Artwork details</button>` : ''}</span>
     </div>
     ${verify && !d.status && type !== 'new_product'
       ? `<div id="f-design-body" style="margin-top:4px;font-size:13px;color:var(--text3);font-style:italic;">Not sent to Design.</div>`
@@ -36414,14 +36414,26 @@ function jobArtworkLineHtml(j) {
   if (!diesData) loadDies().then(() => { const el = document.getElementById('f-design-art'); const jj = el && jobs.find(x => x.id === +el.dataset.job); if (el && jj) el.innerHTML = jobArtworkLineHtml(jj); });
   const a = jobArtworkFor(j);
   const item = (label, val) => `<span style="margin-right:14px;white-space:nowrap;"><span style="font-size:10.5px;font-weight:800;color:#6d28d9;text-transform:uppercase;letter-spacing:.04em;">${label}</span> ${val ? `<b>${esc(val)}</b>` : '<span style="color:var(--text3);">-</span>'}</span>`;
+  // The job code and the coatings too (owner, 2026-12-22: "artwork detail includes the job code and the coating type").
+  const coats = Array.isArray(j.coatings) ? j.coatings.filter(Boolean).join(', ') : '';
+  const d = j.design && typeof j.design === 'object' ? j.design : {};
   return `<span style="font-size:10.5px;font-weight:800;color:#9d174d;text-transform:uppercase;letter-spacing:.04em;margin-right:10px;">Artwork</span>`
-    + item('Die', a.die) + item('Plate size', a.plate_size)
+    + item('Code', j.jobcode || '') + item('Die', a.die) + item('Plate size', a.plate_size)
+    + `<div style="margin-top:2px;white-space:normal;">${item('Coatings', coats).replace('white-space:nowrap;', '')}</div>`
     + `<div style="margin-top:2px;">${item('Plates', a.plates)}</div>`
-    + `<div style="margin-top:2px;white-space:normal;">${item('Special Colors', a.special_colors).replace('white-space:nowrap;', '')}</div>`;
+    + `<div style="margin-top:2px;white-space:normal;">${item('Special Colors', a.special_colors).replace('white-space:nowrap;', '')}</div>`
+    + (d.checked_by ? `<div style="margin-top:2px;font-size:11.5px;color:var(--text2);">Checked by <b style="color:#9d174d;">${esc(d.checked_by)}</b>${d.checked_at ? ' &middot; ' + esc(fmtDMYT12(new Date(d.checked_at))) : ''}</div>` : '');
 }
 // Designer - sign (owner, 2026-12-15): the designer picked in the Design window; an older check keeps the login's name.
 function designSignerName(d) { return d ? (d.designer || d.done_by || '') : ''; }
-function ctpSetupRow(p) {
+// The designer who checked the job card's details (owner, 2026-12-22: "designer when check and forwards so his name
+// will come too in his own place"): the Artwork details save, else the Design check's signer once it was sent on.
+function designCheckerName(j) {
+  const d = j && j.design && typeof j.design === 'object' ? j.design : {};
+  return d.checked_by || (d.status === 'done' ? designSignerName(d) : '');
+}
+function ctpSetupRow(p, j) {
+  const dName = designCheckerName(j);
   const amma      = p.artworks_matter_approval || {};
   const shade     = p.shade_card               || {};
   const plates    = p.plates       || {};
@@ -36438,7 +36450,7 @@ function ctpSetupRow(p) {
   return `
     <table class="jc-part jc-ctp-table">
       <colgroup>
-        <col style="width:25%"><col style="width:12%"><col style="width:12%"><col style="width:13%"><col style="width:13%"><col style="width:25%">
+        <col style="width:22%"><col style="width:10%"><col style="width:10%"><col style="width:10%"><col style="width:10%"><col style="width:19%"><col style="width:19%">
       </colgroup>
       <tr class="jc-ctp-row-tr">
         <td>
@@ -36468,8 +36480,12 @@ function ctpSetupRow(p) {
           <input type="text" id="p-ctp-colors" class="jc-ctp-input" placeholder="count" value="${colorsQty}">
         </td>
         <td>
-          <div class="jc-ctp-lbl">Name</div>
+          <div class="jc-ctp-lbl">Name <span style="font-weight:400;text-transform:none;">(CTP)</span></div>
           ${nameCell}
+        </td>
+        <td title="The designer who checked these details">
+          <div class="jc-ctp-lbl">Designer</div>
+          ${dName ? `<div class="jc-ctp-name-display" style="color:#9d174d;">${esc(dName)}</div>` : '<div class="jc-ctp-name-display jc-ctp-name-empty">auto from Design</div>'}
         </td>
       </tr>
     </table>`;
@@ -37726,7 +37742,7 @@ function jobForm(j={}, opts) {
     </table>
     ${specsSection(j.particulars||{}, coatings, j)}
     ${designChangesBoxHtml(j)}
-    ${ctpSetupRow(j.particulars||{})}
+    ${ctpSetupRow(j.particulars||{}, j)}
     <div id="jc-particulars-wrap">${particularsTable(j.particulars||{}, j, opts.particularsOpts)}</div>
     ${deliveriesSection(j, opts)}
     <div class="jc-extras">
@@ -38930,6 +38946,10 @@ function productTileHtml(g, i) {
   const curDies = productDiesOf(g.key).filter(d => d.link.status === 'current');
   const dieVal = (curDies.length ? curDies.map(d => esc(d.size)).join(', ') : '') + (seeBtn('die_btn_edit') ? ` <button type="button" onclick="event.stopPropagation(); openProductDiePicker(${i})" style="border:1px solid var(--border);background:#fff;border-radius:5px;padding:0 5px;font-size:10.5px;font-weight:600;cursor:pointer;color:var(--text2);">+ Die</button>` : '');
   const btn = (onclick, label, title, x) => `<button type="button" onclick="event.stopPropagation(); ${onclick}" title="${title}" style="border:1px solid var(--border);background:#fff;border-radius:6px;padding:2px 9px;font-size:11.5px;cursor:pointer;color:var(--text2);${x || ''}">${label}</button>`;
+  // Coatings (owner, 2026-12-22: the artwork details "in product rate tab" too) - its newest job card's, which Design
+  // checks; on this product only.
+  const coatJob = [...(g.jobs || [])].filter(x => x && !x.is_shade_card && Array.isArray(x.coatings) && x.coatings.some(Boolean)).sort((a, b) => b.id - a.id)[0];
+  const coatVal = coatJob ? `${esc(coatJob.coatings.filter(Boolean).join(', '))} <span style="font-weight:400;color:var(--text3);font-size:11px;">(E-${coatJob.id})</span>` : '';
   return `<div class="${noJob ? 'pt-nojob' : ''}" style="${tileStyle}" onclick="openProductHistoryModal(${i})" title="${noJob ? 'No job card yet - a new job with this name joins this tile' : 'Click to view shipment history'}">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
       <div style="font-weight:700;font-size:15px;color:var(--text);flex:1;min-width:0;word-break:break-word;">${esc(g.name)}${seeBtn('products_btn_name') ? ` <button type="button" onclick="event.stopPropagation(); openRenameProductModal(${i})" title="Rename this product - new and duplicated jobs take the new name" style="border:none;background:none;padding:0 2px;cursor:pointer;color:var(--text2);font-size:13px;vertical-align:middle;">&#9998;</button>` : ''}${g.type ? ` <span style="font-size:10px;font-weight:700;background:#eef2ff;color:#3730a3;padding:1px 6px;border-radius:999px;vertical-align:middle;white-space:nowrap;">${esc(g.type)}</span>` : ''} <span title="How many times the artwork was revised - typed on the product" style="font-size:10px;font-weight:800;padding:1px 7px;border-radius:999px;vertical-align:middle;white-space:nowrap;background:${rev > 1 ? '#fdf2f8;color:#9d174d' : '#ecfeff;color:#155e75'};">Revision-${rev}</span>${noJob ? ` <span title="A new product - no job card yet. Its first job card will be a New product job." style="display:inline-block;font-size:10.5px;font-weight:800;color:#fff;background:#dc2626;border-radius:999px;padding:1px 8px;letter-spacing:.03em;vertical-align:middle;">NEW &middot; NO JOB YET</span>` : ''}</div>
@@ -38952,6 +38972,7 @@ function productTileHtml(g, i) {
         ${cell('Inside Leaflet', `<label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" data-f="leaflet" ${v.leaflet ? 'checked' : ''} onchange="ptRedrawSlots(${i})" style="width:16px;height:16px;"> Yes</label>`)}
         ${cell('UPS', ptIn('ups', v.ups, 'ups'))}
         ${cell('Die', dieVal)}
+        ${cell('Coatings', coatVal, 'grid-column:span 2;')}
         ${cell('Jobs', String(g.jobs.length))}
         ${cell('Cartons', g.cartons.toLocaleString())}
         ${canSeeRevenue ? cell('Revenue', g.revenue > 0 ? fmtRate(g.revenue) : '') + cell('Avg Rate', avgRate ? fmtRate(avgRate) : '') : ''}
@@ -38973,6 +38994,7 @@ function productTileHtml(g, i) {
       ${cell('Inside Leaflet', v.leaflet ? '&#10004; Yes' : 'No')}
       ${cell('UPS', esc(v.ups || ''))}
       ${cell('Die', dieVal)}
+      ${cell('Coatings', coatVal, 'grid-column:span 2;')}
       ${cell('Jobs', String(g.jobs.length))}
       ${cell('Cartons', g.cartons.toLocaleString())}
       ${canSeeRevenue ? cell('Revenue', g.revenue > 0 ? fmtRate(g.revenue) : '') + cell('Avg Rate', avgRate ? fmtRate(avgRate) : '') : ''}
@@ -44995,23 +45017,47 @@ function designArtworkCtx(j) {
   const c = key ? productColorsOf(key, g && g.jobs) : { colors: '', leaflet: false };
   return { key, g, v, c, slots: key ? productPlateSlots(key, g && g.jobs) : [], size: key ? productPlateSizeOf(key) : '' };
 }
-function designArtCan(can) { return !!can && (isSuperAdmin() || hasPerm('products_btn_new', 'yes')); }
+// The designer changes the artwork details on the job card (owner, 2026-12-22: "designer will also verify this and can
+// change it"); they go onto the product (Products tab) only for someone with Products - New / Edit.
+function designArtCan(can) { return !!can; }
+function designProductCan(can) { return !!can && (isSuperAdmin() || hasPerm('products_btn_new', 'yes')); }
 function designDieCan(can) { return !!can && (isSuperAdmin() || hasPerm('die_btn_edit', 'yes')); }
+// The job card's checks the designer verifies (owner, 2026-12-22: "artwork matter color plates leaflet or not these are
+// also designer checks too also the coatings"): Artworks & Matter Approval, Shade Card, Plates, and the coatings.
+// No. of Colors and Inside Leaflet are with the artwork details above them.
+function designChecksHtml(j, can) {
+  const p = (j && j.particulars) || {};
+  const yes = k => String(((p[k] || {}).quantity) || '').trim().toLowerCase() === 'yes';
+  const dis = can ? '' : 'disabled';
+  const coats = new Set(Array.isArray(j && j.coatings) ? j.coatings : []);
+  const tick = (id, on, label) => `<label style="display:flex;align-items:center;gap:6px;font-weight:600;font-size:13px;cursor:pointer;"><input type="checkbox" id="${id}" ${on ? 'checked' : ''} ${dis} style="width:18px;height:18px;"> ${label}</label>`;
+  return `<div style="border-top:1px dashed #c4b5fd;margin-top:10px;padding-top:8px;">
+    <div class="dash-flbl" style="margin-bottom:4px;">Job card checks</div>
+    <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
+      ${tick('dz-amma', yes('artworks_matter_approval'), 'Artworks &amp; Matter Approval')}
+      ${tick('dz-shade', yes('shade_card'), 'Shade Card')}
+      <label style="display:flex;align-items:center;gap:6px;font-weight:600;font-size:13px;">Plates <input type="text" id="dz-plates-qty" value="${esc(((p.plates || {}).quantity) || '')}" placeholder="count" ${dis} style="width:70px;padding:5px 7px;border:1px solid var(--border);border-radius:6px;"></label>
+    </div>
+    <div class="dash-flbl" style="margin-bottom:4px;">Coatings</div>
+    <div id="dz-coats" style="display:flex;gap:6px 14px;flex-wrap:wrap;">${COATING_OPTS.map(c => `<label style="display:flex;align-items:center;gap:5px;font-size:13px;cursor:pointer;"><input type="checkbox" value="${esc(c)}" ${coats.has(c) ? 'checked' : ''} ${dis} style="width:16px;height:16px;"> ${esc(c)}</label>`).join('')}</div>
+  </div>`;
+}
 function designArtworkHtml(j, can) {
   const x = designArtworkCtx(j);
-  if (!x.key) return '';
-  const canArt = designArtCan(can), canDie = designDieCan(can);
+  const canArt = designArtCan(can), canProd = designProductCan(can), canDie = designDieCan(can);
+  if (!x.key) return `<div id="dz-art" data-can="${canArt ? 1 : 0}" data-prod="0" data-die="0" data-key="" style="border:1.5px solid #c4b5fd;border-radius:10px;padding:10px 12px;margin-bottom:12px;background:#faf5ff;">
+    <div style="font-weight:800;color:#6d28d9;">&#127912; Artwork details</div>${designChecksHtml(j, canArt)}</div>`;
   const dis = canArt ? '' : 'disabled';
   const specials = productSpecialsFor(x.key);
   const canSpecials = !!can && (isSuperAdmin() || hasPerm('products_btn_specials', 'yes'));
   const box = 'width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid var(--border);border-radius:6px;font-size:13px;';
   const f = (id, label, val, ph, w) => `<div style="flex:1 1 ${w || 140}px;min-width:0;"><div class="dash-flbl">${label}</div><input type="text" id="${id}" value="${esc(val || '')}" placeholder="${ph}" ${dis} style="${box}"></div>`;
-  return `<div id="dz-art" data-can="${canArt ? 1 : 0}" data-die="${canDie ? 1 : 0}" data-key="${esc(x.key)}" style="border:1.5px solid #c4b5fd;border-radius:10px;padding:10px 12px;margin-bottom:12px;background:#faf5ff;">
+  return `<div id="dz-art" data-can="${canArt ? 1 : 0}" data-prod="${canProd ? 1 : 0}" data-die="${canDie ? 1 : 0}" data-key="${esc(x.key)}" style="border:1.5px solid #c4b5fd;border-radius:10px;padding:10px 12px;margin-bottom:12px;background:#faf5ff;">
     <div style="font-weight:800;color:#6d28d9;">&#127912; Artwork details</div>
-    <div style="font-size:11.5px;color:var(--text2);margin:2px 0 8px;">Fill these from the artwork. They go on this job card and on the product in the Products tab, so its next job card fills itself.${canArt ? '' : ' <b>Only someone with Products - New / Edit can change them.</b>'}</div>
+    <div style="font-size:11.5px;color:var(--text2);margin:2px 0 8px;">Fill these from the artwork. They go on this job card${canProd ? ' and on the product in the Products tab, so its next job card fills itself' : ' (the product in the Products tab changes only for someone with Products - New / Edit)'}.</div>
     <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:8px;">
-      ${f('dz-code', 'Item Code', x.v.code, 'e.g. 4000004120')}
-      ${f('dz-ups', 'UPS', x.v.ups, 'e.g. 6', 80)}
+      ${f('dz-code', 'Item Code', j.jobcode || x.v.code, 'e.g. 4000004120')}
+      ${f('dz-ups', 'UPS', j.ups || x.v.ups, 'e.g. 6', 80)}
       <div style="flex:1 1 120px;min-width:0;"><div class="dash-flbl">No. of Colors / Plates</div><input type="text" id="pp-count" value="${esc(x.c.colors)}" placeholder="e.g. 4 or 4+1" ${dis} oninput="ppRedraw()" style="${box}"></div>
       <label style="display:flex;align-items:center;gap:6px;font-weight:600;font-size:13px;padding-bottom:6px;cursor:pointer;"><input type="checkbox" id="pp-leaflet" ${x.c.leaflet ? 'checked' : ''} ${dis} onchange="ppRedraw()" style="width:18px;height:18px;"> Inside Leaflet</label>
     </div>
@@ -45025,6 +45071,7 @@ function designArtworkHtml(j, can) {
     <div id="pp-slots">${ppSlotsHtml(x.slots, canArt, x.c)}</div>
     <div style="margin-top:8px;font-size:12.5px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><span class="dash-flbl" style="margin:0;">Special Colors</span> <b>${specials.length ? esc(specialColorsText(specials)) : '&mdash;'}</b>
       ${canSpecials ? `<button type="button" class="btn btn-sm" onclick="designOpenSpecials(${j.id})" title="Save first - this window closes and the product's Special Colors open">Edit Special Colors</button>` : ''}</div>
+    ${designChecksHtml(j, canArt)}
   </div>`;
 }
 // The dies list and the plate sizes - fetched once the window is open.
@@ -45052,10 +45099,18 @@ async function designArtworkSave(job0) {
   const art = document.getElementById('dz-art');
   if (!art || (art.dataset.can !== '1' && art.dataset.die !== '1')) return null;
   const key = art.dataset.key;
-  const x = designArtworkCtx(job0);
-  const name = (x.g && x.g.name) || productOfName(job0.name).name || job0.name;
   const g = id => String((document.getElementById(id) || {}).value || '').trim();
   const out = {};
+  // The job card's checks and coatings.
+  if (art.dataset.can === '1') {
+    out.amma = !!(document.getElementById('dz-amma') || {}).checked;
+    out.shade = !!(document.getElementById('dz-shade') || {}).checked;
+    out.plates_qty = g('dz-plates-qty') || g('pp-count');   // left empty: as many as the colours
+    out.coatings = [...document.querySelectorAll('#dz-coats input[type=checkbox]:checked')].map(c => c.value);
+  }
+  if (!key) return out;
+  const x = designArtworkCtx(job0);
+  const name = (x.g && x.g.name) || productOfName(job0.name).name || job0.name;
   if (art.dataset.can === '1') {
     const colors = {}, slots = [];
     for (const card of document.querySelectorAll('#dz-art .pp-card')) {
@@ -45071,8 +45126,10 @@ async function designArtworkSave(job0) {
     colors.__leaflet = leaflet;
     const size = g('pp-size'); if (size) colors.__size = size;
     const count = g('pp-count');
-    await api('PUT', `/api/products/${encodeURIComponent(key)}`, { name, company: productCompanyOf(x.g) || job0.client || '', code: g('dz-code'), colors: count, ups: g('dz-ups'), leaflet });
-    await api('PUT', `/api/products/${encodeURIComponent(key)}/plate-colors`, { name, colors, count });
+    if (art.dataset.prod === '1') {
+      await api('PUT', `/api/products/${encodeURIComponent(key)}`, { name, company: productCompanyOf(x.g) || job0.client || '', code: g('dz-code'), colors: count, ups: g('dz-ups'), leaflet });
+      await api('PUT', `/api/products/${encodeURIComponent(key)}/plate-colors`, { name, colors, count });
+    }
     Object.assign(out, { code: g('dz-code'), ups: g('dz-ups'), colors: count, leaflet, plate_size: size,
       plates: slots.map(s => colors[s] ? `${s} · ${colors[s]}` : s).join(' | ') });
   }
@@ -45089,11 +45146,51 @@ async function designArtworkSave(job0) {
     if (dieId) { await loadDies(true); dieText = productDiesOf(key).filter(d => d.link.status === 'current').map(dieLabel).join(', '); }
   }
   if (!dieText) dieText = productDiesOf(key).filter(d => d.link.status === 'current').map(dieLabel).join(', ');
-  out.die = dieText;
-  out.special_colors = specialColorsText(productSpecialsFor(key));
+  // Read from the product, not typed here: none on the product keeps what the job has.
+  if (dieText) out.die = dieText;
+  const sc = specialColorsText(productSpecialsFor(key));
+  if (sc) out.special_colors = sc;
   await loadProductsMaster();
   _productPlatesCache.delete(key);
   return out;
+}
+// Artwork details from the job card (owner, 2026-12-22: "designer should be able to edit these details here in this job
+// card ... there should be add button"): the Design window's artwork details and checks, for a job at any stage. Saving
+// changes nothing else on the job; the designer's name goes beside CTP's.
+function openArtworkModal(id) {
+  const j = jobs.find(x => x.id === id);
+  if (!j) return;
+  if (!canDesign()) { notify('Only Design can change the artwork details.'); return; }
+  openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:620px;">
+    <h2 style="margin:0 0 4px;">&#127912; Artwork details &middot; E-${j.id}</h2>
+    <div style="font-size:13px;font-weight:700;margin-bottom:10px;">${esc(j.name || '')}${j.client ? ` <span style="font-weight:500;color:var(--text2);">&middot; ${esc(j.client)}</span>` : ''}</div>
+    ${designArtworkHtml(j, true)}
+    <div class="form-group" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;"><label class="form-label" style="margin:0;">Designer - sign *</label>
+      <select id="dz-designer" style="min-width:200px;"><option value="">Loading designers ...</option></select>
+      <span style="font-size:11.5px;color:var(--text2);">Who checked it - the name shows beside CTP's on the job card.</span></div>
+    <div class="modal-actions">
+      <button class="btn" onclick="closeModal(); openEdit(${j.id})">Cancel</button>
+      <button class="btn btn-primary" style="background:#6d28d9;border-color:#6d28d9;" onclick="saveArtworkModal(${j.id})">Save</button>
+    </div>
+  </div>`);
+  designFillDesigners(j.design || {});
+  designArtworkFill(j);
+}
+async function saveArtworkModal(id) {
+  const job0 = jobs.find(x => x.id === id) || {};
+  const dSel = document.getElementById('dz-designer');
+  const designerId = dSel && dSel.value ? Number(dSel.value) : null;
+  if (dSel && +dSel.dataset.n > 0 && !designerId) { await alertDialog({ title: 'Pick the designer', message: 'Who checked it? The name shows beside CTP\'s on the job card.', kind: 'warn' }); return; }
+  showSaving(true);
+  try {
+    const artwork = await designArtworkSave(job0);
+    const updated = await api('POST', `/api/jobs/${id}/artwork`, { artwork: artwork || {}, designer_id: designerId });
+    jobs = jobs.map(x => x.id === id ? { ...x, ...updated } : x);
+    closeModal(); render();
+    notify(`E-${id}: artwork details saved`);
+    openEdit(id);
+  } catch (e) { notify('Error: ' + e.message); }
+  showSaving(false);
 }
 // The Design Tasks designers list (the designers share one login): the one signed in there with their PIN, else the
 // one who signed this job before, is picked.
