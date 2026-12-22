@@ -4219,6 +4219,22 @@ body[data-mode="dashboard"] { background: #eef2f7; }
   body:not([data-mode="station"]) .jc-part .jc-row-label { min-width: 0; font-size: 11.5px; }
 }
 
+/* Top bar too full for one line on a wide screen (owner, 2026-12-22): the tabs
+   ran out of their rail (Client View / Factory over the name) and pushed the
+   whole page sideways - a second scrollbar under the report's own. fitTopbar()
+   sets .topbar-stacked then: the same two-row bar as tablets (logo + buttons,
+   then the tabs on a full row). */
+.topbar.topbar-stacked { flex-wrap: wrap; height: auto; min-height: 0; padding: 8px 1rem; row-gap: 6px; column-gap: 8px; }
+.topbar.topbar-stacked > div:first-child { flex: 1 1 auto; min-width: 0; }
+.topbar.topbar-stacked > .topbar-right { flex: 0 1 auto; order: 1; margin-left: 0; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.topbar.topbar-stacked > .mode-switch { flex: 1 1 100%; order: 2; margin-left: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior-x: contain; }
+.topbar.topbar-stacked > .mode-switch::-webkit-scrollbar { display: none; }
+body.topbar-stacked:not([data-mode="station"]) #app-date { position: static; justify-content: flex-end; padding: 8px 16px 0; }
+/* A row inside a report's scroll box keeps its tint and shadow on hover but
+   not the zoom: the 0.5% grow made a table that fits exactly wider than its
+   box, and a sideways scrollbar came and went under the mouse. */
+.report-scroll-wrap :is(.cv-summary-row, .row-hover-red):hover { transform: none; }
+
 /* Jobs reports keep their column structure at every screen width. */
 @media screen {
   #reports-mode.main:has(#jobs-group[style*="block"]) { max-width: none; padding-inline: clamp(8px, 1vw, 20px); }
@@ -9768,7 +9784,21 @@ async function loadInventory(opts) {
 
 // Keep one shared selection shape physically moving between sibling tabs.
 // Reusable for both the top app modes and the Jobs status tabs.
+// Two-row top bar when the tabs, the logo and the name / Logout do not fit one
+// line (see .topbar-stacked). Under 1200px the media rules already stack it.
+function fitTopbar() {
+  const bar = document.querySelector('.topbar'), nav = document.getElementById('mode-switch');
+  if (!bar || !nav) return;
+  const was = bar.classList.contains('topbar-stacked');
+  bar.classList.remove('topbar-stacked');
+  const tight = window.innerWidth > 1200 && bar.offsetParent !== null
+    && (nav.scrollWidth > nav.clientWidth + 1 || bar.scrollWidth > bar.clientWidth + 1);
+  bar.classList.toggle('topbar-stacked', tight);
+  document.body.classList.toggle('topbar-stacked', tight);
+  if (tight !== was && nav.classList.contains('flow-connected')) requestAnimationFrame(() => syncFlowingTabIndicator(nav));
+}
 function syncFlowingTabIndicator(containerOrId) {
+  if (containerOrId === 'mode-switch' || (containerOrId && containerOrId.id === 'mode-switch')) fitTopbar();
   const box = typeof containerOrId === 'string'
     ? document.getElementById(containerOrId)
     : containerOrId;
@@ -9807,6 +9837,7 @@ function syncFlowingTabIndicator(containerOrId) {
   if (!syncFlowingTabIndicator.resizeBound) {
     syncFlowingTabIndicator.resizeBound = true;
     window.addEventListener('resize', () => {
+      fitTopbar();
       syncFlowingTabIndicator('mode-switch');
       syncFlowingTabIndicator('tabs-wrap');
     });
