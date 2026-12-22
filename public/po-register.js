@@ -15,6 +15,8 @@
 // at its own date (a job delivered in November and in December is two rows), what is still to go one more row at the
 // PO's date; newest on top. A PO line with no job card is delivered from an older job card: the delivery's PO No. (picked
 // in the job card's delivery form) with the same company and product gives that delivery to this line - see poAllot.
+// One PO delivered from two job cards on one Invoice No. is one row, both job cards on it (owner, 2026-12-22) - poJoinShips,
+// poJoinLines.
 // Server side: po-register-routes.js. Uses the page's helpers (api, esc, fmtDMY, openModal, closeModal, notify,
 // confirmDialog, promptDialog, showSaving, jobs, isDone, isPartialDelivery, totalDeliveredCartons, openEdit, openAdd,
 // openDuplicateJob, localDateISO) and the PM Register's (pmcRows, pmcCanOrder, pmcOrderCanEdit, pmcState,
@@ -103,7 +105,7 @@ function poAllot(rows, pm) {
   const key = (c, p, n) => [c, p, n].map(poNorm).join('|');
   const lines = new Map();
   for (const r of rows) {
-    r.ships = []; r.waiting = []; r.gave = false;
+    r.ships = []; r.waiting = []; r.gave = false; r.adopted = [];
     if (r.kind !== 'entry' || !poNorm(r.e.po_no)) continue;
     const k = key(r.e.company, r.e.product, r.e.po_no);
     if (!lines.has(k)) lines.set(k, []);
@@ -120,7 +122,13 @@ function poAllot(rows, pm) {
     for (const d of (Array.isArray(j.deliveries) ? j.deliveries : [])) if (d) ships.push({ home, j, d, ms: deliveryEntryMs(d), cartons: poNum(d.cartons) });
   }
   ships.sort((a, b) => (isFinite(a.ms) ? a.ms : 0) - (isFinite(b.ms) ? b.ms : 0));
-  for (const s of ships) { const t = target(s.home, s.j, s.d.po_no); if (t !== s.home) s.home.gave = true; t.ships.push(s); }
+  for (const s of ships) { const t = target(s.home, s.j, s.d.po_no || (s.home.kind === 'job' ? s.j.ref : '')); s.to = t; if (t !== s.home) s.home.gave = true; t.ships.push(s); }
+  // A finished job card with no PO line of its own, all of it delivered on one PO line: its Printed UC and Wastage go there.
+  for (const home of rows) {
+    if (home.kind !== 'job' || !home.gave || home.ships.length || !isDone(home.j)) continue;
+    const to = new Set(ships.filter(s => s.home === home).map(s => s.to));
+    if (to.size === 1) [...to][0].adopted.push(home.j);
+  }
   for (const home of rows) for (const j of home.jobs) {
     const x = pm.get(Number(j.id));
     if (!x || !isPmChecked(j)) continue;
@@ -135,7 +143,23 @@ function poEnough(r) {
   const band = typeof jobTolBand === 'function' ? jobTolBand({ client: r.company, qty: r.qty }) : null;
   return band ? band.lo : qty;
 }
+// The Invoice No. of a delivery, '' when it has none yet.
+function poInvoice(d) { return poNorm(typeof deliveryChallanText === 'function' ? deliveryChallanText(d) : (d && d.notes)); }
+// Deliveries put together as one: from two or more job cards, on one invoice.
+function poOneShip(list) {
+  const parts = list.flatMap(s => s.parts || [s]);
+  const last = parts.reduce((a, s) => (isFinite(s.ms) && !(a.ms >= s.ms) ? s : a), parts[0]);
+  return { ...last, parts, cartons: parts.reduce((a, s) => a + s.cartons, 0) };
+}
+function poShipJobs(s) { return [...new Set((s.parts || [s]).map(x => x.j))]; }
+function poJoinShips(ships) {
+  const by = new Map();
+  ships.forEach((s, i) => { const k = poInvoice(s.d) || '#' + i; if (!by.has(k)) by.set(k, []); by.get(k).push(s); });
+  return [...by.values()].flatMap(g => new Set(g.map(s => s.j)).size > 1 ? [poOneShip(g)] : g)
+    .sort((a, b) => (isFinite(a.ms) ? a.ms : 0) - (isFinite(b.ms) ? b.ms : 0));
+}
 function poFill(r, pm) {
+  r.ships = poJoinShips(r.ships);
   const src = r.kind === 'entry'
     ? { company: r.e.company, product: r.e.product, po_no: r.e.po_no, qty: r.e.po_qty, date: r.e.delivery_date || '' }
     : { company: r.j.client, product: r.j.name, po_no: r.j.ref, qty: r.j.qty, date: r.j.deadline || '' };
@@ -152,8 +176,9 @@ function poFill(r, pm) {
   r.late = r.status !== 'done' && !!r.date && r.date < poToday();
   r.tab = poTabKey(r.company);
   // From the PM Register.
-  r.pm = r.jobs.map(j => pm.get(Number(j.id))).filter(Boolean);
-  r.uc = r.jobs.reduce((a, j) => a + poNum(j.cartonqty), 0);
+  const facts = [...r.jobs, ...r.adopted];
+  r.pm = facts.map(j => pm.get(Number(j.id))).filter(Boolean);
+  r.uc = facts.reduce((a, j) => a + poNum(j.cartonqty), 0);
   r.wastage = r.pm.reduce((a, x) => a + (+x.wastage || 0), 0);
   r.missing = r.pm.reduce((a, x) => a + (+x.missing || 0), 0);
   r.missingSheets = r.pm.reduce((a, x) => a + ((x.missing && parseFloat(x.j.ups) > 0) ? x.missing / parseFloat(x.j.ups) : 0), 0);
@@ -173,7 +198,7 @@ function poLines(rows) {
   for (const r of rows) {
     const own = r.kind === 'entry' ? poIsoDay(poDateOf(r.e)) : (poIsoDay(poMadeOf(r.j)) || poDayOf(r.j.created_at));
     const mine = r.ships.map(s => ({ ...r, row: r, ship: s, waiting: [], late: false,
-      day: (isFinite(s.ms) && s.ms ? poDayOf(s.ms) : '') || own, po_no: r.po_no || String(s.d.po_no || '').trim() }));
+      day: (isFinite(s.ms) && s.ms ? poDayOf(s.ms) : '') || own, po_no: (r.kind === 'job' && String(s.d.po_no || '').trim()) || r.po_no }));
     if (!mine.length || r.status !== 'done' || r.waiting.length) {
       const at = r.status === 'done' && !r.waiting.length && r.jobs.length ? poDayOf(((r.jobs[0].stages || {})[7] || {}).at) : '';
       mine.push({ ...r, row: r, ship: null, day: at || own });   // an old delivered job with no delivery list: the day it was closed
@@ -181,7 +206,38 @@ function poLines(rows) {
     mine.forEach((l, i) => { l.lineId = r.id + '-' + i; l.first = i === 0; if (i < mine.length - 1) { l.uc = 0; l.wastage = 0; l.missing = 0; l.missingSheets = 0; } });
     out.push(...mine);
   }
-  return out;
+  return poJoinLines(out);
+}
+// The same for job cards that have no PO line: their deliveries of one company, product, P.O. No. and Invoice No. are one
+// line. The PO Qty: when each job card carries the whole PO's qty (together they printed about that much) it is counted
+// once, else the job cards' own quantities are added.
+function poJoinLines(lines) {
+  const by = new Map();
+  for (const l of lines) {
+    const inv = l.kind === 'job' && l.ship && l.po_no ? poInvoice(l.ship.d) : '';
+    if (!inv) continue;
+    const k = [l.company, l.product, l.po_no, inv].map(poNorm).join('|');
+    if (!by.has(k)) by.set(k, []);
+    by.get(k).push(l);
+  }
+  const drop = new Set(), joined = new Map();
+  for (const g of by.values()) {
+    const from = [...new Set(g.map(l => l.row))];
+    if (from.length < 2) continue;
+    const ship = poOneShip(g.map(l => l.ship));
+    const qtys = from.map(x => poNum(x.qty)), sum = qtys.reduce((a, b) => a + b, 0);
+    const made = from.reduce((a, x) => a + (x.uc || x.delivered), 0);
+    const whole = qtys.every(q => q === qtys[0]) && made <= qtys[0] * 1.3;
+    const qty = whole ? qtys[0] : sum;
+    const add = f => g.reduce((a, l) => a + (l[f] || 0), 0);
+    const done = from.every(x => x.status === 'done') || (qty > 0 && ship.cartons >= qty);
+    ship.no = 1; ship.final = done && g.every(l => l.ship.final || whole);
+    joined.set(g[0], { ...g[0], from, ship, ships: [ship], qty: qty ? String(qty) : g[0].qty, qtyWhole: whole, status: done ? 'done' : 'partial',
+      jobs: from.flatMap(x => x.jobs), pm: from.flatMap(x => x.pm), delivered: ship.cartons, day: g.map(l => l.day).sort().pop(),
+      uc: add('uc'), wastage: add('wastage'), missing: add('missing'), missingSheets: add('missingSheets') });
+    g.slice(1).forEach(l => drop.add(l));
+  }
+  return lines.filter(l => !drop.has(l)).map(l => joined.get(l) || l);
 }
 function poMatches(r, f) {
   if (f === 'all') return true;
@@ -321,7 +377,7 @@ function poVisibleGroups(rowsIn) {
   const rows = rowsIn || poLines(poRows());
   const q = poNorm(po.q);
   const list = rows.filter(r => poInTab(r) && poMatches(r, po.filter)
-    && (!q || [r.po_no, r.product, r.company, ...r.jobs.map(j => 'e-' + j.id), r.ship ? 'e-' + r.ship.j.id : ''].some(v => poNorm(v).includes(q))));
+    && (!q || [r.po_no, r.product, r.company, ...r.jobs.map(j => 'e-' + j.id), ...(r.ship ? poShipJobs(r.ship).map(j => 'e-' + j.id) : [])].some(v => poNorm(v).includes(q))));
   const groups = new Map();
   for (const r of list) {
     const k = r.day + (r.ship ? '|s|' : '|o|') + (r.po_no ? 'po:' + poNorm(r.company) + '|' + poNorm(r.po_no) : 'row:' + r.lineId);
@@ -336,8 +392,10 @@ function poTotals(list) {
   // The PO Qty once per PO line, however many deliveries of it are shown.
   const seen = new Set();
   return list.reduce((t, r) => {
-    const once = !seen.has(r.id); seen.add(r.id);
-    return { qty: t.qty + (once ? poNum(r.qty) : 0), uc: t.uc + r.uc, del: t.del + (r.ship ? r.ship.cartons : 0), w: t.w + r.wastage, m: t.m + r.missing, ms: t.ms + r.missingSheets };
+    const own = r.from || [r.row || r], fresh = own.filter(x => !seen.has(x.id));
+    own.forEach(x => seen.add(x.id));
+    const q = !r.from ? (fresh.length ? poNum(r.qty) : 0) : r.qtyWhole ? (fresh.length === own.length ? poNum(r.qty) : 0) : fresh.reduce((a, x) => a + poNum(x.qty), 0);
+    return { qty: t.qty + q, uc: t.uc + r.uc, del: t.del + (r.ship ? r.ship.cartons : 0), w: t.w + r.wastage, m: t.m + r.missing, ms: t.ms + r.missingSheets };
   }, { qty: 0, uc: 0, del: 0, w: 0, m: 0, ms: 0 });
 }
 
@@ -366,7 +424,7 @@ function poDrawBody(rowsIn) {
     <table class="po-table${showCo ? '' : ' po-one-co'}">
       <colgroup>${cols}</colgroup>
       <thead><tr>${tickAll}${th('P.O. No.')}${showCo ? th('Company') : ''}${th('Product')}${th('PO Qty', 1, 'With the PO date (blue)')}${th('Due Date', 0, "The client's delivery date - the delivery's date under it: green on time, red late")}${th('Job Card')}${th('Printed UC', 1)}${th('Delivered', 1)}${th('Wastage', 1, 'What the operators recorded; under it the Unrecorded - printed UC less delivered less recorded wastage')}${th('Status', 0, 'The stage the job is in')}${po.canEdit ? th('') : ''}</tr></thead><tbody>`;
-  for (const g of sorted) g.forEach((r, i) => { html += poRowHtml(r, i, g.length, showCo, tickCol); });
+  for (const g of sorted) g.forEach((r, i) => { html += poRowHtml(r, i, new Set(g.map(x => poNorm(x.product))).size, showCo, tickCol); });
   const tdT = 'padding:8px 7px;text-align:right;white-space:nowrap;';
   const lead = (tickCol ? 1 : 0) + (showCo ? 1 : 0) + 2;
   html += `</tbody><tfoot><tr style="font-weight:700;background:var(--bg2);border-top:2px solid var(--border);">
@@ -395,7 +453,10 @@ function poMadeOf(j) { return (j && (j.dateissued || poDayOf(j.created_at))) || 
 // Each delivery's date under the due date (owner, 2026-12-22): green on or before the due date, red after it.
 function poShipDatesHtml(r, print) {
   const due = poDueOf(r);
-  return (r.ship ? [r.ship] : []).filter(s => isFinite(s.ms) && s.ms).map(s => {
+  // Two job cards on one invoice that went on two days: each day.
+  const parts = r.ship ? (r.ship.parts || [r.ship]) : [];
+  const days = new Map(parts.filter(s => isFinite(s.ms) && s.ms).map(s => [poDayOf(s.ms), { ms: s.ms, no: r.ship.no }]));
+  return [...days.values()].map(s => {
     const day = poDayOf(s.ms);
     const late = !!due && day > due;
     const color = !due ? (print ? '#000' : 'var(--text2)') : late ? '#b91c1c' : '#15803d';
@@ -413,7 +474,7 @@ function poShipsHtml(r) {
 }
 // The job cards of a line: a delivery's own (an older one, when the PO line had none), else the line's.
 function poLineJobs(r) {
-  if (r.ship) return [r.ship.j];
+  if (r.ship) return poShipJobs(r.ship);
   return r.jobs.length ? r.jobs : r.waiting.map(x => x.j);
 }
 // Status: Billing while a job waits for its delivery to be recorded, else the stage the job card is in.
@@ -435,9 +496,11 @@ function poRowHtml(r, i, n, showCo, tickCol) {
   const jobsCell = lineJobs.length
     ? lineJobs.map(j => {
         const x = r.waiting.find(p => p.j.id === j.id);
-        const older = r.kind === 'entry' && !r.jobs.includes(j);
+        const older = r.kind === 'entry' && !r.jobs.includes(j) && poNorm(j.ref) !== poNorm(r.po_no);
+        const part = r.ship && r.ship.parts ? r.ship.parts.filter(p => p.j === j).reduce((a, p) => a + p.cartons, 0) : 0;
         return `<span onclick="openEdit(${j.id})" title="Open the job card" style="cursor:pointer;color:#1d4ed8;font-weight:700;text-decoration:underline;white-space:nowrap;">E-${j.id}</span>`
-          + (poMadeOf(j) ? `<div style="font-size:11px;color:var(--text2);white-space:nowrap;" title="The job card's date">${fmtDMY(poMadeOf(j))}</div>` : '')
+          + (part ? ` <span style="font-size:11px;" title="Delivered from this job card${poMadeOf(j) ? ', made ' + fmtDMY(poMadeOf(j)) : ''}">${poFmt(part)}</span><br>` : '')
+          + (poMadeOf(j) && !part ? `<div style="font-size:11px;color:var(--text2);white-space:nowrap;" title="The job card's date">${fmtDMY(poMadeOf(j))}</div>` : '')
           + (older ? `<div style="font-size:10.5px;color:var(--text2);white-space:nowrap;" title="Delivered on this PO from an older job card">older job card</div>` : '')
           + (x && typeof pmcOrderCellHtml === 'function' ? pmcOrderCellHtml(x) : '');
       }).join('')
