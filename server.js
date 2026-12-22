@@ -584,7 +584,7 @@ const ROLE_PERMISSION_DEFAULTS = {
   job_btn_over_issue_ignore: { label: 'Over-issued stock — Ignore (clears it, no stock moves)', levels: {} },
   job_btn_paper_to_offcut: { label: 'Old paper — Sent to offcut (job History / Dashboard)', levels: { admin: 'yes', production_manager: 'yes' } },
   job_btn_offcut_queue_issue: { label: 'Offcut / Returns queue — Issue Offcut Stock to a job (from the queue, or the button on the job card)', levels: { admin: 'yes', production_manager: 'yes' } },
-  job_btn_pm_check:        { label: 'PM Check — the red tick on Ready / Partial Ready jobs (checked by the PM)', levels: { admin: 'yes', production_manager: 'yes' } },
+  job_btn_pm_check:        { label: 'Bill — the tick that sends a Ready / Partial Ready / Partially Delivered job to Billing', levels: { admin: 'yes', production_manager: 'yes' } },
   job_btn_warning_ignore:  { label: 'Job warning — Ignore (the red warning signs on a job tile)', levels: { admin: 'yes', production_manager: 'yes' } },
   job_btn_low_issue_ignore: { label: 'Low issuance — Ignore (the yellow Low issuance sign on a job tile)', levels: { admin: 'yes', production_manager: 'yes' } },
   job_btn_record_delivery: { label: 'Record Delivery button — also covers Deliver Linked and group (FIFO) Record Delivery', levels: { admin: 'yes', production_manager: 'yes', finance: 'yes' } },
@@ -19342,7 +19342,7 @@ app.post('/api/jobs/:id/pm-check', requirePermission('job_btn_pm_check'), async 
     if (on && (job.stage_index || 0) >= STAGES.length - 1) return res.status(400).json({ error: 'This job is already delivered.' });
     const val = on ? pmCheckValue(job, req.user.name || 'App user', 'job') : null;
     const updated = await sql`UPDATE jobs SET pm_check = ${val ? JSON.stringify(val) : null} WHERE id = ${id} RETURNING *`;
-    await logAudit(sql, req, { action: 'job.pm_check', entityType: 'job', entityId: id, summary: `Job E-${id} ${on ? 'checked' : 'unchecked'} (PM Check)` });
+    await logAudit(sql, req, { action: 'job.pm_check', entityType: 'job', entityId: id, summary: `Job E-${id} ${on ? 'sent to Billing' : 'taken out of Billing'}` });
     res.json(updated[0]);
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
@@ -19369,7 +19369,7 @@ app.post('/api/delivery-forms', requirePermission('job_btn_pm_check'), async (re
     for (const id of ids) {
       const j = byId.get(id);
       if (!j) return res.status(404).json({ error: `Job E-${id} is not there any more.` });
-      if (!(j.pm_check && j.pm_check.at)) return res.status(400).json({ error: `Job E-${id} is not checked by the PM - only checked jobs go in the Transfer/Dispatch Note.` });
+      if (!(j.pm_check && j.pm_check.at)) return res.status(400).json({ error: `Job E-${id} is not in Billing - only billed jobs go in the Transfer/Dispatch Note.` });
       if ((j.stage_index || 0) >= STAGES.length - 1) return res.status(400).json({ error: `Job E-${id} is already delivered.` });
     }
     const num = v => parseFloat(String(v == null ? '' : v).replace(/[^0-9.\-]/g, '')) || 0;
