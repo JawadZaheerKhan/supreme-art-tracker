@@ -481,7 +481,7 @@ function getDb() {
 // Bumped again for stock_groups.old_shipped (MIL Products report: shipped before the app, 2026-11-17).
 // Bumped again for stock_groups.remarks (MIL Products report Remarks column, 2026-11-17).
 // Bumped again for stock_groups.old_shipments (more than one old shipment per MIL product, 2026-11-17).
-const SCHEMA_VERSION = 'v2026-12-15-user-names';   // + users.display_name (Users > Name)   // was v2026-12-12-offcut-paper   // + inventory_items.offcut_paper (in the unique key), + inv_btn_add_patti row   // was v2026-12-11-offcut-queue   // + offcut_queue, + job_btn_offcut_queue_issue / inv_btn_offcut_queue_accept / rpt_returns rows   // was v2026-12-07-product-design   // + finance.products.design, .revision_reason   // was v2026-12-07-delivery-forms   // + delivery_forms (one form, many jobs)   // was v2026-12-07-delivery-order   // + jobs.delivery_order (the PM's Delivery Form)   // was v2026-12-05-product-revisions   // + finance.product_revisions (the revision history)   // was v2026-12-04-product-revision   // + finance.products.revision   // was v2026-12-03-dies   // + dies, die_products, + die_btn_edit row   // was v2026-12-03-design-step   // + jobs.job_type, jobs.design, + job_btn_design row, Design on the Jobs tab   // was v2026-12-03-product-seq   // + jobs.product_seq (numbered once), jobs trigger skips it   // was v2026-12-03-design-role   // + 'design' in users_role_check, its Product Rate rows   // was v2026-12-02-push   // + push_subs, push_sent   // was v2026-12-01-lc-warn-ignore   // + line_clearance.warn_ignored, + rpt_line_clearance_warn_ignore row   // was v2026-12-01-lc-start-date   // + line_clearance.start_date   // was v2026-11-28-lc-start-time: + line_clearance.start_time   // was v2026-11-26-topups-in-packets   // Store / carton / plate-from-Store rows: Procurement only   // was v2026-11-24-cartons-in-store   // plate_btn_use / _stock_in -> Procurement   // was v2026-11-24-plates-from-store   // + plate_sizes_store_part_uq   // was v2026-11-24-store-procurement   // Store rows -> Procurement   // was v2026-11-24-plates-in-store   // + plate_sizes.store_part_id, plate_stock_tx.store_tx_ids   // + store_* Access Register rows (the Store's tables are made by store-routes.js)   // + plate_btn_add/_stock_in/_use/_pickup/_delete rows   // + plate_pickups   // + finance.products.plate_colors   // + plate_stock_tx.plate_names   // + plate_stock_tx.job_no   // + plate_sizes.brand/.supplier, plate_stock_tx.job_name/.damaged_by/.recorded_at   // + plate_sizes, plate_stock_tx, plates, plate_events tables (v2026-11-23-plates)   // + plate_sizes, plate_stock_tx, plates, plate_events tables, + inv_btn_plate_store row   // + finance.products table, + products_btn_new row   // + inv_btn_rename_paper row   // + inv_btn_edit_paper row   // + job_btn_low_issue_ignore row   // + qa_waiting_ignore table, + qa_btn_waiting_ignore row   // + jobs.pm_check, + rpt_pm_checked row, + jobs.warn_ignored, + job_btn_warning_ignore row   // + operators.machine_code, line_clearance.machine_code   // + line_clearance.qc_cleared, .waste, .prev_company, .new_company
+const SCHEMA_VERSION = 'v2026-12-22-employees';   // + users.display_name (Users > Name)   // was v2026-12-12-offcut-paper   // + inventory_items.offcut_paper (in the unique key), + inv_btn_add_patti row   // was v2026-12-11-offcut-queue   // + offcut_queue, + job_btn_offcut_queue_issue / inv_btn_offcut_queue_accept / rpt_returns rows   // was v2026-12-07-product-design   // + finance.products.design, .revision_reason   // was v2026-12-07-delivery-forms   // + delivery_forms (one form, many jobs)   // was v2026-12-07-delivery-order   // + jobs.delivery_order (the PM's Delivery Form)   // was v2026-12-05-product-revisions   // + finance.product_revisions (the revision history)   // was v2026-12-04-product-revision   // + finance.products.revision   // was v2026-12-03-dies   // + dies, die_products, + die_btn_edit row   // was v2026-12-03-design-step   // + jobs.job_type, jobs.design, + job_btn_design row, Design on the Jobs tab   // was v2026-12-03-product-seq   // + jobs.product_seq (numbered once), jobs trigger skips it   // was v2026-12-03-design-role   // + 'design' in users_role_check, its Product Rate rows   // was v2026-12-02-push   // + push_subs, push_sent   // was v2026-12-01-lc-warn-ignore   // + line_clearance.warn_ignored, + rpt_line_clearance_warn_ignore row   // was v2026-12-01-lc-start-date   // + line_clearance.start_date   // was v2026-11-28-lc-start-time: + line_clearance.start_time   // was v2026-11-26-topups-in-packets   // Store / carton / plate-from-Store rows: Procurement only   // was v2026-11-24-cartons-in-store   // plate_btn_use / _stock_in -> Procurement   // was v2026-11-24-plates-from-store   // + plate_sizes_store_part_uq   // was v2026-11-24-store-procurement   // Store rows -> Procurement   // was v2026-11-24-plates-in-store   // + plate_sizes.store_part_id, plate_stock_tx.store_tx_ids   // + store_* Access Register rows (the Store's tables are made by store-routes.js)   // + plate_btn_add/_stock_in/_use/_pickup/_delete rows   // + plate_pickups   // + finance.products.plate_colors   // + plate_stock_tx.plate_names   // + plate_stock_tx.job_no   // + plate_sizes.brand/.supplier, plate_stock_tx.job_name/.damaged_by/.recorded_at   // + plate_sizes, plate_stock_tx, plates, plate_events tables (v2026-11-23-plates)   // + plate_sizes, plate_stock_tx, plates, plate_events tables, + inv_btn_plate_store row   // + finance.products table, + products_btn_new row   // + inv_btn_rename_paper row   // + inv_btn_edit_paper row   // + job_btn_low_issue_ignore row   // + qa_waiting_ignore table, + qa_btn_waiting_ignore row   // + jobs.pm_check, + rpt_pm_checked row, + jobs.warn_ignored, + job_btn_warning_ignore row   // + operators.machine_code, line_clearance.machine_code   // + line_clearance.qc_cleared, .waste, .prev_company, .new_company
 
 // Extra papers on a job card beside the main one: the 2nd paper and the 3rd
 // paper (owner, 2026-10-21). Each lives in particulars[key] =
@@ -1794,6 +1794,20 @@ async function initDb() {
       )
     `;
     await sql`CREATE UNIQUE INDEX IF NOT EXISTS floor_people_name_active_idx ON floor_people (lower(name)) WHERE active`;
+    // Employees (owner, 2026-12-22): this list is now every employee, not only floor operators - the code the owner
+    // gives (SAPL/...), the job, and for one who uses the app: which login (email) and a personal PIN. A login two or
+    // more employees share asks "who are you" by PIN after sign-in. No login = an unregistered employee.
+    await sql`ALTER TABLE floor_people ADD COLUMN IF NOT EXISTS code TEXT NOT NULL DEFAULT ''`;
+    await sql`ALTER TABLE floor_people ADD COLUMN IF NOT EXISTS job_role TEXT NOT NULL DEFAULT 'operator'`;
+    await sql`ALTER TABLE floor_people ADD COLUMN IF NOT EXISTS login_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL`;
+    await sql`ALTER TABLE floor_people ADD COLUMN IF NOT EXISTS pin_hash TEXT NOT NULL DEFAULT ''`;
+    await sql`CREATE UNIQUE INDEX IF NOT EXISTS floor_people_code_active_idx ON floor_people (lower(code)) WHERE active AND code <> ''`;
+    // The person who entered their PIN on this signed-in device; wrong PINs lock the device for a few minutes.
+    await sql`ALTER TABLE sessions ADD COLUMN IF NOT EXISTS person_id INTEGER`;
+    await sql`ALTER TABLE sessions ADD COLUMN IF NOT EXISTS pin_fails INTEGER NOT NULL DEFAULT 0`;
+    await sql`ALTER TABLE sessions ADD COLUMN IF NOT EXISTS pin_locked_until TIMESTAMPTZ`;
+    // The person's name on each Activity Log line made through a shared login.
+    await sql`ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS actor_name TEXT`;
     await sql`
       INSERT INTO floor_people (name, name_ur)
       SELECT DISTINCT ON (lower(btrim(p->>'name'))) btrim(p->>'name'), COALESCE(p->>'name_ur', '')
@@ -1802,6 +1816,24 @@ async function initDb() {
         AND NOT EXISTS (SELECT 1 FROM floor_people f WHERE f.active AND lower(f.name) = lower(btrim(p->>'name')))
       ORDER BY lower(btrim(p->>'name'))
     `;
+    // Once: a person only on QC / QA / Driver / Loader entries starts with that job (the rest stay Operator).
+    if (!(await sql`SELECT 1 FROM schema_meta WHERE key = 'employees_job_v1'`).length) {
+      const entries = await sql`SELECT kind, is_manager, roles, persons FROM operators WHERE active`;
+      const jobsOf = new Map();
+      for (const e of entries) {
+        const r = Array.isArray(e.roles) ? e.roles : [];
+        const job = e.kind === 'qa' ? 'qa' : (e.kind === 'qc' || e.is_manager) ? 'qc'
+          : r.length && r.every(x => x === 'driver') ? 'driver' : r.length && r.every(x => x === 'loader') ? 'loader' : 'operator';
+        for (const p of (Array.isArray(e.persons) ? e.persons : [])) {
+          const n = String((p && p.name) || '').trim().toLowerCase();
+          if (n) jobsOf.set(n, (jobsOf.get(n) || new Set()).add(job));
+        }
+      }
+      for (const [n, set] of jobsOf) {
+        if (set.size === 1 && !set.has('operator')) await sql`UPDATE floor_people SET job_role = ${[...set][0]} WHERE active AND lower(name) = ${n} AND job_role = 'operator'`;
+      }
+      await sql`INSERT INTO schema_meta (key, value) VALUES ('employees_job_v1', NOW()::TEXT) ON CONFLICT (key) DO NOTHING`;
+    }
     // One-time migration: turn each existing single-person row into a machine
     // with that one person, and move the machine-name column into `name` so
     // `name` consistently means the machine label going forward.
@@ -2674,9 +2706,12 @@ async function authMiddleware(req, res, next) {
         try {
           await dbReady;
           const sql = getDb();
+          // shared_n: how many employees use this login (owner, 2026-12-22) - two or more asks for a PIN first.
           const rows = await sql`
-            SELECT s.revoked_at, u.blocked_at
+            SELECT s.revoked_at, u.blocked_at, fp.id AS person_id, fp.name AS person_name,
+                   (SELECT COUNT(*)::int FROM floor_people f WHERE f.active AND f.login_user_id = u.id) AS shared_n
             FROM sessions s JOIN users u ON u.id = s.user_id
+            LEFT JOIN floor_people fp ON fp.id = s.person_id AND fp.active AND fp.login_user_id = u.id
             WHERE s.id = ${candidate.sid}
           `;
           const row = rows[0];
@@ -2686,6 +2721,13 @@ async function authMiddleware(req, res, next) {
             res.clearCookie(SESSION_COOKIE, { path: '/' });
             req.authSignedOut = true;   // /api/auth/alive tells the page it was signed out (owner, 2026-11-18)
           } else {
+            if (row.person_id) {
+              candidate.login_name = candidate.name;
+              candidate.name = row.person_name;
+              candidate.person_id = row.person_id;
+              candidate.person_name = row.person_name;
+            }
+            candidate.shared_login = row.shared_n >= 2;
             req.user = candidate;
             // Heartbeat so the Users tab's "last seen" stays fresh. Fire
             // and forget, throttled, so it never adds latency to the
@@ -2705,6 +2747,10 @@ async function authMiddleware(req, res, next) {
   }
   // Signed-in requests are the ones checked against the Permissions table.
   if (req.user) await ensureRolePermsFresh();
+  // A login shared by two or more employees: only sign-in and the PIN screen until someone enters their PIN.
+  if (req.user && req.user.shared_login && !req.user.person_id && req.path.startsWith('/api/') && !/^\/api\/(auth|person)\//.test(req.path)) {
+    return res.status(423).json({ error: 'Enter your PIN first', pin_required: true });
+  }
   next();
 }
 // Best-effort User-Agent → short human label for the Users tab's session
@@ -3062,8 +3108,8 @@ async function logAudit(sql, req, { action, entityType, entityId, summary, metad
   if (!req.user) return;
   try {
     await sql`
-      INSERT INTO audit_log (user_id, user_email, action, entity_type, entity_id, summary, metadata)
-      VALUES (${req.user.id}, ${req.user.email}, ${action}, ${entityType || null}, ${entityId || null}, ${summary}, ${JSON.stringify(metadata || {})})
+      INSERT INTO audit_log (user_id, user_email, action, entity_type, entity_id, summary, metadata, actor_name)
+      VALUES (${req.user.id}, ${req.user.email}, ${action}, ${entityType || null}, ${entityId || null}, ${summary}, ${JSON.stringify(metadata || {})}, ${req.user.person_name || null})
     `;
   } catch (e) {
     // Audit failures should never break the user-facing request.
@@ -3226,12 +3272,15 @@ app.get('/api/auth/me', async (req, res) => {
       const tokenCompany = req.user.client_company || null;
       const rolesChanged   = freshRoles.join(',') !== tokenRoles.join(',');
       const companyChanged = freshCompany !== tokenCompany;
-      const freshName = dbUser.display_name || dbUser.name || req.user.name;
-      const nameChanged = freshName !== req.user.name;
+      // The login's own name - the person who entered a PIN shows as req.user.name, but the token keeps the login's.
+      const tokenName = req.user.person_id ? req.user.login_name : req.user.name;
+      const freshName = dbUser.display_name || dbUser.name || tokenName;
+      const nameChanged = freshName !== tokenName;
       if (rolesChanged || companyChanged || nameChanged) {
-        req.user = { ...req.user, name: freshName, role: dbUser.role, roles: freshRoles, client_company: freshCompany };
+        req.user = { ...req.user, role: dbUser.role, roles: freshRoles, client_company: freshCompany };
+        if (req.user.person_id) req.user.login_name = freshName; else req.user.name = freshName;
         const sessionToken = jwt.sign(
-          { id: dbUser.id, email: dbUser.email, name: req.user.name, picture: req.user.picture, role: dbUser.role, roles: freshRoles, client_company: freshCompany, sid: req.user.sid },
+          { id: dbUser.id, email: dbUser.email, name: freshName, picture: req.user.picture, role: dbUser.role, roles: freshRoles, client_company: freshCompany, sid: req.user.sid },
           JWT_SECRET,
           { expiresIn: '30d' }
         );
@@ -3246,6 +3295,75 @@ app.get('/api/auth/me', async (req, res) => {
     console.error('auth/me role refresh failed:', e.message);
   }
   res.json({ user: req.user });
+});
+
+// ── Shared login: who is using it (owner, 2026-12-22) ─────────
+// Two or more employees on one login (Users > Employees > App login): after sign-in each picks their name and enters
+// their own 4-digit PIN; the session then acts as that person (their name on every "done by") until they leave.
+// PINs are stored hashed. 5 wrong PINs lock this device for 5 minutes.
+const nodeCrypto = require('crypto');
+function hashPersonPin(pin) {
+  const salt = nodeCrypto.randomBytes(16).toString('hex');
+  return salt + ':' + nodeCrypto.scryptSync(String(pin), salt, 32).toString('hex');
+}
+function personPinMatches(pin, stored) {
+  const [salt, hash] = String(stored || '').split(':');
+  if (!salt || !hash) return false;
+  const got = nodeCrypto.scryptSync(String(pin), salt, 32);
+  const want = Buffer.from(hash, 'hex');
+  return want.length === got.length && nodeCrypto.timingSafeEqual(got, want);
+}
+const validPersonPin = pin => /^\d{4}$/.test(String(pin || ''));
+app.get('/api/person/people', async (req, res) => {
+  if (!req.user || !req.user.id) return res.status(401).json({ error: 'Not signed in' });
+  try {
+    await dbReady;
+    const sql = getDb();
+    const rows = await sql`SELECT id, name, name_ur, code, job_role, pin_hash <> '' AS has_pin FROM floor_people
+                           WHERE active AND login_user_id = ${req.user.id} ORDER BY lower(name)`;
+    res.json({ people: rows, person_id: req.user.person_id || null, shared: rows.length >= 2 });
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+app.post('/api/person/enter', async (req, res) => {
+  if (!req.user || !req.user.id || !req.user.sid) return res.status(401).json({ error: 'Not signed in' });
+  try {
+    await dbReady;
+    const sql = getDb();
+    const id = parseInt(req.body && req.body.person_id, 10);
+    const pin = String((req.body && req.body.pin) || '').trim();
+    if (!validPersonPin(pin)) return res.status(400).json({ error: 'Enter your 4-digit PIN' });
+    const s = (await sql`SELECT pin_fails, pin_locked_until FROM sessions WHERE id = ${req.user.sid}`)[0];
+    if (s && s.pin_locked_until && new Date(s.pin_locked_until) > new Date()) {
+      const mins = Math.ceil((new Date(s.pin_locked_until) - Date.now()) / 60000);
+      return res.status(429).json({ error: `Too many wrong PINs - try again in ${mins} minute${mins === 1 ? '' : 's'}` });
+    }
+    const p = (await sql`SELECT id, name, pin_hash FROM floor_people WHERE id = ${id} AND active AND login_user_id = ${req.user.id}`)[0];
+    if (!p) return res.status(404).json({ error: 'That person is not on this login' });
+    if (!p.pin_hash) return res.status(400).json({ error: `${p.name} has no PIN yet - ask the admin to set one in Users > Employees` });
+    if (!personPinMatches(pin, p.pin_hash)) {
+      const fails = ((s && s.pin_fails) || 0) + 1;
+      if (fails >= 5) {
+        await sql`UPDATE sessions SET pin_fails = 0, pin_locked_until = NOW() + INTERVAL '5 minutes' WHERE id = ${req.user.sid}`;
+        return res.status(429).json({ error: 'Too many wrong PINs - try again in 5 minutes' });
+      }
+      await sql`UPDATE sessions SET pin_fails = ${fails} WHERE id = ${req.user.sid}`;
+      return res.status(401).json({ error: `Wrong PIN (${5 - fails} tr${5 - fails === 1 ? 'y' : 'ies'} left)` });
+    }
+    await sql`UPDATE sessions SET person_id = ${p.id}, pin_fails = 0, pin_locked_until = NULL WHERE id = ${req.user.sid}`;
+    req.user = { ...req.user, person_id: p.id, person_name: p.name };
+    await logAudit(sql, req, { action: 'person.enter', entityType: 'floor_person', entityId: p.id, summary: `${p.name} entered their PIN on ${req.user.email}` });
+    res.json({ ok: true, person: { id: p.id, name: p.name } });
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+app.post('/api/person/leave', async (req, res) => {
+  if (!req.user || !req.user.id || !req.user.sid) return res.status(401).json({ error: 'Not signed in' });
+  try {
+    await dbReady;
+    const sql = getDb();
+    if (req.user.person_id) await logAudit(sql, req, { action: 'person.leave', entityType: 'floor_person', entityId: req.user.person_id, summary: `${req.user.person_name} left (PIN logout) on ${req.user.email}` });
+    await sql`UPDATE sessions SET person_id = NULL WHERE id = ${req.user.sid}`;
+    res.json({ ok: true });
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
 
 function publicUser(u) {
@@ -4105,15 +4223,82 @@ app.put('/api/operators/:id/manager-persons', requireStationUser, requirePermiss
 
 // Floor operators list (owner, 2026-10-24): every person who works the
 // machines; a machine picks its people from here.
+// Employees (owner, 2026-12-22): the same list, now every employee - code, job, the stations they work on, and for
+// one who uses the app the login (email) and a personal PIN. The Station's Manager PIN still only adds / renames.
+const EMPLOYEE_JOBS = ['operator', 'designer', 'finance', 'admin', 'hr', 'production_manager', 'qc', 'qa', 'store_keeper', 'cook', 'gate_keeper', 'loader', 'driver', 'other'];
+const canSetEmployeeLogin = u => userHasRole(u, 'super_admin') || userHasRole(u, 'admin');
 app.get('/api/floor-people', managerPinOr(requireOperatorViewer), async (req, res) => {
   try {
     await dbReady;
     const sql = getDb();
-    res.json(await sql`SELECT id, name, name_ur FROM floor_people WHERE active ORDER BY lower(name)`);
+    if (req.managerPinOperator) return res.json(await sql`SELECT id, name, name_ur, code, job_role FROM floor_people WHERE active ORDER BY lower(name)`);
+    res.json(await sql`SELECT fp.id, fp.name, fp.name_ur, fp.code, fp.job_role, fp.login_user_id, fp.pin_hash <> '' AS has_pin,
+                              u.email AS login_email, COALESCE(u.display_name, u.name) AS login_name
+                       FROM floor_people fp LEFT JOIN users u ON u.id = fp.login_user_id
+                       WHERE fp.active ORDER BY lower(fp.name)`);
   } catch (err) {
     console.error(err); res.status(500).json({ error: err.message });
   }
 });
+// The logins an employee can be put on (admin only).
+app.get('/api/floor-people/logins', requireOperatorAdmin, async (req, res) => {
+  try {
+    if (!canSetEmployeeLogin(req.user)) return res.json([]);
+    await dbReady;
+    const sql = getDb();
+    res.json(await sql`SELECT id, email, COALESCE(display_name, name) AS name FROM users WHERE blocked_at IS NULL ORDER BY lower(email)`);
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+// Reads and checks the employee fields of a save. Returns { error, status } or the values to write (null = keep).
+async function readEmployeeFields(sql, req, id, name) {
+  const b = req.body || {};
+  if (req.managerPinOperator) return { code: null, job: null, login: undefined, pinHash: null, machines: null };
+  const code = 'code' in b ? String(b.code || '').trim().slice(0, 40) : null;
+  if (code) {
+    const dupe = await sql`SELECT name FROM floor_people WHERE active AND lower(code) = lower(${code}) AND id <> ${id || 0}`;
+    if (dupe.length) return { status: 409, error: `Code ${code} is already given to ${dupe[0].name}` };
+  }
+  const job = 'job_role' in b ? String(b.job_role || '') : null;
+  if (job !== null && !EMPLOYEE_JOBS.includes(job)) return { status: 400, error: 'Pick a job' };
+  let login, pinHash = null;
+  if (('login_user_id' in b || 'pin' in b || b.clear_pin) && !canSetEmployeeLogin(req.user)) return { status: 403, error: 'Only an Admin can set an app login or PIN' };
+  if ('login_user_id' in b) {
+    login = b.login_user_id ? parseInt(b.login_user_id, 10) : null;
+    if (login && !(await sql`SELECT id FROM users WHERE id = ${login}`).length) return { status: 400, error: 'That login was not found' };
+  }
+  const pin = String(b.pin || '').trim();
+  if (pin) {
+    if (!validPersonPin(pin)) return { status: 400, error: 'The PIN must be 4 digits' };
+    pinHash = hashPersonPin(pin);
+  } else if (b.clear_pin) pinHash = '';
+  // A login two people share asks for a PIN, so each of them needs one.
+  const cur = id ? (await sql`SELECT login_user_id, pin_hash FROM floor_people WHERE id = ${id}`)[0] : null;
+  const loginNow = login !== undefined ? login : (cur ? cur.login_user_id : null);
+  const pinNow = pinHash !== null ? pinHash : (cur ? cur.pin_hash : '');
+  if (loginNow) {
+    const others = await sql`SELECT name FROM floor_people WHERE active AND login_user_id = ${loginNow} AND id <> ${id || 0}`;
+    if (others.length && !pinNow) return { status: 400, error: `This login is shared with ${others.map(o => o.name).join(', ')} - give ${name} a 4-digit PIN` };
+  }
+  const machines = Array.isArray(b.machine_ids) ? b.machine_ids.map(x => parseInt(x, 10)).filter(Boolean) : null;
+  return { code, job, login, pinHash, machines };
+}
+// Puts the person on exactly the stations ticked (machines, QC, QA, Driver ...). A station never loses its last person.
+async function setEmployeeMachines(sql, name, nameUr, ids) {
+  const lc = name.toLowerCase(), want = new Set(ids), changes = [];
+  for (const m of await sql`SELECT id, name, persons FROM operators WHERE active`) {
+    const list = Array.isArray(m.persons) ? m.persons : [];
+    const has = list.some(x => x && String(x.name || '').trim().toLowerCase() === lc);
+    if (want.has(m.id) && !has) changes.push({ m, next: [...list, { name, name_ur: nameUr }], add: true });
+    else if (!want.has(m.id) && has) {
+      const next = list.filter(x => !(x && String(x.name || '').trim().toLowerCase() === lc));
+      if (!next.length) return { error: `${name} is the only one on ${m.name} - put someone else on it first` };
+      changes.push({ m, next, add: false });
+    }
+  }
+  for (const c of changes) await sql`UPDATE operators SET persons = ${JSON.stringify(c.next)} WHERE id = ${c.m.id}`;
+  return { added: changes.filter(c => c.add).map(c => c.m.name), removed: changes.filter(c => !c.add).map(c => c.m.name) };
+}
+const jobLabel = j => ({ production_manager: 'Production Manager', qc: 'QC', qa: 'QA', hr: 'HR', store_keeper: 'Store Keeper', gate_keeper: 'Gate Keeper' })[j] || (j ? j[0].toUpperCase() + j.slice(1) : '');
 app.post('/api/floor-people', managerPinOr(requireOperatorAdmin), async (req, res) => {
   try {
     await dbReady;
@@ -4122,8 +4307,16 @@ app.post('/api/floor-people', managerPinOr(requireOperatorAdmin), async (req, re
     if (!name) return res.status(400).json({ error: 'Name is required' });
     const dupe = await sql`SELECT id FROM floor_people WHERE active AND lower(name) = lower(${name})`;
     if (dupe.length) return res.status(409).json({ error: `${name} is already on the list` });
-    const row = (await sql`INSERT INTO floor_people (name, name_ur) VALUES (${name}, ${nameUr}) RETURNING id, name, name_ur`)[0];
-    await logAudit(sql, req, { action: 'operator.person_add', entityType: 'floor_person', entityId: row.id, summary: `Added floor operator ${name}` });
+    const f = await readEmployeeFields(sql, req, null, name);
+    if (f.error) return res.status(f.status).json({ error: f.error });
+    // Checked before anything is saved: a new person can only be added to stations, never empty one.
+    const row = (await sql`INSERT INTO floor_people (name, name_ur, code, job_role, login_user_id, pin_hash)
+      VALUES (${name}, ${nameUr}, ${f.code || ''}, ${f.job || 'operator'}, ${f.login || null}, ${f.pinHash || ''})
+      RETURNING id, name, name_ur, code, job_role, login_user_id, pin_hash <> '' AS has_pin`)[0];
+    let on = { added: [] };
+    if (f.machines && f.machines.length) on = await setEmployeeMachines(sql, name, nameUr, f.machines);
+    await logAudit(sql, req, { action: 'operator.person_add', entityType: 'floor_person', entityId: row.id,
+      summary: `Added employee ${name}${row.code ? ' (' + row.code + ')' : ''} - ${jobLabel(row.job_role)}${on.added && on.added.length ? ', on ' + on.added.join(', ') : ''}${row.login_user_id ? ', with an app login' : ''}` });
     res.json(row);
   } catch (err) {
     console.error(err); res.status(500).json({ error: err.message });
@@ -4137,11 +4330,17 @@ app.put('/api/floor-people/:id', managerPinOr(requireOperatorAdmin), async (req,
     const id = parseInt(req.params.id, 10);
     const name = String(req.body.name || '').trim(), nameUr = String(req.body.name_ur || '').trim();
     if (!name) return res.status(400).json({ error: 'Name is required' });
-    const old = (await sql`SELECT id, name FROM floor_people WHERE id = ${id} AND active`)[0];
+    const old = (await sql`SELECT id, name, code, job_role, login_user_id FROM floor_people WHERE id = ${id} AND active`)[0];
     if (!old) return res.status(404).json({ error: 'Operator not found' });
     const dupe = await sql`SELECT id FROM floor_people WHERE active AND lower(name) = lower(${name}) AND id <> ${id}`;
     if (dupe.length) return res.status(409).json({ error: `${name} is already on the list` });
-    const row = (await sql`UPDATE floor_people SET name = ${name}, name_ur = ${nameUr} WHERE id = ${id} RETURNING id, name, name_ur`)[0];
+    const f = await readEmployeeFields(sql, req, id, name);
+    if (f.error) return res.status(f.status).json({ error: f.error });
+    const row = (await sql`UPDATE floor_people SET name = ${name}, name_ur = ${nameUr},
+        code = COALESCE(${f.code}, code), job_role = COALESCE(${f.job}, job_role),
+        login_user_id = CASE WHEN ${f.login !== undefined} THEN ${f.login || null}::int ELSE login_user_id END,
+        pin_hash = COALESCE(${f.pinHash}, pin_hash)
+      WHERE id = ${id} RETURNING id, name, name_ur, code, job_role, login_user_id, pin_hash <> '' AS has_pin`)[0];
     const was = old.name.toLowerCase(), moved = [];
     for (const m of await sql`SELECT id, name, persons FROM operators`) {
       const list = Array.isArray(m.persons) ? m.persons : [];
@@ -4150,7 +4349,24 @@ app.put('/api/floor-people/:id', managerPinOr(requireOperatorAdmin), async (req,
       await sql`UPDATE operators SET persons = ${JSON.stringify(next)} WHERE id = ${m.id}`;
       moved.push(m.name);
     }
-    await logAudit(sql, req, { action: 'operator.person_edit', entityType: 'floor_person', entityId: id, summary: `Renamed floor operator ${old.name} to ${name}${moved.length ? ' (on ' + moved.join(', ') + ')' : ''}` });
+    let on = null;
+    if (f.machines) {
+      on = await setEmployeeMachines(sql, name, nameUr, f.machines);
+      if (on.error) return res.status(409).json({ error: on.error + ' (the other changes were saved)' });
+    }
+    // A login change or a new PIN signs this person out of any device they had entered their PIN on.
+    if (f.login !== undefined && (f.login || null) !== (old.login_user_id || null) || f.pinHash !== null) {
+      await sql`UPDATE sessions SET person_id = NULL WHERE person_id = ${id}`;
+    }
+    const bits = [];
+    if (old.name !== name) bits.push(`renamed from ${old.name}${moved.length ? ' (on ' + moved.join(', ') + ')' : ''}`);
+    if (f.code !== null && f.code !== (old.code || '')) bits.push(`code ${old.code || '-'} -> ${f.code || '-'}`);
+    if (f.job !== null && f.job !== old.job_role) bits.push(`job ${jobLabel(old.job_role)} -> ${jobLabel(f.job)}`);
+    if (on && on.added.length) bits.push('put on ' + on.added.join(', '));
+    if (on && on.removed.length) bits.push('taken off ' + on.removed.join(', '));
+    if (f.login !== undefined && (f.login || null) !== (old.login_user_id || null)) bits.push(f.login ? 'app login changed' : 'app login removed');
+    if (f.pinHash) bits.push('new PIN'); else if (f.pinHash === '') bits.push('PIN cleared');
+    await logAudit(sql, req, { action: 'operator.person_edit', entityType: 'floor_person', entityId: id, summary: `Edited employee ${name}${bits.length ? ': ' + bits.join(', ') : ''}` });
     res.json(row);
   } catch (err) {
     console.error(err); res.status(500).json({ error: err.message });

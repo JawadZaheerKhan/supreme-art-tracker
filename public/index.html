@@ -4372,6 +4372,7 @@ body[data-mode="dashboard"] { background: #eef2f7; }
         <div id="user-name" style="font-size:13px; font-weight:600; color:#fff;"></div>
         <div id="user-role-pill" style="font-size:10px; color:rgba(255,255,255,0.75); text-transform:uppercase; letter-spacing:0.04em;"></div>
       </div>
+      <button class="btn btn-sm" id="person-leave-btn" style="display:none;" onclick="personLeave()" title="Log out of your PIN - the login stays signed in for the next person">Switch person</button>
       <button class="btn btn-sm" onclick="logout()" title="Sign out">Logout</button>
     </div>
   </div>
@@ -5069,21 +5070,21 @@ body[data-mode="dashboard"] { background: #eef2f7; }
        Team) so a Super Admin can jump straight to it. -->
   <div id="users-operators-section" style="display:none;">
     <div class="toolbar" style="padding:0;">
-      <div style="font-size:14px;font-weight:600;color:var(--text);">Floor Operators <span style="font-weight:400;color:var(--text2);">— PIN roster for the Station terminal</span></div>
-      <button class="btn btn-sm btn-primary ceo-hide" style="margin-left:auto;" id="ops-add-btn" onclick="opsAddClick()">+ Add Machine</button>
+      <div style="font-size:14px;font-weight:600;color:var(--text);">Employees <span style="font-weight:400;color:var(--text2);">— everyone who works here, and the machines / PINs of the Station terminal</span></div>
+      <button class="btn btn-sm btn-primary ceo-hide" style="margin-left:auto;" id="ops-add-btn" onclick="opsAddClick()">+ Add Employee</button>
     </div>
-    <!-- Machines (PINs) / Operators (the people) - owner, 2026-10-24. -->
+    <!-- Employees (the people) / Machines (Station PINs) - owner, 2026-10-24; Employees 2026-12-22. -->
     <div id="ops-subtabs" style="display:flex;gap:8px;margin-top:0.6rem;">
-      <button class="tab active" data-ops-tab="machines" onclick="setOpsSubTab('machines')">Machines</button>
-      <button class="tab" data-ops-tab="people" onclick="setOpsSubTab('people')">Operators</button>
+      <button class="tab active" data-ops-tab="people" onclick="setOpsSubTab('people')">Employees</button>
+      <button class="tab" data-ops-tab="machines" onclick="setOpsSubTab('machines')">Machines</button>
     </div>
     <div class="search-wrap" style="margin-top:0.6rem;max-width:420px;">
-      <input type="text" id="ops-search" placeholder="Search name or machine..." oninput="setOpsSearch(this.value)">
+      <input type="text" id="ops-search" placeholder="Search name, code or machine..." oninput="setOpsSearch(this.value)">
       <span class="search-icon">&#128269;</span>
     </div>
     <div id="ops-filter-chips" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:0.5rem;"></div>
-    <div class="inventory-list" id="operators-list" style="margin-top:0.5rem;"></div>
-    <div class="inventory-list" id="floor-people-list" style="margin-top:0.5rem;display:none;"></div>
+    <div class="inventory-list" id="operators-list" style="margin-top:0.5rem;display:none;"></div>
+    <div class="inventory-list" id="floor-people-list" style="margin-top:0.5rem;"></div>
   </div>
 
   <!-- Recent Activity — also its own sub-tab now, same reason as Operators. -->
@@ -6571,6 +6572,11 @@ async function apiSend(method, path, body) {
     currentUser = null;
     showLogin('Your session has expired. Please sign in again.');
     throw new Error('Session expired');
+  }
+  // This login became shared (or the person was taken off it) - ask who is using it.
+  if (res.status === 423 && currentUser) {
+    showPersonGate();
+    throw new Error('Enter your PIN first');
   }
   if (!res.ok) {
     let msg = 'Request failed';
@@ -8846,6 +8852,8 @@ function renderUserChip() {
   chip.style.display = 'flex';
   document.getElementById('user-name').textContent = currentUser.name || currentUser.email;
   document.getElementById('user-role-pill').textContent = myRoles().map(roleLabel).join(' + ');
+  const leaveBtn = document.getElementById('person-leave-btn');
+  if (leaveBtn) leaveBtn.style.display = currentUser.person_id ? '' : 'none';
   const pic = document.getElementById('user-pic');
   if (currentUser.picture) { pic.src = currentUser.picture; pic.style.display = 'block'; }
   else { pic.style.display = 'none'; }
@@ -8918,6 +8926,9 @@ async function onGoogleCredential(response) {
   try {
     const out = await api('POST', '/api/auth/google', { credential: response.credential });
     currentUser = out.user;
+    // A shared login: the session's person and the PIN screen come from /api/auth/me.
+    try { const me = await api('GET', '/api/auth/me'); if (me && me.user) currentUser = me.user; } catch (e) { /* keep the sign-in's */ }
+    if (currentUser.shared_login && !currentUser.person_id) { hideLogin(); showPersonGate(); return; }
     // Client users never see the internal app — route straight to portal.
     if (isClient()) {
       showClientPortal();
@@ -8960,6 +8971,64 @@ async function logout() {
   await jobsCacheClear();   // nothing of this login left in the browser (owner, 2026-11-27)
   currentUser = null;
   showLogin();
+}
+
+// ── Shared login: who are you? (owner, 2026-12-22) ─────────────
+// A login two or more employees share asks each one to pick their name and enter their 4-digit PIN after sign-in;
+// the app then works as that person (their name on everything they do) until they press Switch person.
+let _personGateOpen = false;
+async function showPersonGate(msg) {
+  if (_personGateOpen) return;
+  _personGateOpen = true;
+  hideLoadingScreen();
+  let data = { people: [] };
+  try { data = await apiSend('GET', '/api/person/people'); } catch (e) { msg = e.message; }
+  const people = data.people || [];
+  const el = document.createElement('div');
+  el.id = 'person-gate';
+  el.style.cssText = 'position:fixed;inset:0;z-index:100000;background:rgba(30,10,10,.72);display:flex;align-items:center;justify-content:center;padding:16px;';
+  el.innerHTML = `<div style="background:#fff;border-radius:16px;max-width:460px;width:100%;padding:22px 22px 18px;box-shadow:0 20px 60px rgba(0,0,0,.35);">
+    <div style="font-size:18px;font-weight:800;color:var(--text);">Who are you?</div>
+    <div style="font-size:13px;color:var(--text2);margin:4px 0 14px;">${esc((currentUser && currentUser.email) || '')} is shared - pick your name and enter your PIN.</div>
+    <div id="pg-people" style="display:flex;flex-wrap:wrap;gap:8px;">${people.length ? people.map(p => `<button type="button" class="btn" data-pid="${p.id}" ${p.has_pin ? '' : 'disabled title="No PIN yet - ask the admin to set one in Users > Employees"'} onclick="personGatePick(${p.id})" style="padding:9px 14px;">${esc(p.name)}${p.code ? ` <span style="opacity:.7;font-size:11px;">${esc(p.code)}</span>` : ''}${p.has_pin ? '' : ' <span style="color:#b91c1c;font-size:11px;">no PIN</span>'}</button>`).join('') : '<div style="color:var(--text3);">Nobody is on this login yet.</div>'}</div>
+    <div id="pg-pin-row" style="display:none;margin-top:14px;">
+      <div style="font-size:13px;color:var(--text2);margin-bottom:6px;">PIN for <b id="pg-who"></b></div>
+      <div style="display:flex;gap:8px;">
+        <input type="password" id="pg-pin" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="4 digits" style="flex:1;font-size:20px;letter-spacing:.4em;text-align:center;" onkeydown="if(event.key==='Enter')personGateEnter()">
+        <button type="button" class="btn btn-primary" onclick="personGateEnter()">Enter</button>
+      </div>
+    </div>
+    <div id="pg-msg" style="color:#b91c1c;font-size:13px;min-height:18px;margin-top:10px;">${esc(msg || '')}</div>
+    <div style="display:flex;justify-content:flex-end;margin-top:6px;"><button type="button" class="btn btn-sm" onclick="logout().then(() => location.reload())">Sign out of this login</button></div>
+  </div>`;
+  document.body.appendChild(el);
+}
+let _personGatePick = null;
+function personGatePick(id) {
+  _personGatePick = id;
+  document.querySelectorAll('#pg-people [data-pid]').forEach(b => b.classList.toggle('btn-primary', Number(b.dataset.pid) === id));
+  const b = document.querySelector(`#pg-people [data-pid="${id}"]`);
+  document.getElementById('pg-who').textContent = b ? b.firstChild.textContent : '';
+  document.getElementById('pg-pin-row').style.display = '';
+  document.getElementById('pg-msg').textContent = '';
+  const inp = document.getElementById('pg-pin'); inp.value = ''; inp.focus();
+}
+async function personGateEnter() {
+  const pin = (document.getElementById('pg-pin').value || '').trim();
+  const msg = document.getElementById('pg-msg');
+  if (!_personGatePick) { msg.textContent = 'Pick your name first'; return; }
+  if (!/^\d{4}$/.test(pin)) { msg.textContent = 'Enter your 4-digit PIN'; return; }
+  try {
+    await apiSend('POST', '/api/person/enter', { person_id: _personGatePick, pin });
+    location.reload();   // a fresh start as this person - every list and name comes from the server again
+  } catch (e) { msg.textContent = e.message; document.getElementById('pg-pin').select(); }
+}
+async function personLeave() {
+  const ok = await confirmDialog({ title: 'Switch person?', message: 'You leave this login for the next person - they enter their own PIN. The login itself stays signed in.', confirmText: 'Switch person' });
+  if (!ok) return;
+  try { await apiSend('POST', '/api/person/leave'); } catch (e) { notify('Error: ' + e.message); return; }
+  await jobsCacheClear();
+  location.reload();
 }
 
 // ── Jobs refresh ────────────────────────────────────────────────
@@ -46537,17 +46606,32 @@ function opsPersonMachines(person) {
 function opsMachineHay(o) {
   return [o.name, ...(Array.isArray(o.persons) ? o.persons : []).flatMap(x => [x && x.name, x && x.name_ur])].filter(Boolean).join(' ');
 }
+// Employees (owner, 2026-12-22): each person has a code (typed by the owner), a job, the stations they work on and -
+// for one who uses the app - a login and a personal PIN (a login two people share asks for the PIN).
+const EMPLOYEE_JOBS = [['operator', 'Operator'], ['designer', 'Designer'], ['finance', 'Finance'], ['admin', 'Admin'], ['hr', 'HR'],
+  ['production_manager', 'Production Manager'], ['qc', 'QC'], ['qa', 'QA'], ['store_keeper', 'Store Keeper'], ['cook', 'Cook'],
+  ['gate_keeper', 'Gate Keeper'], ['loader', 'Loader'], ['driver', 'Driver'], ['other', 'Other']];
+const employeeJobLabel = j => (EMPLOYEE_JOBS.find(x => x[0] === j) || [, 'Operator'])[1];
 function opsPersonHay(person) {
-  return [person.name, person.name_ur, ...opsPersonMachines(person).map(o => o.name)].filter(Boolean).join(' ');
+  return [person.name, person.name_ur, person.code, employeeJobLabel(person.job_role), person.login_email, person.login_name, ...opsPersonMachines(person).map(o => o.name)].filter(Boolean).join(' ');
 }
 function opsRowRoles(row) {
   return opsSubTab === 'people' ? opsPersonMachines(row).flatMap(opsRoleIds) : opsRoleIds(row);
+}
+// The Employees chips: one per job, then App login / No app login.
+function opsPersonMatchesChip(p, id) {
+  if (id.startsWith('job:')) return (p.job_role || 'operator') === id.slice(4);
+  if (id === 'login:yes') return !!p.login_user_id;
+  if (id === 'login:no') return !p.login_user_id;
+  if (id === 'none') return !opsPersonMachines(p).length;
+  return true;
 }
 function opsVisibleRows() {
   const rows = opsSubTab === 'people' ? floorPeople : operatorsList;
   const q = opsFilter.q.trim();
   return rows.filter(r => {
     if (q && !searchMatch(opsSubTab === 'people' ? opsPersonHay(r) : opsMachineHay(r), q)) return false;
+    if (opsSubTab === 'people') return !opsFilter.role || opsPersonMatchesChip(r, opsFilter.role);
     if (opsFilter.role === 'none') return !opsRowRoles(r).length;
     return !opsFilter.role || opsRowRoles(r).includes(opsFilter.role);
   });
@@ -46558,13 +46642,20 @@ function renderOpsFilterChips() {
   const rows = opsSubTab === 'people' ? floorPeople : operatorsList;
   const q = opsFilter.q.trim();
   const found = rows.filter(r => !q || searchMatch(opsSubTab === 'people' ? opsPersonHay(r) : opsMachineHay(r), q));
-  const count = id => found.filter(r => opsRowRoles(r).includes(id)).length;
   const chip = (id, label, n) => `<button class="tab${opsFilter.role === id ? ' active' : ''}" onclick="setOpsRole('${id}')">${esc(label)} (${n})</button>`;
+  if (opsSubTab === 'people') {
+    const n = id => found.filter(p => opsPersonMatchesChip(p, id)).length;
+    el.innerHTML = chip('', 'All', found.length)
+      + EMPLOYEE_JOBS.filter(([id]) => n('job:' + id) || opsFilter.role === 'job:' + id).map(([id, label]) => chip('job:' + id, label, n('job:' + id))).join('')
+      + (_opsMgrActive ? '' : chip('login:yes', 'App login', n('login:yes')) + chip('login:no', 'No app login', n('login:no')));
+    return;
+  }
+  const count = id => found.filter(r => opsRowRoles(r).includes(id)).length;
   const none = found.filter(r => !opsRowRoles(r).length).length;
   el.innerHTML = chip('', 'All', found.length)
     + ROLES.map(r => chip(r.id, r.label, count(r.id))).join('')
     + chip('manager', 'QC', count('manager'))
-    + (none ? chip('none', opsSubTab === 'people' ? 'Not on a machine' : 'No role', none) : '');
+    + (none ? chip('none', 'No role', none) : '');
 }
 function renderOpsLists() { renderOpsFilterChips(); if (opsSubTab === 'people') renderFloorPeople(); else renderOperators(); }
 function setOpsSearch(v) { opsFilter.q = String(v || ''); renderOpsLists(); }
@@ -46611,13 +46702,13 @@ function renderOperators() {
 // Machines (PINs) and Operators (the people) are two views of the
 // Operators sub-tab; a machine picks its people from this list.
 let floorPeople = [];
-let opsSubTab = 'machines';
+let opsSubTab = 'people';
 function setOpsSubTab(t) {
   opsSubTab = t === 'people' ? 'people' : 'machines';
   const m = document.getElementById('operators-list'), pp = document.getElementById('floor-people-list'), b = document.getElementById('ops-add-btn');
   if (m) m.style.display = opsSubTab === 'machines' ? '' : 'none';
   if (pp) pp.style.display = opsSubTab === 'people' ? '' : 'none';
-  if (b) b.textContent = opsSubTab === 'people' ? '+ Add Operator' : '+ Add Machine';
+  if (b) b.textContent = opsSubTab === 'people' ? '+ Add Employee' : '+ Add Machine';
   document.querySelectorAll('#ops-subtabs .tab').forEach(x => x.classList.toggle('active', x.dataset.opsTab === opsSubTab));
   opsFilter.role = '';   // the two lists have different counts; the search stays
   if (typeof opsSyncAddBtn === 'function') opsSyncAddBtn();
@@ -46634,16 +46725,22 @@ function renderFloorPeople() {
   const el = document.getElementById('floor-people-list');
   if (!el) return;
   if (!hasPerm('user_btn_operators', 'view') && !_opsMgrActive) { el.innerHTML = ''; return; }
-  if (!floorPeople.length) { el.innerHTML = '<div class="empty">No operators yet. Add one, then pick them on a machine.</div>'; return; }
+  if (!floorPeople.length) { el.innerHTML = '<div class="empty">No employees yet. Add one with + Add Employee.</div>'; return; }
   const shownPeople = opsVisibleRows();
   if (!shownPeople.length) { el.innerHTML = opsNoMatchHtml(); return; }
+  const badge = (txt, bg, fg) => ` <span class="inv-badge" style="background:${bg};color:${fg};">${esc(txt)}</span>`;
   el.innerHTML = shownPeople.map(p => {
     const on = machinesOfPerson(p.name);
+    const job = p.job_role || 'operator';
+    const sharedN = p.login_user_id ? floorPeople.filter(x => x.login_user_id === p.login_user_id).length : 0;
+    const loginTxt = _opsMgrActive ? '' : p.login_user_id
+      ? ` · App login: <b>${esc(p.login_name || p.login_email || '')}</b>${p.login_name && p.login_email ? ` <span style="color:var(--text3);">${esc(p.login_email)}</span>` : ''}${sharedN > 1 ? ` · shared by ${sharedN} · ${p.has_pin ? 'PIN set' : '<b style="color:#b91c1c;">no PIN yet</b>'}` : ''}`
+      : ' · <span style="color:var(--text3);">No app login</span>';
     return `
     <div class="inv-card">
       <div class="inv-main">
-        <div class="inv-name">&#128100; ${esc(p.name)}${p.name_ur ? ` <span class="urdu" dir="rtl" lang="ur" style="font-weight:400;color:var(--text2);">${esc(p.name_ur)}</span>` : ''}</div>
-        <div class="inv-sub">${on.length ? 'On: ' + esc(on.join(', ')) : '<span style="color:var(--text3);">Not on any machine</span>'}</div>
+        <div class="inv-name">&#128100; ${esc(p.name)}${p.name_ur ? ` <span class="urdu" dir="rtl" lang="ur" style="font-weight:400;color:var(--text2);">${esc(p.name_ur)}</span>` : ''}${p.code ? badge(p.code, '#fef3c7', '#92400e') : ''}${badge(employeeJobLabel(job), '#eef2ff', '#3730a3')}</div>
+        <div class="inv-sub">${on.length ? 'On: ' + esc(on.join(', ')) : `<span style="color:var(--text3);">${job === 'operator' ? 'Not on any machine' : 'No station'}</span>`}${loginTxt}</div>
       </div>
       <div class="inv-actions">
         ${_opsMgrActive
@@ -46655,10 +46752,29 @@ function renderFloorPeople() {
     </div>`;
   }).join('');
 }
-function openFloorPersonModal(id) {
+// The logins an employee can be put on (Admin only), fetched once.
+let employeeLogins = null;
+const canSetEmployeeLogin = () => isSuperAdmin() || isAdmin();
+async function openFloorPersonModal(id) {
   const p = id ? floorPeople.find(x => x.id === id) : null;
-  openModal(`<div class="modal" onclick="event.stopPropagation()">
-    <h2>${p ? 'Edit' : 'Add'} Operator</h2>
+  const full = !_opsMgrActive;   // the QC's Manager PIN screen only adds / renames
+  const withLogin = full && canSetEmployeeLogin();
+  if (withLogin && !employeeLogins) employeeLogins = await api('GET', '/api/floor-people/logins').catch(() => []);
+  const job = (p && p.job_role) || 'operator';
+  // Every Station entry, grouped: machines, QC, QA, then the info-only ones (Driver / Loader / Breaking).
+  const onIds = new Set(p ? opsPersonMachines(p).map(o => o.id) : []);
+  const stations = operatorsList.filter(o => o.active !== false);
+  const groupOf = o => o.kind === 'qa' ? 'QA' : (o.kind === 'qc' || o.is_manager) ? 'QC' : (rolesOfOperator(o).length && rolesOfOperator(o).every(r => (roleById(r) || {}).info)) ? 'Driver / Loader / Breaking' : 'Machines';
+  const groups = ['Machines', 'QC', 'QA', 'Driver / Loader / Breaking'].map(g => [g, stations.filter(o => groupOf(o) === g)]).filter(([, list]) => list.length);
+  const stationsHtml = groups.map(([g, list]) => `<div style="font-size:11px;font-weight:700;color:var(--text2);text-transform:uppercase;letter-spacing:.04em;margin:8px 0 4px;">${g}</div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:4px 10px;">${list.map(o => `<label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;">
+      <input type="checkbox" class="fp-station" value="${o.id}" ${onIds.has(o.id) ? 'checked' : ''} style="width:15px;height:15px;"> ${esc(o.name)}${o.machine_code ? ` <span style="color:var(--text3);font-size:11px;">${esc(o.machine_code)}</span>` : ''}</label>`).join('')}</div>`).join('');
+  const loginOpts = ['<option value="">— No app login (unregistered) —</option>'].concat((employeeLogins || []).map(u => {
+    const n = floorPeople.filter(x => x.login_user_id === u.id && (!p || x.id !== p.id)).length;
+    return `<option value="${u.id}" ${p && p.login_user_id === u.id ? 'selected' : ''}>${esc(u.name ? u.name + ' — ' + u.email : u.email)}${n ? ` (${n} other${n === 1 ? '' : 's'} on it)` : ''}</option>`;
+  })).join('');
+  openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:640px;">
+    <h2>${p ? 'Edit' : 'Add'} ${full ? 'Employee' : 'Operator'}</h2>
     <div class="form-group op-person-row">
       <label class="form-label">Name</label>
       <input type="text" class="op-person-name" id="fp-name" placeholder="Name (Roman, e.g. Bilal)" value="${esc((p && p.name) || '')}">
@@ -46669,6 +46785,25 @@ function openFloorPersonModal(id) {
       </div>
       ${p && machinesOfPerson(p.name).length ? `<div style="font-size:12px;color:var(--text2);margin-top:8px;">A new name shows on ${esc(machinesOfPerson(p.name).join(', '))} too.</div>` : ''}
     </div>
+    ${full ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+      <div class="form-group"><label class="form-label">Employee code</label>
+        <input type="text" id="fp-code" placeholder="e.g. SAPL/..." value="${esc((p && p.code) || '')}" autocomplete="off"></div>
+      <div class="form-group"><label class="form-label">Job</label>
+        <select id="fp-job">${EMPLOYEE_JOBS.map(([v, l]) => `<option value="${v}" ${v === job ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Works on <span style="font-weight:400;color:var(--text2);">— the machines / stations this person is on (QC and QA pick their station here)</span></label>
+      <div style="max-height:240px;overflow:auto;border:1px solid var(--border);border-radius:8px;padding:4px 10px 10px;">${stationsHtml || '<div style="color:var(--text3);font-size:13px;padding:6px 0;">No machines yet - add them under Machines.</div>'}</div>
+    </div>` : ''}
+    ${withLogin ? `<div class="form-group" style="border-top:1px solid var(--border);padding-top:12px;">
+      <label class="form-label">App login <span style="font-weight:400;color:var(--text2);">— the email this person signs in with; two people can share one</span></label>
+      <select id="fp-login">${loginOpts}</select>
+      <label class="form-label" style="margin-top:10px;">Personal PIN <span style="font-weight:400;color:var(--text2);">— 4 digits; asked after sign-in when the login is shared</span></label>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+        <input type="password" id="fp-pin" inputmode="numeric" maxlength="4" autocomplete="new-password" placeholder="${p && p.has_pin ? 'PIN set - type a new one to change' : '4 digits'}" style="max-width:230px;">
+        ${p && p.has_pin ? '<label style="display:flex;align-items:center;gap:5px;font-size:13px;cursor:pointer;"><input type="checkbox" id="fp-clear-pin"> Clear the PIN</label>' : ''}
+      </div>
+    </div>` : ''}
     <div class="modal-actions">
       <button class="btn" onclick="closeModal()">Cancel</button>
       <button class="btn btn-primary" onclick="saveFloorPerson(${p ? p.id : 'null'})">Save</button>
@@ -46680,16 +46815,33 @@ async function saveFloorPerson(id) {
   const name = (document.getElementById('fp-name')?.value || '').trim();
   const name_ur = (document.getElementById('fp-name-ur')?.value || '').trim();
   if (!name) { notify('Name is required'); return; }
+  const body = { name, name_ur };
+  if (document.getElementById('fp-job')) {
+    body.code = (document.getElementById('fp-code')?.value || '').trim();
+    body.job_role = document.getElementById('fp-job').value;
+    body.machine_ids = [...document.querySelectorAll('.fp-station:checked')].map(x => Number(x.value));
+  }
+  if (document.getElementById('fp-login')) {
+    body.login_user_id = document.getElementById('fp-login').value ? Number(document.getElementById('fp-login').value) : null;
+    const pin = (document.getElementById('fp-pin')?.value || '').trim();
+    if (pin && !/^\d{4}$/.test(pin)) { notify('The PIN must be 4 digits'); return; }
+    if (pin) body.pin = pin;
+    if (document.getElementById('fp-clear-pin')?.checked) body.clear_pin = true;
+  }
   showSaving(true);
   try {
-    if (id) await api('PUT', `/api/floor-people/${id}`, { name, name_ur });
-    else await api('POST', '/api/floor-people', { name, name_ur });
+    if (id) await api('PUT', `/api/floor-people/${id}`, body);
+    else await api('POST', '/api/floor-people', body);
     if (_opsMgrActive) { await mgrOpsLoad(); closeModal(); notify('Operator saved'); showSaving(false); return; }
-    const [people, ops] = await Promise.all([api('GET', '/api/floor-people'), id ? api('GET', '/api/operators') : Promise.resolve(operatorsList)]);
+    const [people, ops] = await Promise.all([api('GET', '/api/floor-people'), api('GET', '/api/operators')]);
     floorPeople = people; operatorsList = ops;
-    renderFloorPeople(); renderOperators();
-    closeModal(); notify('Operator saved');
-  } catch (e) { notify('Error: ' + e.message); }
+    renderOpsLists();
+    closeModal(); notify('Employee saved');
+  } catch (e) {
+    notify('Error: ' + e.message);
+    // A part may have saved (e.g. the stations refused after the rest) - show what the server has now.
+    if (id && !_opsMgrActive) Promise.all([api('GET', '/api/floor-people'), api('GET', '/api/operators')]).then(([pp, oo]) => { floorPeople = pp; operatorsList = oo; renderOpsLists(); }).catch(() => {});
+  }
   showSaving(false);
 }
 async function removeFloorPerson(id) {
@@ -51245,7 +51397,7 @@ function renderUsersSubtabs() {
   bar.style.display = 'flex';
   bar.innerHTML = `
     <button class="tab ${usersSubTab === 'team' ? 'active' : ''}" onclick="setUsersSubTab('team')">Team</button>
-    <button class="tab ${usersSubTab === 'operators' ? 'active' : ''}" onclick="setUsersSubTab('operators')">Operators</button>
+    <button class="tab ${usersSubTab === 'operators' ? 'active' : ''}" onclick="setUsersSubTab('operators')">Employees</button>
     <button class="tab ${usersSubTab === 'activity' ? 'active' : ''}" onclick="setUsersSubTab('activity')">Activity Log</button>
     <button class="tab ${usersSubTab === 'access-register' ? 'active' : ''}" onclick="setUsersSubTab('access-register')">Access Register</button>
   `;
@@ -53176,6 +53328,7 @@ async function init() {
   try {
     const { user } = await api('GET', '/api/auth/me');
     currentUser = user;
+    if (user && user.shared_login && !user.person_id) { hideLogin(); showPersonGate(); return; }
     loadUserNames();
   } catch {
     let kicked = false;
