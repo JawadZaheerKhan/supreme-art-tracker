@@ -38871,7 +38871,7 @@ function ptRevStep(i, d) {
   inp.value = String(Math.max(1, (parseInt(inp.value, 10) || 1) + d));
   ptDirty(i);
 }
-function ptCancel() { if (typeof mode !== 'undefined' && mode === 'station') stationRender(); else refilterProductsGrid(); }
+function ptCancel() { if (typeof mode !== 'undefined' && mode === 'station') { stationSnapshotDraft(); stationRender(); } else refilterProductsGrid(); }
 // A tile with a change not saved yet - a refresh would lose it.
 function ptAnyDirty() { return [...document.querySelectorAll('[data-pt-save]')].some(b => b.style.display === 'flex'); }
 // The plates on a tile as the product keeps them (letters, colours, leaflet, size); null when two plates share a letter.
@@ -39388,6 +39388,24 @@ function stationCtpProductTileHtml(g, i) {
     <div style="margin-top:8px;"><button type="button" onclick="openProductPlates(${i})" title="Plates made / used at CTP" style="border:none;background:none;text-decoration:underline;padding:2px 0;font-size:12.5px;cursor:pointer;color:var(--text2);">Plate history</button></div>
   </div>`;
 }
+// The job's product on the CTP job screen (owner, 2026-12-22: "this ctp station should also have all his related
+// details which he can edit and check of the product - which plate and its color is it and which plate size"): the
+// CTP Products tile of this job's product - No. of Colors, plate size, Inside Leaflet, each plate and its colour - with
+// its own Save (onto the product, so this job card and the next ones show it).
+function stationCtpJobProductHtml(j) {
+  const key = productOfName(j && j.name).key;
+  const g = key ? productGroupFresh(key) : null;
+  if (!g) return '';
+  __productGroupsCache = [g];
+  if (!diesData) loadDies().then(() => { if (mode === 'station' && stationJobId === j.id && !ptAnyDirty()) { stationSnapshotDraft(); stationRender(); } });
+  if (ptSizeNames === null) loadPtSizeNames();
+  return `<div style="margin:14px 0 6px;">
+    <div style="font-weight:800;font-size:14px;letter-spacing:.03em;text-transform:uppercase;margin-bottom:4px;">&#127912; Product - plates, colours and plate size</div>
+    <div style="font-size:12.5px;color:var(--text2);margin-bottom:6px;">Check them against the artwork. A change is saved on the product (its Save), so this job card and its next ones show it.</div>
+    <datalist id="pt-size-dl">${(ptSizeNames || []).map(n => `<option value="${esc(n)}">`).join('')}</datalist>
+    <div class="st-ctp-prods">${stationCtpProductTileHtml(g, 0)}</div>
+  </div>`;
+}
 // Saved through the PIN-checked Station route - the plates, No. of Colors, Inside Leaflet and plate size together.
 async function stationSaveCtpProduct(i) {
   const g = __productGroupsCache[i], el = ptTile(i);
@@ -39401,6 +39419,7 @@ async function stationSaveCtpProduct(i) {
     await loadProductsMaster();
     _productPlatesCache.delete(g.key);
     notify(`"${g.name}" saved - a new job of it starts with these plates`);
+    stationSnapshotDraft();   // on a job screen: the numbers typed so far stay
     stationRender();
   } catch (e) { notify('Error: ' + e.message); }
   showSaving(false);
@@ -50639,6 +50658,7 @@ function stationUpdateHtml() {
       ${finishTopHtml}
       ${fieldHtml}
       ${finishTailHtml}
+      ${stIdx === 0 ? stationCtpJobProductHtml(j) : ''}
       ${stationBothTickHtml(j, stIdx)}
       ${emptyHint}
       <!-- Every action below writes to /station-update or /station-notes,
