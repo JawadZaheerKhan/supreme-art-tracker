@@ -3463,6 +3463,11 @@ td.jc-details-cell > input[type="text"] { padding-right: 20px; }
    overwrite. Muted placeholder text when nothing's stamped yet. */
 .jc-ctp-name-display { font-size: 12px; padding: 1px 0; color: var(--text); text-transform: uppercase; letter-spacing: 0.02em; }
 .jc-ctp-name-display.jc-ctp-name-empty { color: var(--text3); font-style: italic; text-transform: none; letter-spacing: 0; font-size: 11px; }
+/* Design checks these (owner, 2026-12-22: "give them same pink tone so it looks like designer have to check"): Code,
+   UPS, the coatings, Special Colors and the CTP row's checks - the Design check box's pink. On screen only. */
+td.jc-dz { background: #fdf2f8 !important; }
+td.jc-dz .jc-lbl, td.jc-dz .jc-ctp-lbl, td.jc-dz .jc-ctp-lbl-txt, td.jc-dz .f-specials-title { color: #9d174d !important; }
+td.jc-dz input[type="checkbox"] { accent-color: #be185d; }
   /* Cost Report: the Hamza Guide's Sales table and filters. */
   .hg-search { flex: 1; min-width: 200px; padding: 8px 12px;
     border: 1px solid var(--border); border-radius: var(--radius-sm);
@@ -36138,7 +36143,7 @@ function specsSection(p, coatings, j) {
     </td></tr>`;
   const cutRow = cutTick('', 'this sheet', cutEnabled) + cutTick('-2', '2nd paper', extraCut('secondary_paper')) + cutTick('-3', '3rd paper', extraCut('third_paper'));
   const coatRow = list => `
-    <tr class="jc-spec-row"><td colspan="5" style="text-align:center;">
+    <tr class="jc-spec-row"><td colspan="5" class="jc-dz" style="text-align:center;" title="Design checks the coatings">
       ${list.map(c => `<label><input type="checkbox" name="f-coatings" value="${c}" ${coatings.includes(c)?'checked':''} onchange="refreshJobFormParticulars()"> ${c==='Color Seal'?'Colour Seal':c}</label>`).join('')}
     </td></tr>`;
   // Special-colors editor — up to 5 named specials, each with its own mix
@@ -36149,7 +36154,7 @@ function specsSection(p, coatings, j) {
     ? (j.particulars.special_colors)
     : [];
   const specialsRow = `
-    <tr class="jc-spec-row jc-specials-editor"><td colspan="5">
+    <tr class="jc-spec-row jc-specials-editor"><td colspan="5" class="jc-dz">
       <div class="f-specials-head">
         <span class="f-specials-title">Special Colors</span>
         <span class="f-specials-hint">Up to 5. Each can have up to 4 mixes.</span>
@@ -36414,12 +36419,10 @@ function jobArtworkLineHtml(j) {
   if (!diesData) loadDies().then(() => { const el = document.getElementById('f-design-art'); const jj = el && jobs.find(x => x.id === +el.dataset.job); if (el && jj) el.innerHTML = jobArtworkLineHtml(jj); });
   const a = jobArtworkFor(j);
   const item = (label, val) => `<span style="margin-right:14px;white-space:nowrap;"><span style="font-size:10.5px;font-weight:800;color:#6d28d9;text-transform:uppercase;letter-spacing:.04em;">${label}</span> ${val ? `<b>${esc(val)}</b>` : '<span style="color:var(--text3);">-</span>'}</span>`;
-  // The job code and the coatings too (owner, 2026-12-22: "artwork detail includes the job code and the coating type").
-  const coats = Array.isArray(j.coatings) ? j.coatings.filter(Boolean).join(', ') : '';
+  // The job code and the coatings are on the card already, in Design's pink (owner, 2026-12-22: "why add doubling").
   const d = j.design && typeof j.design === 'object' ? j.design : {};
   return `<span style="font-size:10.5px;font-weight:800;color:#9d174d;text-transform:uppercase;letter-spacing:.04em;margin-right:10px;">Artwork</span>`
-    + item('Code', j.jobcode || '') + item('Die', a.die) + item('Plate size', a.plate_size)
-    + `<div style="margin-top:2px;white-space:normal;">${item('Coatings', coats).replace('white-space:nowrap;', '')}</div>`
+    + item('Die', a.die) + item('Plate size', a.plate_size)
     + `<div style="margin-top:2px;">${item('Plates', a.plates)}</div>`
     + `<div style="margin-top:2px;white-space:normal;">${item('Special Colors', a.special_colors).replace('white-space:nowrap;', '')}</div>`
     + (d.checked_by ? `<div style="margin-top:2px;font-size:11.5px;color:var(--text2);">Checked by <b style="color:#9d174d;">${esc(d.checked_by)}</b>${d.checked_at ? ' &middot; ' + esc(fmtDMYT12(new Date(d.checked_at))) : ''}</div>` : '');
@@ -36453,29 +36456,29 @@ function ctpSetupRow(p, j) {
         <col style="width:22%"><col style="width:10%"><col style="width:10%"><col style="width:10%"><col style="width:10%"><col style="width:19%"><col style="width:19%">
       </colgroup>
       <tr class="jc-ctp-row-tr">
-        <td>
+        <td class="jc-dz" title="Design checks it">
           <label class="jc-ctp-checklbl" for="p-ctp-amma">
             <input type="checkbox" id="p-ctp-amma" ${ammaOn ? 'checked' : ''}>
             <span class="jc-ctp-lbl-txt">Artworks &amp; Matter Approval</span>
           </label>
         </td>
-        <td>
+        <td class="jc-dz" title="Design checks it">
           <div class="jc-ctp-lbl">Shade Card</div>
           <label class="jc-ctp-check-only" for="p-ctp-shade">
             <input type="checkbox" id="p-ctp-shade" ${scOn ? 'checked' : ''}>
           </label>
         </td>
-        <td>
+        <td class="jc-dz" title="Design checks it">
           <div class="jc-ctp-lbl">Inside Leaflet</div>
           <label class="jc-ctp-check-only" for="p-ctp-leaflet">
             <input type="checkbox" id="p-ctp-leaflet" ${leafletOn ? 'checked' : ''}>
           </label>
         </td>
-        <td>
+        <td class="jc-dz" title="Design checks it">
           <div class="jc-ctp-lbl">Plates</div>
           <input type="text" id="p-ctp-plates" class="jc-ctp-input" placeholder="count" value="${platesQty}">
         </td>
-        <td>
+        <td class="jc-dz" title="Design checks it">
           <div class="jc-ctp-lbl">Colors</div>
           <input type="text" id="p-ctp-colors" class="jc-ctp-input" placeholder="count" value="${colorsQty}">
         </td>
@@ -36483,7 +36486,7 @@ function ctpSetupRow(p, j) {
           <div class="jc-ctp-lbl">Name <span style="font-weight:400;text-transform:none;">(CTP)</span></div>
           ${nameCell}
         </td>
-        <td title="The designer who checked these details">
+        <td class="jc-dz" title="The designer who checked these details">
           <div class="jc-ctp-lbl">Designer</div>
           ${dName ? `<div class="jc-ctp-name-display" style="color:#9d174d;">${esc(dName)}</div>` : '<div class="jc-ctp-name-display jc-ctp-name-empty">auto from Design</div>'}
         </td>
@@ -37487,7 +37490,7 @@ function jobForm(j={}, opts) {
               + (printed.length ? `<div class="jc-printed-note">Printed so far on ${esc(printed.join(' + '))}</div>` : '');
           })()}
         </td>
-        <td><span class="jc-lbl">Ups</span><input type="text" id="f-ups" value="${v(j.ups)}" oninput="jobCartonQtySync()"></td>
+        <td class="jc-dz" title="Design checks the UPS"><span class="jc-lbl">Ups</span><input type="text" id="f-ups" value="${v(j.ups)}" oninput="jobCartonQtySync()"></td>
       </tr>
       <tr>
         <td colspan="4"><span class="jc-lbl">Job Name *</span><input type="text" id="f-name" class="lc-input" value="${v(j.name)}" placeholder="e.g. biscuit box 200g" list="product-names-dl" autocomplete="off">${productNamesDatalistHtml()}</td>
@@ -37723,7 +37726,7 @@ function jobForm(j={}, opts) {
       <tr>
         <td colspan="2"><span class="jc-lbl">P.O. No.</span><input type="text" id="f-ref" value="${v(j.ref)}" placeholder="Optional"></td>
         <td colspan="2"><span class="jc-lbl">Batch No.</span><input type="text" id="f-bno" value="${v(j.bno)}" placeholder="Batch"></td>
-        <td colspan="1"><span class="jc-lbl">Code</span><input type="text" id="f-jobcode" value="${v(j.jobcode)}" placeholder="SA-2026-001"></td>
+        <td colspan="1" class="jc-dz" title="Design checks the code"><span class="jc-lbl">Code</span><input type="text" id="f-jobcode" value="${v(j.jobcode)}" placeholder="SA-2026-001"></td>
         <td colspan="2"><span class="jc-lbl">Printed UC Qty</span><input type="text" id="f-cartonqty" value="${v(j.cartonqty)}">
           <div id="wp-top-cartonqty" style="color:#7c3aed;font-weight:700;font-size:13px;margin-top:2px;${(topOverlay && topOverlay.newCartonQty) ? '' : 'display:none;'}">${(topOverlay && topOverlay.newCartonQty) ? topOverlay.newCartonQty.toLocaleString() : ''}</div>
 
