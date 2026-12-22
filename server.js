@@ -6097,6 +6097,37 @@ app.get('/api/jobs', requireAuth, async (req, res) => {
     // through only them, for the screens that need old jobs (the page loads them on demand). Any later change to a job
     // (a reopen, an edit) moves its updated_at, so it is back in the list at once.
     const archived = req.query.archived === '1';
+    // The Jobs page doesn't download the archived jobs (owner, 2026-12-22): ?archived=1&index=1 gives a small line for
+    // each - only what its search, filters, tabs and order read (public/jobs-paging.js) - and ?ids=1,2,3 the full jobs
+    // of the page on screen.
+    if (archived && req.query.index === '1') {
+      const rows = await sql`
+        SELECT id, name, client, ref, jobcode, bno, dateissued, machine, inventory_item_id, cut_size, offcut_size, is_shade_card,
+          stock_group_name, group_job_id, linked_job_id, stage_index, qty, cartonqty, deliveries, COALESCE(stages->'7', stages->7) AS last_stage,
+          particulars->'delivered_cartons_qty' AS ready_row, particulars->'secondary_paper' AS p2, particulars->'third_paper' AS p3
+        FROM jobs WHERE deleted_at IS NULL AND stage_index >= ${deliveredIdx}
+          AND updated_at < NOW() - make_interval(days => ${JOBS_ARCHIVE_DAYS}) ORDER BY id ASC`;
+      const num = v => parseFloat(String(v == null ? '' : v).replace(/[^0-9.\-]/g, '')) || 0;
+      const paper = p => p && typeof p === 'object' ? { inventory_item_id: p.inventory_item_id, cut_size: p.cut_size, offcut_size: p.offcut_size } : undefined;
+      return res.json({ mode: 'index', jobs: rows.map(({ deliveries, last_stage, ready_row, p2, p3, qty, cartonqty, ...j }) => {
+        const list = Array.isArray(deliveries) ? deliveries : [], st = last_stage || {};
+        // qty, got and ready: what tells a short delivery (Partially Delivered) from a finished one, by the page's own rule.
+        const mil = (j.stock_group_name || j.group_job_id) && !j.is_shade_card;
+        const out = { ...j, qty, end: { status: st.status, time: st.time, at: st.at, finalized: st.finalized ? true : undefined },
+          batches: list.map(d => d && d.batch_no).filter(Boolean), got: list.reduce((a, d) => a + num(d && d.cartons), 0),
+          cartonqty: mil ? cartonqty : undefined, ready: mil ? readyQtyFromParticularsRow(ready_row) : undefined, p2: paper(p2), p3: paper(p3) };
+        for (const k in out) if (out[k] === null || out[k] === '' || out[k] === false) delete out[k];
+        return out;
+      }) });
+    }
+    if (req.query.ids) {
+      const ids = [...new Set(String(req.query.ids).split(',').map(x => parseInt(x, 10)).filter(x => x > 0))].slice(0, 200);
+      const rows = ids.length ? await sql`
+        SELECT j.*, COALESCE(j.paper, inv.paper_type) AS paper_resolved, COALESCE(inv.is_offcut, false) AS paper_is_offcut
+        FROM jobs j LEFT JOIN inventory_items inv ON inv.id = j.inventory_item_id
+        WHERE j.deleted_at IS NULL AND j.id = ANY(${ids}) ORDER BY j.id ASC` : [];
+      return res.json({ mode: 'ids', jobs: listRows(rows) });
+    }
     // Changed-only refresh: jobs updated since ?since= (30 s overlap so a row
     // written while the last refresh ran is never missed), plus every live id
     // so archived jobs drop out on the page.
