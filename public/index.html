@@ -39423,11 +39423,9 @@ function stationCtpProductTileHtml(g, i, job) {
       <div style="margin-top:8px;"><div style="color:var(--text3);font-size:10.5px;text-transform:uppercase;letter-spacing:.03em;">Plates <span style="text-transform:none;">- under each plate, the colour it prints</span></div>
         <div data-pt-slots style="display:flex;flex-wrap:wrap;gap:6px;margin-top:3px;">${ptSlotsHtml(slots)}</div></div>
       <div data-pt-save style="display:none;align-items:center;gap:8px;margin-top:10px;padding:8px 10px;background:#fef3c7;border:1px solid #fcd34d;border-radius:8px;">
-        ${onJob
-          ? `<span style="font-size:13px;font-weight:700;color:#92400e;flex:1;">Changed - saved on the product with Save numbers or Done.</span>`
-          : `<span style="font-size:13px;font-weight:700;color:#92400e;flex:1;">Changed - save it?</span>
-        <button type="button" class="btn" onclick="ptCancel()">Cancel</button>
-        <button type="button" class="btn btn-primary" onclick="stationSaveCtpProduct(${i})">Save</button>`}
+        <span style="font-size:13px;font-weight:700;color:#92400e;flex:1;">${onJob ? 'Product changed - save it on the product?' : 'Changed - save it?'}</span>
+        <button type="button" class="btn" onclick="${onJob ? 'stationCtpCancel()' : 'ptCancel()'}">Cancel</button>
+        <button type="button" class="btn btn-primary" onclick="stationSaveCtpProduct(${i})">Save</button>
       </div>
     </div>
     <div style="margin-top:8px;display:flex;gap:14px;flex-wrap:wrap;"><button type="button" onclick="openProductPlates(${i})" title="Plates made / used at CTP" style="border:none;background:none;text-decoration:underline;padding:2px 0;font-size:12.5px;cursor:pointer;color:var(--text2);">Plate history</button>
@@ -39445,18 +39443,33 @@ function stationCtpJobProductHtml(j) {
   __productGroupsCache = [g];
   if (!diesData) loadDies().then(() => { if (mode === 'station' && stationJobId === j.id && !ptAnyDirty()) { stationSnapshotDraft(); stationRender(); } });
   if (ptSizeNames === null) loadPtSizeNames();
-  setTimeout(stationCtpSyncProduct, 0);   // the boxes above are what the plates follow
+  setTimeout(() => stationCtpSyncProduct(true), 0);   // the boxes above are what the plates follow
   return `<div style="margin:14px 0 6px;">
     <div style="font-weight:800;font-size:14px;letter-spacing:.03em;text-transform:uppercase;margin-bottom:4px;">&#127912; Product - plates, colours and plate size</div>
-    <div style="font-size:12.5px;color:var(--text2);margin-bottom:6px;">The plates follow No. of Colors and Inside Leaflet above. Check each plate's colour and the plate size against the artwork - Save numbers or Done saves them on the product, so the job card and its next jobs show the same.</div>
+    <div style="font-size:12.5px;color:var(--text2);margin-bottom:6px;">The plates follow No. of Colors and Inside Leaflet above. Check each plate's colour and the plate size against the artwork - a change asks Save or Cancel, like the Products tab; Save puts it on the product, so its next jobs show the same.</div>
     <datalist id="pt-size-dl">${(ptSizeNames || []).map(n => `<option value="${esc(n)}">`).join('')}</datalist>
     <div class="st-ctp-prods">${stationCtpProductTileHtml(g, 0, j)}</div>
   </div>`;
 }
 // The job's No. of Colors / Inside Leaflet boxes -> the product's plates on the same screen: one number, not two.
 // Runs once the screen is drawn and on every change of those boxes (the number pad fires input too).
-function stationCtpSyncProduct() {
+// Cancel on the product (owner, 2026-12-22: "it should ask for save or cancel"): the product stays as saved - its
+// plates are not redrawn from the boxes above again until those boxes change. Per job: the box values cancelled.
+const stationCtpCancelled = {};
+function stationCtpBoxValues() {
+  const boxes = [...document.querySelectorAll('.station-update input[id^="sf-no_of_colors-p"]')];
+  const leafBox = document.getElementById('sf-inside_leaflet-p0');
+  return boxes.map(b => String(b.value || '').trim()).join(',') + '|' + (leafBox && leafBox.checked ? 1 : 0);
+}
+function stationCtpCancel() {
+  stationCtpCancelled[stationJobId] = stationCtpBoxValues();
+  stationSnapshotDraft();
+  stationRender();
+}
+function stationCtpSyncProduct(initial) {
   if (typeof mode === 'undefined' || mode !== 'station' || stationView !== 'update' || !stationOperator || stationOperator.stage_index !== 0) return;
+  if (initial === true && stationCtpCancelled[stationJobId] === stationCtpBoxValues()) return;
+  if (initial !== true) delete stationCtpCancelled[stationJobId];
   const el = ptTile(0); if (!el) return;
   const boxes = [...document.querySelectorAll('.station-update input[id^="sf-no_of_colors-p"]')].sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
   const colorsNow = (boxes.map(b => String(b.value || '').trim()).filter(Boolean).pop()) || '';
@@ -39478,7 +39491,7 @@ if (typeof window !== 'undefined' && !window._ctpSyncInstalled) {
   document.addEventListener('input', onBox);
   document.addEventListener('change', onBox);
 }
-// Save numbers / Done at CTP saves the product too, when its plates changed: the plates the tile shows, or null.
+// The job's product with a change not saved or cancelled yet (Save numbers / Done waits for it), or null.
 function stationCtpProductPending() {
   if (!stationOperator || stationOperator.stage_index !== 0) return null;
   const el = ptTile(0), bar = el && el.querySelector('[data-pt-save]');
@@ -39494,9 +39507,11 @@ async function stationSaveCtpProduct(i) {
   const count = String((el.querySelector('[data-f="colors"]') || {}).value || '').trim();
   showSaving(true);
   try {
-    await api('POST', `/api/station/products/${encodeURIComponent(g.key)}/plate-colors`, { name: g.name, colors: plate, count, pin: stationOperator.pin, person_name: (stationPerson && stationPerson.name) || '' });
+    if (stationOperator.viaJobCard) await api('PUT', `/api/products/${encodeURIComponent(g.key)}/plate-colors`, { name: g.name, colors: plate, count });
+    else await api('POST', `/api/station/products/${encodeURIComponent(g.key)}/plate-colors`, { name: g.name, colors: plate, count, pin: stationOperator.pin, person_name: (stationPerson && stationPerson.name) || '' });
     await loadProductsMaster();
     _productPlatesCache.delete(g.key);
+    delete stationCtpCancelled[stationJobId];
     notify(`"${g.name}" saved - a new job of it starts with these plates`);
     stationSnapshotDraft();   // on a job screen: the numbers typed so far stay
     stationRender();
@@ -51594,13 +51609,14 @@ async function stationSubmit(advance, skipTo) {
     if (!bothQty) { notify(`Enter the sheets first - the same sheets go to ${bothX.label}`); return; }
     if (bothX.finishes) { const r = document.querySelector('input[name="both-extra-finish"]:checked'); bothFinish = r ? r.value : bothX.finishes[0]; }
   }
-  // CTP: the product's plates (owner, 2026-12-22: one shared set with the job's No. of Colors) - checked now (two plates
-  // on one letter stops it), saved after the job's numbers.
-  stationCtpSyncProduct();
-  const ctpProd = stationCtpProductPending();
-  const ctpPlate = ctpProd ? await ptPlateOf(ctpProd.el) : null;
-  if (ctpProd && !ctpPlate) return;
-  const ctpCount = ctpProd ? String((ctpProd.el.querySelector('[data-f="colors"]') || {}).value || '').trim() : '';
+  // CTP: the product's plates are saved only by their own Save (owner, 2026-12-22: "it should not save it directly. it
+  // should ask for save or cancel") - a change not saved or cancelled yet holds this Save until it is.
+  if (stationCtpProductPending()) {
+    const bar = ptTile(0).querySelector('[data-pt-save]');
+    if (bar) bar.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    await alertDialog({ title: 'The product changed', message: 'Press Save (put it on the product) or Cancel (leave the product as it was) on the product block first.', kind: 'warn' });
+    return;
+  }
   const pendingText  = (document.getElementById('sn-text') || {}).value?.trim() || '';
   const pendingClips = stationRecBlobs.slice();
   showSaving(true);
@@ -51640,15 +51656,6 @@ async function stationSubmit(advance, skipTo) {
     let updated = await api('POST', `/api/jobs/${j.id}/station-update`, stationBody);
     jobs = jobs.map(x => x.id === j.id ? { ...x, ...updated } : x);
     let bothMsg = '';
-    if (ctpProd && ctpPlate) {
-      try {
-        if (stationOperator.viaJobCard) await api('PUT', `/api/products/${encodeURIComponent(ctpProd.g.key)}/plate-colors`, { name: ctpProd.g.name, colors: ctpPlate, count: ctpCount });
-        else await api('POST', `/api/station/products/${encodeURIComponent(ctpProd.g.key)}/plate-colors`, { name: ctpProd.g.name, colors: ctpPlate, count: ctpCount, pin: stationOperator.pin, person_name: (stationPerson && stationPerson.name) || '' });
-        await loadProductsMaster();
-        _productPlatesCache.delete(ctpProd.g.key);
-        bothMsg += ' · product plates saved';
-      } catch (e) { bothMsg += ` · product plates NOT saved (${e.message})`; }
-    }
     if (bothX && bothQty) {
       // The other stage's entry: its sheets so far + this run. Die Cutting moves the job on only when this Save sent it
       // to Die Cutting; a coating entry for a job already past Coating is numbers only (the server holds it there).
