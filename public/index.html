@@ -2706,6 +2706,10 @@
   .op-kind-opt b { display: block; font-size: 14px; }
   .op-kind-opt .op-kind-hint { display: block; font-size: 11.5px; color: var(--text2); line-height: 1.3; margin-top: 2px; }
   .op-kind-opt.is-on { border-color: #155e75; background: #ecfeff; }
+  .acc-cell.acc-inherit .acc-tg { opacity: .5; }
+  .acc-cell.acc-inherit:hover .acc-tg { opacity: 1; }
+  .acc-person-th { background: #eef2ff !important; color: #1e1b4b !important; }
+  .acc-person-reset { font: inherit; font-size: 9px; font-weight: 700; margin-top: 3px; padding: 1px 6px; border: 1px solid #c7d2fe; border-radius: 999px; background: #fff; color: #3730a3; cursor: pointer; text-transform: none; }
   .acc-op-kind { font: inherit; font-size: 9.5px; font-weight: 800; text-transform: uppercase; color: #1a1a1a; background: #fff; border: 0; border-radius: 5px; padding: 2px 2px; max-width: 100%; cursor: pointer; }
   .station-queue { display: flex; flex-direction: column; gap: 10px; }
   /* Station search bar (operator queue + Manager · All Stages). */
@@ -9020,6 +9024,7 @@ async function personGateEnter() {
   if (!/^\d{4}$/.test(pin)) { msg.textContent = 'Enter your 4-digit PIN'; return; }
   try {
     await apiSend('POST', '/api/person/enter', { person_id: _personGatePick, pin });
+    try { sessionStorage.removeItem('sa_dt_who'); } catch (e) { /* private mode */ }
     location.reload();   // a fresh start as this person - every list and name comes from the server again
   } catch (e) { msg.textContent = e.message; document.getElementById('pg-pin').select(); }
 }
@@ -9027,6 +9032,7 @@ async function personLeave() {
   const ok = await confirmDialog({ title: 'Switch person?', message: 'You leave this login for the next person - they enter their own PIN. The login itself stays signed in.', confirmText: 'Switch person' });
   if (!ok) return;
   try { await apiSend('POST', '/api/person/leave'); } catch (e) { notify('Error: ' + e.message); return; }
+  try { sessionStorage.removeItem('sa_dt_who'); } catch (e) { /* private mode */ }
   await jobsCacheClear();
   location.reload();
 }
@@ -52042,8 +52048,8 @@ async function setRolePermission(key, role, next, btn) {
     if (!_roleMatrixData.matrix[key]) _roleMatrixData.matrix[key] = {};
     _roleMatrixData.matrix[key][role] = next;
     applyBtnAccess(document.body);   // black / not black follows the change
-    if (!tg) redraw();
-    notify(`${roleLabel(role)}: ${groupDef.label} → ${ACC_LEVEL_LABEL[next] || next.toUpperCase()}`);
+    if (!tg || String(role).startsWith('person:')) redraw();
+    notify(`${accColLabel(role)}: ${groupDef.label} → ${ACC_LEVEL_LABEL[next] || next.toUpperCase()}`);
   } catch (e) {
     notify('Error: ' + e.message);
     redraw();
@@ -52077,6 +52083,40 @@ function setAccOperatorKind(v) {
   const el = document.getElementById('users-access-register-section');
   if (el && _roleMatrixData) el.innerHTML = renderAccessRegisterHtml(_roleMatrixData);
 }
+// Per-person columns (owner, 2026-12-22): each employee on a shared login (Users > Employees) has their own column.
+// A cell not set for them follows the login's roles (shown faded); picking a side sets it for that person only.
+const ACC_RANK = { no: 0, hidden: 0, view: 1, '30-day': 1.5, yes: 2 };
+function accPeople(matrixData) { return (matrixData && Array.isArray(matrixData.people)) ? matrixData.people : []; }
+function accInheritedLevel(group, roles, key) {
+  const rs = Array.isArray(roles) ? roles : [];
+  if (rs.includes('super_admin')) return 'yes';
+  if (key === 'inv_btn_reverse' && rs.includes('admin')) return 'yes';
+  let best = 'hidden';
+  for (const r of rs) { const l = group[r] || 'hidden'; if ((ACC_RANK[l] || 0) > (ACC_RANK[best] || 0)) best = l; }
+  return best;
+}
+function accColLabel(role) {
+  const m = /^person:(\d+)$/.exec(String(role || ''));
+  if (!m) return roleLabel(role);
+  const p = accPeople(_roleMatrixData).find(x => String(x.id) === m[1]);
+  return p ? p.name : 'Employee';
+}
+async function resetPersonAccess(id) {
+  const p = accPeople(_roleMatrixData).find(x => String(x.id) === String(id));
+  if (!p) return;
+  const ok = await confirmDialog({ title: `${p.name}: back to the login's access?`, message: `Every row you set for ${p.name} goes back to what the ${p.login_name || p.login_email} login has.`, confirmText: 'Reset' });
+  if (!ok) return;
+  showSaving(true);
+  try {
+    await api('DELETE', `/api/role-permissions/person/${p.id}`);
+    const role = 'person:' + p.id;
+    Object.values(_roleMatrixData.matrix || {}).forEach(g => { if (g) delete g[role]; });
+    const el = document.getElementById('users-access-register-section');
+    if (el) el.innerHTML = renderAccessRegisterHtml(_roleMatrixData);
+    notify(`${p.name}: same access as the login again`);
+  } catch (e) { notify('Error: ' + e.message); }
+  showSaving(false);
+}
 function accGroupRow(matrixData, key, rowType) {
   const def = (matrixData.groups || []).find(g => g.key === key);
   // Labels that bundle in other buttons' scope (e.g. "Edit button — also
@@ -52089,12 +52129,23 @@ function accGroupRow(matrixData, key, rowType) {
     ? esc(rawLabel)
     : `${esc(rawLabel.slice(0, sepIdx))}<span class="acc-rowlabel-sub">${esc(rawLabel.slice(sepIdx + 3))}</span>`;
   const group = (matrixData.matrix && matrixData.matrix[key]) || {};
-  const cells = COLUMN_ROLES.map(colRole => {
+  const people = accPeople(matrixData);
+  const cols = [...COLUMN_ROLES.slice(0, -1), ...people.map(p => 'person:' + p.id), COLUMN_ROLES[COLUMN_ROLES.length - 1]];
+  const cells = cols.map(colRole => {
     const role = colRole === 'operator' ? _accOperatorKind : colRole;
     if (role === 'super_admin') return `<td class="acc-cell acc-cell-tg" title="Super Admin always has this">${accToggleHtml(key, role, rowType, rowType === 'tab' ? 'view' : 'yes', true)}</td>`;
     if (role === 'client') return `<td class="acc-cell acc-cell-tg" title="Client is not part of this system — see the Client View portal's own separate access">${accToggleHtml(key, role, rowType, 'hidden', true)}</td>`;
     if (ACC_SUPER_ADMIN_ONLY_ROWS.has(key)) return `<td class="acc-cell acc-cell-tg" title="Access Register is Super Admin only — this can't be changed">${accToggleHtml(key, role, rowType, 'hidden', true)}</td>`;
-    let level = group[role] || 'hidden';
+    const person = role.startsWith('person:') ? people.find(p => 'person:' + p.id === role) : null;
+    const own = person ? group[role] : null;
+    let level = person ? (own || accInheritedLevel(group, person.roles, key)) : (group[role] || 'hidden');
+    if (person) {
+      if (rowType === 'tab' && level === 'yes') level = 'view';
+      if (rowType === 'edit-view' && level !== 'yes') level = 'view';
+      if (/^action/.test(rowType) && level === 'view') level = 'hidden';
+      if (!/30day/.test(rowType) && level === '30-day') level = 'view';
+      return `<td class="acc-cell acc-cell-tg ${own ? 'acc-own' : 'acc-inherit'}" title="${own ? `Set for ${esc(person.name)} only` : `Same as the ${esc(person.login_name || person.login_email)} login - pick a side to change it for ${esc(person.name)} only`}">${accToggleHtml(key, role, rowType, level, false)}</td>`;
+    }
     if (rowType === 'tab' && level === 'yes') level = 'view';   // older 'yes' rows (e.g. station_access) mean the tab is visible
     if (rowType === 'edit-view' && level !== 'yes') level = 'view';   // EDIT / VIEW only - never hidden
     if (/^action/.test(rowType) && level === 'view') level = 'hidden';   // EDIT / HIDDEN only - never view
@@ -52125,6 +52176,7 @@ function renderAccessRegisterHtml(matrixData) {
               <th><select class="acc-op-kind" onchange="setAccOperatorKind(this.value)" title="Which operators this column is for: machine operators, QC or QA (set each one's Type under Users → Operators)">${[['operator', 'Operator'], ['operator_qc', 'QC'], ['operator_qa', 'QA']].map(([v, l]) => `<option value="${v}" ${_accOperatorKind === v ? 'selected' : ''}>${l}</option>`).join('')}</select></th>
               <th>Procure-<br>ment</th>
               <th>Design</th>
+              ${accPeople(matrixData).map(p => `<th class="acc-person-th" title="${esc(p.name)} on the ${esc(p.login_name || p.login_email)} login (their own PIN). Faded = same as the login; a side you pick is for ${esc(p.name)} only.">&#128100; ${esc(p.name)}${p.code ? `<br><span style="font-weight:600;opacity:.75;">${esc(p.code)}</span>` : ''}<br><button type="button" class="acc-person-reset" onclick="resetPersonAccess(${p.id})" title="Back to the login's access">&#8634; reset</button></th>`).join('')}
               <th>Client</th>
             </tr>
           </thead>

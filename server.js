@@ -849,6 +849,14 @@ function permLevelAtLeast(level, min) {
   const order = { no: 0, hidden: 0, view: 1, yes: 2 };
   return (order[level] ?? 0) >= (order[min] ?? 2);
 }
+// Per-person access (owner, 2026-12-22): an employee who entered their own PIN on a shared login has their own
+// column in the Access Register (role 'person:<id>'). A row set there wins over the login's roles - up or down; a row
+// not set there follows the login.
+function personPermLevel(user, group) {
+  const pid = user && user.person_id;
+  if (!pid || !group) return null;
+  return group['person:' + pid] || null;
+}
 function roleHasPermission(user, key, min = 'yes') {
   // Client accounts are walled off from every internal capability no
   // matter what role_permissions says — requireJobsWriter and friends
@@ -863,6 +871,8 @@ function roleHasPermission(user, key, min = 'yes') {
   const def = ROLE_PERMISSION_DEFAULTS[key];
   const group = ROLE_PERMS[key] || (def && def.levels);
   if (!group) return false;
+  const own = personPermLevel(user, group);
+  if (own) return permLevelAtLeast(own, min);
   const roles = normalizeUserRoles(Array.isArray(user && user.roles) && user.roles.length ? user.roles : (user && user.role));
   return roles.some(r => permLevelAtLeast(group[r] || 'no', min));
 }
@@ -882,6 +892,8 @@ function effectiveLevelFor(user, key) {
   const def = ROLE_PERMISSION_DEFAULTS[key];
   const group = ROLE_PERMS[key] || (def && def.levels);
   if (!group) return 'no';
+  const own = personPermLevel(user, group);
+  if (own) return (own === 'yes' || own === 'view') ? own : 'no';
   const roles = normalizeUserRoles(Array.isArray(user && user.roles) && user.roles.length ? user.roles : (user && user.role));
   let best = 'no';
   for (const r of roles) {
@@ -897,6 +909,8 @@ function cartonReverseTier(user) {
   if (userHasRole(user, 'client')) return 'no';
   if (userHasRole(user, 'super_admin')) return 'yes';
   const group = ROLE_PERMS.carton_btn_reverse || ROLE_PERMISSION_DEFAULTS.carton_btn_reverse.levels;
+  const own = personPermLevel(user, group);
+  if (own) return (own === 'yes' || own === '30-day') ? own : 'no';
   const roles = normalizeUserRoles(Array.isArray(user && user.roles) && user.roles.length ? user.roles : (user && user.role));
   let best = 'no';
   for (const r of roles) {
@@ -908,8 +922,11 @@ function cartonReverseTier(user) {
 }
 function reverseTierFor(user) {
   if (userHasRole(user, 'client')) return 'no';
-  if (userHasRole(user, 'admin', 'super_admin')) return 'yes';
+  if (userHasRole(user, 'super_admin')) return 'yes';
   const group = ROLE_PERMS.inv_btn_reverse || ROLE_PERMISSION_DEFAULTS.inv_btn_reverse.levels;
+  const own = personPermLevel(user, group);
+  if (own) return (own === 'yes' || own === '30-day') ? own : 'no';
+  if (userHasRole(user, 'admin')) return 'yes';
   const roles = normalizeUserRoles(Array.isArray(user && user.roles) && user.roles.length ? user.roles : (user && user.role));
   let best = 'no';
   for (const r of roles) {
@@ -3934,7 +3951,41 @@ app.get('/api/role-permissions', requireSuperAdmin, async (req, res) => {
       matrix[r.permission_key][r.role] = r.level;
     }
     const groups = Object.entries(ROLE_PERMISSION_DEFAULTS).map(([key, def]) => ({ key, label: def.label, extra: def.extra || [] }));
-    res.json({ groups, roles: EDITABLE_PERMISSION_ROLES, matrix });
+    const people = await sharedLoginPeople(sql);
+    res.json({ groups, roles: EDITABLE_PERMISSION_ROLES, matrix, people });
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+// The employees who each enter their own PIN on a shared login (2+ people on one email): each gets an Access
+// Register column of their own (owner, 2026-12-22). roles = the login's roles, which a column follows until changed.
+async function sharedLoginPeople(sql) {
+  const rows = await sql`
+    SELECT fp.id, fp.name, fp.code, fp.job_role, u.email AS login_email, u.name AS login_name, u.role, u.roles
+    FROM floor_people fp JOIN users u ON u.id = fp.login_user_id
+    WHERE fp.active AND fp.login_user_id IN (
+      SELECT login_user_id FROM floor_people WHERE active AND login_user_id IS NOT NULL GROUP BY login_user_id HAVING COUNT(*) >= 2)
+    ORDER BY u.email, lower(fp.name)`;
+  return rows.map(r => ({ id: r.id, name: r.name, code: r.code || '', job_role: r.job_role, login_email: r.login_email, login_name: r.login_name || '',
+    roles: normalizeUserRoles(Array.isArray(r.roles) && r.roles.length ? r.roles : r.role) }));
+}
+async function personForPermRole(sql, role) {
+  const m = /^person:(\d+)$/.exec(String(role || ''));
+  if (!m) return null;
+  const [p] = await sql`SELECT id, name FROM floor_people WHERE id = ${parseInt(m[1], 10)} AND active AND login_user_id IS NOT NULL`;
+  return p || null;
+}
+// Back to the login's access: every row of this person's own column goes.
+app.delete('/api/role-permissions/person/:id(\\d+)', requireSuperAdmin, async (req, res) => {
+  try {
+    await dbReady;
+    const sql = getDb();
+    const id = parseInt(req.params.id, 10);
+    const [p] = await sql`SELECT id, name FROM floor_people WHERE id = ${id}`;
+    if (!p) return res.status(404).json({ error: 'Employee not found' });
+    const gone = await sql`DELETE FROM role_permissions WHERE role = ${'person:' + id} RETURNING permission_key`;
+    await refreshRolePermissions();
+    await logAudit(sql, req, { action: 'role_permission.update', entityType: 'role_permission', entityId: null,
+      summary: `${p.name}: access back to the login's (${gone.length} row${gone.length === 1 ? '' : 's'} reset)` });
+    res.json({ ok: true, reset: gone.length });
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
 
@@ -3945,7 +3996,9 @@ app.put('/api/role-permissions', requireSuperAdmin, async (req, res) => {
     const { key, role, level } = req.body || {};
     const def = ROLE_PERMISSION_DEFAULTS[key];
     if (!def) return res.status(400).json({ error: 'Unknown permission key' });
-    if (!EDITABLE_PERMISSION_ROLES.includes(role)) return res.status(400).json({ error: 'Unknown or non-editable role' });
+    const person = EDITABLE_PERMISSION_ROLES.includes(role) ? null : await personForPermRole(sql, role);
+    if (!EDITABLE_PERMISSION_ROLES.includes(role) && !person) return res.status(400).json({ error: 'Unknown or non-editable role' });
+    if (person && key === 'user_accessregister_tab_access') return res.status(400).json({ error: 'The Access Register is Super Admin only' });
     const validLevels = ['no', 'hidden', ...(ACTION_BUTTON_KEYS.includes(key) ? [] : ['view']), 'yes', ...(def.extra || [])];
     if (!validLevels.includes(level)) return res.status(400).json({ error: `level must be one of: ${validLevels.join(', ')}` });
     await sql`
@@ -3958,7 +4011,7 @@ app.put('/api/role-permissions', requireSuperAdmin, async (req, res) => {
       action: 'role_permission.update',
       entityType: 'role_permission',
       entityId: null,
-      summary: `${def.label}: ${role} → ${level.toUpperCase()}`,
+      summary: `${def.label}: ${person ? person.name : role} → ${level.toUpperCase()}`,
     });
     res.json({ ok: true });
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }

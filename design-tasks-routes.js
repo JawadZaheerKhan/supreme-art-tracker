@@ -43,7 +43,7 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
       const sql = getDb();
       await sql`CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT)`;
       const [m] = await sql`SELECT value FROM schema_meta WHERE key = 'design_tasks_schema'`;
-      if (m && m.value === 'v5') return;   // bump with every schema change below
+      if (m && m.value === 'v6') return;   // bump with every schema change below
       await sql`
         CREATE TABLE IF NOT EXISTS design_tasks (
           id             SERIAL PRIMARY KEY,
@@ -115,7 +115,10 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
       // v5 (owner, 2026-12-14): the PM puts each designer's list in order by dragging the rows - the top one is the
       // first priority. Replaces the Urgent mark. Open tasks start in the order the list showed before.
       await sql`ALTER TABLE design_tasks ADD COLUMN IF NOT EXISTS sort_order INTEGER`;
-      if (!m || m.value !== 'v5') {
+      // v6 (owner, 2026-12-22): one PIN. A designer who entered their own PIN on the shared login (Users > Employees)
+      // is that designer here too - no second PIN. person_id links the name on this list to the employee.
+      await sql`ALTER TABLE design_designers ADD COLUMN IF NOT EXISTS person_id INTEGER`;
+      if (!m || !['v5', 'v6'].includes(m.value)) {
         await sql`
           UPDATE design_tasks t SET sort_order = o.rn FROM (
             SELECT id, ROW_NUMBER() OVER (PARTITION BY designer_id ORDER BY (priority = 'urgent') DESC,
@@ -123,7 +126,7 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
             FROM design_tasks WHERE deleted_at IS NULL AND status <> 'done') o
           WHERE t.id = o.id AND t.sort_order IS NULL`;
       }
-      if (!m || !['v2', 'v3', 'v4', 'v5'].includes(m.value)) {
+      if (!m || !['v2', 'v3', 'v4', 'v5', 'v6'].includes(m.value)) {
         const [{ n }] = await sql`SELECT COUNT(*)::int AS n FROM design_designers`;
         if (!n) {
           const olds = await sql`SELECT designer_id, MAX(designer_name) AS name FROM design_tasks WHERE designer_id IS NOT NULL GROUP BY designer_id ORDER BY designer_id`;
@@ -136,7 +139,7 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
           }
         }
       }
-      await sql`INSERT INTO schema_meta (key, value) VALUES ('design_tasks_schema', 'v5')
+      await sql`INSERT INTO schema_meta (key, value) VALUES ('design_tasks_schema', 'v6')
                 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`;
     })().catch(e => { schemaReady = null; throw e; });
     return schemaReady;
@@ -214,12 +217,33 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
   // The PM is never asked. Returns { designer } or { error, status }.
   async function pinUser(sql, req) {
     if (canAssign(req.user)) return { designer: null };
+    const mine = await personDesigner(sql, req);
+    if (mine) return { designer: mine };
     const [{ n }] = await sql`SELECT COUNT(*)::int AS n FROM design_designers WHERE deleted_at IS NULL AND pin IS NOT NULL AND pin <> ''`;
     if (!n) return { designer: null };
     const pin = cleanPin(req.headers['x-designer-pin'] || (req.body && req.body.designer_pin) || (req.query && req.query.designer_pin));
     const [d] = pin ? await sql`SELECT id, name FROM design_designers WHERE deleted_at IS NULL AND pin = ${pin}` : [];
     if (!d) return { status: 403, error: 'Enter your designer PIN first.' };
     return { designer: d };
+  }
+  // One PIN (owner, 2026-12-22): the employee who entered their own PIN on the shared login is their name on the
+  // designers' list - found by the link, else by the same name (then linked). A Designer employee not on the list
+  // yet goes on it. Anyone else (no person, or not a designer) gets null and the old 3-digit PIN still applies.
+  async function personDesigner(sql, req) {
+    const pid = req.user && req.user.person_id;
+    if (!pid) return null;
+    let [d] = await sql`SELECT id, name FROM design_designers WHERE deleted_at IS NULL AND person_id = ${pid} ORDER BY id LIMIT 1`;
+    if (d) return d;
+    const name = txt(req.user.person_name, 60);
+    if (!name) return null;
+    [d] = await sql`SELECT id, name FROM design_designers WHERE deleted_at IS NULL AND person_id IS NULL AND lower(name) = lower(${name}) ORDER BY id LIMIT 1`;
+    if (d) { await sql`UPDATE design_designers SET person_id = ${pid} WHERE id = ${d.id}`; return d; }
+    const [p] = await sql`SELECT job_role FROM floor_people WHERE id = ${pid} AND active`;
+    if (!p || p.job_role !== 'designer') return null;
+    [d] = await sql`INSERT INTO design_designers (name, sort, created_by, person_id)
+                    VALUES (${name}, (SELECT COALESCE(MAX(sort), 0) + 1 FROM design_designers), ${name}, ${pid}) RETURNING id, name`;
+    await logAudit(sql, req, { action: 'design_designer.create', entityType: 'design_designer', entityId: d.id, summary: `Designer added: ${d.name} (entered their PIN)` });
+    return d;
   }
   async function pinTaken(sql, pin, exceptId) {
     const [x] = await sql`SELECT name FROM design_designers WHERE deleted_at IS NULL AND pin = ${pin} AND id <> ${exceptId || 0}`;
@@ -232,9 +256,13 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
       const sql = await db();
       const rows = await sql`SELECT id, name, pin FROM design_designers WHERE deleted_at IS NULL ORDER BY sort, id`;
       const pm = canAssign(req.user);
+      // The designer who entered their own PIN on the login: their list opens with no second PIN.
+      const meDesigner = pm ? null : await personDesigner(sql, req);
+      const all = meDesigner && !rows.some(r => r.id === meDesigner.id)
+        ? await sql`SELECT id, name, pin FROM design_designers WHERE deleted_at IS NULL ORDER BY sort, id` : rows;
       // Only the PM sees the PINs.
-      const list = rows.map(r => pm ? { id: r.id, name: r.name, pin: r.pin || '' } : { id: r.id, name: r.name, has_pin: !!r.pin });
-      res.json({ designers: list, me: req.user.id || null, today: businessDateISO(), pins_on: rows.some(r => !!r.pin),
+      const list = all.map(r => pm ? { id: r.id, name: r.name, pin: r.pin || '' } : { id: r.id, name: r.name, has_pin: !!r.pin });
+      res.json({ designers: list, me: req.user.id || null, me_designer: meDesigner, today: businessDateISO(), pins_on: all.some(r => !!r.pin),
         can: { assign: pm, work: canWork(req.user) } });
     } catch (err) { fail(res, err); }
   });

@@ -183,8 +183,11 @@ async function dtLoad(force) {
     ]);
     if (d) {
       dt.designers = d.designers || []; dt.me = d.me; dt.can = d.can || dt.can; dt.today = d.today || dt.today; dt.pinsOn = !!d.pins_on;
+      // One PIN (owner, 2026-12-22): the designer who entered their own PIN on the login is this designer - no pad.
+      if (d.me_designer) dtSetWho({ id: d.me_designer.id, name: d.me_designer.name, pin: '', viaPerson: true });
+      else if (dt.who && dt.who.viaPerson) dtSetWho(null);
       // The signed-in designer was removed, or the PINs were all cleared: forget them.
-      if (dt.who && (dt.can.assign || !dt.pinsOn || !dt.designers.some(x => String(x.id) === dtMineId()))) dtSetWho(null);
+      if (dt.who && !dt.who.viaPerson && (dt.can.assign || !dt.pinsOn || !dt.designers.some(x => String(x.id) === dtMineId()))) dtSetWho(null);
     }
     dt.tasks = t.tasks || []; dt.today = t.today || dt.today;
     dt.loaded = true; dt.err = '';
@@ -219,7 +222,7 @@ function dtRender() {
     `<button type="button" class="tab${dt.view === k ? ' active' : ''}" onclick="dtSetView('${k}')">${l}</button>`).join('');
   const addBtn = dt.can.assign ? `<button class="btn btn-primary" onclick="dtGoAdd()">+ Assign Task</button>`
     : (dtIsDesigner() && !dtNeedPin() ? `<button class="btn btn-primary" onclick="dtGoAdd(true)">+ Add Task</button>` : '');
-  const whoChip = dt.who && !dt.can.assign ? `<span style="display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;background:#fff;border:1px solid var(--border);font-size:13px;">&#128100; <b>${esc(dt.who.name)}</b> <button class="btn btn-sm" onclick="dtSignOut()" title="Another designer: enter their PIN">Switch</button></span>` : '';
+  const whoChip = dt.who && !dt.can.assign ? `<span style="display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;background:#fff;border:1px solid var(--border);font-size:13px;">&#128100; <b>${esc(dt.who.name)}</b>${dt.who.viaPerson ? '' : ` <button class="btn btn-sm" onclick="dtSignOut()" title="Another designer: enter their PIN">Switch</button>`}</span>` : '';
   const head = `<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin:4px 0 12px;">
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
         <div style="font-size:20px;font-weight:800;color:${DT_BRAND};">&#127912; Design Tasks</div>
