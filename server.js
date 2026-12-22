@@ -7716,6 +7716,35 @@ app.post('/api/jobs/:id/move-to-design', requirePermission('job_btn_stage_moves'
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
 
+// Back to New Jobs (the stage strip's New pill, owner, 2026-12-22): a job at CTP, or with Design, goes back to the New
+// Jobs list, where the PM processes it again. One further along is first sent back to CTP the usual way (move-to-ctp).
+// A job whose paper was issued already (while at CTP) stays out of New Jobs - send it back to CTP or Design instead.
+app.post('/api/jobs/:id/move-to-new', requirePermission('job_btn_stage_moves'), async (req, res) => {
+  try {
+    await dbReady;
+    const sql = getDb();
+    const id = parseInt(req.params.id, 10);
+    const [job] = await sql`SELECT id, name, issuance_status, design, log, issued_items FROM jobs WHERE id = ${id} AND deleted_at IS NULL`;
+    if (!job) return res.status(404).json({ error: 'Job not found' });
+    const d = (job.design && typeof job.design === 'object') ? job.design : {};
+    const inDesign = d.status === 'in';
+    if (job.issuance_status === 'new' && !inDesign) return res.json(job);   // already there
+    if (job.issuance_status !== 'new' && job.issuance_status !== 'ctp') return res.status(400).json({ error: `Job E-${id} must be at CTP or with Design to go back to New Jobs.` });
+    const paperIssued = Array.isArray(job.issued_items) && job.issued_items.some(x => x && !EXTRA_SOURCES.has(x.source));
+    if (paperIssued) return res.status(400).json({ error: `Job E-${id} has its paper issued already - it cannot go back to New Jobs. Send it back to CTP or Design instead.` });
+    // Out of Design too: no longer "with Design" (what Design wrote stays on the job).
+    const { status: _was, ...rest } = d;
+    const design = inDesign ? { ...rest, taken_back_by: actorName(req), taken_back_at: new Date().toISOString() } : d;
+    const from = inDesign ? 'Design' : 'CTP';
+    const log = Array.isArray(job.log) ? [...job.log] : [];
+    log.push({ stage: 'New Job', status: 'active', notes: `Sent back to New Jobs from ${from}`, by: actorName(req), time: businessStamp() });
+    const [row] = await sql`UPDATE jobs SET issuance_status = 'new', design = ${JSON.stringify(design)}::jsonb, log = ${JSON.stringify(log)}::jsonb
+      WHERE id = ${id} RETURNING *`;
+    await logAudit(sql, req, { action: 'job.move_to_new', entityType: 'job', entityId: id, summary: `Job E-${id}: ${job.name} sent back to New Jobs from ${from}` });
+    res.json(row);
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+
 // Pending Stock -> CTP (undo). Puts a job that was just processed out of
 // CTP back into the CTP queue. Only allowed while the job hasn't actually
 // entered production yet — status must be 'pending' (stock not issued) AND

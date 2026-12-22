@@ -6640,6 +6640,12 @@ function permLevel(key) {
 function accIsActionRow(key) {
   try { return /^action/.test(ACC_ROW_TYPE[key] || ''); } catch (e) { return false; }   // before the register lists load
 }
+// The stage strip is seen whole by anyone with Stage forwarding or Stage moves at View or more - the raw register
+// level (Stage moves is an action row, whose View otherwise counts as Hidden).
+function stageStripVisible() {
+  const raw = k => (_rolePerms && _rolePerms[k]) || 'no';
+  return ['job_btn_stage_forward', 'job_btn_stage_moves'].some(k => ['view', 'yes', '30-day'].includes(raw(k)));
+}
 function hasPerm(key, min = 'yes') {
   const order = { no: 0, hidden: 0, view: 1, yes: 2 };
   return (order[permLevel(key)] ?? 0) >= (order[min] ?? 2);
@@ -6831,6 +6837,25 @@ function isInDesign(j) { return !!(j && j.design && typeof j.design === 'object'
 const JOB_TYPE_LABELS = { new_product: 'New product', design_change: 'Artwork changed', repeat: 'Repeat' };
 function isDesignJob(j) { return !!(j && (j.job_type === 'design_change' || (j.design && typeof j.design === 'object' && j.design.status))); }
 function canDesign() { return isSuperAdmin() || hasPerm('job_btn_design', 'yes'); }
+// New and Design in front of the stage strip (owner, 2026-12-22: "i cant make it go back to new jobs or design"):
+// New = the New Jobs list, Design = with Design. Click one to send the job back there. Pills, or the dot ribbon's dots.
+function preStageStates(j) {
+  const inD = isInDesign(j), isN = isNewJob(j) && !inD;
+  const dSt = j && j.design && typeof j.design === 'object' ? j.design.status : '';
+  return { newSt: isN ? 'active' : 'done', designSt: inD ? 'active' : (dSt === 'done' ? 'done' : 'skip') };
+}
+function preStagePillsHtml(j) {
+  const s = preStageStates(j);
+  const cls = st => st === 'active' ? (isBlocked(j) ? 's-blocked' : 's-active') : st === 'done' ? 's-done' : 's-pending';
+  return `<span class="stage-pill ${cls(s.newSt)}" title="New Jobs - send back to New Jobs" onclick="moveJobToNew(${j.id})" style="cursor:pointer">New</span>`
+    + `<span class="arrow">›</span><span class="stage-pill ${cls(s.designSt)}" title="${s.designSt === 'skip' ? 'Design (this job did not go to Design) - send to Design' : 'Design - send back to Design'}" onclick="moveJobToDesign(${j.id})" style="cursor:pointer">Design</span>`;   // the CTP pill brings its own arrow
+}
+function preStageDotsHtml(j) {
+  const s = preStageStates(j);
+  const cls = st => st === 'active' ? (isBlocked(j) ? 'rib-blocked' : 'rib-current') : st === 'done' ? 'rib-done' : 'rib-future';
+  return `<button class="rib-dot ${cls(s.newSt)}" title="New Jobs - send back to New Jobs" onclick="moveJobToNew(${j.id})"></button>`
+    + `<button class="rib-dot ${cls(s.designSt)}" title="Design - send ${s.designSt === 'skip' ? '' : 'back '}to Design" onclick="moveJobToDesign(${j.id})"></button>`;
+}
 function designBadgeHtml(j) { return `<span class="badge" style="background:#fdf2f8;color:#9d174d;border:1px solid #f9a8d4;font-weight:800;letter-spacing:.04em;" title="With Design - artwork changed; CTP gets it when Design sends it on">&#9998; DESIGN</span>`; }
 // A New Job's button: Process to CTP, or Process to Design for a Design changed job; a job with Design: Design (opens
 // the changes) for Design, else nothing.
@@ -7501,6 +7526,8 @@ const BTN_FN_ROWS = {
   openCreateGroupPicker: ['job_btn_create_mil', 'yes'], openCreateGroupModal: ['job_btn_create_mil', 'yes'],
   processJobToCtp: ['job_btn_stage_moves', 'yes'], processJobFromCtp: ['job_btn_stage_moves', 'yes'], finalizeAsDelivered: ['job_btn_stage_moves', 'yes'],
   moveJobToCtp: ['job_btn_stage_moves', 'yes'], moveJobToPendingStock: ['job_btn_stage_moves', 'yes'], moveToStage: ['job_btn_stage_forward', 'yes'],
+  moveJobToNew: ['job_btn_stage_moves', 'yes'], moveJobToDesign: ['job_btn_stage_moves', 'yes'], stagePillNotYet: ['job_btn_stage_forward', 'yes'],
+  moveToReadyAndEdit: ['job_btn_stage_forward', 'yes'], moveToDeliveredAndEdit: ['job_btn_stage_forward', 'yes'],   // both go through moveToStage
   openEditWithDelivery: ['job_btn_record_delivery', 'yes'], openDeliverLinkedModal: ['job_btn_record_delivery', 'yes'], openDeliverGroupModal: ['job_btn_record_delivery', 'yes'],
   removeDelivery: ['job_btn_delete_delivery', 'yes'],
   undoFinalizeDelivery: ['job_btn_stage_moves', 'yes'], processWithoutPaper: ['job_btn_process_without_paper', 'yes'], reverseJobHistory: ['job_btn_history_reverse', 'yes'],
@@ -7564,7 +7591,12 @@ function applyBtnAccess(root) {
       continue;
     }
     if (d[0] === 'super_admin') { el.style.display = 'none'; continue; }
-    const lvl = permLevel(d[0]);
+    let lvl = permLevel(d[0]);
+    // The stage strip shows whole (owner, 2026-12-22: "if anyone has stage pile view access so he should be able to
+    // view it totally not half"): whoever can see it (Stage forwarding or Stage moves at View or more) sees every
+    // step - one whose own row is Hidden is only locked, like View.
+    if ((lvl === 'hidden' || lvl === 'no') && el.classList && (el.classList.contains('stage-pill') || el.classList.contains('rib-dot'))
+      && stageStripVisible()) lvl = 'view';
     if (lvl === 'hidden' || lvl === 'no') { el.style.display = 'none'; }
     else if (d[1] === 'yes' && lvl === 'view') {
       el.disabled = true; el.classList.add('acc-view'); el.title = 'View only \u2014 no edit access';
@@ -12273,10 +12305,14 @@ function renderJobRowCompact(j, opts) {
     // so it's obvious the job went backwards instead of forwards.
     const lastLog_ = (Array.isArray(j.log) && j.log.length) ? j.log[j.log.length - 1] : null;
     const regressed_ = !!(lastLog_ && /back to /i.test(String(lastLog_.notes || '')));
-    const pipeline = (isNew || isCtp) ? '' : STAGES.map((s,i) => {
+    // New Jobs and CTP jobs show the strip too (owner, 2026-12-22), with New and Design in front - click them to send
+    // a job back there. Their production stages stay grey and do not move the job.
+    const preProd_ = isNew || isCtp;
+    const pipeline = preStagePillsHtml(j) + STAGES.map((s,i) => {
       let cls = 's-pending';
       const st = j.stages?.[i]?.status;
-      if (st==='done') cls='s-done';
+      if (isNew) cls = 's-pending';
+      else if (st==='done') cls='s-done';
       // Print (i===1) is only "active" once paper has been issued — while
       // the job is still 'pending', Stock is active and Print stays muted.
       else if (i===si && !done && !(pending_ && i === 1)) {
@@ -12293,24 +12329,24 @@ function renderJobRowCompact(j, opts) {
       if (i === readyIdxCL && si === 6 && cls === 's-active') cls = 's-done';
       const readyIdx = STAGES.indexOf('Ready to Deliver');
       const handler = (i === 0)
-        ? `moveJobToCtp(${j.id})`
+        ? (isNew ? `processJobToCtp(${j.id})` : `moveJobToCtp(${j.id})`)
+        : preProd_ ? `stagePillNotYet(${j.id})`
         : (i === STAGES.length - 1
             ? `moveToDeliveredAndEdit(${j.id})`
             : (i === readyIdx
                 ? `moveToReadyAndEdit(${j.id})`
                 : `moveToStage(${j.id},${i})`));
-      const pill = `<span class="stage-pill ${cls}" title="Move to ${esc(s)}" onclick="${handler}" style="cursor:pointer">${SHORT[i]}</span>`;
+      const pill = `<span class="stage-pill ${cls}" title="${i === 0 && isNew ? 'Process to CTP' : 'Move to ' + esc(s)}" onclick="${handler}" style="cursor:pointer">${SHORT[i]}</span>`;
       if (i === 1) {
         // Insert the virtual Pending Stock pill BEFORE Print.
         let psCls = 's-pending';
         if (issued_ || (si > 1)) psCls = 's-done';
         else if (pending_) psCls = regressed_ ? 's-blocked' : 's-active';
-        const psPill = `<span class="arrow">›</span><span class="stage-pill ${psCls}" title="Send to Pending Stock" onclick="moveJobToPendingStock(${j.id})" style="cursor:pointer">Stock</span>`;
+        // At CTP the Stock pill is "Process to Printing" (plates done -> Pending Stock).
+        const psPill = `<span class="arrow">›</span><span class="stage-pill ${psCls}" title="${isCtp ? 'Process to Printing (Pending Stock)' : 'Send to Pending Stock'}" onclick="${isCtp ? `processJobFromCtp(${j.id})` : isNew ? `stagePillNotYet(${j.id})` : `moveJobToPendingStock(${j.id})`}" style="cursor:pointer">Stock</span>`;
         return `${psPill}<span class="arrow">›</span>${pill}`;
       }
-      // Design before CTP (owner, 2026-12-03): a Design changed job shows Design first - click to send it back there.
-      if (i === 0 && isDesignJob(j)) return `<span class="stage-pill s-done" title="Design - send back to Design" onclick="moveJobToDesign(${j.id})" style="cursor:pointer">Design</span><span class="arrow">›</span>${pill}`;
-      return `${i>0?'<span class="arrow">›</span>':''}${pill}`;
+      return `<span class="arrow">›</span>${pill}`;
     }).join('');
     const note = j.stages?.[si]?.notes;
     // Priority class — two-level scheme (Normal / Urgent). Anything legacy
@@ -13013,10 +13049,13 @@ function renderJobCard(j, opts) {
                     : (pending__ ? 'rib-current' : 'rib-future');
   // rib-dot compact strip for internal Track view. clientPreview mode
   // renders pipeline pills below instead (better read at a glance).
-  const ribbon = (isNew || isCtp || clientPreview) ? '' : STAGES.map((s, i) => {
+  // New Jobs and CTP jobs too (owner, 2026-12-22), with the New and Design dots in front.
+  const preProd__ = isNew || isCtp;
+  const ribbon = clientPreview ? '' : preStageDotsHtml(j) + STAGES.map((s, i) => {
     let cls = 'rib-future';
     const st = j.stages?.[i]?.status;
-    if (st === 'done') cls = 'rib-done';
+    if (isNew) cls = 'rib-future';
+    else if (st === 'done') cls = 'rib-done';
     else if (i === si && !done && !(pending__ && i === 1)) cls = blocked ? 'rib-blocked' : 'rib-current';
     // Delivered dot (last stage) shows a half-blue "in progress" fill
     // while any partial delivery is on the books — one glance tells the
@@ -13030,14 +13069,15 @@ function renderJobCard(j, opts) {
     if (i === readyIdx && partialReady && cls === 'rib-future') cls = 'rib-partial-ready';
     if (i === readyIdx && si === 6 && cls === 'rib-current') cls = 'rib-done';
     const readyIdxR = STAGES.indexOf('Ready to Deliver');
-    const handler = (i === STAGES.length - 1)
+    const handler = (i === 0 && isNew) ? `processJobToCtp(${j.id})`
+      : (i === 0 && isCtp) ? `stagePillNotYet(${j.id})`
+      : (i > 0 && preProd__) ? `stagePillNotYet(${j.id})`
+      : (i === STAGES.length - 1)
       ? `moveToDeliveredAndEdit(${j.id})`
       : (i === readyIdxR ? `moveToReadyAndEdit(${j.id})` : `moveToStage(${j.id},${i})`);
-    const dot = `<button class="rib-dot ${cls}" title="Move to ${esc(s)}" onclick="${handler}"></button>`;
-    // Design before CTP (owner, 2026-12-03) - a Design changed job's first dot: back to Design.
-    if (i === 0 && isDesignJob(j)) return `<button class="rib-dot rib-done" title="Design - send back to Design" onclick="moveJobToDesign(${j.id})"></button>` + dot;
+    const dot = `<button class="rib-dot ${cls}" title="${i === 0 && isNew ? 'CTP - Process to CTP' : (i === 0 && isCtp ? 'CTP (here now)' : 'Move to ' + esc(s))}" onclick="${handler}"></button>`;
     if (i === 1) {
-      const stockDot = `<button class="rib-dot ${stockDotCls}" title="Send to Pending Stock" onclick="moveJobToPendingStock(${j.id})"></button>`;
+      const stockDot = `<button class="rib-dot ${stockDotCls}" title="${isCtp ? 'Process to Printing (Pending Stock)' : 'Send to Pending Stock'}" onclick="${isCtp ? `processJobFromCtp(${j.id})` : isNew ? `stagePillNotYet(${j.id})` : `moveJobToPendingStock(${j.id})`}"></button>`;
       return stockDot + dot;
     }
     return dot;
@@ -45118,7 +45158,19 @@ async function moveJobToDesign(id) {
   const j = jobs.find(x => x.id === id);
   if (!j || isInDesign(j)) return;
   if (!canStageMoves()) { notify('Only Production Manager / Admin can move jobs back to Design.'); return; }
-  if (isNewJob(j)) { notify('This job has not left New Jobs - use Process to Design.'); return; }
+  // A New Job: straight to Design (as "Send to Design" does).
+  if (isNewJob(j)) {
+    if (!(await confirmDialog({ title: `Send Job E-${id} to Design?`, message: `"${j.name}" goes to the Design list; Design sends it on to CTP.`, confirmText: 'Send to Design' }))) return;
+    showSaving(true);
+    try {
+      const updated = await api('POST', `/api/jobs/${id}/process-to-ctp`, { to_design: true });
+      jobs = jobs.map(x => x.id === id ? { ...x, ...updated } : x);
+      notify(`Job E-${id} sent to Design`);
+      render();
+    } catch (e) { notify('Error: ' + e.message); }
+    showSaving(false);
+    return;
+  }
   if (!isCtpQueue(j)) {
     await moveJobToCtp(id);   // its own confirmation
     const j2 = jobs.find(x => x.id === id);
@@ -45132,6 +45184,32 @@ async function moveJobToDesign(id) {
     render();
   } catch (e) { notify('Error: ' + e.message); }
   showSaving(false);
+}
+
+// The stage strip's New pill (owner, 2026-12-22): back to New Jobs - from CTP or Design. A job past CTP goes back to
+// CTP first (the usual way, its own confirmation), then to New Jobs.
+async function moveJobToNew(id) {
+  const j = jobs.find(x => x.id === id);
+  if (!j || (isNewJob(j) && !isInDesign(j))) return;
+  if (!canStageMoves()) { notify('Only Production Manager / Admin can move jobs back to New Jobs.'); return; }
+  if (!isNewJob(j) && !isCtpQueue(j)) {
+    await moveJobToCtp(id);
+    const j2 = jobs.find(x => x.id === id);
+    if (!j2 || !isCtpQueue(j2)) return;
+  } else if (!(await confirmDialog({ title: `Send Job E-${id} back to New Jobs?`, message: `"${j.name}" leaves ${isInDesign(j) ? 'Design' : 'CTP'} and goes back to the New Jobs list, to be processed again.`, confirmText: 'Back to New Jobs' }))) return;
+  showSaving(true);
+  try {
+    const updated = await api('POST', `/api/jobs/${id}/move-to-new`);
+    jobs = jobs.map(x => x.id === id ? { ...x, ...updated } : x);
+    notify(`Job E-${id} sent back to New Jobs`);
+    render();
+  } catch (e) { notify('Error: ' + e.message); }
+  showSaving(false);
+}
+// A production stage on a job that has not reached Printing yet.
+function stagePillNotYet(id) {
+  const j = jobs.find(x => x.id === id);
+  notify(j && isCtpQueue(j) ? 'This job is at CTP - use Process to Printing (or the Stock step) first.' : 'This job has not reached CTP yet - process it first.');
 }
 
 // CTP -> Printing / Pending Stock. Called from the "Process to Printing"
