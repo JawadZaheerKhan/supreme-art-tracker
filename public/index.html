@@ -39371,6 +39371,66 @@ async function stationPlatesPickup(id) {
   } catch (e) { notify('Error: ' + e.message); }
   showSaving(false);
 }
+// Plates Inventory at the CTP Station (owner, 2026-12-22: "products and its plates - how many types of plates we have
+// of this product in inventory"): every product's plates in hand - per plate size, how many and which colours - from
+// the plates made (Make plate / the job's plates) and the old plates entered by hand. Searchable; each product's
+// Plate history (made, replaced, scrapped) one click away.
+let stationPlInvRows = null, stationPlInvQ = '';
+function stationOpenPlatesInventory() { stationView = 'plates-inventory'; stationPlInvRows = null; stationRender(); }
+function stationPlatesInventoryHtml() {
+  if (stationPlInvRows === null) {
+    stationPlInvRows = 'loading';
+    api('GET', '/api/plates/all').then(r => { stationPlInvRows = Array.isArray(r) ? r : []; }).catch(e => { stationPlInvRows = { error: e.message }; })
+      .then(() => { if (mode === 'station' && stationView === 'plates-inventory') stationRender(); });
+  }
+  const head = stationPlatesHead('', null)
+    + stationSearchBarHtml('station-plinv-search', stationPlInvQ, '\u{1F50D} Product, plate size or colour…', "stationPlInvQ = this.value; stationRender(); refocusIfLost('station-plinv-search')", "stationPlInvQ = ''; stationRender()");
+  if (stationPlInvRows === 'loading') return head + '<div class="empty" style="padding:20px;">Loading…</div>';
+  if (stationPlInvRows && stationPlInvRows.error) return head + `<div class="empty" style="padding:20px;">Error: ${esc(stationPlInvRows.error)}</div>`;
+  const rows = stationPlInvRows || [];
+  // product -> size -> plates
+  const byProd = new Map();
+  for (const p of rows) {
+    const k = p.product_key || '';
+    if (!byProd.has(k)) byProd.set(k, { key: k, name: p.product_name || k, sizes: new Map(), n: 0 });
+    const g = byProd.get(k), sz = p.size_name || '(size not set)';
+    if (!g.sizes.has(sz)) g.sizes.set(sz, []);
+    g.sizes.get(sz).push(p); g.n++;
+  }
+  const q = String(stationPlInvQ || '').trim().toLowerCase();
+  let list = [...byProd.values()].sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  if (q) list = list.filter(g => searchMatch([g.name, ...[...g.sizes.keys()], ...[...g.sizes.values()].flat().map(p => p.color_name)].join(' '), q));
+  const sizeTotals = new Map();
+  for (const p of rows) { const sz = p.size_name || '(size not set)'; sizeTotals.set(sz, (sizeTotals.get(sz) || 0) + 1); }
+  const chip = (t, x) => `<span style="display:inline-block;padding:3px 9px;margin:2px;border-radius:999px;font-weight:800;font-size:12px;${x || 'background:#e0e7ff;color:#1e3a8a;'}">${esc(t)}</span>`;
+  const shown = list.slice(0, 150);
+  window.__plInvShown = shown;
+  const tiles = shown.map((g, i) => `<div style="background:#fff;border:1px solid var(--border);border-radius:10px;padding:10px 12px;">
+      <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;">
+        <div style="font-weight:800;font-size:15px;flex:1;min-width:0;word-break:break-word;">${esc(g.name)}</div>
+        <div style="font-weight:800;font-size:14px;color:#6d28d9;white-space:nowrap;">${g.n} plate${g.n === 1 ? '' : 's'}${g.sizes.size > 1 ? ` &middot; ${g.sizes.size} sizes` : ''}</div>
+        <button type="button" onclick="stationPlInvHistory(${i})" style="border:none;background:none;text-decoration:underline;padding:2px 0;font-size:12.5px;cursor:pointer;color:var(--text2);">Plate history</button>
+      </div>
+      ${[...g.sizes.entries()].map(([sz, ps]) => `<div style="margin-top:6px;display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap;">
+        <div style="font-weight:700;font-size:12.5px;min-width:190px;">${esc(sz)} <span style="color:#6d28d9;">&times; ${ps.length}</span></div>
+        <div style="flex:1;min-width:0;">${ps.map(p => chip(p.color_name || 'Plate')).join('')}</div></div>`).join('')}
+    </div>`).join('');
+  return head + `<div style="padding:0 16px 24px;">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;font-size:13px;">
+        <b>${rows.length.toLocaleString()} plates in hand</b> &middot; ${byProd.size.toLocaleString()} products
+        <span style="flex-basis:100%;height:0;"></span>
+        ${[...sizeTotals.entries()].sort((a, b) => b[1] - a[1]).map(([sz, n]) => chip(`${sz}: ${n}`, 'background:#f5f3ff;color:#5b21b6;border:1px solid #ddd6fe;')).join('')}
+      </div>
+      <div style="font-size:12px;color:var(--text2);margin-bottom:8px;">The plates kept for each product - made with Make plate (a New / Old job) or the job's plates, and old plates entered on the product. A plate replaced or scrapped leaves this list (its Plate history keeps it).</div>
+      <div style="display:grid;grid-template-columns:minmax(0,1fr);gap:8px;">${tiles || `<div class="empty">${rows.length ? 'No product matches.' : 'No plates recorded yet - Make plate for a job puts them here.'}</div>`}</div>
+      ${list.length > shown.length ? `<div style="font-size:12px;color:var(--text2);text-align:center;margin-top:8px;">${list.length - shown.length} more - type to narrow</div>` : ''}
+    </div>`;
+}
+function stationPlInvHistory(i) {
+  const g = (window.__plInvShown || [])[i]; if (!g) return;
+  __productGroupsCache = [{ key: g.key, name: g.name, jobs: (jobs || []).filter(j => j && productOfName(j.name).key === g.key), companies: new Set() }];
+  openProductPlates(0);
+}
 // Products at the CTP Station: find a product, open its plates and set the colour under each plate.
 function stationOpenCtpProducts() { stationView = 'ctp-products'; stationRender(); }
 function stationCtpProductsHtml() {
@@ -39551,13 +39611,13 @@ async function renderPlateStore() {
       <td style="padding:8px;text-align:right;font-weight:800;font-size:14px;color:${low ? '#b91c1c' : '#166534'};">${z.balance.toLocaleString()}${z.balance < 0 ? '<div style="font-size:10.5px;font-weight:600;">stock in missing</div>' : ''}</td>
       <td style="padding:8px;text-align:right;white-space:nowrap;">
         ${canIn ? `<button class="btn btn-sm" style="background:#166534;border-color:#166534;color:#fff;font-weight:700;" onclick="plateStockInForm(${z.id})">+ Stock In</button>` : ''}
-        ${canUse ? `<button class="btn btn-sm" style="background:#DC2626;border-color:#DC2626;color:#fff;font-weight:700;" onclick="plateUseForm(${z.id})">Use</button>` : ''}
+        ${canUse ? `<button class="btn btn-sm" style="background:#DC2626;border-color:#DC2626;color:#fff;font-weight:700;white-space:nowrap;" onclick="plateUseForm(${z.id})">Make plate</button>` : ''}
         <button class="btn btn-sm" onclick="plateStockHistory(${z.id})">History</button>
         ${canAdd ? `<button class="btn btn-sm" onclick="plateAddForm(${z.id})">Edit</button>` : ''}
       </td></tr>`;
   }).join('');
   el.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
-      <div style="font-size:12.5px;color:var(--text2);">${plateSizesCache.some(z => z.linked) ? 'The CTCP plates of the Store - their sizes and stock come from there (a new plate is added in the Store). Use takes them out of the Store; a plate CTP makes at the Station too.' : 'Blank plates. A plate CTP makes at the Station also takes one out by itself.'}</div>
+      <div style="font-size:12.5px;color:var(--text2);">${plateSizesCache.some(z => z.linked) ? 'The CTCP plates of the Store - their sizes and stock come from there (a new plate is added in the Store). Make plate takes them out of the Store and, for a job, puts the plates on its product (Plates Inventory).' : 'Blank plates. A plate CTP makes at the Station also takes one out by itself.'}</div>
       ${canAdd && !plateSizesCache.some(z => z.linked) ? '<button class="btn btn-primary" onclick="plateAddForm(0)">+ Add Plate</button>' : ''}
     </div>
     <table class="ss-table" style="width:100%;border-collapse:collapse;font-size:13px;">
@@ -39653,7 +39713,7 @@ function plateStockInForm(id) {
 function plateUseForm(id) {
   const z = plateSizesCache.find(x => x.id === id); if (!z) return;
   openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:480px;">
-    <h2 style="color:#DC2626;">Use</h2>
+    <h2 style="color:#DC2626;">Make plate</h2>
     <div style="font-size:13px;color:var(--text2);margin-bottom:10px;"><b style="color:var(--text);">${esc(z.name)}</b>${z.brand ? ' · ' + esc(z.brand) : ''} · in stock ${z.balance}</div>
     <div class="form-row">
       <div class="form-group"><label class="form-label">Quantity (plates) *</label><input type="number" id="pl-qty" min="1" step="1" placeholder="0"></div>
@@ -39668,7 +39728,7 @@ function plateUseForm(id) {
     <div class="form-group" id="pl-dmg-wrap" style="display:none;"><label class="form-label">Damaged by whom / reason *</label><input type="text" id="pl-dmg" placeholder="e.g. SM74 operator - scratched on the press"></div>
     ${stockEntryDateHtml('pl-date')}
     <div class="form-group"><label class="form-label">Notes</label><input type="text" id="pl-notes" placeholder="optional"></div>
-    <div class="modal-actions"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn btn-primary" style="background:#DC2626;border-color:#DC2626;" onclick="plateStockSave(${id}, 'out')">Use</button></div>
+    <div class="modal-actions"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn btn-primary" style="background:#DC2626;border-color:#DC2626;" onclick="plateStockSave(${id}, 'out')">Make plate</button></div>
   </div>`);
   setTimeout(() => { const e = document.getElementById('pl-qty'); if (e) e.focus(); }, 50);
 }
@@ -39716,7 +39776,7 @@ async function plateStockSave(id, dir) {
     if (reason === 'new-job' || reason === 'old-job') {
       body.job_no = g('pl-job-no').replace(/^E-?\s*/i, ''); body.job_name = g('pl-job-name');
       if (!body.job_no && !body.job_name) { await alertDialog({ title: 'Enter the job', message: 'Pick or type the job number or the job name.', kind: 'warn' }); return; }
-      if (reason === 'old-job') body.plate_names = [...document.querySelectorAll('.pl-plate-pick:checked')].map(x => x.value);
+      body.plate_names = [...document.querySelectorAll('.pl-plate-pick:checked')].map(x => x.value);
     }
     if (reason === 'old-job' || reason === 'damaged') {
       body.damaged_by = g('pl-dmg');
@@ -39725,10 +39785,11 @@ async function plateStockSave(id, dir) {
   }
   showSaving(true);
   try {
-    await plateApi('POST', '/api/plates/stock', body);
+    const res = await plateApi('POST', '/api/plates/stock', body);
     closeModal();
     const z = plateSizesCache.find(x => x.id === id);
-    notify(`${dir === 'in' ? '+' : '-'}${qty} ${z ? z.name : ''} plates`);
+    notify(`${dir === 'in' ? '+' : '-'}${qty} ${z ? z.name : ''} plates${res && res.plates_made ? ` · ${res.plates_made} on ${res.plates_product} (Plates Inventory)${res.plates_replaced ? `, ${res.plates_replaced} old replaced` : ''}` : ''}`);
+    if (res && res.plates_made) { _productPlatesCache.clear(); stationPlInvRows = null; }
     plateRegRows = null;
     await renderPlateStore();
     storeFrameReload();
@@ -39833,18 +39894,22 @@ async function plateUsePlatesSync() {
   const wrap = document.getElementById('pl-plates-wrap');
   if (!wrap) return;
   const reason = (document.getElementById('pl-reason') || {}).value;
-  if (reason !== 'old-job') { wrap.style.display = 'none'; wrap.innerHTML = ''; return; }
+  // A New job too (owner, 2026-12-22: "use means make plate"): its plates, all ticked - they go on the product.
+  if (reason !== 'old-job' && reason !== 'new-job') { wrap.style.display = 'none'; wrap.innerHTML = ''; return; }
+  const isNew = reason === 'new-job';
   const no = String((document.getElementById('pl-job-no') || {}).value || '').trim().replace(/^E-?\s*/i, '');
   const nm = String((document.getElementById('pl-job-name') || {}).value || '').trim();
   const j = /^\d+$/.test(no) ? (jobs || []).find(x => x && x.id === parseInt(no, 10)) : null;
   const name = (j && j.name) || nm;
   if (!name) { wrap.style.display = 'none'; wrap.innerHTML = ''; return; }
   const key = productOfName(name).key;
-  const names = await productPlateNames(key);
+  const slotNames = productPlateSlots(key).map(plateSlotText);
+  const names = isNew && slotNames.length ? slotNames : await productPlateNames(key);
   if (!names.length) { wrap.style.display = ''; wrap.innerHTML = '<div style="font-size:12px;color:var(--text2);">No. of Colors is not on this job - write the plates in Notes.</div>'; return; }
   wrap.style.display = '';
-  wrap.innerHTML = `<label class="form-label">Which plates? <span style="font-weight:400;color:var(--text2);">(tick the ones made again)</span></label>
-    <div style="display:flex;flex-wrap:wrap;gap:6px;">${names.map((n, k) => `<label style="display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border:1px solid var(--border);border-radius:999px;cursor:pointer;font-size:13px;font-weight:700;background:#fff;"><input type="checkbox" class="pl-plate-pick" value="${esc(n)}" onchange="plateUsePlatesQty()"> ${esc(n)}</label>`).join('')}</div>`;
+  wrap.innerHTML = `<label class="form-label">Which plates? <span style="font-weight:400;color:var(--text2);">(${isNew ? 'untick any not made' : 'tick the ones made again'} - they go on the product's Plates Inventory)</span></label>
+    <div style="display:flex;flex-wrap:wrap;gap:6px;">${names.map((n, k) => `<label style="display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border:1px solid var(--border);border-radius:999px;cursor:pointer;font-size:13px;font-weight:700;background:#fff;"><input type="checkbox" class="pl-plate-pick" value="${esc(n)}" ${isNew ? 'checked' : ''} onchange="plateUsePlatesQty()"> ${esc(n)}</label>`).join('')}</div>`;
+  if (isNew) plateUsePlatesQty();
 }
 function plateUsePlatesQty() {
   const n = document.querySelectorAll('.pl-plate-pick:checked').length;
@@ -39984,6 +40049,9 @@ function plateRegBaseRows() {
 }
 function renderPlateRegister() {
   const el = document.getElementById('plate-store-body'); if (!el) return;
+  // The CTP Station's Usage tab (owner, 2026-12-22: "it should have only usage no stock in") - Stock In is the Store's.
+  const usageOnly = plateAtStation();
+  if (usageOnly) plateRegSub = 'use';
   const isIn = plateRegSub !== 'use';
   const plateOf = plateRegPlateOf, jobNo = plateRegJobNo;
   const picks = invColState('pr').colPick || {};
@@ -40031,7 +40099,7 @@ function renderPlateRegister() {
   const sub = (id, label, n) => `<button class="btn btn-sm" style="${plateRegSub === id ? (id === 'in' ? 'background:#166534;border-color:#166534;color:#fff;' : 'background:#DC2626;border-color:#DC2626;color:#fff;') : ''}font-weight:700;" onclick="plateRegSub = '${id}'; renderPlateRegister()">${label} (${n})</button>`;
   // The search box stays while typing (2026-12-03 - it lost the cursor after every letter).
   renderKeepingFocus(el, `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:8px;">
-      <div style="display:flex;gap:6px;">${sub('in', '+ Stock In', inCount)}${sub('use', 'Usage', useCount)}</div>
+      ${usageOnly ? `<div style="font-weight:800;font-size:14px;color:#b91c1c;align-self:center;">Usage (${useCount})</div>` : `<div style="display:flex;gap:6px;">${sub('in', '+ Stock In', inCount)}${sub('use', 'Usage', useCount)}</div>`}
       <div><div class="dash-flbl">From</div><input type="date" class="filter" value="${plateRegFrom}" onchange="plateRegFrom = this.value; loadPlateRegister()"></div>
       <div><div class="dash-flbl">To</div><input type="date" class="filter" value="${plateRegTo}" onchange="plateRegTo = this.value; loadPlateRegister()"></div>
       <div><div class="dash-flbl">Search</div><input type="search" id="plate-reg-q" class="filter" value="${esc(plateRegQ)}" placeholder="plate, job, reason, challan" oninput="plateRegQ = this.value; renderPlateRegister()"></div>
@@ -48083,6 +48151,7 @@ function stationScreenHtml() {
   if (stationView === 'plate-store') return stationPlateStoreHtml();
   if (stationView === 'plates-process') return stationPlatesProcessHtml();
   if (stationView === 'ctp-products') return stationCtpProductsHtml();
+  if (stationView === 'plates-inventory') return stationPlatesInventoryHtml();
   return stationQueueHtml();
 }
 function stationRender() {
@@ -49713,9 +49782,11 @@ const CTP_TABS = [
   // No icons on the tabs; Use is red like its button; Inventory is Products (owner, 2026-11-24).
   ['jobs', 'Jobs', 'stationPlatesBackToQueue()', '#7a1f1f'],
   ['process', 'In Process', 'stationOpenPlatesProcess()', '#0e7490'],
-  ['store', 'Use', "stationOpenPlateStore('store')", '#DC2626'],
-  ['register', 'Register', "stationOpenPlateStore('register')", '#b45309'],
-  ['products', 'Products', 'stationOpenCtpProducts()', '#7c3aed'],
+  // owner, 2026-12-22: Use -> Plates, Register -> Usage (only the plates used), Products -> Plates Inventory (each
+  // product's plates in hand).
+  ['store', 'Plates', "stationOpenPlateStore('store')", '#DC2626'],
+  ['register', 'Usage', "stationOpenPlateStore('register')", '#b45309'],
+  ['inventory', 'Plates Inventory', 'stationOpenPlatesInventory()', '#7c3aed'],
 ];
 let _ctpTabInd = null;   // where the highlight was, so it slides from there
 function stationCtpTabsHtml(active) {
@@ -49771,7 +49842,7 @@ function stationPlateStoreFill() {
 }
 function stationPlatesHead(title, back) {
   const who = esc((stationPerson && stationPerson.name) || stationOperator.name);
-  const active = stationView === 'plates-process' ? 'process' : stationView === 'ctp-products' ? 'products' : stationView === 'plate-store' ? (plateStoreTab === 'register' ? 'register' : 'store') : 'plates';
+  const active = stationView === 'plates-process' ? 'process' : stationView === 'plates-inventory' ? 'inventory' : stationView === 'plate-store' ? (plateStoreTab === 'register' ? 'register' : 'store') : 'plates';
   return `<div class="station-head">
       <div><div class="station-who">${who}${stationPerson && stationPerson.name_ur ? ` <span class="urdu station-who-ur" dir="rtl" lang="ur">${esc(stationPerson.name_ur)}</span>` : ''}${stationOperator.machine ? ` <span class="station-mach">⚙ ${esc(stationOperator.machine)}</span>` : ''}</div><div class="station-where">${esc(STAGES[0] || 'CTP')}</div></div>
       <button class="btn station-logout" onclick="stationLogout()">Sign out</button>

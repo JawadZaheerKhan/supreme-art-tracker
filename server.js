@@ -481,7 +481,7 @@ function getDb() {
 // Bumped again for stock_groups.old_shipped (MIL Products report: shipped before the app, 2026-11-17).
 // Bumped again for stock_groups.remarks (MIL Products report Remarks column, 2026-11-17).
 // Bumped again for stock_groups.old_shipments (more than one old shipment per MIL product, 2026-11-17).
-const SCHEMA_VERSION = 'v2026-12-22d-audit-key';   // + jobs.po_due_date (the client's delivery date) + jobs.po_date   // was v2026-12-22-employees   // + users.display_name (Users > Name)   // was v2026-12-12-offcut-paper   // + inventory_items.offcut_paper (in the unique key), + inv_btn_add_patti row   // was v2026-12-11-offcut-queue   // + offcut_queue, + job_btn_offcut_queue_issue / inv_btn_offcut_queue_accept / rpt_returns rows   // was v2026-12-07-product-design   // + finance.products.design, .revision_reason   // was v2026-12-07-delivery-forms   // + delivery_forms (one form, many jobs)   // was v2026-12-07-delivery-order   // + jobs.delivery_order (the PM's Delivery Form)   // was v2026-12-05-product-revisions   // + finance.product_revisions (the revision history)   // was v2026-12-04-product-revision   // + finance.products.revision   // was v2026-12-03-dies   // + dies, die_products, + die_btn_edit row   // was v2026-12-03-design-step   // + jobs.job_type, jobs.design, + job_btn_design row, Design on the Jobs tab   // was v2026-12-03-product-seq   // + jobs.product_seq (numbered once), jobs trigger skips it   // was v2026-12-03-design-role   // + 'design' in users_role_check, its Product Rate rows   // was v2026-12-02-push   // + push_subs, push_sent   // was v2026-12-01-lc-warn-ignore   // + line_clearance.warn_ignored, + rpt_line_clearance_warn_ignore row   // was v2026-12-01-lc-start-date   // + line_clearance.start_date   // was v2026-11-28-lc-start-time: + line_clearance.start_time   // was v2026-11-26-topups-in-packets   // Store / carton / plate-from-Store rows: Procurement only   // was v2026-11-24-cartons-in-store   // plate_btn_use / _stock_in -> Procurement   // was v2026-11-24-plates-from-store   // + plate_sizes_store_part_uq   // was v2026-11-24-store-procurement   // Store rows -> Procurement   // was v2026-11-24-plates-in-store   // + plate_sizes.store_part_id, plate_stock_tx.store_tx_ids   // + store_* Access Register rows (the Store's tables are made by store-routes.js)   // + plate_btn_add/_stock_in/_use/_pickup/_delete rows   // + plate_pickups   // + finance.products.plate_colors   // + plate_stock_tx.plate_names   // + plate_stock_tx.job_no   // + plate_sizes.brand/.supplier, plate_stock_tx.job_name/.damaged_by/.recorded_at   // + plate_sizes, plate_stock_tx, plates, plate_events tables (v2026-11-23-plates)   // + plate_sizes, plate_stock_tx, plates, plate_events tables, + inv_btn_plate_store row   // + finance.products table, + products_btn_new row   // + inv_btn_rename_paper row   // + inv_btn_edit_paper row   // + job_btn_low_issue_ignore row   // + qa_waiting_ignore table, + qa_btn_waiting_ignore row   // + jobs.pm_check, + rpt_pm_checked row, + jobs.warn_ignored, + job_btn_warning_ignore row   // + operators.machine_code, line_clearance.machine_code   // + line_clearance.qc_cleared, .waste, .prev_company, .new_company
+const SCHEMA_VERSION = 'v2026-12-22e-plate-use';   // + plate_stock_tx.plate_ids / plate_scrapped_ids / plate_event_ids   // was v2026-12-22d-audit-key   // + jobs.po_due_date (the client's delivery date) + jobs.po_date   // was v2026-12-22-employees   // + users.display_name (Users > Name)   // was v2026-12-12-offcut-paper   // + inventory_items.offcut_paper (in the unique key), + inv_btn_add_patti row   // was v2026-12-11-offcut-queue   // + offcut_queue, + job_btn_offcut_queue_issue / inv_btn_offcut_queue_accept / rpt_returns rows   // was v2026-12-07-product-design   // + finance.products.design, .revision_reason   // was v2026-12-07-delivery-forms   // + delivery_forms (one form, many jobs)   // was v2026-12-07-delivery-order   // + jobs.delivery_order (the PM's Delivery Form)   // was v2026-12-05-product-revisions   // + finance.product_revisions (the revision history)   // was v2026-12-04-product-revision   // + finance.products.revision   // was v2026-12-03-dies   // + dies, die_products, + die_btn_edit row   // was v2026-12-03-design-step   // + jobs.job_type, jobs.design, + job_btn_design row, Design on the Jobs tab   // was v2026-12-03-product-seq   // + jobs.product_seq (numbered once), jobs trigger skips it   // was v2026-12-03-design-role   // + 'design' in users_role_check, its Product Rate rows   // was v2026-12-02-push   // + push_subs, push_sent   // was v2026-12-01-lc-warn-ignore   // + line_clearance.warn_ignored, + rpt_line_clearance_warn_ignore row   // was v2026-12-01-lc-start-date   // + line_clearance.start_date   // was v2026-11-28-lc-start-time: + line_clearance.start_time   // was v2026-11-26-topups-in-packets   // Store / carton / plate-from-Store rows: Procurement only   // was v2026-11-24-cartons-in-store   // plate_btn_use / _stock_in -> Procurement   // was v2026-11-24-plates-from-store   // + plate_sizes_store_part_uq   // was v2026-11-24-store-procurement   // Store rows -> Procurement   // was v2026-11-24-plates-in-store   // + plate_sizes.store_part_id, plate_stock_tx.store_tx_ids   // + store_* Access Register rows (the Store's tables are made by store-routes.js)   // + plate_btn_add/_stock_in/_use/_pickup/_delete rows   // + plate_pickups   // + finance.products.plate_colors   // + plate_stock_tx.plate_names   // + plate_stock_tx.job_no   // + plate_sizes.brand/.supplier, plate_stock_tx.job_name/.damaged_by/.recorded_at   // + plate_sizes, plate_stock_tx, plates, plate_events tables (v2026-11-23-plates)   // + plate_sizes, plate_stock_tx, plates, plate_events tables, + inv_btn_plate_store row   // + finance.products table, + products_btn_new row   // + inv_btn_rename_paper row   // + inv_btn_edit_paper row   // + job_btn_low_issue_ignore row   // + qa_waiting_ignore table, + qa_btn_waiting_ignore row   // + jobs.pm_check, + rpt_pm_checked row, + jobs.warn_ignored, + job_btn_warning_ignore row   // + operators.machine_code, line_clearance.machine_code   // + line_clearance.qc_cleared, .waste, .prev_company, .new_company
 
 // Extra papers on a job card beside the main one: the 2nd paper and the 3rd
 // paper (owner, 2026-10-21). Each lives in particulars[key] =
@@ -2306,6 +2306,11 @@ async function initDb() {
     // from there; each station entry keeps the Store entries it made.
     await sql`ALTER TABLE plate_sizes ADD COLUMN IF NOT EXISTS store_part_id INTEGER`;
     await sql`ALTER TABLE plate_stock_tx ADD COLUMN IF NOT EXISTS store_tx_ids INTEGER[]`;
+    // Make plate (the Use of a New / Old job) puts the plates on the job's product (owner, 2026-12-22: "use means make
+    // plate"): the plates it made, the ones it replaced and their events - so a Reverse or an Edit takes them back.
+    await sql`ALTER TABLE plate_stock_tx ADD COLUMN IF NOT EXISTS plate_ids INTEGER[]`;
+    await sql`ALTER TABLE plate_stock_tx ADD COLUMN IF NOT EXISTS plate_scrapped_ids INTEGER[]`;
+    await sql`ALTER TABLE plate_stock_tx ADD COLUMN IF NOT EXISTS plate_event_ids INTEGER[]`;
     // One plate size per Store item (the CTP Station's sizes are made from the Store's plates, owner 2026-11-24).
     try { await sql`CREATE UNIQUE INDEX IF NOT EXISTS plate_sizes_store_part_uq ON plate_sizes (store_part_id) WHERE deleted_at IS NULL AND store_part_id IS NOT NULL`; }
     catch (e) { console.error('plate_sizes_store_part_uq not created:', e.message); }
@@ -9787,6 +9792,53 @@ async function plateProductOfJob(sql, job) {
   const [pn] = await sql`SELECT name FROM finance.product_names WHERE key = ${key}`;
   return { key, name: (pn && pn.name) || String(job.name || '').trim() };
 }
+// Make plate (owner, 2026-12-22: "use means make plate"): a Use for a New job / Old job is that job's plates made - one
+// plate on the job's product (its Plates Inventory) for each plate used, named by the plates ticked ("C · Cyan"), the
+// rest "Plate". An Old job's plate made again replaces that product's plate of the same colour and size (scrapped as
+// damaged). The entry keeps what it made, replaced and logged - plateUseUndo takes it all back (Reverse / Edit).
+const plateColorKey = s => String(s || '').toLowerCase().replace(/^[^·]*·\s*/, '').trim();
+async function plateUseMake(sql, req, t) {
+  if (!t || !(t.change < 0) || (t.reason !== 'new-job' && t.reason !== 'old-job')) return { made: 0, scrapped: 0 };
+  let name = t.job_name;
+  if (t.job_id) { const [j] = await sql`SELECT name FROM jobs WHERE id = ${t.job_id}`; if (j && j.name) name = j.name; }
+  if (!String(name || '').trim()) return { made: 0, scrapped: 0 };
+  const prod = await plateProductOfJob(sql, { name });
+  if (!prod.key) return { made: 0, scrapped: 0 };
+  const qty = Math.min(64, Math.abs(t.change));
+  const names = String(t.plate_names || '').split(',').map(x => x.trim()).filter(Boolean);
+  const by = plateByName(req);
+  const reason = t.reason === 'old-job' ? 'damaged' : 'first';
+  const made = [], scrapped = [], events = [];
+  for (let k = 0; k < qty; k++) {
+    const color = (names[k] || 'Plate').slice(0, 60);
+    if (t.reason === 'old-job') {
+      const olds = await sql`SELECT * FROM plates WHERE product_key = ${prod.key} AND status = 'active' AND size_id IS NOT DISTINCT FROM ${t.size_id} ORDER BY id`;
+      const old = olds.find(p => !made.includes(p.id) && !scrapped.includes(p.id) && plateColorKey(p.color_name) === plateColorKey(color));
+      if (old) {
+        await sql`UPDATE plates SET status = 'scrapped', scrapped_at = ${t.created_at}, scrap_reason = 'damaged', scrapped_by = ${by}, scrapped_job_id = ${t.job_id || null} WHERE id = ${old.id}`;
+        const [ev] = await sql`INSERT INTO plate_events (plate_id, product_key, job_id, action, reason, size_id, by_name, created_at)
+                               VALUES (${old.id}, ${prod.key}, ${t.job_id || null}, 'scrapped', 'damaged', ${t.size_id}, ${by}, ${t.created_at}) RETURNING id`;
+        scrapped.push(old.id); events.push(ev.id);
+      }
+    }
+    const [pl] = await sql`INSERT INTO plates (product_key, product_name, color_name, size_id, made_at, made_job_id, made_by)
+                           VALUES (${prod.key}, ${prod.name}, ${color}, ${t.size_id}, ${t.created_at}, ${t.job_id || null}, ${by}) RETURNING id`;
+    const [ev] = await sql`INSERT INTO plate_events (plate_id, product_key, job_id, action, reason, size_id, by_name, created_at)
+                           VALUES (${pl.id}, ${prod.key}, ${t.job_id || null}, 'made', ${reason}, ${t.size_id}, ${by}, ${t.created_at}) RETURNING id`;
+    made.push(pl.id); events.push(ev.id);
+  }
+  await sql`UPDATE plate_stock_tx SET plate_ids = ${made}, plate_scrapped_ids = ${scrapped}, plate_event_ids = ${events} WHERE id = ${t.id}`;
+  return { made: made.length, scrapped: scrapped.length, product: prod.name };
+}
+async function plateUseUndo(sql, t) {
+  if (!t) return;
+  const ids = a => (Array.isArray(a) ? a : []).map(Number).filter(Number.isFinite);
+  const made = ids(t.plate_ids), scrapped = ids(t.plate_scrapped_ids), events = ids(t.plate_event_ids);
+  if (events.length) await sql`DELETE FROM plate_events WHERE id = ANY(${events})`;
+  if (made.length) await sql`DELETE FROM plates WHERE id = ANY(${made})`;
+  if (scrapped.length) await sql`UPDATE plates SET status = 'active', scrapped_at = NULL, scrap_reason = NULL, scrapped_by = NULL, scrapped_job_id = NULL WHERE id = ANY(${scrapped}) AND status = 'scrapped'`;
+  if (made.length || scrapped.length || events.length) await sql`UPDATE plate_stock_tx SET plate_ids = NULL, plate_scrapped_ids = NULL, plate_event_ids = NULL WHERE id = ${t.id}`;
+}
 const plateWho = req => (req.user && req.user.station_actor) || (req.user && req.user.email) || 'unknown';
 // For the Store's "Done by": the station operator, else the person's name (not their email).
 const plateByName = req => (req.user && (req.user.station_actor || req.user.name)) || plateWho(req);
@@ -9972,19 +10024,23 @@ app.post('/api/plates/stock', plateStockGate, plateH.stock = async (req, res) =>
           challanNo: challan || '', notes: [reasons[reason], damagedBy ? 'damaged by: ' + damagedBy : '', notes || ''].filter(Boolean).join(' · ') });
       } catch (e) { return res.status(400).json({ error: e.message }); }
     }
+    let txRow = null;
     try {
-      await sql`INSERT INTO plate_stock_tx (size_id, change, reason, job_id, job_no, job_name, damaged_by, plate_names, notes, challan_no, user_email, actor_name, created_at, recorded_at, store_tx_ids)
+      [txRow] = await sql`INSERT INTO plate_stock_tx (size_id, change, reason, job_id, job_no, job_name, damaged_by, plate_names, notes, challan_no, user_email, actor_name, created_at, recorded_at, store_tx_ids)
                 VALUES (${sizeId}, ${change}, ${reason}, ${jobId}, ${jobNo}, ${jobName}, ${damagedBy}, ${plateNames}, ${notes}, ${challan}, ${req.user.email}, ${req.user.station_actor || null},
-                        COALESCE(${at}::timestamptz, NOW()), CASE WHEN ${at}::timestamptz IS NULL THEN NULL ELSE NOW() END, ${storeIds})`;
+                        COALESCE(${at}::timestamptz, NOW()), CASE WHEN ${at}::timestamptz IS NULL THEN NULL ELSE NOW() END, ${storeIds})
+                RETURNING *`;
     } catch (e) {
       // The station entry was not saved: its Store entries are taken back, so the two never disagree.
       if (storeIds && storeIds.length) { try { await storeApi.plateUnmove(sql, storeIds); } catch (e2) { console.error('plate: Store entries not taken back', storeIds, e2.message); } }
       throw e;
     }
     const [row] = await sql`UPDATE plate_sizes SET balance = balance + ${change} WHERE id = ${sizeId} RETURNING *`;
+    let mk = { made: 0, scrapped: 0 };
+    try { mk = await plateUseMake(sql, req, txRow); } catch (e) { console.error('make plate: plates not put on the product', e.message); }
     await logAudit(sql, req, { action: 'plate_stock.' + dir, entityType: 'plate_size', entityId: sizeId,
-      summary: `Plates ${dir === 'in' ? 'Stock In' : 'Use'}: ${dir === 'in' ? '+' : '-'}${qty} ${s.name} (${reasons[reason]})${jobId ? ' · Job E-' + jobId : jobNo ? ' · Job ' + jobNo : ''}${jobName && !jobId ? ' ' + jobName : ''}${plateNames ? ' · plates: ' + plateNames : ''}${damagedBy ? ' · ' + damagedBy : ''}${challan ? ' · challan ' + challan : ''}${entry.date ? ' · dated ' + entry.date + ' (late entry)' : ''} · balance ${await plateBalanceOf(sql, sizeId)}${s.store_part_id ? ' (Store)' : ''}` });
-    res.json(row);
+      summary: `Plates ${dir === 'in' ? 'Stock In' : 'Make plate'}: ${dir === 'in' ? '+' : '-'}${qty} ${s.name} (${reasons[reason]})${jobId ? ' · Job E-' + jobId : jobNo ? ' · Job ' + jobNo : ''}${jobName && !jobId ? ' ' + jobName : ''}${plateNames ? ' · plates: ' + plateNames : ''}${damagedBy ? ' · ' + damagedBy : ''}${challan ? ' · challan ' + challan : ''}${entry.date ? ' · dated ' + entry.date + ' (late entry)' : ''} · balance ${await plateBalanceOf(sql, sizeId)}${s.store_part_id ? ' (Store)' : ''}${mk.made ? ` · ${mk.made} plate${mk.made === 1 ? '' : 's'} on ${mk.product}${mk.scrapped ? ` (${mk.scrapped} old replaced)` : ''}` : ''}` });
+    res.json({ ...row, plates_made: mk.made, plates_replaced: mk.scrapped, plates_product: mk.product || null });
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
 app.get('/api/plates/stock-tx', requirePermission('inv_btn_plate_store', 'view'), plateH.stockTx = async (req, res) => {
@@ -10044,6 +10100,7 @@ plateH.reverse = async (req, res) => {
     // Its Store entries get reversal rows and the Store's quantity moves back (owner, 2026-11-24: plates live in the
     // Store; a reversed entry stays in the item's history, out of Stock In / Out).
     if (Array.isArray(t.store_tx_ids) && t.store_tx_ids.length) await storeApi.plateUnmove(sql, t.store_tx_ids, { keep: true, by: plateByName(req) });
+    await plateUseUndo(sql, t);   // the plates it put on the product go too (the ones it replaced come back)
     const [row] = await sql`
       WITH d AS (DELETE FROM plate_stock_tx WHERE id = ${id} AND reason <> 'plate-made' RETURNING size_id, change)
       UPDATE plate_sizes s SET balance = s.balance - d.change FROM d WHERE s.id = d.size_id RETURNING s.*`;
@@ -10160,6 +10217,12 @@ plateH.edit = async (req, res) => {
              plate_names = ${f.plateNames}, notes = ${f.notes}, challan_no = ${f.challan}, size_id = ${sizeId}, change = ${change}, store_tx_ids = ${storeIds},
              created_at = ${createdAt}::timestamptz
        WHERE id = ${id} RETURNING *`;
+    // The plates it put on the product follow the entry (its job, plates, quantity, plate or date changed): taken back
+    // and made again as it is now.
+    const same = (a, b) => String(a == null ? '' : a) === String(b == null ? '' : b);
+    if (!['reason', 'job_id', 'job_no', 'job_name', 'plate_names', 'change', 'size_id'].every(k => same(t[k], row[k])) || dateMoved) {
+      try { await plateUseUndo(sql, t); await plateUseMake(sql, req, row); } catch (e) { console.error('make plate edit: plates not moved', e.message); }
+    }
     const show = x => [reasons[x.reason] || x.reason, x.job_id ? 'E-' + x.job_id : x.job_no ? 'Job ' + x.job_no : '', x.job_name || '', x.plate_names ? 'plates: ' + x.plate_names : '', x.damaged_by ? 'damaged by: ' + x.damaged_by : '', x.notes || '', x.challan_no ? 'challan ' + x.challan_no : ''].filter(Boolean).join(' · ');
     await logAudit(sql, req, { action: whole ? 'plate_stock.edit_whole' : 'plate_stock.edit', entityType: 'plate_size', entityId: sizeId,
       summary: `Plate entry changed${req.user && req.user.station_actor ? ' (CTP Station)' : ''}: ${dir === 'in' ? 'Stock In' : 'Use'} of ${new Date(t.created_at).toLocaleDateString('en-GB', { timeZone: 'Asia/Karachi' })}`
