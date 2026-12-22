@@ -12329,7 +12329,7 @@ function renderJobRowCompact(j, opts) {
       if (i === readyIdxCL && si === 6 && cls === 's-active') cls = 's-done';
       const readyIdx = STAGES.indexOf('Ready to Deliver');
       const handler = (i === 0)
-        ? (isNew ? `processJobToCtp(${j.id})` : `moveJobToCtp(${j.id})`)
+        ? (isNew ? `processJobToCtp(${j.id}, 'ctp')` : `moveJobToCtp(${j.id})`)
         : preProd_ ? `stagePillNotYet(${j.id})`
         : (i === STAGES.length - 1
             ? `moveToDeliveredAndEdit(${j.id})`
@@ -13069,7 +13069,7 @@ function renderJobCard(j, opts) {
     if (i === readyIdx && partialReady && cls === 'rib-future') cls = 'rib-partial-ready';
     if (i === readyIdx && si === 6 && cls === 'rib-current') cls = 'rib-done';
     const readyIdxR = STAGES.indexOf('Ready to Deliver');
-    const handler = (i === 0 && isNew) ? `processJobToCtp(${j.id})`
+    const handler = (i === 0 && isNew) ? `processJobToCtp(${j.id}, 'ctp')`
       : (i === 0 && isCtp) ? `stagePillNotYet(${j.id})`
       : (i > 0 && preProd__) ? `stagePillNotYet(${j.id})`
       : (i === STAGES.length - 1)
@@ -45372,14 +45372,19 @@ async function designFillDesigners(d) {
   const sel = document.getElementById('dz-designer');
   if (!sel) return;
   let list = (typeof dt !== 'undefined' && Array.isArray(dt.designers) && dt.designers.length) ? dt.designers : null;
-  if (!list) { try { list = (await api('GET', '/api/design-tasks/designers')).designers || []; } catch (e) { list = []; } }
+  let me = null;
+  // A designer who entered their own PIN signs as themselves (the server keeps it so too).
+  if (!list || (currentUser && currentUser.person_id)) {
+    try { const r = await api('GET', '/api/design-tasks/designers'); list = r.designers || []; me = r.me_designer || null; } catch (e) { list = list || []; }
+  }
   if (!document.body.contains(sel)) return;
-  const who = typeof dt !== 'undefined' && dt.who ? String(dt.who.id) : '';
+  const who = me ? String(me.id) : (typeof dt !== 'undefined' && dt.who ? String(dt.who.id) : '');
   const pick = who || (d && d.designer_id ? String(d.designer_id) : '');
   sel.innerHTML = list.length
     ? '<option value="">- pick the designer -</option>' + list.map(x => `<option value="${x.id}" ${String(x.id) === pick ? 'selected' : ''}>${esc(x.name)}</option>`).join('')
     : '<option value="">No designers on the Design Tasks list</option>';
   sel.dataset.n = String(list.length);
+  if (me) { sel.value = String(me.id); sel.disabled = true; sel.title = 'You - from your PIN'; }
 }
 async function saveDesign(id, send) {
   const changes = String((document.getElementById('dz-changes') || {}).value || '').trim();
@@ -45463,6 +45468,12 @@ async function moveJobToNew(id) {
   const j = jobs.find(x => x.id === id);
   if (!j || (isNewJob(j) && !isInDesign(j))) return;
   if (!canStageMoves()) { notify('Only Production Manager / Admin can move jobs back to New Jobs.'); return; }
+  // Its paper is out already: it cannot be a New Job again - said before anything moves (it used to go back to CTP
+  // first and only then be refused there).
+  if (j.issuance_status === 'issued') {
+    await alertDialog({ title: 'Not to New Jobs', message: `Job E-${id} has its paper issued already, so it cannot go back to New Jobs. Send it back to CTP or Design instead.`, kind: 'warn' });
+    return;
+  }
   if (!isNewJob(j) && !isCtpQueue(j)) {
     await moveJobToCtp(id);
     const j2 = jobs.find(x => x.id === id);
@@ -47306,7 +47317,7 @@ async function openFloorPersonModal(id) {
     ${full ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
       <div class="form-group"><label class="form-label">Employee code</label>
         <input type="text" id="fp-code" placeholder="e.g. SAPL/..." value="${esc((p && p.code) || '')}" autocomplete="off"></div>
-      <div class="form-group"><label class="form-label">Job</label>
+      <div class="form-group"><label class="form-label">Job <span style="font-weight:400;color:var(--text2);" title="One list: a Designer here is on the Design Tasks designers list, and one added there is here">(Designer = on Design Tasks too)</span></label>
         <select id="fp-job">${EMPLOYEE_JOBS.map(([v, l]) => `<option value="${v}" ${v === job ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
     </div>
     <div class="form-group">

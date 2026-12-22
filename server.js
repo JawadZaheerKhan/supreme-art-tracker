@@ -2760,7 +2760,9 @@ async function authMiddleware(req, res, next) {
               candidate.person_id = row.person_id;
               candidate.person_name = row.person_name;
             }
-            candidate.shared_login = row.shared_n >= 2;
+            // A Station terminal's login is never asked: the Station has its own PIN for each operator.
+            const stationOnly = (() => { const r = normalizeUserRoles(Array.isArray(candidate.roles) && candidate.roles.length ? candidate.roles : candidate.role); return r.length > 0 && r.every(x => /^operator/.test(x)); })();
+            candidate.shared_login = row.shared_n >= 2 && !stationOnly;
             req.user = candidate;
             // Heartbeat so the Users tab's "last seen" stays fresh. Fire
             // and forget, throttled, so it never adds latency to the
@@ -2781,7 +2783,7 @@ async function authMiddleware(req, res, next) {
   // Signed-in requests are the ones checked against the Permissions table.
   if (req.user) await ensureRolePermsFresh();
   // A login shared by two or more employees: only sign-in and the PIN screen until someone enters their PIN.
-  if (req.user && req.user.shared_login && !req.user.person_id && req.path.startsWith('/api/') && !/^\/api\/(auth|person)\//.test(req.path)) {
+  if (req.user && req.user.shared_login && !req.user.person_id && req.path.startsWith('/api/') && !/^\/api\/(auth|person|store)\//.test(req.path)) {   // the Store has its own sign-in
     return res.status(423).json({ error: 'Enter your PIN first', pin_required: true });
   }
   next();
@@ -7685,7 +7687,7 @@ app.post('/api/jobs/:id/design', requirePermission('job_btn_design'), async (req
     const remarks = req.body && req.body.remarks !== undefined ? String(req.body.remarks || '').replace(/\r\n/g, '\n').trim().slice(0, 1000) : (d.remarks || '');
     // The designer who signs (owner, 2026-12-15): the designers share one login, so the name comes from the Design
     // Tasks designers list - picked in the Design window - not the login's name.
-    const designer = await designDesignerOf(sql, req.body && req.body.designer_id);
+    const designer = await designDesignerOf(sql, req.body && req.body.designer_id, req);
     const now = new Date().toISOString();
     const design = { ...d, kind: verify ? 'verify' : 'artwork', changes, remarks, edited_by: actorName(req), edited_at: now,
       ...(artwork ? { artwork } : {}),
@@ -7714,8 +7716,16 @@ app.post('/api/jobs/:id/design', requirePermission('job_btn_design'), async (req
     res.json(row);
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
-// The designer picked in a Design window (the designers share one login) - { id, name }, or null.
-async function designDesignerOf(sql, idIn) {
+// The designer picked in a Design window (the designers share one login) - { id, name }, or null. A designer who
+// entered their own PIN on the login is always themselves (owner, 2026-12-22: one designers list = Employees).
+async function designDesignerOf(sql, idIn, req) {
+  const pid = req && req.user && req.user.person_id;
+  if (pid) {
+    try {
+      const [me] = await sql`SELECT id, name FROM design_designers WHERE person_id = ${pid} AND deleted_at IS NULL ORDER BY id LIMIT 1`;
+      if (me) return { id: me.id, name: me.name };
+    } catch (e) { /* no designers list yet */ }
+  }
   const id = parseInt(idIn, 10);
   if (!id) return null;
   try {
@@ -7782,7 +7792,7 @@ app.post('/api/jobs/:id/artwork', requirePermission('job_btn_design'), async (re
     if (!aw) return res.status(400).json({ error: 'Nothing to save.' });
     const d = (job.design && typeof job.design === 'object') ? job.design : {};
     const { jobArt, awChanges, artwork } = designArtworkApply(job, aw);
-    const designer = await designDesignerOf(sql, req.body.designer_id);
+    const designer = await designDesignerOf(sql, req.body.designer_id, req);
     const who = designer ? designer.name : actorName(req);
     const now = new Date().toISOString();
     const design = { ...d, artwork, checked_by: who, checked_at: now };
