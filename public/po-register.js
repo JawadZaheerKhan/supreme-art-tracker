@@ -207,7 +207,8 @@ function poRender() {
   }
   if (po.tab !== 'all' && !tabs.has(po.tab)) po.tab = 'all';
   const tabList = [...tabs.values()].sort((a, b) => a.label.localeCompare(b.label));
-  const tabBtn = (key, label, n, title) => `<button type="button" class="tab${po.tab === key ? ' active' : ''}" data-k="${esc(key)}" onclick="poSetTab(this.dataset.k)" title="${esc(title || '')}">${esc(label)} <span style="opacity:.7;font-size:11px;">${n}</span></button>`;
+  // The company tabs are white (owner, 2026-12-22), so they stand apart from the status filters under them.
+  const tabBtn = (key, label, n, title) => `<button type="button" class="tab po-co-tab${po.tab === key ? ' active' : ''}" data-k="${esc(key)}" onclick="poSetTab(this.dataset.k)" title="${esc(title || '')}">${esc(label)} <span style="opacity:.7;font-size:11px;">${n}</span></button>`;
   const tabsHtml = tabBtn('all', 'All', rows.length, 'Every company')
     + tabList.map(t => tabBtn(t.key, t.label, t.n, [...t.fulls].join(' / '))).join('');
   const inTab = rows.filter(poInTab);
@@ -227,6 +228,8 @@ function poRender() {
     ? `<button class="btn btn-sm" onclick="openDeliveryForm()" ${nSel ? '' : 'disabled'} title="One form for the Delivery Incharge with the jobs ticked (jobs the PM checked, not delivered yet)" style="font-weight:700;border-color:#1e40af;color:#1e40af;">&#128666; Transfer/Dispatch Note (${nSel})</button>` : '';
   const sel = 'padding:6px 8px;border:1px solid var(--border);border-radius:8px;font-family:var(--font);';
   el.innerHTML = `
+    <style>#po-register-mode .po-co-tab:not(.active) { background: #fff; border-color: #d6d3d1; color: #1f2937; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+      #po-register-mode .po-co-tab:not(.active):hover { border-color: ${PO_BRAND}; }</style>
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin:4px 0 10px;">
       <div style="font-size:20px;font-weight:800;color:${PO_BRAND};">&#128209; PO Register <span style="font-size:12px;font-weight:600;color:var(--text2);">with the PM Register</span></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
