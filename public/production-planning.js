@@ -226,7 +226,7 @@ function ppDateInput(r, field, val, extra) {
 function ppBoardHtml() {
   const can = pp.can.edit;
   const rows = pp.rows.slice();
-  const th = 'padding:7px 4px;border:1px solid var(--border);font-size:11.5px;color:' + PP_BRAND + ';background:#fff7f8;text-align:center;overflow-wrap:anywhere;';
+  const th = 'padding:7px 4px;border:1px solid var(--border);font-size:11.5px;text-align:center;overflow-wrap:anywhere;';
   const td = 'padding:5px;border:1px solid var(--border);font-size:13px;vertical-align:middle;overflow-wrap:anywhere;word-break:break-word;';
   const drag = can && rows.length > 1;
   const body = rows.map((r, i) => {
@@ -281,7 +281,7 @@ function ppBoardHtml() {
       <td style="${td}text-align:center;"><button class="btn btn-sm btn-primary" onclick="ppAddRow()" style="padding:5px 6px;min-width:0;">Add</button></td>
     </tr>` : '';
   const cols = ['3.5%', '11%', '7%', '8%', '6.5%', '6.5%', '6.5%', '6.5%', '6.5%', '8%', '8%', '8%', '', ...(can ? ['3.5%'] : [])];
-  const table = (rows.length || can) ? `<datalist id="pp-jobs-dl">${can ? ppJobOptions() : ''}</datalist><div style="overflow-x:auto;border-radius:10px;"><table style="width:100%;min-width:1100px;table-layout:fixed;border-collapse:collapse;background:#fff;">
+  const table = (rows.length || can) ? `<datalist id="pp-jobs-dl">${can ? ppJobOptions() : ''}</datalist><div style="overflow-x:auto;border-radius:10px;"><table class="ui-heads" style="width:100%;min-width:1100px;table-layout:fixed;border-collapse:collapse;background:#fff;">
       <colgroup>${cols.map(w => `<col${w ? ` style="width:${w}"` : ''}>`).join('')}</colgroup>
       <thead><tr><th style="${th}" rowspan="2">#</th><th style="${th}" rowspan="2">Job No.</th><th style="${th}" rowspan="2">P.O. No.</th><th style="${th}" rowspan="2">Required Date</th>
         <th style="${th}" colspan="5">Job Requirements — &#10003; when available</th>

@@ -208,7 +208,7 @@ function poRenderBody(rowsIn) {
   const showCo = po.tab === 'all';
   const th = s => `<th style="text-align:left;padding:8px 10px;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--text2);border-bottom:2px solid var(--border);white-space:nowrap;">${s}</th>`;
   let html = `<div style="overflow-x:auto;background:#fff;border:1px solid var(--border);border-radius:10px;">
-    <table style="width:100%;border-collapse:collapse;font-size:13px;">
+    <table class="ui-heads" style="width:100%;border-collapse:collapse;font-size:13px;">
       <thead><tr>${th('P.O. No.')}${showCo ? th('Company') : ''}${th('Product')}${th('PO Qty')}${th('Delivery Date')}${th('Job Card')}${th('Delivered')}${th('Status')}${po.canEdit ? th('') : ''}</tr></thead><tbody>`;
   for (const g of sorted) {
     g.forEach((r, i) => { html += poRowHtml(r, i, g.length, showCo); });

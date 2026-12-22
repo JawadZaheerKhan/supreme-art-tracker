@@ -349,7 +349,7 @@ function dtBoardHtml() {
   const rows = openOf(cur).sort(dtSortOpen);
   const canAdd = dtCanWorkOn(cur);
   const addBtn = '';
-  const th = 'padding:8px 6px;border:1px solid var(--border);font-size:11.5px;color:' + DT_BRAND + ';background:#fff7f8;text-align:center;overflow-wrap:anywhere;';
+  const th = 'padding:8px 6px;border:1px solid var(--border);font-size:11.5px;text-align:center;overflow-wrap:anywhere;';
   // Owner, 2026-12-14: the table fits the screen - fixed column widths, long text wraps, no sideways scroll.
   const td = 'padding:6px;border:1px solid var(--border);font-size:13px;vertical-align:middle;overflow-wrap:anywhere;word-break:break-word;';
   const drag = dt.can.assign && dt.sort === 'order' && rows.length > 1;
@@ -395,7 +395,7 @@ function dtBoardHtml() {
       <td style="${td}"><input id="dt-n-remarks" placeholder="Remarks" maxlength="500" ${enter} style="${inp}"></td>
       <td style="${td}text-align:center;"><button class="btn btn-sm btn-primary" onclick="dtAddRow()" style="padding:5px 6px;min-width:0;">Add</button></td>
     </tr>` : '';
-  const table = (rows.length || canAdd) ? `<datalist id="dt-jobs-dl">${canAdd ? dtJobOptions() : ''}</datalist><div style="overflow-x:auto;border-radius:10px;"><table style="width:100%;min-width:760px;table-layout:fixed;border-collapse:collapse;background:#fff;">
+  const table = (rows.length || canAdd) ? `<datalist id="dt-jobs-dl">${canAdd ? dtJobOptions() : ''}</datalist><div style="overflow-x:auto;border-radius:10px;"><table class="ui-heads" style="width:100%;min-width:760px;table-layout:fixed;border-collapse:collapse;background:#fff;">
       <colgroup><col style="width:4%"><col style="width:14%"><col style="width:20%"><col style="width:12%"><col style="width:7%"><col style="width:7.5%"><col style="width:8.5%"><col style="width:7.5%"><col style="width:14%"><col style="width:5.5%"></colgroup>
       <thead><tr>${['Sr.', 'Job', 'Description', 'Company', 'Assigned By', 'Assigned', 'Target Date', 'Delay', 'Remarks', 'Done'].map(h => `<th style="${th}">${h}</th>`).join('')}</tr></thead>
       <tbody id="dt-board-body">${body}${addRow}</tbody></table></div>${rows.length ? '' : `<div style="padding:10px;color:var(--text3);font-size:13px;">No open tasks for ${esc(d.name)}. Type a new one in the green row.</div>`}`
@@ -694,8 +694,8 @@ function dtHistoryHtml() {
         ${mine.length - done.length} still open${openLate ? ` · <b style="color:#b91c1c;">${openLate} late</b>` : ''} · avg ${avg ? avg.toFixed(1) : '0'} days to finish</div></div>`;
   }).join('');
   const td = 'padding:6px 8px;border-bottom:1px solid var(--border);font-size:12.5px;vertical-align:top;overflow-wrap:anywhere;word-break:break-word;';
-  const th = 'padding:6px 8px;border-bottom:2px solid var(--border);font-size:11.5px;text-align:left;overflow-wrap:anywhere;background:#f8fafc;position:sticky;top:0;';
-  const table = rows.length ? `<div style="overflow-y:auto;overflow-x:auto;max-height:65vh;border:1px solid var(--border);border-radius:10px;background:#fff;"><table style="width:100%;min-width:760px;table-layout:fixed;border-collapse:collapse;">
+  const th = 'padding:6px 8px;border-bottom:2px solid var(--border);font-size:11.5px;text-align:left;overflow-wrap:anywhere;position:sticky;top:0;';
+  const table = rows.length ? `<div style="overflow-y:auto;overflow-x:auto;max-height:65vh;border:1px solid var(--border);border-radius:10px;background:#fff;"><table class="ui-heads" style="width:100%;min-width:760px;table-layout:fixed;border-collapse:collapse;">
     <colgroup><col style="width:7.5%"><col style="width:14%"><col style="width:19%"><col style="width:11.5%"><col style="width:5.5%"><col style="width:7.5%"><col style="width:7.5%"><col style="width:6%"><col style="width:4.5%"><col style="width:5.5%"><col></colgroup>
     <thead><tr>${['Assigned', 'Job', 'Description', 'Company', 'By', 'Target', 'Completed', 'Days taken', 'Late', 'Status', 'Remarks'].map(x => `<th style="${th}">${x}</th>`).join('')}</tr></thead>
     <tbody>${rows.map(t => {
