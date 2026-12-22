@@ -534,10 +534,10 @@ const ROLE_PERMISSION_DEFAULTS = {
   station_access:       { label: 'Station tab — open the Station terminal (a PIN is still needed to process)', levels: { admin: 'yes', production_manager: 'yes', operator: 'yes', ceo: 'yes' } },
   station_write:        { label: 'Process a station — save / advance / skip / notes', levels: { admin: 'yes', production_manager: 'yes', operator: 'yes' } },
   station_manager_pin:  { label: 'Attempt Manager-PIN actions (stage, machine, offcut, shade-card delivery) — a valid manager PIN is still required either way', levels: { admin: 'yes', production_manager: 'yes', operator: 'yes', ceo: 'yes' } },
-  station_btn_waste_ready: { label: 'Ready to Deliver station — Wasted: the Ready cartons left on a partly delivered job go to waste (nothing more owed = Delivered; still short of the PO = stays Partial for the PM)', levels: { admin: 'yes', production_manager: 'yes', operator: 'yes' } },
+  station_btn_waste_ready: { label: 'Dispatch station — Wasted: the Ready cartons left on a partly delivered job go to waste (nothing more owed = Delivered; still short of the PO = stays Partial for the PM)', levels: { admin: 'yes', production_manager: 'yes', operator: 'yes' } },
   station_btn_lc_form:  { label: 'QA station — Print LC Form: the blank Line Clearance form (job card size)', levels: { admin: 'yes', production_manager: 'yes', operator: 'yes' } },
-  station_btn_mil_report: { label: 'Ready to Deliver station — MIL Jobs Report (read only, as in Reports; nothing can be changed there)', levels: { admin: 'yes', production_manager: 'yes', operator: 'yes' } },
-  station_btn_deliver:  { label: 'Ready to Deliver station — the Delivered pill and Record Delivery (the delivery fields only, no Rate / Sale Tax / E-FBR / MSI) — the station PIN is still needed', levels: { admin: 'yes', production_manager: 'yes', operator: 'yes' } },
+  station_btn_mil_report: { label: 'Dispatch station — MIL Jobs Report (read only, as in Reports; nothing can be changed there)', levels: { admin: 'yes', production_manager: 'yes', operator: 'yes' } },
+  station_btn_deliver:  { label: 'Dispatch station — the Delivered pill, Record Delivery and Shade Card Delivery (the delivery fields only, no Rate / Sale Tax / E-FBR / MSI) — the station PIN is still needed', levels: { admin: 'yes', production_manager: 'yes', operator: 'yes' } },
   operator_admin:       { label: 'Manage (add/edit/remove) and view the Floor Operators PIN roster', levels: { admin: 'yes', production_manager: 'yes' } },
   stickers_print:       { label: 'Stickers — open & print', levels: { admin: 'yes', production_manager: 'yes', ceo: 'yes' } },
   forms_print:          { label: 'Forms — open & print Transfer Note', levels: { admin: 'yes', production_manager: 'yes', ceo: 'yes', finance: 'yes' } },
@@ -2193,6 +2193,9 @@ async function initDb() {
     // button later - possibly on another machine - so the half-filled form has
     // to outlive the browser tab. Cleared the moment the delivery is recorded.
     await sql`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS delivery_draft JSONB NOT NULL DEFAULT '{}'::jsonb`;
+    // Shade card deliveries of a job that also has a normal delivery (owner, 2026-12-22) - kept apart from
+    // deliveries, so the copies never count as shipped cartons. See hasTwoDeliveries().
+    await sql`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS shade_deliveries JSONB NOT NULL DEFAULT '[]'::jsonb`;
     await sql`CREATE SCHEMA IF NOT EXISTS finance`;
     await sql`
       CREATE TABLE IF NOT EXISTS finance.product_rates (
@@ -12761,12 +12764,24 @@ function readyQtyFromParticularsRow(row) {
 // running total if QC hasn't signed off anything yet. Mirrors the
 // client's isPartialReady()/earlyReadyTotal(). Returns an error string,
 // or null when eligible.
+// A Shade Card that is also a New product / Repeat / Artwork changed job has two kinds of delivery (owner, 2026-12-22):
+// the shade card's (shade_deliveries) and the job's own (deliveries), which then follows the rules of any normal job.
+// Any other shade card, and one closed before this came in, is only a shade card, as before. Same as the page's
+// hasTwoDeliveries().
+const TWO_DELIVERIES_SINCE = Date.parse('2026-12-23T00:00:00+05:00');   // jobs closed before this stay as they were
+const isDcNote = d => /^DC-\d+$/i.test(String((d && d.notes) || '').trim());
+function hasTwoDeliveries(job) {
+  if (!job || !job.is_shade_card || !['new_product', 'repeat', 'design_change'].includes(job.job_type)) return false;
+  return (job.stage_index || 0) < 7 || (Array.isArray(job.shade_deliveries) && job.shade_deliveries.length > 0) || (Array.isArray(job.deliveries) && job.deliveries.some(d => d && !isDcNote(d) && Date.parse(d.at) >= TWO_DELIVERIES_SINCE));
+}
+function isShadeOnly(job) { return !!(job && job.is_shade_card) && !hasTwoDeliveries(job); }
+
 function deliveryEligibilityError(job) {
   // Shade cards are proofs, not full production runs — ticking Shade Card
   // on a job (even mid-stage) makes it deliverable right away, skipping
   // the normal Ready-to-Deliver / ready-cartons gate below. Mirrors
   // canDeliverNow() on the client.
-  if (job.is_shade_card) return null;
+  if (isShadeOnly(job)) return null;
   const curStage = job.stage_index || 0;
   if (curStage >= 6) return null;
   const parts = job.particulars || {};
@@ -12846,7 +12861,7 @@ function freezeLegacyDeliveryRates(list, job) {
 // Rate / tax a NEW delivery starts with: what the person typed (pricing holders), else the product's standard rate,
 // else the job's current rate.
 async function deliveryPricing(sql, job, { hasPricing, rate, taxPct }) {
-  const standard = job.is_shade_card ? null : await productStandardRate(sql, job.name);
+  const standard = isShadeOnly(job) ? null : await productStandardRate(sql, job.name);
   const jr = (job.rate === null || job.rate === undefined) ? null : Number(job.rate);
   const jt = (job.tax_pct === null || job.tax_pct === undefined) ? null : Number(job.tax_pct);
   const r = (hasPricing && rate !== null) ? rate : (standard !== null ? standard : jr);
@@ -12932,7 +12947,7 @@ function deliveryTargetQty(job, stageIndex, stages, bookedQty) {
   // MIL jobs (owner, 2026-11-17): no tolerance, and most have no PO Qty - they close only once every Ready
   // carton (else every unit carton) has shipped, or the PO if that is more. Before, no PO meant the first
   // delivery closed the job with cartons still left.
-  if (job && (job.stock_group_name || job.group_job_id) && !job.is_shade_card) {
+  if (job && (job.stock_group_name || job.group_job_id) && !isShadeOnly(job)) {
     const made = readyQtyFromParticularsRow(job.particulars && job.particulars.delivered_cartons_qty)
       || (parseFloat(String(job.cartonqty || '').replace(/[^0-9.\-]/g, '')) || 0);
     return Math.max(bookedQty || 0, made);
@@ -12964,7 +12979,7 @@ async function companyTolerancePct(sql, client) {
 // Puts the company's tolerance on the job (once) for deliveryTargetQty. MIL jobs (in a MIL group, or a MIL
 // group's own job) and shade cards have none (owner, 2026-11-05).
 async function withTolerance(sql, job) {
-  if (job && job._tolPct === undefined) job._tolPct = (job.is_shade_card || job.stock_group_name || job.group_job_id) ? null : await companyTolerancePct(sql, job.client);
+  if (job && job._tolPct === undefined) job._tolPct = (isShadeOnly(job) || job.stock_group_name || job.group_job_id) ? null : await companyTolerancePct(sql, job.client);
   return job;
 }
 function computeDeliveryUpdate(job, { cartonsN, date, notes, poNo, batchNo, fbrNo, msiNo, linkedJobId, byEmail, pricing, cartonsPackets, shipperText, looseText }) {
@@ -13207,7 +13222,8 @@ async function recordDeliveryHandler(req, res, o) {
     // into, and the sequence must stay gapless/collision-free to match
     // the physical register — so this is not a "leave it alone if typed"
     // convenience, it's the only source of truth.
-    if (job.is_shade_card) {
+    const shadeOnly = isShadeOnly(job);
+    if (shadeOnly) {
       const n = await nextShadeCardDcNumber(sql);
       notes = `DC-${String(n).padStart(2, '0')}`;
     }
@@ -13224,9 +13240,9 @@ async function recordDeliveryHandler(req, res, o) {
     let looseText = shipperLinesClean(req.body.loose_lines !== undefined ? req.body.loose_lines : (draft.loose_packets || ''));
     for (const t of [shipperText, looseText]) if (t && Number.isNaN(shipperLinesCount(t))) return res.status(400).json({ error: `Carton Shipper "${t}" can't be read - write it like 1200x4 (several: 1200x4 + 1000x2).` });
     if (shipperText || looseText) shipper = (shipperText ? shipperLinesCount(shipperText) : (shipper || 0)) + (looseText ? shipperLinesCount(looseText) : 0);
-    if (job.is_shade_card) { shipperText = ''; looseText = ''; }
+    if (shadeOnly) { shipperText = ''; looseText = ''; }
     const { deliveries, delqty, stage_index, stages, log, entry, nextTotal, bookedQty } =
-      computeDeliveryUpdate(await withTolerance(sql, job), { cartonsN, date, notes, poNo, batchNo, fbrNo, msiNo, byEmail: o.by, pricing: await deliveryPricing(sql, job, { hasPricing, rate, taxPct }), cartonsPackets: job.is_shade_card ? null : shipper, shipperText, looseText });
+      computeDeliveryUpdate(await withTolerance(sql, job), { cartonsN, date, notes, poNo, batchNo, fbrNo, msiNo, byEmail: o.by, pricing: await deliveryPricing(sql, job, { hasPricing, rate, taxPct }), cartonsPackets: shadeOnly ? null : shipper, shipperText, looseText });
     // Draft-sourced pricing never CLEARS a job-level value it did not set.
     const nextRate   = hasPricing ? ((pricingFromDraft && rate   === null) ? job.rate    : rate)   : job.rate;
     const nextTaxPct = hasPricing ? ((pricingFromDraft && taxPct === null) ? job.tax_pct : taxPct) : job.tax_pct;
@@ -13256,6 +13272,71 @@ async function recordDeliveryHandler(req, res, o) {
     } finally { await releaseOpLocks(sql, _opHeld); }
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 }
+// Shade Card Delivery (owner, 2026-12-22): the copies sent for approval, on the next Delivery Challan number (DC-..).
+// On a job that also has a normal delivery it is kept apart and the job stays where it is; on a shade card alone it is
+// the job's delivery, as before. From the Jobs tab, the Dispatch station and the line manager's station list.
+app.post('/api/jobs/:id/shade-deliveries', requireDeliveryWriter, (req, res) => recordShadeDeliveryHandler(req, res, { by: req.user?.email }));
+async function recordShadeDeliveryHandler(req, res, o) {
+  try {
+    await dbReady;
+    const sql = getDb();
+    const id = parseInt(req.params.id, 10);
+    if (!Number.isFinite(id)) return res.status(400).json({ error: 'Invalid job id' });
+    const [look] = await sql`SELECT * FROM jobs WHERE id = ${id} AND deleted_at IS NULL`;
+    if (!look) return res.status(404).json({ error: 'Job not found' });
+    if (!look.is_shade_card) return res.status(400).json({ error: 'This job is not a Shade Card.' });
+    const copies = parseFloat(String(req.body.cartons ?? '').replace(/[^0-9.\-]/g, ''));
+    if (!Number.isFinite(copies) || copies <= 0) return res.status(400).json({ error: 'Enter how many copies were delivered.' });
+    if (!hasTwoDeliveries(look)) {
+      req.body = { cartons: String(copies), date: req.body.date };
+      return recordDeliveryHandler(req, res, { canPrice: false, by: o.by });
+    }
+    const held = await takeOpLocks(sql, [`job-delivery:${id}`]);
+    if (!held) return res.status(409).json({ error: OP_BUSY });
+    try {
+      const [job] = await sql`SELECT * FROM jobs WHERE id = ${id} AND deleted_at IS NULL`;
+      if (!job) return res.status(404).json({ error: 'Job not found' });
+      const date = String(req.body.date ?? '').trim() || businessDateISO();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ error: 'Pick a delivery date.' });
+      const dc = `DC-${String(await nextShadeCardDcNumber(sql)).padStart(2, '0')}`;
+      const by = o.by || 'unknown';
+      const entry = { cartons: String(copies), date, notes: dc, by, at: new Date().toISOString() };
+      const list = [...(Array.isArray(job.shade_deliveries) ? job.shade_deliveries : []), entry];
+      const si = job.stage_index || 0;
+      const log = [...(Array.isArray(job.log) ? job.log : []), { stage: STAGES[si], status: (job.stages && job.stages[si] && job.stages[si].status) || 'active',
+        notes: `Shade card delivered: ${copies.toLocaleString()} copies, ${dc}`, by: `${by} (${STAGES[si] || '?'})`, time: businessStamp(businessInstantForDate(date)) }];
+      const [updated] = await sql`UPDATE jobs SET shade_deliveries = ${JSON.stringify(list)}, log = ${JSON.stringify(log)} WHERE id = ${id} RETURNING *`;
+      await logAudit(sql, req, { action: 'job.shade_delivery.add', entityType: 'job', entityId: id,
+        summary: `Recorded shade card delivery for Job E-${id}: ${copies.toLocaleString()} copies on ${date}, ${dc}`, metadata: { entry } });
+      if (!canSeeRates(req.user)) { delete updated.rate; delete updated.tax_pct; }
+      res.json(updated);
+    } finally { await releaseOpLocks(sql, held); }
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+}
+app.delete('/api/jobs/:id/shade-deliveries/:index', requirePermission('job_btn_delete_delivery'), async (req, res) => {
+  try {
+    await dbReady;
+    const sql = getDb();
+    const id = parseInt(req.params.id, 10), ix = parseInt(req.params.index, 10);
+    const held = await takeOpLocks(sql, [`job-delivery:${id}`]);
+    if (!held) return res.status(409).json({ error: OP_BUSY });
+    try {
+      const [job] = await sql`SELECT * FROM jobs WHERE id = ${id} AND deleted_at IS NULL`;
+      if (!job) return res.status(404).json({ error: 'Job not found' });
+      const list = Array.isArray(job.shade_deliveries) ? [...job.shade_deliveries] : [];
+      if (!(ix >= 0 && ix < list.length)) return res.status(400).json({ error: 'Delivery index out of range' });
+      const [removed] = list.splice(ix, 1);
+      const si = job.stage_index || 0, by = req.user?.email || 'unknown';
+      const log = [...(Array.isArray(job.log) ? job.log : []), { stage: STAGES[si], status: (job.stages && job.stages[si] && job.stages[si].status) || 'active',
+        notes: `Shade card delivery removed: ${removed.cartons} copies, ${removed.notes || ''}`, by: `${by} (${STAGES[si] || '?'})`, time: businessStamp() }];
+      const [updated] = await sql`UPDATE jobs SET shade_deliveries = ${JSON.stringify(list)}, log = ${JSON.stringify(log)} WHERE id = ${id} RETURNING *`;
+      await logAudit(sql, req, { action: 'job.shade_delivery.remove', entityType: 'job', entityId: id,
+        summary: `Removed shade card delivery from Job E-${id}: ${removed.cartons} copies, ${removed.notes || ''}`, metadata: { removed, index: ix } });
+      if (!canSeeRates(req.user)) { delete updated.rate; delete updated.tax_pct; }
+      res.json(updated);
+    } finally { await releaseOpLocks(sql, held); }
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
 // The Dispatch Incharge writes off the Ready cartons left on a partly delivered job (owner, 2026-11-26): they go to
 // waste - a minus entry on the Ready qty (QC's own entries stay), so Ready left is 0. Nothing more owed: the job is
 // Delivered; still short of its PO: it stays Partial for the PM to finalize.
@@ -13270,7 +13351,7 @@ app.post('/api/jobs/:id/station-waste-ready', requireStationUser, requirePermiss
     const [op] = await sql`SELECT id, name, stage_index, stage_indices, persons FROM operators WHERE pin = ${pin} AND active LIMIT 1`;
     if (!op) return res.status(401).json({ error: 'PIN not recognized' });
     const st = (Array.isArray(op.stage_indices) && op.stage_indices.length ? op.stage_indices : [op.stage_index]).map(Number);
-    if (!st.includes(STAGES.length - 2)) return res.status(403).json({ error: 'Ready cartons are written off at the Ready to Deliver station.' });
+    if (!st.includes(STAGES.length - 2)) return res.status(403).json({ error: 'Ready cartons are written off at the Dispatch station.'});
     const persons = Array.isArray(op.persons) ? op.persons : [];
     const want = String(req.body.person_name || '').trim();
     const person = (want && persons.find(p => p && String(p.name || '').trim() === want)) ? want : op.name;
@@ -13338,18 +13419,22 @@ app.post('/api/jobs/:id/station-deliver', requireStationUser, requirePermission(
     const [op] = await sql`SELECT id, name, stage_index, stage_indices, persons FROM operators WHERE pin = ${pin} AND active LIMIT 1`;
     if (!op) return res.status(401).json({ error: 'PIN not recognized' });
     const st = (Array.isArray(op.stage_indices) && op.stage_indices.length ? op.stage_indices : [op.stage_index]).map(Number);
-    if (!st.includes(STAGES.length - 2)) return res.status(403).json({ error: 'Deliveries are recorded at the Ready to Deliver station.' });
+    if (!st.includes(STAGES.length - 2)) return res.status(403).json({ error: 'Deliveries are recorded at the Dispatch station.'});
     const persons = Array.isArray(op.persons) ? op.persons : [];
     const want = String(req.body.person_name || '').trim();
     const person = (want && persons.find(p => p && String(p.name || '').trim() === want)) ? want : op.name;
     // The Dispatch Incharge records only what the PM filled and saved (owner, 2026-11-25) - whatever the request
     // carries, the delivery is the PM's saved details; nothing saved yet = nothing to record.
+    // The Invoice No. and the date he writes himself (owner, 2026-12-22); left empty, the PM's are used.
     const id = parseInt(req.params.id, 10);
+    if (req.body.kind === 'shade') return recordShadeDeliveryHandler(req, res, { by: `${person} (${op.name})` });
+    const own = { date: String(req.body.date ?? '').trim(), notes: String(req.body.notes ?? '').trim().slice(0, 80) };
+    if (own.date && !/^\d{4}-\d{2}-\d{2}$/.test(own.date)) return res.status(400).json({ error: 'Pick a delivery date.' });
     const [jr] = await sql`SELECT delivery_draft FROM jobs WHERE id = ${id} AND deleted_at IS NULL`;
     if (!jr) return res.status(404).json({ error: 'Job not found' });
     const d = (jr.delivery_draft && typeof jr.delivery_draft === 'object') ? jr.delivery_draft : {};
     if (!String(d.cartons ?? '').trim()) return res.status(400).json({ error: 'The PM has not filled this delivery yet - ask the PM to fill it in and press Save.' });
-    req.body = { cartons: d.cartons, date: d.date || '', notes: d.invoice_no || '', po_no: d.po_no || '', batch_no: d.batch_no || '', cartons_packets: d.cartons_packets ?? '' };
+    req.body = { cartons: d.cartons, date: own.date || d.date || '', notes: own.notes || d.invoice_no || '', po_no: d.po_no || '', batch_no: d.batch_no || '', cartons_packets: d.cartons_packets ?? '' };
     return recordDeliveryHandler(req, res, { canPrice: false, by: `${person} (${op.name})` });
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
@@ -13374,6 +13459,7 @@ app.post('/api/jobs/:id/manager-deliver', requireStationUser, requirePermission(
     if (!job.is_shade_card) {
       return res.status(400).json({ error: 'Only shade-card jobs can be delivered from the Station — use the Jobs tab for everything else.' });
     }
+    if (hasTwoDeliveries(job)) return recordShadeDeliveryHandler(req, res, { by: `${v.operator.name} (Manager)` });
     const cartons = String(req.body.cartons ?? '').trim();
     const date    = String(req.body.date    ?? '').trim() || businessDateISO();
     let notes     = String(req.body.notes   ?? '').trim() || null;
@@ -15856,7 +15942,7 @@ app.patch('/api/jobs/:id/deliveries/:index', requireDeliveryEntryEditor, async (
       const entry = { ...prev };
       if (which === 'rate') {
         entry.rate = num;
-        const standard = job.is_shade_card ? null : await productStandardRate(sql, job.name);
+        const standard = isShadeOnly(job) ? null : await productStandardRate(sql, job.name);
         entry.rate_override = isRateOverride(num, standard);
       } else {
         entry.tax_pct = num;
