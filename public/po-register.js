@@ -69,7 +69,7 @@ function poDateOf(e) { return (e && (e.po_date || poDayOf(e.created_at))) || '';
 
 // ── the rows: PO lines with their job card, then job cards with no PO line ──
 function poJobsAll() {
-  return (typeof jobs !== 'undefined' && Array.isArray(jobs)) ? jobs.filter(j => j && !j.deleted_at && !j.is_shade_card) : [];
+  return (typeof jobs !== 'undefined' && Array.isArray(jobs)) ? jobs.filter(j => j && !j.deleted_at && !isProofJob(j)) : [];
 }
 function poRows() {
   const all = poJobsAll();
@@ -119,7 +119,7 @@ function poAllot(rows, pm) {
   };
   const ships = [];
   for (const home of rows) for (const j of home.jobs) {
-    for (const d of (Array.isArray(j.deliveries) ? j.deliveries : [])) if (d) ships.push({ home, j, d, ms: deliveryEntryMs(d), cartons: poNum(d.cartons) });
+    for (const d of (Array.isArray(j.deliveries) ? j.deliveries : [])) if (d && !isShadeShipment(j, d)) ships.push({ home, j, d, ms: deliveryEntryMs(d), cartons: poNum(d.cartons) });
   }
   ships.sort((a, b) => (isFinite(a.ms) ? a.ms : 0) - (isFinite(b.ms) ? b.ms : 0));
   // 1st / 2nd, partial / final is the job card's own count (owner, 2026-12-22), on whichever PO each delivery went: the
