@@ -4242,6 +4242,53 @@ body.topbar-stacked:not([data-mode="station"]) #app-date { position: static; jus
    box, and a sideways scrollbar came and went under the mouse. */
 .report-scroll-wrap :is(.cv-summary-row, .row-hover-red):hover { transform: none; }
 
+/* Jobs Report toolbar: two rows (owner, 2026-12-22). On a laptop / computer
+   each label sits beside its box and every control is the same height, so the
+   filters, the "Filters on" chips and the count take two slim rows. */
+#rt-jobs-report .jr-bars { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
+#rt-jobs-report .jr-bar { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end; }
+#rt-jobs-report .jr-push { margin-left: auto; }
+#rt-jobs-report .jr-chips:empty { display: none; }
+#rt-jobs-report .jr-chips > div { margin-bottom: 0 !important; }
+#rt-jobs-report .jr-count { font-size: 11px; color: var(--text2); max-width: 230px; line-height: 1.3; text-align: right; }
+#rt-jobs-report .jr-chips { flex: 1 1 260px; min-width: 0; }
+@media screen and (min-width: 1201px) {
+  #rt-jobs-report .jr-bar { align-items: center; gap: 8px 12px; }
+  #rt-jobs-report .jr-f { display: flex; align-items: center; gap: 6px; }
+  #rt-jobs-report .jr-f > .dash-flbl { margin: 0; white-space: nowrap; }
+  #rt-jobs-report .jr-f--bare > .dash-flbl { display: none; }
+  #rt-jobs-report .jr-custom { align-items: center; }
+  #rt-jobs-report .jr-bar :is(select.filter, input.filter, .search-wrap input, .btn) { height: 34px; box-sizing: border-box; }
+  #rt-jobs-report .jr-bar :is(.jr-mil-whole-toggle, .jr-shade-whole-toggle) { min-height: 34px; height: 34px; padding: 0 12px; }
+  #rt-jobs-report .jr-mode-slider { min-width: 0; height: 34px; box-sizing: border-box; padding: 2px; }
+  #rt-jobs-report .jr-mode-slider::before { top: 2px; bottom: 2px; left: 2px; width: calc((100% - 4px) / 4); }
+  #rt-jobs-report .jr-mode-toggle-btn { min-width: 0; padding: 0 10px; }
+  #rt-jobs-report #jr-q { width: 160px; min-width: 0 !important; }
+  #rt-jobs-report .jr-bar .search-wrap { flex: 0 0 auto; min-width: 0; width: 140px; }
+  #rt-jobs-report .jr-bar .search-wrap input { width: 100%; }
+  #rt-jobs-report .jr-bar select.filter { min-width: 0; }
+  #rt-jobs-report #jr-client { width: 170px; }
+  #rt-jobs-report #jr-period { width: 125px; }
+  #rt-jobs-report #jr-sort-by { width: 160px; }
+  #rt-jobs-report .jr-push .jr-btn-txt { margin-left: 2px; }
+  /* Reset filters sits at the end of the row, so the chips' own Reset all is not needed twice. */
+  #rt-jobs-report .jr-chips button[onclick^="resetReportFilters"] { display: none; }
+}
+/* 13-15 inch laptops: a little tighter so Delivered (two more search boxes)
+   still fits one row; Excel / Print show their icon only. */
+@media screen and (min-width: 1201px) and (max-width: 1599px) {
+  #rt-jobs-report .jr-bar { gap: 8px; }
+  #rt-jobs-report .jr-mode-toggle-btn { font-size: 12px; padding: 0 7px; }
+  #rt-jobs-report #jr-q { width: 140px; }
+  #rt-jobs-report .jr-bar .search-wrap { width: 118px; }
+  #rt-jobs-report #jr-client { width: 150px; }
+  #rt-jobs-report #jr-period { width: 104px; }
+  #rt-jobs-report #jr-sort-by { width: 142px; }
+  #rt-jobs-report .jr-bar :is(select.filter, input.filter, .search-wrap input) { font-size: 12.5px; }
+  #rt-jobs-report .jr-push .jr-btn-txt { display: none; }
+  #rt-jobs-report .jr-count { max-width: 150px; }
+}
+
 /* Jobs reports keep their column structure at every screen width. */
 @media screen {
   #reports-mode.main:has(#jobs-group[style*="block"]) { max-width: none; padding-inline: clamp(8px, 1vw, 20px); }
@@ -22215,42 +22262,58 @@ function openJobsReport() {
     : mode === 'all' ? jobs.filter(j => jrIsReadyJob(j) || (j.stage_index || 0) === STAGES.length - 1 || (Array.isArray(j.deliveries) && j.deliveries.length)) : jobs;
   const clients = [...new Set(scopeJobs.map(j => j.client).filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b)));
   const modeLabel = mode === 'delivered' ? 'Delivered' : mode === 'ready' ? 'Ready' : 'Created';
+  // Two rows on a laptop / computer (owner, 2026-12-22): row 1 the searches,
+  // company, period and sort; row 2 the type tabs, the MIL / Shade toggles,
+  // the "Filters on" chips, the count, Reset, Excel and Print. Labels sit
+  // beside their box, not over it (.jr-bar in the CSS).
   pane.innerHTML = `
-    <div style="margin-bottom:14px;display:flex;flex-direction:column;gap:10px;">
-    <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end;">
-      <div>
-        <div class="dash-flbl">Show</div>
-        ${jrModeSliderHtml(mode)}
-      </div>
-      <div>
+    <div class="jr-bars">
+    <div class="jr-bar">
+      <div class="jr-f jr-f--bare" title="Show">${jrModeSliderHtml(mode)}</div>
+      <div class="jr-f jr-f--bare">
         <div class="dash-flbl">Search (Job No. / Name)</div>
-        <input class="filter" type="text" id="jr-q" value="${esc(jobsReportState.q)}" placeholder="e.g. 59 or FENBRO" oninput="setJrQ(this.value)" style="min-width:180px;">
+        <input class="filter" type="text" id="jr-q" value="${esc(jobsReportState.q)}" placeholder="Job no. / name" oninput="setJrQ(this.value)" style="min-width:180px;" title="Search by job no. (e.g. 59) or job name (e.g. FENBRO)">
       </div>
       ${mode === 'delivered' ? `
-      <div style="min-width:160px;">
+      <div class="jr-f jr-f--bare">
         <div class="dash-flbl">PO No. Search</div>
         <div class="search-wrap">
-          <input type="text" id="jr-po-search" value="${esc(jobsReportState.poSearch)}" placeholder="Search PO No…" oninput="setJrPoSearch(this.value)">
+          <input type="text" id="jr-po-search" value="${esc(jobsReportState.poSearch)}" placeholder="PO No…" title="Search PO No." oninput="setJrPoSearch(this.value)">
           <span class="search-icon">&#128269;</span>
         </div>
       </div>
-      <div style="min-width:160px;">
+      <div class="jr-f jr-f--bare">
         <div class="dash-flbl">Invoice No. Search</div>
         <div class="search-wrap">
-          <input type="text" id="jr-challan-search" value="${esc(jobsReportState.challanSearch)}" placeholder="Search Invoice No…" oninput="setJrChallanSearch(this.value)">
+          <input type="text" id="jr-challan-search" value="${esc(jobsReportState.challanSearch)}" placeholder="Invoice No…" title="Search Invoice No." oninput="setJrChallanSearch(this.value)">
           <span class="search-icon">&#128269;</span>
         </div>
       </div>` : ''}
-      <div>
+      <div class="jr-f jr-f--bare" title="Company">
         <div class="dash-flbl">Company</div>
         <select class="filter" id="jr-client" onchange="setJrClient(this.value)">
           <option value="">All companies</option>
           ${clients.map(c => `<option value="${esc(c)}"${jobsReportState.client===c?' selected':''}>${esc(c)}</option>`).join('')}
         </select>
       </div>
-      <div>
+      <div class="jr-f jr-f--bare" title="Period">
+        <div class="dash-flbl">Period</div>
+        <select class="filter" id="jr-period" onchange="setJrPeriod(this.value)">${reportPeriodOptions(jobsReportState.period)}</select>
+      </div>
+      <div id="jr-custom-wrap" class="jr-custom" style="display:${jobsReportState.period==='custom'?'flex':'none'};gap:14px;">
+        <div class="jr-f">
+          <div class="dash-flbl">From</div>
+          <input class="filter" type="date" id="jr-dfrom" value="${jobsReportState.dfrom}" onchange="setJrDFrom(this.value)">
+        </div>
+        <div class="jr-f">
+          <div class="dash-flbl">To</div>
+          <input class="filter" type="date" id="jr-dto" value="${jobsReportState.dto}" onchange="setJrDTo(this.value)">
+        </div>
+      </div>
+      <div class="jr-f jr-f--bare" title="Sort by">
         <div class="dash-flbl">Sort by</div>
-        <select class="filter" id="jr-sort-by" onchange="setJrSortBy(this.value)">
+        <div style="display:flex;gap:6px;align-items:center;">
+          <select class="filter" id="jr-sort-by" onchange="setJrSortBy(this.value)">
           <option value="created"${jrSortKey()==='created'?' selected':''}>Created Date</option>
           <option value="id"${jrSortKey()==='id'?' selected':''}>Job ID</option>
           <option value="name"${jrSortKey()==='name'?' selected':''}>Job Name</option>
@@ -22258,52 +22321,29 @@ function openJobsReport() {
           <option value="ready"${jrSortKey()==='ready'?' selected':''}>Ready Date</option>
           <option value="client"${jrSortKey()==='client'?' selected':''}>Company</option>
           <option value="deliveredQty"${jrSortKey()==='deliveredQty'?' selected':''}>Delivered Qty</option>
-        </select>
-      </div>
-      <div>
-        <div class="dash-flbl">&nbsp;</div>
-        <button class="btn btn-sm" id="jr-sort-dir" onclick="toggleJrSortDir()" title="Toggle ascending/descending">${jobsReportState.sortDir === 'asc' ? '&#8593; Asc' : '&#8595; Desc'}</button>
-      </div>
-      <div style="margin-left:auto;display:flex;gap:8px;">
-        <button class="btn btn-sm" onclick="exportJobsReport()">&#128202; Excel</button>
-        <button class="btn btn-sm" onclick="printJobsReport()">&#128424; Print</button>
+          </select>
+          <button class="btn btn-sm" id="jr-sort-dir" onclick="toggleJrSortDir()" title="Toggle ascending/descending">${jobsReportState.sortDir === 'asc' ? '&#8593; Asc' : '&#8595; Desc'}</button>
+        </div>
       </div>
     </div>
-    <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end;">
-      <div id="jr-tabs" style="display:flex;flex-wrap:wrap;gap:8px;align-self:flex-end;">
+    <div class="jr-bar">
+      <div id="jr-tabs" style="display:flex;flex-wrap:wrap;gap:8px;">
         ${JOBS_REPORT_TABS().map(t => `<button class="btn btn-sm sr-tab-btn${(jobsReportState.tab || 'all') === t.key ? ' is-on' : ''}" onclick="setJrTab('${t.key}')">${esc(t.label)}</button>`).join('')}
       </div>
-      <div>
-        <div class="dash-flbl">&nbsp;</div>
-        <label class="jr-mil-whole-toggle whole-toggle ${jobsReportState.milOnly?'is-on':''}">
-          <input class="jr-mil-toggle-input" type="checkbox" id="jr-mil-only" ${jobsReportState.milOnly ? 'checked' : ''} onchange="setJrMilOnly(this.checked)">
-          <span class="whole-toggle-text">MIL Products only</span>
-        </label>
-      </div>
-      <div>
-        <div class="dash-flbl">&nbsp;</div>
-        <label class="jr-shade-whole-toggle whole-toggle ${jobsReportState.shadeOnly?'is-on':''}">
-          <input class="jr-mil-toggle-input" type="checkbox" id="jr-shade-only" ${jobsReportState.shadeOnly ? 'checked' : ''} onchange="setJrShadeOnly(this.checked)">
-          <span class="whole-toggle-text">Shade Cards only</span>
-        </label>
-      </div>
-      <div>
-        <div class="dash-flbl">Period</div>
-        <select class="filter" id="jr-period" onchange="setJrPeriod(this.value)">${reportPeriodOptions(jobsReportState.period)}</select>
-      </div>
-      <div id="jr-custom-wrap" style="display:${jobsReportState.period==='custom'?'flex':'none'};gap:14px;">
-        <div>
-          <div class="dash-flbl">From</div>
-          <input class="filter" type="date" id="jr-dfrom" value="${jobsReportState.dfrom}" onchange="setJrDFrom(this.value)">
-        </div>
-        <div>
-          <div class="dash-flbl">To</div>
-          <input class="filter" type="date" id="jr-dto" value="${jobsReportState.dto}" onchange="setJrDTo(this.value)">
-        </div>
-      </div>
-      <div style="margin-left:auto;">
-        <div class="dash-flbl">&nbsp;</div>
+      <label class="jr-mil-whole-toggle whole-toggle ${jobsReportState.milOnly?'is-on':''}">
+        <input class="jr-mil-toggle-input" type="checkbox" id="jr-mil-only" ${jobsReportState.milOnly ? 'checked' : ''} onchange="setJrMilOnly(this.checked)">
+        <span class="whole-toggle-text">MIL Products only</span>
+      </label>
+      <label class="jr-shade-whole-toggle whole-toggle ${jobsReportState.shadeOnly?'is-on':''}">
+        <input class="jr-mil-toggle-input" type="checkbox" id="jr-shade-only" ${jobsReportState.shadeOnly ? 'checked' : ''} onchange="setJrShadeOnly(this.checked)">
+        <span class="whole-toggle-text">Shade Cards only</span>
+      </label>
+      <div id="jr-chips-slot" class="jr-chips"></div>
+      <div class="jr-push" style="display:flex;gap:10px;align-items:center;">
+        <span id="jr-count" class="jr-count"></span>
         <button class="btn btn-sm" onclick="resetReportFilters('jobs')" title="Clear every filter and search, including the column filters">&#8634; Reset filters</button>
+        <button class="btn btn-sm" onclick="exportJobsReport()" title="Excel">&#128202;<span class="jr-btn-txt"> Excel</span></button>
+        <button class="btn btn-sm" onclick="printJobsReport()" title="Print">&#128424;<span class="jr-btn-txt"> Print</span></button>
       </div>
     </div>
     </div>
@@ -23241,6 +23281,7 @@ function renderJobsReport() {
   const rows = buildJobsReportRows();
   const el = document.getElementById('jr-content');
   if (!el) return;
+  for (const id of ['jr-chips-slot', 'jr-count']) { const x = document.getElementById(id); if (x) x.innerHTML = ''; }
   // Drop any selected ids that fell out of the current filter window.
   for (const id of [...jobsReportSel]) {
     if (!rows.find(r => r.id === id)) jobsReportSel.delete(id);
@@ -23430,10 +23471,16 @@ function renderJobsReport() {
     </tr>`).join('');
   const oldBtn = old && old.canEdit ? `<div style="margin-top:8px;"><button class="btn btn-sm" style="background:#dc2626;border-color:#b91c1c;color:#fff;font-weight:700;" onclick="jrEditMilOldShipment()" title="Add a shipment from before the app - shows here before the app's shipments, counted in the MIL reports only">+ Old Shipment</button>${oldList.length ? ` <span style="font-size:12px;color:#b91c1c;font-weight:700;margin-left:6px;">${oldList.length} old shipment${oldList.length === 1 ? '' : 's'} · ${fmt(oldQty)} cartons - click one to change it</span>` : ''}</div>` : '';
   const shipN = rows.length + oldList.length;
+  // "Filters on" chips and the count go up into the toolbar's second row.
+  const chipsHtml = reportFilterChipsHtml('jobs');
+  const countHtml = `${jobCount} ${jrModeWord()} job${jobCount===1?'':'s'}${jobsReportState.mode !== 'delivered' ? '' : ` &middot; ${rows.length} shipment${rows.length===1?'':'s'} (same count as the Sale Report)${oldList.length ? ` + ${oldList.length} old shipment${oldList.length===1?'':'s'}` : ''}`}${jobsReportState.mode === 'ready' ? ` &middot; ${rows.filter(r => r.partialReady).length} partly ready` : ''} in window`;
+  const chipSlot = document.getElementById('jr-chips-slot'), countSlot = document.getElementById('jr-count');
+  if (chipSlot) chipSlot.innerHTML = chipsHtml;
+  if (countSlot) { countSlot.innerHTML = countHtml.replace(' (same count as the Sale Report)', ''); countSlot.title = jobsReportState.mode === 'delivered' ? 'Same shipment count as the Sale Report' : ''; }
   el.innerHTML = `
     <div id="jr-bulk-bar" class="bulk-actions" style="display:none;"></div>
-    ${reportFilterChipsHtml('jobs')}
-    <div style="font-size:11px;color:var(--text2);margin-bottom:6px;">${jobCount} ${jrModeWord()} job${jobCount===1?'':'s'}${jobsReportState.mode !== 'delivered' ? '' : ` &middot; ${rows.length} shipment${rows.length===1?'':'s'} (same count as the Sale Report)${oldList.length ? ` + ${oldList.length} old shipment${oldList.length===1?'':'s'}` : ''}`}${jobsReportState.mode === 'ready' ? ` &middot; ${rows.filter(r => r.partialReady).length} partly ready` : ''} in window</div>
+    ${chipSlot ? '' : chipsHtml}
+    ${countSlot ? '' : `<div style="font-size:11px;color:var(--text2);margin-bottom:6px;">${countHtml}</div>`}
     <div class="report-scroll-wrap">
     <table class="ss-table" style="width:100%;border-collapse:collapse;font-size:13px;">
       <thead>
