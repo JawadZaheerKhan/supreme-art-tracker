@@ -424,7 +424,7 @@ function poRowHtml(r, i, n, showCo, tickCol) {
   const td = (s, extra) => `<td style="padding:5px 7px;vertical-align:top;${extra || ''}">${s}</td>`;
   let poCell;
   if (r.po_no) poCell = i === 0 ? `<b>${esc(r.po_no)}</b>${n > 1 ? `<div style="font-size:11px;color:var(--text2);">${n} products</div>` : ''}` : `<span style="color:var(--text3);">〃</span>`;
-  else if (r.kind === 'job' && po.canEdit && r.first) poCell = `<input id="po-jref-${r.j.id}" class="po-jref" placeholder="Write P.O. No." title="Saves by itself when you press Enter or leave the box" onchange="poSaveJobPo(${r.j.id}, this.value)" onkeydown="if(event.key==='Enter')this.blur()">`;
+  else if (r.kind === 'job' && po.canEdit && r.first) poCell = `<input id="po-jref-${r.j.id}" class="po-jref" placeholder="Write P.O. No." title="Saves by itself when you press Enter or leave the box" onblur="if(document.activeElement!==this)poSaveJobPo(${r.j.id}, this.value)" onkeydown="if(event.key==='Enter')this.blur()">`;
   else poCell = `<span style="color:#b45309;font-weight:600;">No PO number</span>`;
   // The job card with the day it was made, and the Transfer/Dispatch Note it is on.
   const lineJobs = poLineJobs(r);
