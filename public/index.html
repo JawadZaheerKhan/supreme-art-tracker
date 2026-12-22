@@ -4246,7 +4246,7 @@ body[data-mode="dashboard"] { background: #eef2f7; }
 <!-- Industrial look (owner, 2026-12-16): its own file, switched on by the ui-ind class on <body>.
      Static files are cached for a day (a year on Vercel's edge): bump ?v= on every change to the file. -->
 <link rel="stylesheet" href="/ui/industrial.css?v=19">
-<link rel="stylesheet" href="/ui/components.css?v=2">
+<link rel="stylesheet" href="/ui/components.css?v=3">
 <link rel="stylesheet" href="/ui/screens.css?v=1">
 </head>
 <body class="ui-ind">
@@ -4361,20 +4361,20 @@ body[data-mode="dashboard"] { background: #eef2f7; }
   <div class="toolbar">
     <div class="tabs" id="tabs-wrap"></div>
     <div class="search-wrap">
-      <input type="text" id="search-input" placeholder="Search job, client, or ID..." oninput="setFilterDebounced(this.value)">
+      <input type="text" id="search-input" onfocus="ensureJobsArchive()" placeholder="Search job, client, or ID..." oninput="setFilterDebounced(this.value)">
       <span class="search-icon">&#128269;</span>
     </div>
     <div class="search-wrap" style="flex:0 1 330px;" title="Paper or cut size: type / size / gsm / brand of any paper on the job, or the cutting / offcut size (every word has to match)">
-      <input type="text" id="paper-search-input" placeholder="Paper or cut size (e.g. 23x36, sulfit 26x18 250)…" oninput="setPaperFilterDebounced(this.value)">
+      <input type="text" id="paper-search-input" onfocus="ensureJobsArchive()" placeholder="Paper or cut size (e.g. 23x36, sulfit 26x18 250)…" oninput="setPaperFilterDebounced(this.value)">
       <span class="search-icon">&#128196;</span>
     </div>
     <div class="jobs-filter-row" id="jobs-filter-row-1">
       <select class="filter" id="client-filter" onchange="setClientFilter(this.value)"><option value="">All companies</option></select>
       <select class="filter" id="machine-filter" onchange="setMachineFilter(this.value)"><option value="">All machines</option></select>
       <select class="filter" id="group-filter" onchange="setGroupFilter(this.value)" title="Filter by Job Group"><option value="">All groups</option></select>
-      <input class="filter" type="text" id="po-filter" placeholder="PO No." oninput="setPOFilterDebounced(this.value)" style="width:130px;" title="Filter jobs by P.O. No. substring">
-      <input class="filter" type="text" id="code-filter" placeholder="Item Code" oninput="setCodeFilterDebounced(this.value)" style="width:130px;" title="Filter jobs by the job card's Code (item code) - part of it is enough">
-      <input class="filter" type="text" id="batch-filter" placeholder="Batch No." oninput="setBatchFilterDebounced(this.value)" style="width:130px;" title="Find jobs by Batch No. - the job card's or any delivery's; part of it is enough">
+      <input class="filter" type="text" id="po-filter" onfocus="ensureJobsArchive()" placeholder="PO No." oninput="setPOFilterDebounced(this.value)" style="width:130px;" title="Filter jobs by P.O. No. substring">
+      <input class="filter" type="text" id="code-filter" onfocus="ensureJobsArchive()" placeholder="Item Code" oninput="setCodeFilterDebounced(this.value)" style="width:130px;" title="Filter jobs by the job card's Code (item code) - part of it is enough">
+      <input class="filter" type="text" id="batch-filter" onfocus="ensureJobsArchive()" placeholder="Batch No." oninput="setBatchFilterDebounced(this.value)" style="width:130px;" title="Find jobs by Batch No. - the job card's or any delivery's; part of it is enough">
 
     </div>
     <div class="jobs-filter-row">
@@ -4399,6 +4399,7 @@ body[data-mode="dashboard"] { background: #eef2f7; }
        by renderNewJobsBulkBar(). Placed above the list so the counter and
        Print Selected button stay near the jobs the user is ticking. -->
   <div class="new-jobs-bulk" id="new-jobs-bulk" style="display:none;"></div>
+  <div id="jobs-archive-note" class="ui-note" role="status" style="display:none;"></div>
   <div class="jobs-list" id="jobs-list"></div>
 </div>
 
@@ -9009,6 +9010,7 @@ async function jobsCacheRestore() {
     if (!c || c.v !== JOBS_CACHE_V || !who || c.who !== who || !Array.isArray(c.jobs) || !c.syncAt) return false;
     if (Date.now() - (c.savedAt || 0) > JOBS_CACHE_MAX_AGE) return false;
     jobs = c.jobs; jobsSyncAt = c.syncAt; jobsFullSyncAt = c.fullAt || 0; jobsSyncWho = who;
+    mergeJobsArchive();   // a tab opened during start-up may have brought the old jobs in already
     return true;
   } catch (e) { return false; }
 }
@@ -9055,10 +9057,15 @@ async function fetchJobsSyncedNet(forceFull, restored) {
     if (r && r.mode === 'delta' && Array.isArray(r.ids) && Array.isArray(r.jobs)) {
       const live = new Set(r.ids);
       const byId = new Map(jobs.map(j => [j.id, j]));
-      let changed = false;
+      let changed = false, aged = false;
       // Gone from the live ids = deleted, or aged into the archive. Archived jobs this page loaded on purpose
       // (_archived, see ensureJobsArchive) are never in the ids, so they stay.
-      for (const id of [...byId.keys()]) if (!live.has(id) && !byId.get(id)._archived) { byId.delete(id); changed = true; }
+      for (const id of [...byId.keys()]) if (!live.has(id) && !byId.get(id)._archived) {
+        if ((byId.get(id).stage_index || 0) >= STAGES.length - 1) aged = true;
+        byId.delete(id); changed = true;
+      }
+      // A delivered job just aged out of the list: the archive this page holds is short of it, so the next search asks again.
+      if (aged && jobsArchive) { jobsArchive = null; _jobsArchiveLoad = null; }
       for (const j of r.jobs) {
         const old = byId.get(j.id);
         if (!old || JSON.stringify(old) !== JSON.stringify(j)) { byId.set(j.id, j); changed = true; }
@@ -9093,7 +9100,7 @@ async function fetchJobsSyncedNet(forceFull, restored) {
 // jobsArchiveFor(): the first call pages them in (marked _archived), merges them into `jobs` and redraws that screen.
 // They stay for this page's life: the changed-only refresh keeps them, a full reload merges them back, and the
 // copy kept in this browser leaves them out.
-let jobsArchive = null, _jobsArchiveLoad = null;
+let jobsArchive = null, _jobsArchiveLoad = null, jobsArchiveFailed = false;
 function mergeJobsArchive() {
   if (!jobsArchive || !jobsArchive.length) return;
   const have = new Set(jobs.map(j => j.id));
@@ -9103,10 +9110,11 @@ function mergeJobsArchive() {
 function ensureJobsArchive() {
   if (jobsArchive) return Promise.resolve(false);
   if (!_jobsArchiveLoad) _jobsArchiveLoad = (async () => {
+    jobsArchiveFailed = false;
     const all = [];
     let after = 0;
     for (let guard = 0; guard < 200; guard++) {
-      const r = await api('GET', `/api/jobs?sync=1&archived=1&after_id=${after}&limit=250`);
+      const r = await api('GET', `/api/jobs?sync=1&archived=1&after_id=${after}&limit=500`);
       // An older server ignores archived=1 - its list already holds every job.
       if (!r || r.archived !== true || !Array.isArray(r.jobs)) { jobsArchive = []; return false; }
       for (const j of r.jobs) { j._archived = true; all.push(j); }
@@ -9116,14 +9124,33 @@ function ensureJobsArchive() {
     jobsArchive = all;
     mergeJobsArchive();
     return all.length > 0;
-  })().catch(e => { _jobsArchiveLoad = null; console.warn('archived jobs:', e && e.message); return false; });
+  })().catch(e => { _jobsArchiveLoad = null; jobsArchiveFailed = true; console.warn('archived jobs:', e && e.message); return false; });
   return _jobsArchiveLoad;
 }
-// Runs `redraw` once the archive has arrived (only if it brought jobs); nothing when it's already here.
+// Runs `redraw` once the archive has arrived (only if it brought jobs); nothing when it's already here. On the Jobs
+// tab the list is drawn again either way, so its "still looking" line goes, or says that it failed.
 function jobsArchiveFor(redraw) {
   if (jobsArchive) return;
-  ensureJobsArchive().then(added => { if (added) { try { redraw(); } catch (e) { console.warn(e); } } });
+  ensureJobsArchive().then(added => {
+    try { if (added) redraw(); else if (mode === 'jobs') renderJobs(); } catch (e) { console.warn(e); }
+  });
+  if (mode === 'jobs') syncJobsArchiveNote();
 }
+// The Jobs list is short of the old delivered jobs while they load. A search that needs them has to say so: "no match"
+// or "1 in Delivered" is not the answer yet.
+function jobsArchiveWanted() {
+  return !jobsArchive && (jobsSearchActive() || !!filterShadeCard || view === 'done' || view === 'finalized' || view === 'all');
+}
+function syncJobsArchiveNote() {
+  const el = document.getElementById('jobs-archive-note');
+  if (!el) return;
+  const on = jobsArchiveWanted() && (jobsArchiveFailed || !!_jobsArchiveLoad);
+  el.style.display = on ? '' : 'none';
+  el.innerHTML = !on ? '' : jobsArchiveFailed
+    ? 'Older delivered jobs could not be loaded, so some may be missing here. <button type="button" class="ui-btn ui-btn--sm" onclick="jobsArchiveRetry()">Try again</button>'
+    : 'Still looking through older delivered jobs…';
+}
+function jobsArchiveRetry() { jobsArchiveFor(() => { renderTabs(); renderJobs(); }); renderJobs(); }
 
 // ── Stage logs, fetched when needed (owner, 2026-12-14) ──
 // The list carries only each job's newest log entry (last_log); the History window, the job card and its print
@@ -9911,7 +9938,8 @@ function setMode(m) {
   if (jobsReturn && m !== (jobsReturn.where || 'jobs')) jobsClearReturn();
   mode = m;
   // Every top tab but Jobs and the Station may count or list old jobs: bring in the archive, then open it again.
-  if (m !== 'jobs' && m !== 'station') jobsArchiveFor(() => { if (mode === m) setMode(m); });
+  // Not Production Planning: the server sends each row's job with the plan, so it needs none of them.
+  if (m !== 'jobs' && m !== 'station' && m !== 'production-planning') jobsArchiveFor(() => { if (mode === m) setMode(m); });
   // For CSS: the phone / tablet rules leave the Station tab alone.
   document.body.dataset.mode = m;
   document.body.classList.toggle('ui-ind', !stationLook());   // the Station never gets the new look
@@ -11145,6 +11173,7 @@ async function explainMissingJob() {
   if (!m) return;
   const id = parseInt(m[1], 10);
   if (jobs.some(j => j && j.id === id)) return;   // it exists; some other filter hid it
+  if (!jobsArchive) return;                       // it may be an old delivered job that is still loading
   try {
     const rows = await api('GET', `/api/audit?entity_type=job&entity_id=${id}&limit=200`);
     if (document.getElementById('job-missing-trace') === el) el.innerHTML = describeJobTrace(id, rows);
@@ -11873,6 +11902,7 @@ function renderTabs() {
 // and sets the layout class on #jobs-list. Both renderers share every helper
 // (isDone, isPendingIssuance, moveToStage, issueStock, role gating, …).
 function renderJobs() {
+  syncJobsArchiveNote();
   const el = document.getElementById('jobs-list');
   el.classList.toggle('jobs-list--cards',   jobsViewMode === 'cards');
   el.classList.toggle('jobs-list--compact', jobsViewMode !== 'cards');
@@ -12087,7 +12117,7 @@ function renderJobsCompact() {
   const el = document.getElementById('jobs-list');
   const elsewhere = searchElsewhereHtml();
   if (!filtered.length) {
-    el.innerHTML = elsewhere || `<div class="empty">${jobs.length===0?'No jobs yet. Click <b>+ New Job</b> to create the first job card.':'No jobs match this filter.'}<div id="job-missing-trace"></div></div>`;
+    el.innerHTML = elsewhere || `<div class="empty">${jobs.length===0?'No jobs yet. Click <b>+ New Job</b> to create the first job card.':(jobsArchiveWanted() ? 'No match in the current jobs.' : 'No jobs match this filter.')}<div id="job-missing-trace"></div></div>`;
     if (!elsewhere) explainMissingJob();   // a searched-for job number gets an explanation, not a shrug
     return;
   }
@@ -12417,7 +12447,7 @@ function renderJobsCards() {
   const el = document.getElementById('jobs-list');
   const elsewhere = searchElsewhereHtml();
   if (!filtered.length) {
-    el.innerHTML = elsewhere || `<div class="empty">${jobs.length===0?'No jobs yet. Click <b>+ New Job</b> to create the first job card.':'No jobs match this filter.'}<div id="job-missing-trace"></div></div>`;
+    el.innerHTML = elsewhere || `<div class="empty">${jobs.length===0?'No jobs yet. Click <b>+ New Job</b> to create the first job card.':(jobsArchiveWanted() ? 'No match in the current jobs.' : 'No jobs match this filter.')}<div id="job-missing-trace"></div></div>`;
     if (!elsewhere) explainMissingJob();   // a searched-for job number gets an explanation, not a shrug
     return;
   }
@@ -53457,6 +53487,6 @@ init();
 <!-- Design Tasks tab (owner, 2026-12-13). Bump ?v= when the file changes: static files are cached for a day. -->
 <script src="/design-tasks.js?v=16"></script>
 <script src="/po-register.js?v=5"></script>
-<script src="/production-planning.js?v=7"></script>
+<script src="/production-planning.js?v=8"></script>
 </body>
 </html>
