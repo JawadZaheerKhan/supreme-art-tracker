@@ -4607,7 +4607,7 @@ body[data-mode="dashboard"] { background: #eef2f7; }
         <div class="report-card-title">Line Clearance</div>
         <div class="report-card-desc">QA's line clearance log for every machine - previous job, new job, the check points and Line Cleared. Printable per machine like the paper log.</div>
       </button>
-      <button class="report-card sm-hide" data-rpt="rpt_jobs_report|rpt_mil_products|rpt_pm_checked|rpt_production_report" onclick="openJobsReportPage()">
+      <button class="report-card sm-hide" data-rpt="rpt_jobs_report|rpt_mil_products|rpt_production_report" onclick="openJobsReportPage()">
         <div class="report-card-icon">&#128196;</div>
         <div class="report-card-title">Jobs Report</div>
         <div class="report-card-desc">Tabular log of every delivered job — date, company, PO number, quantities, packets consumed, paper, machine, coatings. With print + Excel export.</div>
@@ -4713,9 +4713,7 @@ body[data-mode="dashboard"] { background: #eef2f7; }
       <aside class="reports-sidebar">
         <button class="rsb-back" onclick="exitReportsGroup()" title="Back to Reports">&larr; Back</button>
         <div class="rsb-section">Jobs</div>
-        <button class="rsb-item" data-rpt="rpt_pm_checked" data-rt="pm-checked" onclick="setReportsTab('pm-checked')">
-          <span class="rsb-icon" style="color:#e10600;">&#10004;</span> PM Register
-        </button>
+        <!-- PM Register: joined into the PO Register tab (owner, 2026-12-22 - "we dont need many reports"). -->
         <button class="rsb-item" data-rpt="rpt_jobs_report" data-rt="jobs-report" onclick="setReportsTab('jobs-report')">
           <span class="rsb-icon">&#128196;</span> Jobs
         </button>
@@ -7667,7 +7665,8 @@ function tabAllowed(m) {
     case 'products':    return hasPerm('products_tab_access', 'view');
     case 'design-tasks': return hasPerm('design_tasks_tab_access', 'view') && typeof enterDesignTasks === 'function';
     case 'production-planning': return hasPerm('prod_plan_tab_access', 'view') && typeof enterProductionPlanning === 'function';
-    case 'po-register': return hasPerm('po_register_tab_access', 'view') && typeof enterPoRegister === 'function';
+    // The PM Register is in it now (owner, 2026-12-22): whoever had that report sees the tab too.
+    case 'po-register': return (hasPerm('po_register_tab_access', 'view') || hasPerm('rpt_pm_checked', 'view')) && typeof enterPoRegister === 'function';
     case 'inventory':   return hasPerm('inventory_tab_access', 'view');
     case 'reports':     return hasPerm('reports_tab_access', 'view');
     case 'stickers':    return hasPerm('job_btn_stickers', 'view');
@@ -12378,7 +12377,7 @@ function renderJobRowCompact(j, opts) {
               ? `<span><b>PO No.:</b> ${milShipFacts.poLine}</span>`
               : (j.ref?`<span><b>PO No.:</b> ${esc(j.ref)}</span>`:'')}
             ${readyQtyForTile?`<span><b>Ready to Deliver Qty:</b> ${esc(readyQtyForTile)}</span>`:''}
-            ${j.deadline?`<span style="color:${isDeadlinePassed(j)?'#dc2626':'var(--text)'};"><b>Deadline:</b> ${esc(fmtDMY(j.deadline))}</span>`:''}${poDueHtml(j, 'PO date:')}
+            ${j.deadline?`<span style="color:${isDeadlinePassed(j)?'#dc2626':'var(--text)'};"><b>Deadline:</b> ${esc(fmtDMY(j.deadline))}</span>`:''}${poDateHtml(j, 'PO date:')}${poDueHtml(j, 'Due date:')}
           </div>
           ${note?`<div class="job-notes">${esc(note)}</div>`:''}
         </div>
@@ -13149,15 +13148,16 @@ function renderJobCard(j, opts) {
           return readyQty ? `<span><b>Ready to Delivery Qty</b> ${esc(readyQty)}</span>` : '';
         })(),
         j.dateissued ? `<span><b>Job Date</b> ${esc(fmtDMY(j.dateissued))}</span>` : '',
+        poDateHtml(j),
         j.deadline ? `<span style="color:${isDeadlinePassed(j)?'#dc2626':'var(--text)'};"><b>Deadline</b> ${esc(fmtDMY(j.deadline))}</span>` : '',
-        poDueHtml(j, 'PO date'),
+        poDueHtml(j),
       ].filter(Boolean).join('')
     : [
         (() => { const rt = rateFactText(j); return rt ? `<span><b>Rate</b> ${rt}</span>` : ''; })(),
         paperLabelT ? `<span><b>Paper</b> ${paperLabelT}</span>` : '',
         j.machine  ? `<span><b>M/C</b> ${esc(j.machine)}</span>` : '',
         j.deadline ? `<span style="color:${isDeadlinePassed(j)?'#dc2626':'var(--text)'};"><b>Due</b> ${esc(fmtDMY(j.deadline))}</span>` : '',
-        poDueHtml(j, 'PO date'),
+        poDueHtml(j),
       ].filter(Boolean).join('');
 
   // Right-side stats column on the tile: Day on top, Yield below. Hidden
@@ -22082,7 +22082,7 @@ function printJobNumbers() {
 }
 
 function openJobsReportPage() {
-  if (!rptAllowed('rpt_pm_checked|rpt_jobs_report|rpt_mil_products|rpt_production_report')) { notify('Jobs Report is not available for your role.'); return; }
+  if (!rptAllowed('rpt_jobs_report|rpt_mil_products|rpt_production_report')) { notify('Jobs Report is not available for your role.'); return; }
   openReportsGroup('jobs-group');
 }
 
@@ -23698,6 +23698,8 @@ function pmcLineTotals(lines) {
   }, { po: 0, uc: 0, del: 0, w: 0, m: 0, ms: 0, jobs: 0 });
 }
 function renderPmCheckedReport() {
+  // The PM Register lives in the PO Register tab now (owner, 2026-12-22): the Transfer/Dispatch Note redraws it.
+  if (typeof mode !== 'undefined' && mode === 'po-register' && typeof poRender === 'function') poRender();
   const pane = document.getElementById('rt-pm-checked');
   if (!pane) return;
   const all = pmcRows();
@@ -37414,9 +37416,9 @@ function jobForm(j={}, opts) {
     <div class="jc-doc-code">PRD/QR/002</div>
     <table class="jc-form">
       <tr>
-        <td><span class="jc-lbl">Date</span><input type="date" id="f-dateissued" value="${v(j.dateissued || (j.id ? '' : localDateISO()))}"></td>
+        <td><span class="jc-lbl">Date</span><input type="date" id="f-dateissued" value="${v(j.dateissued || (j.id ? '' : localDateISO()))}">${j.po_date ? `<div style="color:#1d4ed8;font-size:12px;font-weight:700;margin-top:2px;" title="The PO's date - from the PO Register">PO date: ${esc(fmtDMY(j.po_date))}</div>` : ''}</td>
         <td><span class="jc-lbl">Received by LM</span>${(() => { const d = jcLmReceivedISO(j); return `<div style="padding:4px 0;font-size:14px;${d ? '' : 'color:#9ca3af;'}" title="Filled when CTP sends the job on to Pending Stock">${d ? esc(fmtDMY(d)) : 'When CTP is done'}</div>`; })()}</td>
-        <td><span class="jc-lbl">Deadline</span><input type="date" id="f-deadline" value="${v(j.deadline)}">${j.po_due_date ? `<div style="color:#dc2626;font-size:12px;font-weight:700;margin-top:2px;" title="The client's delivery date - from the PO Register. The date above is the one we planned.">PO date: ${esc(fmtDMY(j.po_due_date))}</div>` : ''}</td>
+        <td><span class="jc-lbl">Deadline</span><input type="date" id="f-deadline" value="${v(j.deadline)}">${j.po_due_date ? `<div style="color:#15803d;font-size:12px;font-weight:700;margin-top:2px;" title="The client's delivery date - from the PO Register. The date above is the one we planned.">Due date: ${esc(fmtDMY(j.po_due_date))}</div>` : ''}</td>
         <td>${qtyLabelHtml}<input type="text" id="f-qty" value="${v(qtyValueForForm)}"></td>
         <td colspan="2">
           <span class="jc-lbl">Machine Name</span>
@@ -46331,9 +46333,16 @@ function fitPrintCardText() {
 // the print dialog for the cleanest result.
 // The client's delivery date from the PO Register (owner, 2026-12-22), in red beside the job's own Deadline (the date
 // we planned). Screen only.
+// Called the Due date, in green (owner, 2026-12-22 - first "PO date" in red).
 function poDueHtml(j, label) {
   if (!j || !j.po_due_date) return '';
-  return `<span style="color:#dc2626;font-weight:700;" title="The client's delivery date - from the PO Register. The Deadline is the date we planned."><b>${esc(label || 'PO date')}</b> ${esc(fmtDMY(j.po_due_date))}</span>`;
+  return `<span style="color:#15803d;font-weight:700;" title="The client's delivery date - from the PO Register. The Deadline is the date we planned."><b>${esc(label || 'Due date')}</b> ${esc(fmtDMY(j.po_due_date))}</span>`;
+}
+// The PO's own date (owner, 2026-12-22): written when the PM adds the PO (today, or the day it came), in blue beside
+// the job card's Date.
+function poDateHtml(j, label) {
+  if (!j || !j.po_date) return '';
+  return `<span style="color:#1d4ed8;font-weight:700;" title="The PO's date - from the PO Register"><b>${esc(label || 'PO date')}</b> ${esc(fmtDMY(j.po_date))}</span>`;
 }
 function printJobCard(id) {
   const j = jobs.find(x => x.id === id);
@@ -53673,7 +53682,7 @@ init();
 </script>
 <!-- Design Tasks tab (owner, 2026-12-13). Bump ?v= when the file changes: static files are cached for a day. -->
 <script src="/design-tasks.js?v=14"></script>
-<script src="/po-register.js?v=3"></script>
+<script src="/po-register.js?v=4"></script>
 <script src="/production-planning.js?v=5"></script>
 </body>
 </html>

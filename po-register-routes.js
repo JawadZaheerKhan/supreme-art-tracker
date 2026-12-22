@@ -19,7 +19,8 @@ module.exports = function registerPoRegisterRoutes(app, deps) {
   const { getDb, dbReady, logAudit, userHasBtn, userHasRole, requireAuth } = deps;
 
   const isSA = u => userHasRole(u, 'super_admin');
-  const canSee = u => isSA(u) || userHasBtn(u, 'po_register_tab_access', 'view');
+  // The PM Register is in this tab now (owner, 2026-12-22): its report access opens it too.
+  const canSee = u => isSA(u) || userHasBtn(u, 'po_register_tab_access', 'view') || userHasBtn(u, 'rpt_pm_checked', 'view');
   const canEdit = u => isSA(u) || userHasBtn(u, 'po_register_edit');
   const actor = req => String((req.user && req.user.name) || (req.user && req.user.email) || 'Someone');
   const txt = (v, max = 200) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, max);
@@ -49,6 +50,10 @@ module.exports = function registerPoRegisterRoutes(app, deps) {
         )`;
       await sql`CREATE INDEX IF NOT EXISTS po_entries_live_idx ON po_entries (company) WHERE deleted_at IS NULL`;
       await sql`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS po_due_date TEXT`;
+      // The PO's own date (owner, 2026-12-22): today when the PM adds it, or the day it came. A line written before
+      // this has none - the day it was written stands for it.
+      await sql`ALTER TABLE po_entries ADD COLUMN IF NOT EXISTS po_date TEXT`;
+      await sql`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS po_date TEXT`;
       // From when the register runs: a job delivered before this is not in it (set once, the first time).
       await sql`INSERT INTO schema_meta (key, value) VALUES ('po_register_from', ${new Date().toISOString()}) ON CONFLICT (key) DO NOTHING`;
     })().catch(e => { schemaReady = null; throw e; });
@@ -61,33 +66,37 @@ module.exports = function registerPoRegisterRoutes(app, deps) {
   const fields = (b) => ({
     company: txt(b.company), product: txt(b.product), po_no: txt(b.po_no, 80),
     po_qty: txt(b.po_qty, 40), delivery_date: isoDate(b.delivery_date) || null, notes: txt(b.notes, 500),
+    po_date: isoDate(b.po_date) || null,
   });
-  // The client's delivery date on each job card of a PO line (owner, 2026-12-22: shown in red in the job's Deadline,
-  // beside the date we planned). A job belongs to a line by "Make Job Card", or - made the usual way - by the same
-  // company, product and P.O. No. (as the page matches it). Only jobs whose date really changes are written, so the
-  // jobs' changed-only refresh carries it to every screen.
+  // The PO line's dates on its job card (owner, 2026-12-22): the client's delivery date as the "Due date" (green, under
+  // the job's own Deadline - the date we planned) and the PO date (blue, under the job card's Date). A job belongs to
+  // a line by "Make Job Card", or - made the usual way - by the same company, product and P.O. No. (as the page matches
+  // it). Only jobs whose dates really change are written, so the jobs' changed-only refresh carries them to every screen.
   async function syncPoDue(sql, jobId) {
     const one = jobId ? parseInt(jobId, 10) || null : null;
     await sql`
-      UPDATE jobs j SET po_due_date = m.d
+      UPDATE jobs j SET po_due_date = m.d, po_date = m.pd
       FROM (
-        SELECT j2.id, (
-          SELECT e.delivery_date FROM po_entries e
-          WHERE e.deleted_at IS NULL AND e.delivery_date IS NOT NULL
+        SELECT j2.id, x.delivery_date AS d, x.pd
+        FROM jobs j2 LEFT JOIN LATERAL (
+          SELECT e.delivery_date, COALESCE(e.po_date, to_char(e.created_at AT TIME ZONE 'Asia/Karachi', 'YYYY-MM-DD')) AS pd
+          FROM po_entries e
+          WHERE e.deleted_at IS NULL
             AND (e.job_ids @> to_jsonb(j2.id)
                  OR (btrim(e.po_no) <> ''
                      AND lower(regexp_replace(btrim(e.po_no), '\\s+', ' ', 'g')) = lower(regexp_replace(btrim(COALESCE(j2.ref, '')), '\\s+', ' ', 'g'))
                      AND lower(regexp_replace(btrim(e.company), '\\s+', ' ', 'g')) = lower(regexp_replace(btrim(COALESCE(j2.client, '')), '\\s+', ' ', 'g'))
                      AND lower(regexp_replace(btrim(e.product), '\\s+', ' ', 'g')) = lower(regexp_replace(btrim(COALESCE(j2.name, '')), '\\s+', ' ', 'g'))))
-          ORDER BY e.id DESC LIMIT 1) AS d
-        FROM jobs j2 WHERE j2.deleted_at IS NULL AND (${one}::int IS NULL OR j2.id = ${one}::int) AND (btrim(COALESCE(j2.ref, '')) <> '' OR j2.po_due_date IS NOT NULL
-          OR EXISTS (SELECT 1 FROM po_entries e2 WHERE e2.deleted_at IS NULL AND e2.job_ids @> to_jsonb(j2.id)))
+          ORDER BY (e.job_ids @> to_jsonb(j2.id)) DESC, e.id DESC LIMIT 1) x ON true
+        WHERE j2.deleted_at IS NULL AND (${one}::int IS NULL OR j2.id = ${one}::int)
+          AND (btrim(COALESCE(j2.ref, '')) <> '' OR j2.po_due_date IS NOT NULL OR j2.po_date IS NOT NULL
+            OR EXISTS (SELECT 1 FROM po_entries e2 WHERE e2.deleted_at IS NULL AND e2.job_ids @> to_jsonb(j2.id)))
       ) m
-      WHERE j.id = m.id AND COALESCE(j.po_due_date, '') <> COALESCE(m.d, '')`;
+      WHERE j.id = m.id AND (COALESCE(j.po_due_date, '') <> COALESCE(m.d, '') OR COALESCE(j.po_date, '') <> COALESCE(m.pd, ''))`;
   }
   // The job card routes (server.js) call it for the one job they saved.
   if (app.locals) app.locals.syncPoDue = async (sql, jobId) => { await ensureSchema(); return syncPoDue(sql, jobId); };
-  const say = e =>`PO ${e.po_no || '(no number)'} · ${e.product} · ${e.company}${e.po_qty ? ' · qty ' + e.po_qty : ''}${e.delivery_date ? ' · delivery ' + e.delivery_date : ''}`;
+  const say = e =>`PO ${e.po_no || '(no number)'}${e.po_date ? ' of ' + e.po_date : ''} · ${e.product} · ${e.company}${e.po_qty ? ' · qty ' + e.po_qty : ''}${e.delivery_date ? ' · delivery ' + e.delivery_date : ''}`;
 
   app.get('/api/po-register', requireAuth, async (req, res) => {
     try {
@@ -109,8 +118,9 @@ module.exports = function registerPoRegisterRoutes(app, deps) {
       const sql = getDb();
       const f = fields(req.body || {});
       if (!f.company || !f.product) return res.status(400).json({ error: 'Pick the company and the product.' });
-      const [e] = await sql`INSERT INTO po_entries (company, product, po_no, po_qty, delivery_date, notes, created_by)
-        VALUES (${f.company}, ${f.product}, ${f.po_no}, ${f.po_qty}, ${f.delivery_date}, ${f.notes}, ${actor(req)}) RETURNING *`;
+      const [e] = await sql`INSERT INTO po_entries (company, product, po_no, po_qty, delivery_date, notes, created_by, po_date)
+        VALUES (${f.company}, ${f.product}, ${f.po_no}, ${f.po_qty}, ${f.delivery_date}, ${f.notes}, ${actor(req)},
+          COALESCE(${f.po_date}, to_char(NOW() AT TIME ZONE 'Asia/Karachi', 'YYYY-MM-DD'))) RETURNING *`;
       await logAudit(sql, req, { action: 'po.create', entityType: 'po_entry', entityId: e.id, summary: `PO Register: added ${say(e)}` });
       try { await syncPoDue(sql); } catch (er) { console.error('po due sync:', er.message); }
       res.json(e);
@@ -128,7 +138,7 @@ module.exports = function registerPoRegisterRoutes(app, deps) {
       const f = fields({ ...was, ...(req.body || {}) });
       if (!f.company || !f.product) return res.status(400).json({ error: 'Pick the company and the product.' });
       const [e] = await sql`UPDATE po_entries SET company = ${f.company}, product = ${f.product}, po_no = ${f.po_no}, po_qty = ${f.po_qty},
-          delivery_date = ${f.delivery_date}, notes = ${f.notes}, updated_at = NOW() WHERE id = ${id} RETURNING *`;
+          delivery_date = ${f.delivery_date}, notes = ${f.notes}, po_date = COALESCE(${f.po_date}, po_date), updated_at = NOW() WHERE id = ${id} RETURNING *`;
       // A new P.O. No. goes onto its job cards too (one that still had the old number, or none).
       let jobs = [];
       if (f.po_no !== was.po_no) {
@@ -166,6 +176,10 @@ module.exports = function registerPoRegisterRoutes(app, deps) {
       const id = parseInt(req.params.id, 10);
       const jobId = parseInt(req.body && req.body.job_id, 10);
       if (!Number.isFinite(jobId)) return res.status(400).json({ error: 'Which job?' });
+      // One PO line has one job card (owner, 2026-12-22 - no more splits).
+      const [has] = await sql`SELECT j.id FROM po_entries e JOIN jobs j ON e.job_ids @> to_jsonb(j.id)
+        WHERE e.id = ${id} AND e.deleted_at IS NULL AND j.deleted_at IS NULL AND j.id <> ${jobId} LIMIT 1`;
+      if (has) return res.status(409).json({ error: `This PO line already has its job card (E-${has.id}). One PO line has one job card.` });
       const [e] = await sql`UPDATE po_entries SET job_ids = CASE WHEN job_ids @> ${JSON.stringify([jobId])}::jsonb THEN job_ids
             ELSE job_ids || ${JSON.stringify([jobId])}::jsonb END, updated_at = NOW()
           WHERE id = ${id} AND deleted_at IS NULL RETURNING *`;
