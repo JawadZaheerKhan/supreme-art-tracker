@@ -511,7 +511,7 @@ function extraPaperBySource(source) { return EXTRA_PAPERS.find(e => e.source ===
 // group (currently just inventory_reverse's '30-day').
 // Buttons that are only Edit or Hidden (owner, 2026-11-11): a View on a button only greyed it
 // out, so these rows have no View. The rest keep View, where seeing something means something.
-const ACTION_BUTTON_KEYS = ['job_btn_history_reverse', 'job_btn_link', 'job_btn_print', 'job_btn_block', 'job_btn_delete', 'job_btn_duplicate', 'job_btn_create_mil', 'job_btn_new_job', 'job_btn_stage_moves', 'job_btn_process_without_paper', 'job_btn_extra_packets', 'job_btn_over_issue', 'job_btn_over_issue_ignore', 'job_btn_paper_to_offcut', 'job_btn_record_delivery', 'job_btn_pm_check', 'job_btn_warning_ignore','job_btn_low_issue_ignore','qa_btn_waiting_ignore', 'rpt_line_clearance_warn_ignore', 'job_btn_design', 'die_btn_edit', 'job_btn_operator_entry', 'job_btn_delete_delivery', 'job_btn_adjust', 'inv_btn_stock_in', 'inv_btn_stock_out', 'inv_btn_offcut_issuance', 'inv_btn_edit', 'inv_btn_delete', 'inv_btn_add_offcut', 'inv_btn_add_paper', 'inv_btn_add_import', 'inv_btn_reverse', 'inv_btn_edit_paper', 'inv_btn_rename_paper', 'inv_btn_dismiss_pending', 'inv_btn_print_sticker', 'rpt_btn_delete_history', 'rpt_btn_delete_consumption', 'rpt_job_number_reuse', 'rpt_party_ledger_entry', 'rpt_chart_accounts_edit', 'products_btn_name', 'products_btn_new', 'user_btn_change_role', 'carton_btn_types', 'carton_btn_stock_in', 'carton_btn_issue', 'carton_btn_reverse', 'plate_btn_add', 'plate_btn_stock_in', 'plate_btn_use', 'plate_btn_pickup', 'plate_btn_delete', 'store_btn_edit', 'store_btn_stock_in', 'store_btn_stock_out', 'store_btn_reverse', 'station_btn_deliver', 'station_btn_mil_report', 'station_btn_lc_form', 'station_btn_waste_ready', 'store_btn_delete_history', 'store_btn_part_delete', 'store_btn_reconcile', 'store_btn_settings', 'store_btn_orders', 'dash_btn_ignore_warning', 'rpt_line_clearance_edit', 'rpt_line_clearance_delete', 'rpt_days_off', 'design_tasks_assign', 'design_tasks_work'];
+const ACTION_BUTTON_KEYS = ['job_btn_history_reverse', 'job_btn_link', 'job_btn_print', 'job_btn_block', 'job_btn_delete', 'job_btn_duplicate', 'job_btn_create_mil', 'job_btn_new_job', 'job_btn_stage_moves', 'job_btn_process_without_paper', 'job_btn_extra_packets', 'job_btn_over_issue', 'job_btn_over_issue_ignore', 'job_btn_paper_to_offcut', 'job_btn_record_delivery', 'job_btn_pm_check', 'job_btn_warning_ignore','job_btn_low_issue_ignore','qa_btn_waiting_ignore', 'rpt_line_clearance_warn_ignore', 'job_btn_design', 'die_btn_edit', 'job_btn_operator_entry', 'job_btn_delete_delivery', 'inv_btn_stock_in', 'inv_btn_stock_out', 'inv_btn_offcut_issuance', 'inv_btn_edit', 'inv_btn_delete', 'inv_btn_add_offcut', 'inv_btn_add_paper', 'inv_btn_add_import', 'inv_btn_reverse', 'inv_btn_edit_paper', 'inv_btn_rename_paper', 'inv_btn_dismiss_pending', 'inv_btn_print_sticker', 'rpt_btn_delete_history', 'rpt_btn_delete_consumption', 'rpt_job_number_reuse', 'rpt_party_ledger_entry', 'rpt_chart_accounts_edit', 'products_btn_name', 'products_btn_new', 'user_btn_change_role', 'carton_btn_types', 'carton_btn_stock_in', 'carton_btn_issue', 'carton_btn_reverse', 'plate_btn_add', 'plate_btn_stock_in', 'plate_btn_use', 'plate_btn_pickup', 'plate_btn_delete', 'store_btn_edit', 'store_btn_stock_in', 'store_btn_stock_out', 'store_btn_reverse', 'station_btn_deliver', 'station_btn_mil_report', 'station_btn_lc_form', 'station_btn_waste_ready', 'store_btn_delete_history', 'store_btn_part_delete', 'store_btn_reconcile', 'store_btn_settings', 'store_btn_orders', 'dash_btn_ignore_warning', 'rpt_line_clearance_edit', 'rpt_line_clearance_delete', 'rpt_days_off', 'design_tasks_assign', 'design_tasks_work'];
 const ROLE_PERMISSION_DEFAULTS = {
   job_write:            { label: 'Create, edit/save, move, duplicate, link/unlink, block/unblock a job, or manage a MIL group', levels: { admin: 'yes', production_manager: 'yes' } },
   job_print:            { label: 'Print a job card (display only — not independently server-enforced)', levels: { admin: 'yes', production_manager: 'yes', ceo: 'yes' } },
@@ -519,7 +519,6 @@ const ROLE_PERMISSION_DEFAULTS = {
   job_delete:           { label: 'Delete a job', levels: { admin: 'yes' } },
   delivery_write:       { label: 'Record a delivery (including linked-job challans)', levels: { admin: 'yes', production_manager: 'yes', finance: 'yes' } },
   delivery_delete:      { label: 'Delete a delivery ledger entry', levels: { admin: 'yes' } },
-  wastage_adjustment:   { label: 'Wastage Adjustment (adjust/un-adjust) and the Finalized Jobs tab', levels: {} },
   inventory_write:      { label: 'Add/edit inventory items, stock in/out (manual + bulk), and issue stock (fresh or offcut) to a job', levels: { admin: 'yes', store_manager: 'yes' } },
   inventory_view:       { label: 'View the Inventory tab', levels: { admin: 'yes', ceo: 'yes', production_manager: 'yes', store_manager: 'yes', finance: 'yes' } },
   inventory_delete:     { label: 'Delete a paper item', levels: { admin: 'yes' } },
@@ -609,13 +608,6 @@ const ROLE_PERMISSION_DEFAULTS = {
   job_btn_process_without_paper: { label: 'Process without paper — send a job that is waiting for paper into production with no stock issued', levels: { admin: 'yes' } },
   job_btn_duplicate:       { label: 'Duplicate button', levels: { admin: 'yes', production_manager: 'yes' } },
   job_btn_company_settings: { label: 'Company Settings button (Jobs tab) — add a company and set its tolerance % (how far over or under the PO a delivery may go)', levels: { admin: 'yes', production_manager: 'yes', finance: 'yes', ceo: 'view' } },
-  // Distinct from the existing wastage_adjustment group above (which also
-  // covers the Finalized Jobs tab and the Manual Job Card Consumption
-  // report, and keeps enforcing those exactly as before) — this is just
-  // the Adjust/Un-adjust button's own row in the new per-button layout.
-  // Empty by default, same as wastage_adjustment, since only Super Admin
-  // gets this today.
-  job_btn_adjust:          { label: 'Adjust / Un-adjust button (Wastage Adjustment)', levels: {} },
   // Stickers is its own top-level app tab (not part of Jobs in the nav),
   // but lives under this Jobs block in the register per request since it's
   // job-related. Single row, not split into sub-buttons: view = can open
@@ -661,8 +653,8 @@ const ROLE_PERMISSION_DEFAULTS = {
 
   // Access Register — Reports tab. All 2-state (view/hidden) — reports are
   // read-only, there's no "edit" concept for any of them. Same "not wired
-  // into any gate yet" note applies — inventory_reports/wastage_adjustment/
-  // trash_view keep enforcing exactly as before. rpt_production_report and
+  // into any gate yet" note applies — inventory_reports/trash_view
+  // keep enforcing exactly as before. rpt_production_report and
   // rpt_daily_production_report ARE live gates: they replaced the bundled
   // production_reports key, which lumped the two together with the Jobs
   // Report so neither could be granted on its own.
@@ -673,8 +665,7 @@ const ROLE_PERMISSION_DEFAULTS = {
   rpt_current_balance:             { label: 'Current Balance Summary report', levels: { admin: 'view', ceo: 'view', production_manager: 'view', store_manager: 'view', finance: 'view' } },
   rpt_offcut_consumption:          { label: 'Patti report (Stock Out / Stock In / Patti in Stock)', levels: { admin: 'view', ceo: 'view', production_manager: 'view', store_manager: 'view', finance: 'view' } },
   rpt_returns:                     { label: 'Returns report — paper sent back to the store from jobs (accepted from the Offcut / Returns queue)', levels: { admin: 'view', ceo: 'view', production_manager: 'view', store_manager: 'view', finance: 'view' } },
-  // Empty by default, same as the old wastage_adjustment group it mirrors
-  // (only Super Admin gets this today).
+  // Empty by default (only Super Admin gets this today).
   rpt_manual_job_card_consumption: { label: 'Manual Job Card Consumption report — also covers its own Archive view', levels: {} },
   // Owner, 2026-10-27: the reports' delete buttons, Admin only to start (as before).
   rpt_btn_delete_history:     { label: 'Delete from History — bulk delete in the Jobs Report, Stock In / Stock Out and Imports history (to the Archive)', levels: { admin: 'yes' } },
@@ -2061,7 +2052,10 @@ async function initDb() {
     // Each row represents a delivered E-job that has been "adjusted" —
     // manual (offline) paper consumption allocated as wastage. The
     // original job row in `jobs` is NEVER modified; this is a parallel
-    // ledger that the Finalized tab reads from.
+    // ledger that the Finalized tab reads from. The feature itself is off
+    // main (owner, 2026-12-22) and stays on feature/hamza; its tables and
+    // saved rows are kept here so nothing is lost and both branches keep
+    // the same database schema.
     await sql`
       CREATE TABLE IF NOT EXISTS job_adjustments (
         id              SERIAL PRIMARY KEY,
@@ -3916,9 +3910,7 @@ app.get('/api/audit', requireAuth, async (req, res) => {
     const userIdNum   = user_id   !== undefined && user_id   !== '' ? parseInt(user_id, 10)   : null;
     // Type filter matches the action-tag badge shown in the UI (e.g. "job"
     // matches job.create/job.stage/job.update/…) — one dropdown value per
-    // action prefix rather than entity_type, since wastage_adjustment.*
-    // rows are entity_type 'job' too and need to stay their own filterable
-    // bucket.
+    // action prefix rather than entity_type.
     const typePrefix = req.query.type ? String(req.query.type) + '.%' : null;
     // Day boundaries in BUSINESS time — same conversion as the inventory
     // transactions report, so "From/To" here means the same calendar day
@@ -3942,10 +3934,9 @@ app.get('/api/audit', requireAuth, async (req, res) => {
         AND (${toEndIso}::timestamptz IS NULL OR created_at <  ${toEndIso}::timestamptz)
       ORDER BY id DESC LIMIT ${cap}
     `;
-    // Wastage Adjustment's audit trail (adjust/post/remove) follows the
-    // same wastage_adjustment permission as the feature itself — it must
-    // never leak to a role that can't otherwise see the feature.
-    if (!roleHasPermission(req.user, 'wastage_adjustment', 'view') && !userHasRole(req.user, 'super_admin')) {
+    // Wastage Adjustment is off main (owner, 2026-12-22; it stays on
+    // feature/hamza). Its old audit lines are still Super Admin only.
+    if (!userHasRole(req.user, 'super_admin')) {
       rows = rows.filter(r => !String(r.action || '').startsWith('wastage_adjustment.'));
     }
     res.json(rows);
@@ -19691,195 +19682,6 @@ app.post('/api/station-notes/:id/heard', requireStationUser, async (req, res) =>
 
 // (The Transfer Note routes were removed 2026-09-29 with the Forms tab. The
 // transfer_notes table is kept, so the saved notes are still in the database.)
-
-// ── Wastage Adjustment: adjustment + finalized-jobs endpoints ────
-// Settings — read/write the global wastage defaults.
-app.get('/api/wastage-adjustment/settings', requireSuperAdmin, async (req, res) => {
-  try {
-    await dbReady;
-    const sql = getDb();
-    const rows = await sql`SELECT value FROM wastage_adjustment_settings WHERE key = 'wastage_defaults'`;
-    res.json(rows[0]?.value || { printing_pct: 40, die_pct: 20, coating_pct: 15, pasting_pct: 15, sorting_pct: 10, max_packets_per_job: 2 });
-  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
-});
-
-app.put('/api/wastage-adjustment/settings', requireSuperAdmin, async (req, res) => {
-  try {
-    await dbReady;
-    const sql = getDb();
-    const v = req.body;
-    const pcts = (v.printing_pct || 0) + (v.die_pct || 0) + (v.coating_pct || 0) + (v.pasting_pct || 0) + (v.sorting_pct || 0);
-    if (Math.round(pcts) !== 100) return res.status(400).json({ error: 'Wastage percentages must sum to 100' });
-    if ((v.max_packets_per_job || 0) < 0.5) return res.status(400).json({ error: 'Max packets per job must be at least 0.5' });
-    await sql`
-      INSERT INTO wastage_adjustment_settings (key, value) VALUES ('wastage_defaults', ${JSON.stringify(v)})
-      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
-    `;
-    res.json({ ok: true });
-  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
-});
-
-// Unallocated manual consumption — manual-job-card stock-out rows that
-// haven't been absorbed into any job_adjustments yet. Grouped by paper
-// type + size so the frontend can match against delivered E-jobs.
-// Must mirror the Manual Job Card Consumption report's own row set
-// exactly (GET /api/inventory/transactions?include_offcut_manual=1,
-// filtered client-side to reason='manual-job-card') — otherwise Adjust
-// offers sources the report itself no longer counts: a row the store
-// keeper deleted from Manual Consumption, or one that was reversed
-// (corrected), was still showing up here as "available" before this
-// excluded them the same way the report does.
-app.get('/api/wastage-adjustment/unallocated', requirePermission('wastage_adjustment'), async (req, res) => {
-  try {
-    await dbReady;
-    const sql = getDb();
-    const from = req.query.from || null;
-    const to   = req.query.to   || null;
-    const rows = await sql`
-      SELECT t.id, t.item_id, ABS(t.change) AS sheets, t.notes, t.created_at,
-             i.paper_type, i.size AS item_size, i.gsm AS item_gsm, i.brand AS item_brand
-        FROM inventory_transactions t
-        JOIN inventory_items i ON i.id = t.item_id
-       WHERE t.reason = 'manual-job-card'
-         AND t.change < 0
-         AND t.deleted_at IS NULL
-         AND t.reverses_tx_id IS NULL
-         AND NOT EXISTS (SELECT 1 FROM inventory_transactions r WHERE r.reverses_tx_id = t.id)
-         AND (${from}::date IS NULL OR t.created_at >= ${from}::date)
-         AND (${to}::date   IS NULL OR t.created_at <  (${to}::date + INTERVAL '1 day'))
-       ORDER BY t.created_at DESC
-    `;
-    res.json(rows);
-  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
-});
-
-// Adjust a delivered E-job — allocate manual packets as wastage.
-app.post('/api/wastage-adjustment/adjust/:jobId', requirePermission('wastage_adjustment'), async (req, res) => {
-  try {
-    await dbReady;
-    const sql = getDb();
-    const jobId = parseInt(req.params.jobId, 10);
-    const job = (await sql`SELECT id, stage_index, issuance_status, inventory_item_id FROM jobs WHERE id = ${jobId} AND deleted_at IS NULL`)[0];
-    if (!job) return res.status(404).json({ error: 'Job not found' });
-    if (job.stage_index !== 7) return res.status(400).json({ error: 'Job must be Delivered before adjusting' });
-    const existing = (await sql`SELECT id FROM job_adjustments WHERE job_id = ${jobId}`)[0];
-    if (existing) return res.status(400).json({ error: 'Job already adjusted' });
-    const b = req.body;
-    const pcts = (b.printing_pct || 0) + (b.die_pct || 0) + (b.coating_pct || 0) + (b.pasting_pct || 0) + (b.sorting_pct || 0);
-    if (Math.round(pcts) !== 100) return res.status(400).json({ error: 'Wastage percentages must sum to 100' });
-    if (!b.manual_packets || b.manual_packets <= 0) return res.status(400).json({ error: 'manual_packets must be > 0' });
-    const row = (await sql`
-      INSERT INTO job_adjustments (job_id, manual_packets, manual_sheets, printing_pct, die_pct, coating_pct, pasting_pct, sorting_pct, notes, adjusted_by)
-      VALUES (${jobId}, ${b.manual_packets}, ${b.manual_sheets || 0}, ${b.printing_pct}, ${b.die_pct}, ${b.coating_pct}, ${b.pasting_pct}, ${b.sorting_pct}, ${b.notes || ''}, ${req.user?.email || ''})
-      RETURNING *
-    `)[0];
-    // Link to specific manual-job-card transactions being absorbed.
-    // allocations: [{ transaction_id, sheets_allocated }]
-    if (Array.isArray(b.allocations) && b.allocations.length) {
-      for (const alloc of b.allocations) {
-        if (!alloc.transaction_id || !alloc.sheets_allocated) continue;
-        await sql`
-          INSERT INTO adjustment_allocations (adjustment_id, transaction_id, sheets_allocated)
-          VALUES (${row.id}, ${alloc.transaction_id}, ${alloc.sheets_allocated})
-          ON CONFLICT (adjustment_id, transaction_id) DO UPDATE SET sheets_allocated = EXCLUDED.sheets_allocated
-        `;
-      }
-    }
-    await logAudit(sql, req, {
-      action: 'wastage_adjustment.adjust',
-      entityType: 'job',
-      entityId: jobId,
-      summary: `Wastage adjustment: Job E-${jobId} with ${b.manual_packets} manual packets`,
-      metadata: { manual_packets: b.manual_packets, printing_pct: b.printing_pct, die_pct: b.die_pct, coating_pct: b.coating_pct, pasting_pct: b.pasting_pct, sorting_pct: b.sorting_pct },
-    });
-    res.json(row);
-  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
-});
-
-// Remove an adjustment (un-finalize). Admin only.
-app.delete('/api/wastage-adjustment/adjust/:jobId', requirePermission('wastage_adjustment'), async (req, res) => {
-  try {
-    await dbReady;
-    const sql = getDb();
-    const jobId = parseInt(req.params.jobId, 10);
-    const existing = (await sql`SELECT id, posted FROM job_adjustments WHERE job_id = ${jobId}`)[0];
-    if (!existing) return res.status(404).json({ error: 'No adjustment found for this job' });
-    if (existing.posted) return res.status(400).json({ error: 'Cannot remove a posted adjustment' });
-    await sql`DELETE FROM job_adjustments WHERE job_id = ${jobId}`;
-    await logAudit(sql, req, {
-      action: 'wastage_adjustment.unadjust',
-      entityType: 'job',
-      entityId: jobId,
-      summary: `Wastage adjustment removed from Job E-${jobId}`,
-    });
-    res.json({ ok: true });
-  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
-});
-
-// List all finalized (adjusted) jobs with their adjustment data.
-app.get('/api/wastage-adjustment/finalized', requirePermission('wastage_adjustment', 'view'), async (req, res) => {
-  try {
-    await dbReady;
-    const sql = getDb();
-    const rows = await sql`
-      SELECT j.*, a.manual_packets, a.manual_sheets,
-             a.printing_pct, a.die_pct, a.coating_pct, a.pasting_pct, a.sorting_pct,
-             a.notes AS adjustment_notes, a.adjusted_by, a.adjusted_at,
-             a.posted, a.posted_at
-        FROM job_adjustments a
-        JOIN jobs j ON j.id = a.job_id
-       WHERE j.deleted_at IS NULL
-       ORDER BY a.adjusted_at DESC
-    `;
-    res.json(rows);
-  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
-});
-
-// Mark an adjusted job as "posted" (ready for the public app).
-app.post('/api/wastage-adjustment/post/:jobId', requirePermission('wastage_adjustment'), async (req, res) => {
-  try {
-    await dbReady;
-    const sql = getDb();
-    const jobId = parseInt(req.params.jobId, 10);
-    const existing = (await sql`SELECT id, posted FROM job_adjustments WHERE job_id = ${jobId}`)[0];
-    if (!existing) return res.status(404).json({ error: 'No adjustment found' });
-    if (existing.posted) return res.status(400).json({ error: 'Already posted' });
-    await sql`UPDATE job_adjustments SET posted = true, posted_at = NOW() WHERE job_id = ${jobId}`;
-    await logAudit(sql, req, {
-      action: 'wastage_adjustment.post',
-      entityType: 'job',
-      entityId: jobId,
-      summary: `Job E-${jobId} posted for public app`,
-    });
-    res.json({ ok: true });
-  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
-});
-
-// Allocation totals per inventory transaction — used by Manual Consumption report
-// to render green fill bars showing how much of each stock-out has been absorbed.
-app.get('/api/wastage-adjustment/allocations', requireAnyBtn(['wastage_adjustment', 'rpt_manual_job_card_consumption'], 'view'), async (req, res) => {   // the Manual Job Card Consumption report reads them too (owner, 2026-10-26)
-  try {
-    await dbReady;
-    const sql = getDb();
-    const rows = await sql`
-      SELECT aa.transaction_id,
-             it.notes AS tx_notes,
-             SUM(aa.sheets_allocated) AS total_allocated,
-             json_agg(json_build_object(
-               'adjustment_id', aa.adjustment_id,
-               'job_id', ja.job_id,
-               'sheets', aa.sheets_allocated
-             )) AS jobs
-      FROM adjustment_allocations aa
-      JOIN job_adjustments ja ON ja.id = aa.adjustment_id
-      JOIN inventory_transactions it ON it.id = aa.transaction_id
-      GROUP BY aa.transaction_id, it.notes
-    `;
-    const map = {};
-    for (const r of rows) map[r.transaction_id] = { total: Number(r.total_allocated), jobs: r.jobs, notes: r.tx_notes || '' };
-    res.json(map);
-  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
-});
 
 // Some browsers and crawlers request /favicon.ico regardless of the <link>
 // tags in the page. Without this it falls through to the catch-all below and
