@@ -4495,7 +4495,7 @@ body[data-mode="dashboard"] { background: #eef2f7; }
 <!-- Design Tasks (owner, 2026-12-13): the PM's task lists for the designers - drawn by public/design-tasks.js. -->
 <div class="main" id="design-tasks-mode" style="display:none;max-width:1500px;"></div>
 <!-- PO Register (owner, 2026-12-14): the PM's PO lines by company - drawn by public/po-register.js. -->
-<div class="main" id="po-register-mode" style="display:none;max-width:1500px;"></div>
+<div class="main" id="po-register-mode" style="display:none;max-width:none;padding:10px 14px;"></div>
 <!-- Production Planning (owner, 2026-12-16): the PRD/QR/009-1 form - drawn by public/production-planning.js. -->
 <div class="main" id="production-planning-mode" style="display:none;max-width:1600px;"></div>
 
@@ -5539,8 +5539,8 @@ function statCardPass(j, k) {
   if (k === 'active') return jobInView(j, 'active');
   if (k === 'ready') return inReadyTile(j) && !isMilJobRow(j) && !isPmChecked(j);
   if (k === 'ready-mil') return inReadyTile(j) && isMilJobRow(j) && !isPmChecked(j);
-  if (k === 'partial') return isPartialDelivery(j) && !isMilJobRow(j);
-  if (k === 'partial-mil') return isPartialDelivery(j) && isMilJobRow(j);
+  if (k === 'partial') return isPartialDelivery(j) && !isMilJobRow(j) && !isPmChecked(j);
+  if (k === 'partial-mil') return isPartialDelivery(j) && isMilJobRow(j) && !isPmChecked(j);
   return true;
 }
 function toggleStatCard(k) {
@@ -5840,8 +5840,14 @@ function wastageGoodQty(j) {
 function pmCheckEligible(j) {
   return !!j && !j.deleted_at && !isDone(j) && !isPartialDelivery(j) && (isStorage(j) || isPartialReady(j));
 }
+// Billing (owner, 2026-12-22): the PM check is the Bill mark now. A billed job - ticked, or its delivery details saved -
+// is in Billing until its delivery is recorded; a partly delivered job can be billed again for its next delivery.
+// (pmCheckEligible above stays for the Dispatch Incharge's check, which ends with the first delivery.)
+function billEligible(j) {
+  return !!j && !j.deleted_at && (pmCheckEligible(j) || isPartialDelivery(j));
+}
 function isPmChecked(j) {
-  if (!pmCheckEligible(j)) return false;
+  if (!billEligible(j)) return false;
   const c = j.pm_check;
   if (!c || !c.at) return false;
   const n = Array.isArray(j.deliveries) ? j.deliveries.length : 0;
@@ -5856,19 +5862,19 @@ function diCheckHtml(j) {
   return `<span class="di-check" title="Checked by the Dispatch Incharge${c.by ? ' - ' + esc(c.by) : ''}${c.at ? ' · ' + esc(fmtDMYT12(c.at)) : ''}" onclick="event.stopPropagation()">DI &#10003;</span>`;
 }
 function pmCheckBoxHtml(j) {
-  if (!pmCheckEligible(j) || !seeBtn('job_btn_pm_check')) return '';
+  if (!billEligible(j) || !seeBtn('job_btn_pm_check')) return '';
   const on = isPmChecked(j), can = canPmCheck(), c = j.pm_check || {};
   const tip = on
-    ? `Checked by the PM${c.by ? ' - ' + c.by : ''}${c.at ? ' · ' + fmtDMYT12(c.at) : ''}${c.via === 'station' ? ' (Ready qty saved at the station)' : ''}${can ? ' - click to uncheck' : ''}`
-    : (can ? 'PM: tick when you have checked this job' : 'Not checked by the PM yet');
-  return `<label class="pm-check${on ? ' is-on' : ''}" data-acc="job_btn_pm_check" title="${esc(tip)}" onclick="event.stopPropagation()"><input type="checkbox" ${on ? 'checked' : ''} ${can ? '' : 'disabled'} onchange="togglePmCheck(${j.id}, this.checked)">PM &#10003;</label>`;
+    ? `Billed by the PM${c.by ? ' - ' + c.by : ''}${c.at ? ' · ' + fmtDMYT12(c.at) : ''}${c.via === 'station' ? ' (Ready qty saved at the station)' : ''}${can ? ' - click to take it out of Billing' : ''}`
+    : (can ? 'PM: tick to send this job to Billing' : 'Not billed by the PM yet');
+  return `<label class="pm-check${on ? ' is-on' : ''}" data-acc="job_btn_pm_check" title="${esc(tip)}" onclick="event.stopPropagation()"><input type="checkbox" ${on ? 'checked' : ''} ${can ? '' : 'disabled'} onchange="togglePmCheck(${j.id}, this.checked)">Bill</label>`;
 }
 async function togglePmCheck(id, on) {
   try {
     const upd = await api('POST', `/api/jobs/${id}/pm-check`, { checked: !!on });
     const i = (jobs || []).findIndex(x => x && x.id === id);
     if (i >= 0 && upd) jobs[i] = { ...jobs[i], ...upd };
-    notify(on ? `E-${id} checked` : `E-${id} unchecked`);
+    notify(on ? `E-${id} is in Billing` : `E-${id} taken out of Billing`);
   } catch (e) { notify('Error: ' + e.message); }
   renderStats(); renderJobs();
 }
@@ -8030,7 +8036,7 @@ function ceoDashFigures() {
   // 2. jobs right now
   const live = all;
   f.stage = {}; f.views = {};
-  for (const v of ['new', 'ctp', 'pending', 'active', 'storage', 'partial', 'blocked']) { f.views[v] = live.filter(j => jobInView(j, v)); f.stage[v] = f.views[v].length; }
+  for (const v of ['new', 'ctp', 'pending', 'active', 'storage', 'billing', 'partial', 'blocked']) { f.views[v] = live.filter(j => jobInView(j, v)); f.stage[v] = f.views[v].length; }
   const today = localDateISO();
   f.late = live.filter(j => !isDone(j) && j.deadline && String(j.deadline).slice(0, 10) < today)
     .sort((x, y) => String(x.deadline).localeCompare(String(y.deadline)));
@@ -11275,8 +11281,10 @@ function jobInView(j, view) {
   // floor sees it in the queue it's actually working from.
   const isPartialDelvPostReady = isPartialDelivery(j) && (j.stage_index || 0) >= 6;
   if (view === 'active')  return !isNewJob(j) && !isCtpQueue(j) && !isInDesign(j) && j.issuance_status !== 'pending' && !isDone(j) && !isStorage(j) && !isBlocked(j) && !isPartialDelvPostReady;
-  if (view === 'storage') return isStorage(j);
-  if (view === 'partial') return isPartialDelvPostReady;
+  if (view === 'storage') return isStorage(j) && !isPmChecked(j);
+  // A job billed while still at Pasting (Partial Ready) is in In Progress too - the floor is still on it.
+  if (view === 'billing') return isPmChecked(j);
+  if (view === 'partial') return isPartialDelvPostReady && !isPmChecked(j);
   if (view === 'done')    return isDone(j);
   if (view === 'blocked') return isBlocked(j);
   // 'All' means all — New Jobs and the CTP queue used to be hidden here
@@ -11296,7 +11304,7 @@ function getFiltered() {
 
 // The Jobs tabs, in screen order.
 function jobsTabsList() {
-  return [['all','All'],['new','New Jobs'],['design','Design'],['ctp','CTP'],['pending','Pending Stock'],['active','In Progress'],['storage','Ready to Deliver'],['partial','Partially Delivered'],['blocked','Blocked'],['done','Delivered']];
+  return [['all','All'],['new','New Jobs'],['design','Design'],['ctp','CTP'],['pending','Pending Stock'],['active','In Progress'],['storage','Ready to Deliver'],['billing','Billing'],['partial','Partially Delivered'],['blocked','Blocked'],['done','Delivered']];
 }
 // While searching (job / name / company box, or PO box): the matching jobs
 // that are NOT in the open tab, grouped by the tab they are in - one button
@@ -11487,7 +11495,7 @@ function renderReadyNoti() {
   if (!list.length) { el.style.display = 'none'; el.innerHTML = ''; return; }
   el.style.display = '';
   const keep = el.querySelector('.rn-list'), top = keep ? keep.scrollTop : 0;   // a redraw keeps where the list was scrolled to
-  el.innerHTML = `<div class="rn-head">&#10004; Ready &middot; PM to check (${list.length})</div><div class="rn-list">`
+  el.innerHTML = `<div class="rn-head">&#10004; Ready &middot; PM to bill (${list.length})</div><div class="rn-list">`
     + list.map(j => `<button type="button" class="rn-item" onclick="openEdit(${j.id})" title="Reached Ready to Deliver ${esc(fmtDMYT12(new Date(readyNotiAt(j))))} - open the job card"><b>E-${j.id}</b> ${esc(j.name || '')}<small>${esc(j.client || '')}</small></button>`).join('') + '</div>';
   const list2 = el.querySelector('.rn-list'); if (list2 && top) list2.scrollTop = top;
 }
@@ -11640,7 +11648,7 @@ function notiFeed(kind, items) {   // items: [{ key, title, body, act }]
   if (first || !fresh.length) return;
   notiReport(fresh.map(x => x.key));   // the server pushes it to the phones / tablets (once, whoever tells first)
   if (fresh.length > 3) {   // many at once: one card
-    const t = { ready: 'jobs Ready - PM to check', warn: 'new warnings', qa: 'jobs waiting for QA line clearance' }[kind];
+    const t = { ready: 'jobs Ready - PM to bill', warn: 'new warnings', qa: 'jobs waiting for QA line clearance' }[kind];
     notiShow({ key: kind + ':many:' + now, kind, title: `${fresh.length} ${t}`, body: fresh.slice(0, 3).map(x => x.body.split(' · ')[0]).join(', ') + '...', act: fresh[0].act });
   } else fresh.forEach(x => notiShow({ ...x, kind }));
   renderNotiPermChip();
@@ -11653,9 +11661,9 @@ function notiAtStation() { return typeof mode !== 'undefined' && mode === 'stati
 function notiInfo(title, message) { alertDialog({ title, message }); }
 function notiCheckJobs() {
   if (notiOff() || !Array.isArray(jobs) || !jobs.length) return;   // jobs not loaded yet: no quiet first look on an empty list
-  notiFeed('ready', readyNotiJobs().map(j => ({ key: 'ready:' + j.id, title: 'Ready to deliver - PM to check',
+  notiFeed('ready', readyNotiJobs().map(j => ({ key: 'ready:' + j.id, title: 'Ready to deliver - PM to bill',
     body: `E-${j.id} · ${j.name || ''}${j.client ? ' · ' + j.client : ''}`,
-    act: () => { if (notiAtStation()) return notiInfo(`E-${j.id} is Ready to deliver`, `${j.name || ''}${j.client ? ' (' + j.client + ')' : ''} reached Ready to Deliver. The PM checks it in the app.`); setMode('jobs'); setTimeout(() => openEdit(j.id), 60); } })));
+    act: () => { if (notiAtStation()) return notiInfo(`E-${j.id} is Ready to deliver`, `${j.name || ''}${j.client ? ' (' + j.client + ')' : ''} reached Ready to Deliver. The PM bills it in the app.`); setMode('jobs'); setTimeout(() => openEdit(j.id), 60); } })));
   notiFeed('warn', warnNotiJobs().flatMap(({ j, w }) => w.map(x => ({ key: 'warn:' + j.id + ':' + x.key, title: x.title,
     body: `E-${j.id} · ${j.name || ''}`,
     act: () => { if (notiAtStation()) return notiInfo(`E-${j.id}: ${x.title}`, `${j.name || ''} - ${x.text || ''}`); setMode('jobs'); setTimeout(() => goToJobTile(j.id), 60); } }))));
@@ -11797,7 +11805,7 @@ function renderStats() {
     milStorage: jobs.filter(j => inReadyTile(j) && isMilJobRow(j) && !isPmChecked(j)).length,
     milStorageQty: jobs.filter(j => inReadyTile(j) && isMilJobRow(j) && !isPmChecked(j)).reduce((a, j) => a + readyLeftCartons(j), 0),
     checked: jobs.filter(isPmChecked).length,
-    checkedQty: jobs.filter(isPmChecked).reduce((a, j) => a + earlyReadyTotal(j), 0),
+    checkedQty: jobs.filter(isPmChecked).reduce((a, j) => a + Math.max(0, earlyReadyTotal(j) - totalDeliveredCartons(j)), 0),
     done: jobs.filter(isDone).length,
     blocked: jobs.filter(isBlocked).length
   };
@@ -11810,14 +11818,14 @@ function renderStats() {
   // inventory dashboard computes — share dailyStats so we don't fetch twice.
   // Partly delivered (owner, 2026-11-25): normal and MIL apart, with the cartons still to ship.
   const partialLeft = j => Math.max(0, (deliveryTargetCartons(j) || 0) - totalDeliveredCartons(j));
-  const pd = jobs.filter(j => isPartialDelivery(j) && !isMilJobRow(j)), pdMil = jobs.filter(j => isPartialDelivery(j) && isMilJobRow(j));
+  const pd = jobs.filter(j => isPartialDelivery(j) && !isMilJobRow(j) && !isPmChecked(j)), pdMil = jobs.filter(j => isPartialDelivery(j) && isMilJobRow(j) && !isPmChecked(j));
   // A figure on a card is a filter (owner, 2026-11-25) - like ✓ Checked; click again for everything.
   const pick = (k, html, title, color) => `<button type="button" class="stat-pick${filterStatCard === k ? ' is-on' : ''}" style="--pick-c:${color || '#7a1f1f'};" onclick="toggleStatCard('${k}')" title="${filterStatCard === k ? 'Showing only these - click to show everything' : esc(title) + ' - click to show only them'}">${html}</button>`;
   document.getElementById('stats-row').innerHTML = [
     // Pending Stock with In Progress under it (owner, 2026-11-25).
     stat('Pending Stock', `${pick('pending', s.pending, 'Jobs waiting for their stock', s.pending > 0 ? '#b45309' : '#7a1f1f')}<div class="stat-sub" style="font-size:12px;font-weight:700;margin-top:3px;white-space:nowrap;color:var(--text2);">In Progress ${pick('active', s.active, 'Jobs in production', '#1d4ed8')}</div>`, s.pending>0?'stock-warn':''),
     stat('Partial Delivered', `${pick('partial', `${pd.length} · ${pd.reduce((a, j) => a + partialLeft(j), 0).toLocaleString()}`, 'Partly delivered jobs (cartons still to ship)', '#c2410c')}${pdMil.length ? `<div class="stat-sub" style="font-size:12px;font-weight:700;margin-top:3px;white-space:nowrap;">${pick('partial-mil', `MIL ${pdMil.length} · ${pdMil.reduce((a, j) => a + partialLeft(j), 0).toLocaleString()}`, 'Partly delivered MIL jobs', '#7c3aed')}</div>` : ''}`),
-    stat('Ready to Deliver',        `${pick('ready', `${s.storage} · ${s.storageQty.toLocaleString()}`, 'Jobs ready to deliver (not MIL, not checked)')}${s.milStorage ? `<div class="stat-sub" style="font-size:12px;font-weight:700;margin-top:2px;white-space:nowrap;">${pick('ready-mil', `MIL ${s.milStorage} · ${s.milStorageQty.toLocaleString()}`, 'MIL jobs ready to deliver (not checked)', '#7c3aed')}</div>` : ''}<div><button type="button" class="pm-chk-toggle${filterPmChecked ? ' is-on' : ''}" onclick="togglePmCheckedFilter()" title="${filterPmChecked ? 'Showing only the jobs the PM checked - click to show all' : 'Jobs the PM checked (Ready / Partial Ready) - click to show only them'}">&#10003; Checked ${s.checked} · ${s.checkedQty.toLocaleString()}</button></div>`),
+    stat('Ready to Deliver',        `${pick('ready', `${s.storage} · ${s.storageQty.toLocaleString()}`, 'Jobs ready to deliver (not MIL, not in Billing)')}${s.milStorage ? `<div class="stat-sub" style="font-size:12px;font-weight:700;margin-top:2px;white-space:nowrap;">${pick('ready-mil', `MIL ${s.milStorage} · ${s.milStorageQty.toLocaleString()}`, 'MIL jobs ready to deliver (not in Billing)', '#7c3aed')}</div>` : ''}<div><button type="button" class="pm-chk-toggle${filterPmChecked ? ' is-on' : ''}" onclick="togglePmCheckedFilter()" title="${filterPmChecked ? 'Showing only the jobs in Billing - click to show all' : 'Jobs in Billing (cartons to deliver) - click to show only them'}">Billing ${s.checked} · ${s.checkedQty.toLocaleString()}</button></div>`),
   ].join('');   // no Daily Printed UC Qty card (owner, 2026-11-30)
 }
 
@@ -13941,6 +13949,7 @@ function setPOFilter(v) {
       else if (found.issuance_status === 'pending') targetView = 'pending';
       else if (isDone(found))            targetView = 'done';
       else if (isBlocked(found))         targetView = 'blocked';
+      else if (isPmChecked(found))       targetView = 'billing';
       else if (isStorage(found))         targetView = 'storage';
       else if (isPartialDelivery(found) && (found.stage_index || 0) >= 6) targetView = 'partial';
       else                               targetView = 'active';
@@ -23779,7 +23788,7 @@ function deliveryCasesText(shippers) {
 function openDcPicker() {
   if (!pmcOrderCanEdit()) return;
   const open = pmcRows().filter(pmcCanOrder).sort((a, b) => (b.checkMs - a.checkMs) || (b.j.id - a.j.id));
-  if (!open.length) { notify('No job checked by the PM is waiting for delivery'); return; }
+  if (!open.length) { notify('No job in Billing is waiting for delivery'); return; }
   const th = 'padding:6px 8px;text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.03em;background:var(--bg2);white-space:nowrap;';
   const td = 'padding:6px 8px;border-bottom:1px solid var(--border);vertical-align:top;font-size:13px;';
   openModal(`<div class="modal modal-wide" onclick="event.stopPropagation()" style="max-width:860px !important;">
@@ -35936,7 +35945,7 @@ function jcStageTimeLines(job, stage, starts, log, key) {
     if (readyDayOnly) lines.push({ ms: 0, html: `<b title="Set by hand - the day only">DI</b>: <span class="jc-t-end">${readyDayOnly}</span>` });
     const c = job.pm_check;
     const pmMs = c && c.at ? new Date(c.at).getTime() : NaN;
-    if (isFinite(pmMs)) lines.push({ ms: pmMs, html: `<b title="Checked by the PM${c.by ? ' - ' + esc(c.by) : ''}">PM &#10003;</b>: ${jcSpan(null, pmMs)}` });
+    if (isFinite(pmMs)) lines.push({ ms: pmMs, html: `<b title="Billed by the PM${c.by ? ' - ' + esc(c.by) : ''}">Bill</b>: ${jcSpan(null, pmMs)}` });
     return lines.sort((a, b) => a.ms - b.ms).map(l => l.html);
   }
   const mine = starts.filter(x => (x.sections || []).some(sec => LC_SECTION_STAGE[sec] === stage));
@@ -37052,7 +37061,7 @@ function deliveriesSection(j, opts) {
   const pmFilled = !stationMode || String((_draft && _draft.cartons) ?? '').trim() !== '';
   // The PM's Save (owner, 2026-11-25): the details typed are saved - nothing recorded - and the job gets PM ✓.
   const pmSaveBtn = (!managerMode && !stationMode && typeof canPmCheck === 'function' && canPmCheck())
-    ? `<button type="button" class="btn" style="padding:8px 14px;white-space:nowrap;font-weight:700;border-color:#7a1f1f;color:#7a1f1f;" onclick="savePmDeliveryDetails(${j.id})" title="Save these delivery details and tick PM ✓ - nothing is recorded">Save</button>`
+    ? `<button type="button" class="btn" style="padding:8px 14px;white-space:nowrap;font-weight:700;border-color:#7a1f1f;color:#7a1f1f;" onclick="savePmDeliveryDetails(${j.id})" title="Save these delivery details and send the job to Billing - no delivery is recorded">Save</button>`
     : '';
   const addForm = (canAddDelivery && !pmFilled)
     ? `<div style="margin-top:10px;padding:10px 12px;background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;color:#9a3412;font-size:13px;font-weight:600;">The PM has not filled this delivery yet - ask the PM to fill it in and press Save; then it can be recorded here.</div>`
@@ -37076,7 +37085,7 @@ function deliveriesSection(j, opts) {
         </div>
         ${isShadeCard ? '' : `<div style="min-width:0;">
           <label style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:0.4px;display:block;margin-bottom:2px;">PO No.</label>
-          <input type="text" id="deliv-po"${roAttr} value="${esc(String(draftVal('po_no', j.ref || '')))}"${draftSave('po_no')} placeholder="e.g. PO-042" title="Pre-filled from the job card's PO No. — edit if this shipment goes on a different PO." style="width:100%;padding:6px 8px;border:1px solid var(--border);border-radius:6px;box-sizing:border-box;">
+          <input type="text" id="deliv-po"${roAttr} value="${esc(String(draftVal('po_no', j.ref || '')))}"${draftSave('po_no')} list="po-dl-deliv" onfocus="if (typeof poFillPick === 'function') poFillPick([${j.id}])" placeholder="e.g. PO-042" title="Pre-filled from the job card's PO No. — pick the PO this shipment is on, if it is a new one." style="width:100%;padding:6px 8px;border:1px solid var(--border);border-radius:6px;box-sizing:border-box;">
         </div>
         <div style="min-width:0;">
           <label style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:0.4px;display:block;margin-bottom:2px;">Batch No.</label>
@@ -37327,7 +37336,7 @@ function deliveriesSectionFinance(j, opts) {
           </div>
           ${isShadeCard ? '' : `<div style="min-width:0;">
             <label style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:0.4px;display:block;margin-bottom:2px;">PO No.</label>
-            <input type="text" id="deliv-po" value="${esc(String(draftVal('po_no', j.ref || '')))}"${draftSave('po_no')} placeholder="" title="Pre-filled from the job card's PO No. — edit if this shipment goes on a different PO." style="width:100%;padding:6px 8px;border:1px solid var(--border);border-radius:6px;box-sizing:border-box;">
+            <input type="text" id="deliv-po" value="${esc(String(draftVal('po_no', j.ref || '')))}"${draftSave('po_no')} list="po-dl-deliv" onfocus="if (typeof poFillPick === 'function') poFillPick([${j.id}])" placeholder="" title="Pre-filled from the job card's PO No. — pick the PO this shipment is on, if it is a new one." style="width:100%;padding:6px 8px;border:1px solid var(--border);border-radius:6px;box-sizing:border-box;">
           </div>
           <div style="min-width:0;">
             <label style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:0.4px;display:block;margin-bottom:2px;">Batch No.</label>
@@ -37361,7 +37370,7 @@ function deliveriesSectionFinance(j, opts) {
           ${canRecordNow
             ? `<button type="button" class="btn btn-primary" style="background:#facc15;border-color:#eab308;color:#422006;padding:8px 14px;white-space:nowrap;" onclick="${managerMode ? `recordDeliveryManager(${j.id})` : `recordDelivery(${j.id})`}">+ Record Delivery</button>`
             : `<div style="font-size:11px;color:var(--text2);line-height:1.35;">Saved as you type.<br>Recording the delivery is done by whoever holds that button.</div>`}
-          ${(!managerMode && typeof canPmCheck === 'function' && canPmCheck()) ? `<button type="button" class="btn" style="padding:8px 14px;white-space:nowrap;font-weight:700;border-color:#7a1f1f;color:#7a1f1f;" onclick="savePmDeliveryDetails(${j.id})" title="Save these delivery details and tick PM ✓ - nothing is recorded">Save</button>` : ''}
+          ${(!managerMode && typeof canPmCheck === 'function' && canPmCheck()) ? `<button type="button" class="btn" style="padding:8px 14px;white-space:nowrap;font-weight:700;border-color:#7a1f1f;color:#7a1f1f;" onclick="savePmDeliveryDetails(${j.id})" title="Save these delivery details and send the job to Billing - no delivery is recorded">Save</button>` : ''}
           </div>
           <div id="deliv-draft-state" style="font-size:11px;font-weight:700;margin-top:4px;opacity:0;transition:opacity 0.25s;">&nbsp;</div>
         </div>
@@ -40427,7 +40436,7 @@ async function savePmDeliveryDetails(jobId) {
     const ix = jobs.findIndex(x => x.id === jobId);
     if (ix >= 0 && upd) jobs[ix] = { ...jobs[ix], ...upd };
     flashDeliveryDraftSaved('saved');
-    notify(`Saved · E-${jobId} PM ✓`);
+    notify(`Saved · E-${jobId} is in Billing`);
     renderStats(); renderJobs();
   } catch (e) { notify('Not saved: ' + e.message); flashDeliveryDraftSaved('failed: ' + e.message); }
   showSaving(false);
@@ -41333,7 +41342,7 @@ function openDeliverGroupModal(groupName) {
       <div class="form-group"><label class="form-label">Invoice No.</label><input type="text" id="dg-notes"></div>
     </div>
     <div class="form-row">
-      <div class="form-group"><label class="form-label">PO No.</label><input type="text" id="dg-po"></div>
+      <div class="form-group"><label class="form-label">PO No.</label><input type="text" id="dg-po" list="po-dl-deliv" onfocus="if (typeof poFillPick === 'function') poFillPick([${available.map(x => x.j.id).join(',')}])"></div>
       <div class="form-group"><label class="form-label">Batch No.</label><input type="text" id="dg-batch"></div>
     </div>
     <div class="form-row">
@@ -41350,7 +41359,7 @@ function openDeliverGroupModal(groupName) {
       <div class="form-group"><label class="form-label">Date *</label><input type="date" id="dg-date" value="${new Date().toISOString().slice(0,10)}"></div>
     </div>
     <div class="form-row">
-      <div class="form-group"><label class="form-label">PO No.</label><input type="text" id="dg-po"></div>
+      <div class="form-group"><label class="form-label">PO No.</label><input type="text" id="dg-po" list="po-dl-deliv" onfocus="if (typeof poFillPick === 'function') poFillPick([${available.map(x => x.j.id).join(',')}])"></div>
       <div class="form-group"><label class="form-label">Batch No.</label><input type="text" id="dg-batch"></div>
     </div>
     <div class="form-row">
@@ -48790,7 +48799,7 @@ function stationQueueHtml() {
         ${j.is_shade_card ? '<span class="shade-card-sign">&#127912; Shade Card</span>' : ''}
       </div>
       <div class="sj-main">
-        <div class="sj-name">${esc(j.name)} ${pendingBadge}${peekBadge}${noteBadge}${stIdx === STAGES.length - 2 ? diCheckHtml(j) + (isPmChecked(j) ? '<span class="pm-check is-on" style="cursor:default;" title="Checked by the PM">PM &#10003;</span>' : '') : ''}</div>
+        <div class="sj-name">${esc(j.name)} ${pendingBadge}${peekBadge}${noteBadge}${stIdx === STAGES.length - 2 ? diCheckHtml(j) + (isPmChecked(j) ? '<span class="pm-check is-on" style="cursor:default;" title="In Billing">Bill</span>' : '') : ''}</div>
         <div class="sj-sub">${j.client?esc(j.client):''}${j.size?' · '+esc(j.size):''}${j.sheets?' · '+esc(j.sheets)+' sheets':''}</div>
         ${finishBadges ? `<div class="sj-finishes" style="margin-top:4px;display:flex;flex-wrap:wrap;gap:4px;">${finishBadges}</div>` : ''}
         ${stIdx === STAGES.length - 2 ? stationDiDetailsHtml(j) : ''}
@@ -53094,7 +53103,8 @@ init();
 </script>
 <!-- Design Tasks tab (owner, 2026-12-13). Bump ?v= when the file changes: static files are cached for a day. -->
 <script src="/design-tasks.js?v=14"></script>
-<script src="/po-register.js?v=5"></script>
+<datalist id="po-dl-deliv"></datalist>
+<script src="/po-register.js?v=8"></script>
 <script src="/production-planning.js?v=5"></script>
 </body>
 </html>

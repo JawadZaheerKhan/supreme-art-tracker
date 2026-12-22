@@ -9,8 +9,12 @@
 // A job card made without a PO line shows here by itself; one with no P.O. No. is under "No PO number", where the PM
 // writes it and it goes onto the job card. Every job shows, the old delivered ones too (owner, 2026-12-15) - green, last.
 // The PM Register is joined in here (owner, 2026-12-22 - "we dont need many reports ... both data in one tab and one
-// view"): each line also shows the Printed UC qty, every delivery (partial / final), Wastage, Unrecorded, the PM's
-// check, and the tick for the Transfer/Dispatch Note; Period and Print are on top.
+// view"): each line also shows the Printed UC qty, its delivery (partial / final), Wastage, Unrecorded, and the tick
+// for the Transfer/Dispatch Note; Period and Print are on top.
+// Owner, 2026-12-22 (later): "PM checked" is Billing now and is read in the Status column. Every delivery is its own row
+// at its own date (a job delivered in November and in December is two rows), what is still to go one more row at the
+// PO's date; newest on top. A PO line with no job card is delivered from an older job card: the delivery's PO No. (picked
+// in the job card's delivery form) with the same company and product gives that delivery to this line - see poAllot.
 // Server side: po-register-routes.js. Uses the page's helpers (api, esc, fmtDMY, openModal, closeModal, notify,
 // confirmDialog, promptDialog, showSaving, jobs, isDone, isPartialDelivery, totalDeliveredCartons, openEdit, openAdd,
 // openDuplicateJob, localDateISO) and the PM Register's (pmcRows, pmcCanOrder, pmcOrderCanEdit, pmcState,
@@ -25,14 +29,14 @@ const PO_STATUS = {
   done:    { label: 'Delivered',        bg: '#f0fdf4', fg: '#15803d', chip: '#bbf7d0' },
 };
 const PO_FILTERS = [
-  ['all', 'All'], ['open', 'No job card yet'], ['made', 'Job card made'], ['checked', 'PM checked · to deliver'],
+  ['all', 'All'], ['open', 'No job card yet'], ['made', 'Job card made'], ['billing', 'Billing'],
   ['partial', 'Partly delivered'], ['done', 'Delivered'], ['late', 'Past delivery date'], ['nopo', 'No PO number'],
 ];
 
 const po = {
   entries: [], from: null, shortMap: {}, canEdit: false, loaded: false, loading: false, err: '',
   tab: (() => { try { return localStorage.getItem('sa_po_tab') || 'all'; } catch (e) { return 'all'; } })(),
-  filter: 'all', q: '', period: 'all', dfrom: '', dto: '',
+  filter: 'all', type: 'all', q: '', period: 'all', dfrom: '', dto: '',
 };
 
 // ── names ──
@@ -85,11 +89,51 @@ function poRows() {
     if (taken.has(Number(j.id))) continue;
     rows.push({ kind: 'job', id: 'j' + j.id, j, jobs: [j] });
   }
-  // The PM Register's facts per job (its check, wastage, unrecorded) - only jobs checked or delivered have them.
+  // The PM Register's facts per job (wastage, unrecorded) - only jobs billed or delivered have them.
   let pm = new Map();
   try { if (typeof pmcRows === 'function') pm = new Map(pmcRows().map(x => [Number(x.j.id), x])); } catch (e) { pm = new Map(); }
+  poAllot(rows, pm);
   for (const r of rows) poFill(r, pm);
-  return rows;
+  // A job card with no PO line whose every delivery went to PO lines has nothing of its own to show.
+  return rows.filter(r => !(r.kind === 'job' && r.gave && !r.ships.length && isDone(r.j)));
+}
+// Which row each delivery (and each job in Billing) belongs to: the PO line of the same company, product and P.O. No. as
+// the delivery's own PO No., else its job card's row. Two lines with the same three: the first fills up before the next.
+function poAllot(rows, pm) {
+  const key = (c, p, n) => [c, p, n].map(poNorm).join('|');
+  const lines = new Map();
+  for (const r of rows) {
+    r.ships = []; r.waiting = []; r.gave = false;
+    if (r.kind !== 'entry' || !poNorm(r.e.po_no)) continue;
+    const k = key(r.e.company, r.e.product, r.e.po_no);
+    if (!lines.has(k)) lines.set(k, []);
+    lines.get(k).push(r);
+  }
+  const got = r => r.ships.reduce((a, s) => a + s.cartons, 0);
+  const target = (home, j, poNo) => {
+    const same = poNorm(poNo) ? (lines.get(key(j.client, j.name, poNo)) || []) : [];
+    if (!same.length || same.includes(home)) return home;
+    return same.find(r => got(r) < poNum(r.e.po_qty)) || same[same.length - 1];
+  };
+  const ships = [];
+  for (const home of rows) for (const j of home.jobs) {
+    for (const d of (Array.isArray(j.deliveries) ? j.deliveries : [])) if (d) ships.push({ home, j, d, ms: deliveryEntryMs(d), cartons: poNum(d.cartons) });
+  }
+  ships.sort((a, b) => (isFinite(a.ms) ? a.ms : 0) - (isFinite(b.ms) ? b.ms : 0));
+  for (const s of ships) { const t = target(s.home, s.j, s.d.po_no); if (t !== s.home) s.home.gave = true; t.ships.push(s); }
+  for (const home of rows) for (const j of home.jobs) {
+    const x = pm.get(Number(j.id));
+    if (!x || !isPmChecked(j)) continue;
+    const draft = (j.delivery_draft && typeof j.delivery_draft === 'object') ? j.delivery_draft : {};
+    target(home, j, draft.po_no).waiting.push(x);
+  }
+}
+// The PO Qty less the company's tolerance: a line without its own job card is delivered from there, as a job is.
+function poEnough(r) {
+  const qty = poNum(r.qty);
+  if (!(qty > 0)) return 0;
+  const band = typeof jobTolBand === 'function' ? jobTolBand({ client: r.company, qty: r.qty }) : null;
+  return band ? band.lo : qty;
 }
 function poFill(r, pm) {
   const src = r.kind === 'entry'
@@ -97,11 +141,13 @@ function poFill(r, pm) {
     : { company: r.j.client, product: r.j.name, po_no: r.j.ref, qty: r.j.qty, date: r.j.deadline || '' };
   Object.assign(r, src);
   r.po_no = String(r.po_no || '').trim();
-  r.delivered = r.jobs.reduce((a, j) => a + totalDeliveredCartons(j), 0);
+  r.delivered = r.ships.reduce((a, s) => a + s.cartons, 0);
   const qty = poNum(r.qty);
-  if (!r.jobs.length) r.status = 'open';
-  else if (r.jobs.every(j => isDone(j)) || (qty > 0 && r.delivered >= qty)) r.status = 'done';
-  else if (r.delivered > 0 || r.jobs.some(j => isPartialDelivery(j) || isDone(j))) r.status = 'partial';
+  if (!r.jobs.length) {
+    const enough = poEnough(r);
+    r.status = r.ships.length ? (!enough || r.delivered >= enough ? 'done' : 'partial') : r.waiting.length ? 'made' : 'open';
+  } else if (r.jobs.every(j => isDone(j)) || (qty > 0 && r.delivered >= qty)) r.status = 'done';
+  else if (r.delivered > 0 || (!r.gave && r.jobs.some(j => isPartialDelivery(j) || isDone(j)))) r.status = 'partial';
   else r.status = 'made';
   r.late = r.status !== 'done' && !!r.date && r.date < poToday();
   r.tab = poTabKey(r.company);
@@ -111,40 +157,46 @@ function poFill(r, pm) {
   r.wastage = r.pm.reduce((a, x) => a + (+x.wastage || 0), 0);
   r.missing = r.pm.reduce((a, x) => a + (+x.missing || 0), 0);
   r.missingSheets = r.pm.reduce((a, x) => a + ((x.missing && parseFloat(x.j.ups) > 0) ? x.missing / parseFloat(x.j.ups) : 0), 0);
-  r.waiting = r.pm.filter(x => typeof pmcCanOrder === 'function' && pmcCanOrder(x));   // checked by the PM, not delivered
-  r.ships = [];
-  for (const j of r.jobs) {
-    const list = (Array.isArray(j.deliveries) ? j.deliveries : []).map(d => ({ j, d, ms: deliveryEntryMs(d) }))
-      .sort((a, b) => (isFinite(a.ms) ? a.ms : 0) - (isFinite(b.ms) ? b.ms : 0));
-    list.forEach((s, i) => r.ships.push({ ...s, no: i + 1, final: isDone(j) && i === list.length - 1, cartons: poNum(s.d && s.d.cartons) }));
-  }
-  // A line delivered in full: its last delivery is the final one.
-  if (r.status === 'done' && r.ships.length) r.ships[r.ships.length - 1].final = true;
-  // The row's date for the Period: the latest of the PO line written, the PM's check and the last delivery.
-  const t = v => { const n = Date.parse(v || ''); return Number.isFinite(n) ? n : 0; };
-  r.activityMs = Math.max(r.kind === 'entry' ? t(r.e.created_at) : 0, ...r.jobs.map(j => t(j.created_at)),
-    ...r.pm.map(x => Math.max(x.checkMs || 0, x.lastDelMs || 0)), ...r.ships.map(s => isFinite(s.ms) ? s.ms : 0));
+  r.ships.forEach((s, i) => { s.no = i + 1; s.final = r.status === 'done' && i === r.ships.length - 1; });
 }
+function poIsoDay(v) { const s = String(v || '').slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : ''; }
 // When a row was written: the PO line's own time, else its newest job card's.
 function poWhen(r) {
   const t = v => { const n = Date.parse(v || ''); return Number.isFinite(n) ? n : 0; };
   if (r.kind === 'entry') return t(r.e.created_at) || 1e15 + r.e.id;
   return Math.max(0, ...r.jobs.map(j => t(j.created_at) || Number(j.id)));
 }
+// What the table shows: one line per delivery at the delivery's date, and one for what is still to go (or not started)
+// at the PO's date. The row's own figures (Printed UC, Wastage, Unrecorded) are on one of them only - the last.
+function poLines(rows) {
+  const out = [];
+  for (const r of rows) {
+    const own = r.kind === 'entry' ? poIsoDay(poDateOf(r.e)) : (poIsoDay(poMadeOf(r.j)) || poDayOf(r.j.created_at));
+    const mine = r.ships.map(s => ({ ...r, row: r, ship: s, waiting: [], late: false,
+      day: (isFinite(s.ms) && s.ms ? poDayOf(s.ms) : '') || own, po_no: r.po_no || String(s.d.po_no || '').trim() }));
+    if (!mine.length || r.status !== 'done' || r.waiting.length) {
+      const at = r.status === 'done' && !r.waiting.length && r.jobs.length ? poDayOf(((r.jobs[0].stages || {})[7] || {}).at) : '';
+      mine.push({ ...r, row: r, ship: null, day: at || own });   // an old delivered job with no delivery list: the day it was closed
+    }
+    mine.forEach((l, i) => { l.lineId = r.id + '-' + i; l.first = i === 0; if (i < mine.length - 1) { l.uc = 0; l.wastage = 0; l.missing = 0; l.missingSheets = 0; } });
+    out.push(...mine);
+  }
+  return out;
+}
 function poMatches(r, f) {
   if (f === 'all') return true;
   if (f === 'late') return r.late;
   if (f === 'nopo') return !r.po_no;
-  if (f === 'checked') return r.waiting.length > 0;
+  if (f === 'billing') return r.waiting.length > 0;
   return r.status === f;
 }
 function poInPeriod(r) {
   if (!po.dfrom && !po.dto) return true;
-  const ms = r.activityMs;
-  if (!ms) return false;
-  return (!po.dfrom || ms >= new Date(po.dfrom + 'T00:00:00').getTime()) && (!po.dto || ms <= new Date(po.dto + 'T23:59:59').getTime());
+  return !!r.day && (!po.dfrom || r.day >= po.dfrom) && (!po.dto || r.day <= po.dto);
 }
-function poInTab(r) { return (po.tab === 'all' || r.tab === po.tab) && poInPeriod(r); }
+// Type (owner, 2026-12-22): Box / Labels / Leaflets by the product's name, the Sale Report's own rule and list.
+function poInType(r) { return po.type === 'all' || saleReportTabFor({ name: r.product }) === po.type; }
+function poInTab(r) { return (po.tab === 'all' || r.tab === po.tab) && poInType(r) && poInPeriod(r); }
 
 // ── loading ──
 async function poLoad() {
@@ -167,6 +219,7 @@ async function enterPoRegister() {
 // ── the tab ──
 function poSetTab(k) { po.tab = k; try { localStorage.setItem('sa_po_tab', k); } catch (e) { /* private mode */ } poRender(); }
 function poSetFilter(f) { po.filter = f; poRender(); }
+function poSetType(v) { po.type = v; poRender(); }
 function poSearch(v) { po.q = v; poRenderBody(); }
 function poSetPeriod(v) {
   po.period = v;
@@ -182,7 +235,8 @@ function poTickAll(on) {
   poRender();
 }
 
-function poRender() {
+function poRender() { poKeep(poDraw); }
+function poDraw() {
   const el = document.getElementById('po-register-mode');
   if (!el) return;
   if (!po.loaded) {
@@ -191,8 +245,8 @@ function poRender() {
       : `<div class="empty" style="padding:30px;">Loading the PO Register…</div>`;
     return;
   }
-  const rows = poRows();
-  // A tick for the Transfer/Dispatch Note stays only on a job the PM checked that is not delivered.
+  const rows = poLines(poRows());
+  // A tick for the Transfer/Dispatch Note stays only on a job in Billing.
   if (typeof pmcState !== 'undefined') {
     const can = new Set(rows.flatMap(r => r.waiting.map(x => x.j.id)));
     for (const id of [...pmcState.sel]) if (!can.has(id)) pmcState.sel.delete(id);
@@ -217,7 +271,7 @@ function poRender() {
     const st = PO_STATUS[k];
     const dot = st ? `<span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${st.chip};border:1px solid ${st.fg};margin-right:5px;"></span>`
       : k === 'late' ? `<span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:#fecaca;border:1px solid #b91c1c;margin-right:5px;"></span>`
-      : k === 'checked' ? `<span style="color:#e10600;font-weight:900;margin-right:4px;">&#10004;</span>` : '';
+      : k === 'billing' ? `<span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:#ede9fe;border:1px solid #6d28d9;margin-right:5px;"></span>` : '';
     return `<button type="button" class="tab${po.filter === k ? ' active' : ''}" onclick="poSetFilter('${k}')">${dot}${l} <span style="opacity:.7;font-size:11px;">${n}</span></button>`;
   }).join('');
   const cur = tabs.get(po.tab);
@@ -225,15 +279,28 @@ function poRender() {
     ? `<button class="btn btn-sm" onclick="poRenameTab()" title="Change this tab's short name (${esc([...cur.fulls].join(' / '))})">&#9998; Rename tab</button>` : '';
   const nSel = typeof pmcState !== 'undefined' ? pmcState.sel.size : 0;
   const dcBtn = poDcCan()
-    ? `<button class="btn btn-sm" onclick="openDeliveryForm()" ${nSel ? '' : 'disabled'} title="One form for the Delivery Incharge with the jobs ticked (jobs the PM checked, not delivered yet)" style="font-weight:700;border-color:#1e40af;color:#1e40af;">&#128666; Transfer/Dispatch Note (${nSel})</button>` : '';
+    ? `<button class="btn btn-sm" onclick="openDeliveryForm()" ${nSel ? '' : 'disabled'} title="One form for the Delivery Incharge with the jobs ticked (jobs in Billing, not delivered yet)" style="font-weight:700;border-color:#1e40af;color:#1e40af;">&#128666; Transfer/Dispatch Note (${nSel})</button>` : '';
   const sel = 'padding:6px 8px;border:1px solid var(--border);border-radius:8px;font-family:var(--font);';
   el.innerHTML = `
     <style>#po-register-mode .po-co-tab:not(.active) { background: #fff; border-color: #d6d3d1; color: #1f2937; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
-      #po-register-mode .po-co-tab:not(.active):hover { border-color: ${PO_BRAND}; }</style>
+      #po-register-mode .po-co-tab:not(.active):hover { border-color: ${PO_BRAND}; }
+      #po-register-mode .tabs .tab { padding: 4px 11px; font-size: 13px; }
+      #po-scroll { overflow: auto; background: #fff; border: 1px solid var(--border); border-radius: 10px; }
+      .po-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; table-layout: fixed; }
+      .po-table td, .po-table th { overflow-wrap: anywhere; }
+      .po-table td > div, .po-table td > div > span, .po-table td > span { white-space: normal !important; }
+      .po-table thead th { position: sticky; top: 0; z-index: 2; background: #fff; }
+      .po-table tfoot td { position: sticky; bottom: 0; z-index: 2; background: #f8f1ea; border-top: 2px solid var(--border); }
+      .po-table .po-r0 td { border-top: 2px solid var(--border); } .po-table .po-r1 td { border-top: 1px dashed var(--border); }
+      .po-table .jr-missing { white-space: normal !important; display: inline-block; }
+      .po-jref { width: 100%; box-sizing: border-box; padding: 4px 6px; border: 1px solid #f59e0b; border-radius: 6px; font-family: var(--font); }
+      @media (max-width: 999px) { .po-table { min-width: 980px; } }
+      @media (max-width: 1450px) { .po-table { font-size: 12px; } .po-table .btn-sm { font-size: 10.5px; padding: 3px 6px; } }</style>
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin:4px 0 10px;">
       <div style="font-size:20px;font-weight:800;color:${PO_BRAND};">&#128209; PO Register <span style="font-size:12px;font-weight:600;color:var(--text2);">with the PM Register</span></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-        <select onchange="poSetPeriod(this.value)" title="Period: a line's latest PO, PM check or delivery" style="${sel}">${typeof reportPeriodOptions === 'function' ? reportPeriodOptions(po.period) : '<option value="all">All</option>'}</select>
+        <select id="po-type" onchange="poSetType(this.value)" title="Type of product - the same as in the Sale Report" style="${sel}">${JOBS_REPORT_TABS().map(t => `<option value="${t.key}"${po.type === t.key ? ' selected' : ''}>${t.key === 'all' ? 'All types' : esc(t.label)}</option>`).join('')}</select>
+        <select onchange="poSetPeriod(this.value)" title="Period: a delivery's date, or the PO's date while it is not delivered" style="${sel}">${typeof reportPeriodOptions === 'function' ? reportPeriodOptions(po.period) : '<option value="all">All</option>'}</select>
         ${po.period === 'custom' ? `<input type="date" value="${esc(po.dfrom)}" onchange="poSetDate('dfrom', this.value)" style="${sel}"><input type="date" value="${esc(po.dto)}" onchange="poSetDate('dto', this.value)" style="${sel}">` : ''}
         <input type="search" id="po-q" value="${esc(po.q)}" oninput="poSearch(this.value)" placeholder="Search PO No., product, job no." style="padding:7px 10px;border:1px solid var(--border);border-radius:8px;min-width:240px;font-family:var(--font);">
         ${dcBtn}
@@ -245,33 +312,37 @@ function poRender() {
     <div class="tabs" style="flex-wrap:wrap;gap:6px;margin:0 0 10px;">${tabsHtml}</div>
     <div class="tabs" style="flex-wrap:wrap;gap:6px;margin:0 0 12px;">${chips}</div>
     <div id="po-body"></div>`;
-  poRenderBody(rows);
+  poDrawBody(rows);
 }
 
-// What is shown: the tab, Period, filter and search; lines of one P.O. No. together, newest PO on top (owner,
-// 2026-12-14) - what was written last, a PO line or a job card; delivered ones last.
+// What is shown: the tab, Period, filter and search; newest on top, each line at its own date (owner, 2026-12-22) - lines
+// of one P.O. No. together where they have the same date.
 function poVisibleGroups(rowsIn) {
-  const rows = rowsIn || poRows();
+  const rows = rowsIn || poLines(poRows());
   const q = poNorm(po.q);
   const list = rows.filter(r => poInTab(r) && poMatches(r, po.filter)
-    && (!q || [r.po_no, r.product, r.company, ...r.jobs.map(j => 'e-' + j.id)].some(v => poNorm(v).includes(q))));
+    && (!q || [r.po_no, r.product, r.company, ...r.jobs.map(j => 'e-' + j.id), r.ship ? 'e-' + r.ship.j.id : ''].some(v => poNorm(v).includes(q))));
   const groups = new Map();
   for (const r of list) {
-    const k = r.po_no ? 'po:' + poNorm(r.company) + '|' + poNorm(r.po_no) : 'row:' + r.id;
+    const k = r.day + (r.ship ? '|s|' : '|o|') + (r.po_no ? 'po:' + poNorm(r.company) + '|' + poNorm(r.po_no) : 'row:' + r.lineId);
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(r);
   }
-  const gKey = g => [g.some(r => r.status !== 'done') ? 0 : 1, Math.max(...g.map(poWhen))];
-  return [...groups.values()].map(g => ({ g, k: gKey(g) })).sort((a, b) =>
-    a.k[0] - b.k[0] || b.k[1] - a.k[1]).map(x => x.g);
+  return [...groups.values()].map(g => ({ g, day: g[0].day, ship: g[0].ship ? 1 : 0, at: Math.max(...g.map(poWhen)) }))
+    .sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0) || a.ship - b.ship || b.at - a.at).map(x => x.g);
 }
 function poVisibleRows(rowsIn) { return poVisibleGroups(rowsIn).flat(); }
 function poTotals(list) {
-  return list.reduce((t, r) => ({ qty: t.qty + poNum(r.qty), uc: t.uc + r.uc, del: t.del + r.delivered, w: t.w + r.wastage, m: t.m + r.missing, ms: t.ms + r.missingSheets }),
-    { qty: 0, uc: 0, del: 0, w: 0, m: 0, ms: 0 });
+  // The PO Qty once per PO line, however many deliveries of it are shown.
+  const seen = new Set();
+  return list.reduce((t, r) => {
+    const once = !seen.has(r.id); seen.add(r.id);
+    return { qty: t.qty + (once ? poNum(r.qty) : 0), uc: t.uc + r.uc, del: t.del + (r.ship ? r.ship.cartons : 0), w: t.w + r.wastage, m: t.m + r.missing, ms: t.ms + r.missingSheets };
+  }, { qty: 0, uc: 0, del: 0, w: 0, m: 0, ms: 0 });
 }
 
-function poRenderBody(rowsIn) {
+function poRenderBody(rowsIn) { poKeep(() => poDrawBody(rowsIn)); }
+function poDrawBody(rowsIn) {
   const body = document.getElementById('po-body');
   if (!body) return;
   const sorted = poVisibleGroups(rowsIn);
@@ -283,15 +354,20 @@ function poRenderBody(rowsIn) {
   const showCo = po.tab === 'all';
   const tickCol = poDcCan() && flat.some(r => r.waiting.length);
   const waitingShown = flat.flatMap(r => r.waiting.map(x => x.j.id));
-  const th = (s, right, title) => `<th style="text-align:${right ? 'right' : 'left'};padding:8px 10px;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--text2);border-bottom:2px solid var(--border);white-space:nowrap;"${title ? ` title="${esc(title)}"` : ''}>${s}</th>`;
-  const tickAll = tickCol ? `<th style="padding:8px 6px;border-bottom:2px solid var(--border);width:28px;"><input type="checkbox" title="Tick every job the PM checked that is not delivered (shown here)" ${waitingShown.length && waitingShown.every(id => pmcState.sel.has(id)) ? 'checked' : ''} onchange="poTickAll(this.checked)" style="width:16px;height:16px;cursor:pointer;"></th>` : '';
+  const th = (s, right, title) => `<th style="text-align:${right ? 'right' : 'left'};padding:8px 7px;font-size:11px;text-transform:uppercase;letter-spacing:.02em;color:var(--text2);border-bottom:2px solid var(--border);"${title ? ` title="${esc(title)}"` : ''}>${s}</th>`;
+  const tickAll = tickCol ? `<th style="padding:8px 6px;border-bottom:2px solid var(--border);width:28px;"><input type="checkbox" title="Tick every job in Billing (shown here)" ${waitingShown.length && waitingShown.every(id => pmcState.sel.has(id)) ? 'checked' : ''} onchange="poTickAll(this.checked)" style="width:16px;height:16px;cursor:pointer;"></th>` : '';
   const tot = poTotals(flat);
   const nCols = (tickCol ? 1 : 0) + (showCo ? 1 : 0) + 9 + (po.canEdit ? 1 : 0);   // PO, Product, Qty, Due, Job, UC, Delivered, Wastage, Status
-  let html = `<div style="overflow-x:auto;background:#fff;border:1px solid var(--border);border-radius:10px;">
-    <table style="width:100%;border-collapse:collapse;font-size:13px;">
-      <thead><tr>${tickAll}${th('P.O. No.')}${showCo ? th('Company') : ''}${th('Product')}${th('PO Qty', 1, 'With the PO date (blue)')}${th('Due Date', 0, "The client's delivery date - each delivery's date under it: green on time, red late")}${th('Job Card')}${th('Printed UC', 1)}${th('Delivered', 1)}${th('Wastage', 1, 'What the operators recorded; under it the Unrecorded - printed UC less delivered less recorded wastage')}${th('Status', 0, 'The stage the job is in')}${po.canEdit ? th('') : ''}</tr></thead><tbody>`;
+  // Fixed column widths (in shares), so the table is never wider than the screen; long text wraps inside its column.
+  const w = [...(tickCol ? [2.4] : []), 10, ...(showCo ? [9] : []), 14.5, 7, 12.5, 7.5, 7, 11, 9.5, 10.5, ...(po.canEdit ? [12] : [])];
+  const sum = w.reduce((a, b) => a + b, 0);
+  const cols = w.map(x => `<col style="width:${(x * 100 / sum).toFixed(2)}%;">`).join('');
+  let html = `<div id="po-scroll">
+    <table class="po-table${showCo ? '' : ' po-one-co'}">
+      <colgroup>${cols}</colgroup>
+      <thead><tr>${tickAll}${th('P.O. No.')}${showCo ? th('Company') : ''}${th('Product')}${th('PO Qty', 1, 'With the PO date (blue)')}${th('Due Date', 0, "The client's delivery date - the delivery's date under it: green on time, red late")}${th('Job Card')}${th('Printed UC', 1)}${th('Delivered', 1)}${th('Wastage', 1, 'What the operators recorded; under it the Unrecorded - printed UC less delivered less recorded wastage')}${th('Status', 0, 'The stage the job is in')}${po.canEdit ? th('') : ''}</tr></thead><tbody>`;
   for (const g of sorted) g.forEach((r, i) => { html += poRowHtml(r, i, g.length, showCo, tickCol); });
-  const tdT = 'padding:8px 10px;text-align:right;white-space:nowrap;';
+  const tdT = 'padding:8px 7px;text-align:right;white-space:nowrap;';
   const lead = (tickCol ? 1 : 0) + (showCo ? 1 : 0) + 2;
   html += `</tbody><tfoot><tr style="font-weight:700;background:var(--bg2);border-top:2px solid var(--border);">
       <td colspan="${lead}" style="padding:8px 10px;">${flat.length} line${flat.length === 1 ? '' : 's'}</td>
@@ -319,7 +395,7 @@ function poMadeOf(j) { return (j && (j.dateissued || poDayOf(j.created_at))) || 
 // Each delivery's date under the due date (owner, 2026-12-22): green on or before the due date, red after it.
 function poShipDatesHtml(r, print) {
   const due = poDueOf(r);
-  return r.ships.filter(s => isFinite(s.ms) && s.ms).map(s => {
+  return (r.ship ? [r.ship] : []).filter(s => isFinite(s.ms) && s.ms).map(s => {
     const day = poDayOf(s.ms);
     const late = !!due && day > due;
     const color = !due ? (print ? '#000' : 'var(--text2)') : late ? '#b91c1c' : '#15803d';
@@ -327,59 +403,68 @@ function poShipDatesHtml(r, print) {
     return `<div style="font-size:${print ? '7pt' : '11px'};font-weight:700;color:${color};white-space:nowrap;" title="${tip}">${r.ships.length > 1 ? ordinalOf(s.no) + ' ' : ''}Delivered ${fmtDMY(day)}${late && !print ? ' &#9888;' : late ? ' (late)' : ''}</div>`;
   }).join('');
 }
-// The deliveries under the Delivered total: "1st · 5,000 · 12/12/2026" - partial yellow, the last of a delivered job green.
+// Which delivery a line is, under its quantity: "1st · partial" yellow, the last of a delivered line green. The line for
+// what is still to go says how much went before.
 function poShipsHtml(r) {
-  if (!r.ships.length) return '';
-  return r.ships.map(s => {
-    const partial = !s.final;
-    return `<div style="font-size:10.5px;font-weight:700;margin-top:2px;white-space:nowrap;"><span style="display:inline-block;padding:0 6px;border-radius:999px;background:${partial ? '#fef3c7' : '#dcfce7'};color:${partial ? '#92400e' : '#166534'};">${ordinalOf(s.no)}${partial ? ' · partial' : (s.no > 1 ? ' · final' : '')}</span> ${poFmt(s.cartons)}${isFinite(s.ms) && s.ms ? ` · ${fmtDMY(new Date(s.ms))}` : ''}</div>`;
-  }).join('');
+  const tag = (partial, txt) => `<div style="font-size:10.5px;font-weight:700;margin-top:2px;white-space:nowrap;"><span style="display:inline-block;padding:0 6px;border-radius:999px;background:${partial ? '#fef3c7' : '#dcfce7'};color:${partial ? '#92400e' : '#166534'};">${txt}</span></div>`;
+  if (!r.ship) return r.ships.length ? tag(true, `${poFmt(r.delivered)} delivered before`) : '';
+  if (r.ship.final && r.ships.length === 1) return '';
+  return tag(!r.ship.final, ordinalOf(r.ship.no) + (r.ship.final ? ' · final' : ' · partial'));
+}
+// The job cards of a line: a delivery's own (an older one, when the PO line had none), else the line's.
+function poLineJobs(r) {
+  if (r.ship) return [r.ship.j];
+  return r.jobs.length ? r.jobs : r.waiting.map(x => x.j);
+}
+// Status: Billing while a job waits for its delivery to be recorded, else the stage the job card is in.
+function poStatusText(r) {
+  if (r.waiting.length) return 'Billing';
+  if (r.ship) return r.status === 'done' ? 'Delivered' : 'Partly delivered';
+  return r.jobs.length ? [...new Set(r.jobs.map(poStageText))].join(' / ') : r.status === 'partial' ? 'Partly delivered' : PO_STATUS[r.status].label;
 }
 
 function poRowHtml(r, i, n, showCo, tickCol) {
   const st = PO_STATUS[r.status];
-  const td = (s, extra) => `<td style="padding:8px 10px;vertical-align:top;${extra || ''}">${s}</td>`;
-  const top = i === 0 ? 'border-top:2px solid var(--border);' : 'border-top:1px dashed var(--border);';
+  const td = (s, extra) => `<td style="padding:5px 7px;vertical-align:top;${extra || ''}">${s}</td>`;
   let poCell;
   if (r.po_no) poCell = i === 0 ? `<b>${esc(r.po_no)}</b>${n > 1 ? `<div style="font-size:11px;color:var(--text2);">${n} products</div>` : ''}` : `<span style="color:var(--text3);">〃</span>`;
-  else if (r.kind === 'job' && po.canEdit) poCell = `<div style="display:flex;gap:4px;"><input id="po-jref-${r.j.id}" placeholder="Write P.O. No." style="width:110px;padding:4px 6px;border:1px solid #f59e0b;border-radius:6px;" onkeydown="if(event.key==='Enter')poSaveJobPo(${r.j.id})"><button class="btn btn-sm" onclick="poSaveJobPo(${r.j.id})">Save</button></div>`;
+  else if (r.kind === 'job' && po.canEdit && r.first) poCell = `<input id="po-jref-${r.j.id}" class="po-jref" placeholder="Write P.O. No." title="Saves by itself when you press Enter or leave the box" onblur="if(document.activeElement!==this)poSaveJobPo(${r.j.id}, this.value)" onkeydown="if(event.key==='Enter')this.blur()">`;
   else poCell = `<span style="color:#b45309;font-weight:600;">No PO number</span>`;
-  // The job card with the day it was made, the PM's check (red tick, as in the PM Register) and the Transfer/Dispatch
-  // Note it is on.
-  const jobsCell = r.jobs.length
-    ? r.jobs.map(j => {
-        const x = r.pm.find(p => p.j.id === j.id);
-        const waiting = r.waiting.includes(x);
-        return `<span onclick="openEdit(${j.id})" title="Open the job card" style="cursor:pointer;color:${waiting ? '#e10600' : '#1d4ed8'};font-weight:700;text-decoration:underline;white-space:nowrap;">${waiting ? '&#10004; ' : ''}E-${j.id}</span>`
+  // The job card with the day it was made, and the Transfer/Dispatch Note it is on.
+  const lineJobs = poLineJobs(r);
+  const jobsCell = lineJobs.length
+    ? lineJobs.map(j => {
+        const x = r.waiting.find(p => p.j.id === j.id);
+        const older = r.kind === 'entry' && !r.jobs.includes(j);
+        return `<span onclick="openEdit(${j.id})" title="Open the job card" style="cursor:pointer;color:#1d4ed8;font-weight:700;text-decoration:underline;white-space:nowrap;">E-${j.id}</span>`
           + (poMadeOf(j) ? `<div style="font-size:11px;color:var(--text2);white-space:nowrap;" title="The job card's date">${fmtDMY(poMadeOf(j))}</div>` : '')
-          + (waiting && x.c ? `<div style="font-size:10.5px;color:#e10600;font-weight:600;white-space:nowrap;" title="${x.c.by ? 'Checked by ' + esc(x.c.by) : 'Checked by the PM'}">PM checked ${esc(fmtDMY(x.c.at))}</div>${typeof pmcOrderCellHtml === 'function' ? pmcOrderCellHtml(x) : ''}` : '');
-      }).join('<br>')
-      + (r.kind === 'entry' && r.jobs.length > 1 ? `<div style="font-size:11px;color:#b91c1c;font-weight:800;margin-top:3px;" title="One PO line has one job card - delete the one made by mistake">&#9888; ${r.jobs.length} job cards - one PO line has one; delete the extra</div>` : '')
+          + (older ? `<div style="font-size:10.5px;color:var(--text2);white-space:nowrap;" title="Delivered on this PO from an older job card">older job card</div>` : '')
+          + (x && typeof pmcOrderCellHtml === 'function' ? pmcOrderCellHtml(x) : '');
+      }).join('')
+      + (r.kind === 'entry' && !r.ship && r.jobs.length > 1 ? `<div style="font-size:11px;color:#b91c1c;font-weight:800;margin-top:3px;" title="One PO line has one job card - delete the one made by mistake">&#9888; ${r.jobs.length} job cards - one PO line has one; delete the extra</div>` : '')
     : `<span style="color:var(--text3);">—</span>`;
   const qty = poNum(r.qty);
-  const delivered = r.jobs.length ? `${poFmt(r.delivered)}${qty ? ` <span style="color:var(--text2);">/ ${poFmt(qty)}</span>` : ''}${poShipsHtml(r)}` : '—';
-  // The due date (a job card with no PO line: its own deadline, marked so), then each delivery's date.
+  const delivered = lineJobs.length || r.ships.length ? `${poFmt(r.ship ? r.ship.cartons : 0)}${qty ? ` <span style="color:var(--text2);">/ ${poFmt(qty)}</span>` : ''}${poShipsHtml(r)}` : '—';
+  // The due date (a job card with no PO line: its own deadline, marked so), then the delivery's date.
   const noLineDeadline = r.kind === 'job' && !r.j.po_due_date && r.date;
   const date = (r.date
     ? `<span style="white-space:nowrap;${r.late ? 'color:#b91c1c;font-weight:800;' : ''}" ${r.late ? 'title="Past the due date and not delivered"' : ''}>${fmtDMY(r.date)}</span>${noLineDeadline ? `<div style="font-size:10.5px;color:var(--text3);">deadline</div>` : ''}${r.late ? `<div style="font-size:11px;color:#b91c1c;font-weight:700;">${poDaysLate(r.date)} late</div>` : ''}`
     : '<span style="color:var(--text3);">—</span>') + poShipDatesHtml(r);
-  // Status: the stage each job card is in (owner, 2026-12-22).
-  const stageTxt = r.jobs.length ? [...new Set(r.jobs.map(poStageText))].join(' / ') : st.label;
-  const status = `<span style="display:inline-block;background:${st.chip};color:${st.fg};font-weight:700;font-size:11px;padding:2px 8px;border-radius:999px;white-space:nowrap;" title="${esc(st.label)}">${esc(stageTxt)}</span>`
-    + (r.status === 'partial' ? `<div style="font-size:10.5px;color:#a16207;font-weight:700;margin-top:2px;">Partly delivered</div>` : '')
-    + (r.waiting.length ? `<div style="margin-top:3px;"><span style="display:inline-block;background:#fee2e2;color:#b91c1c;font-weight:800;font-size:10.5px;padding:1px 8px;border-radius:999px;white-space:nowrap;">&#10004; PM checked · to deliver</span></div>` : '')
+  const billing = r.waiting.length > 0;
+  const status = `<span style="display:inline-block;background:${billing ? '#ede9fe' : st.chip};color:${billing ? '#6d28d9' : st.fg};font-weight:700;font-size:11px;padding:2px 8px;border-radius:999px;white-space:nowrap;" title="${esc(billing ? 'Billed - waiting for its delivery to be recorded' : st.label)}">${esc(poStatusText(r))}</span>`
+    + (r.status === 'partial' && !r.ship && poStatusText(r) !== 'Partly delivered' ? `<div style="font-size:10.5px;color:#a16207;font-weight:700;margin-top:2px;">Partly delivered</div>` : '')
     + (r.kind === 'job' ? `<div style="font-size:10.5px;color:var(--text2);margin-top:2px;" title="This job card was made without a PO line">from the job card</div>` : '');
   let actions = '';
   if (po.canEdit) {
     actions = r.kind === 'entry'
-      ? `<div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;">
-          ${r.jobs.length || r.status === 'done' ? '' : `<button class="btn btn-sm" style="background:${PO_BRAND};color:#fff;border-color:${PO_BRAND};" onclick="poMakeJob(${r.e.id})" title="A new job card filled from this product's last job card, with this PO">Make Job Card</button>`}
-          <button class="btn btn-sm" onclick="poOpenEntry(${r.e.id})" title="Edit this PO line">&#9998;</button>
-          <button class="btn btn-sm" onclick="poDeleteEntry(${r.e.id})" title="Remove this PO line">&#128465;</button>
+      ? `<div style="display:flex;gap:4px;flex-wrap:nowrap;align-items:center;justify-content:flex-end;">
+          ${r.jobs.length || r.ships.length || r.waiting.length ? '' : `<button class="btn btn-sm" style="background:${PO_BRAND};color:#fff;border-color:${PO_BRAND};white-space:nowrap;" onclick="poMakeJob(${r.e.id})" title="A new job card filled from this product's last job card, with this PO">Make Job Card</button>`}
+          <button class="btn btn-sm" style="padding:3px 6px;" onclick="poOpenEntry(${r.e.id})" title="Edit this PO line">&#9998;</button>
+          <button class="btn btn-sm" style="padding:3px 6px;" onclick="poDeleteEntry(${r.e.id})" title="Remove this PO line">&#128465;</button>
         </div>` : '';
   }
   const tick = tickCol ? td(r.waiting.map(x => `<input type="checkbox" ${pmcState.sel.has(x.j.id) ? 'checked' : ''} onchange="poTick(${x.j.id}, this.checked)" title="E-${x.j.id} in the Transfer/Dispatch Note" style="width:16px;height:16px;cursor:pointer;">`).join('<br>'), 'padding:8px 6px;') : '';
-  const right = 'text-align:right;white-space:nowrap;';
+  const right = 'text-align:right;';
   // Wastage (what the operators recorded) and, under it, the Unrecorded - both in UC (owner, 2026-12-22: printed UC
   // less delivered = all the waste; the operators' share is Wastage, the rest is Unrecorded, also in sheets).
   const wasteCell = (r.wastage ? `${poFmt(r.wastage)} <span style="font-size:10.5px;color:var(--text2);">UC</span>` : '')
@@ -388,8 +473,8 @@ function poRowHtml(r, i, n, showCo, tickCol) {
   const qtyCell = (qty ? poFmt(qty) : esc(r.qty || '—'))
     + (r.kind === 'entry' && poDateOf(r.e) ? `<div style="font-size:11px;color:#1d4ed8;font-weight:700;white-space:nowrap;" title="PO date">${fmtDMY(poDateOf(r.e))}</div>` : '');
   const notes = r.kind === 'entry' && r.e.notes ? `<div style="font-size:11px;color:var(--text2);">${esc(r.e.notes)}</div>` : '';
-  return `<tr style="background:${st.bg};${top}">
-    ${tick}${td(poCell)}${showCo ? td(`<span title="${esc(r.company)}">${esc(poShort(r.company))}</span>`, 'white-space:nowrap;') : ''}
+  return `<tr style="background:${st.bg};" class="${i === 0 ? 'po-r0' : 'po-r1'}">
+    ${tick}${td(poCell)}${showCo ? td(`<span title="${esc(r.company)}">${esc(poShort(r.company))}</span>`) : ''}
     ${td(`<b>${esc(r.product || '')}</b>${notes}`)}${td(qtyCell, right)}
     ${td(date)}${td(jobsCell)}${td(r.uc ? poFmt(r.uc) : '', right)}${td(delivered, right)}${td(wasteCell, right)}
     ${td(status)}${po.canEdit ? td(actions, 'text-align:right;') : ''}
@@ -411,7 +496,7 @@ function poPrint() {
   const f = n => n ? poFmt(n) : '';
   const filter = (PO_FILTERS.find(x => x[0] === po.filter) || [, 'All'])[1];
   const tabName = po.tab === 'all' ? 'All companies' : (list[0] ? poShort(list[0].company) : po.tab);
-  const scope = `${tabName} · ${filter}${po.dfrom || po.dto ? ' · ' + (po.dfrom ? fmtDMY(po.dfrom) : '…') + ' to ' + (po.dto ? fmtDMY(po.dto) : '…') : ''}${po.q.trim() ? ' · Search: ' + po.q.trim() : ''} · green = delivered, yellow = partial`;
+  const scope = `${tabName}${po.type === 'all' ? '' : ' · ' + (JOBS_REPORT_TABS().find(t => t.key === po.type) || {}).label} · ${filter}${po.dfrom || po.dto ? ' · ' + (po.dfrom ? fmtDMY(po.dfrom) : '…') + ' to ' + (po.dto ? fmtDMY(po.dto) : '…') : ''}${po.q.trim() ? ' · Search: ' + po.q.trim() : ''} · green = delivered, yellow = partial`;
   const html = `<div style="${REPORT_PRINT_WRAP}">
     <div style="margin-bottom:6px;">${reportPrintHeading({ title: 'PO REGISTER', scope, dateText: `Printed: ${fmtDMYT12(new Date())}` })}</div>
     <table style="width:100%;font-size:8pt;border-collapse:collapse;">
@@ -420,11 +505,11 @@ function poPrint() {
         <td style="${td}white-space:nowrap;"><b>${esc(r.po_no || '')}</b></td><td style="${td}">${esc(poShort(r.company || ''))}</td><td style="${td}">${esc(r.product || '')}</td>
         <td style="${tdR}">${poNum(r.qty) ? poFmt(poNum(r.qty)) : esc(r.qty || '')}${r.kind === 'entry' && poDateOf(r.e) ? `<div style="font-size:7pt;">PO ${fmtDMY(poDateOf(r.e))}</div>` : ''}</td>
         <td style="${td}white-space:nowrap;">${r.date ? fmtDMY(r.date) : ''}${r.late ? ' (late)' : ''}${poShipDatesHtml(r, true)}</td>
-        <td style="${td}white-space:nowrap;">${r.jobs.map(j => (r.waiting.some(x => x.j.id === j.id) ? '&#10004; ' : '') + 'E-' + j.id + (poMadeOf(j) ? `<div style="font-size:7pt;">${fmtDMY(poMadeOf(j))}</div>` : '')).join('')}</td>
+        <td style="${td}white-space:nowrap;">${poLineJobs(r).map(j => 'E-' + j.id + (poMadeOf(j) ? `<div style="font-size:7pt;">${fmtDMY(poMadeOf(j))}</div>` : '')).join('')}</td>
         <td style="${tdR}">${f(r.uc)}</td>
-        <td style="${tdR}">${f(r.delivered)}${r.ships.map(s => `<div style="font-size:7pt;">${ordinalOf(s.no)}${s.final ? '' : ' partial'} ${poFmt(s.cartons)}</div>`).join('')}</td>
+        <td style="${tdR}">${f(r.ship ? r.ship.cartons : 0)}${r.ship && (r.ships.length > 1 || !r.ship.final) ? `<div style="font-size:7pt;">${ordinalOf(r.ship.no)}${r.ship.final ? '' : ' partial'}</div>` : !r.ship && r.ships.length ? `<div style="font-size:7pt;">${poFmt(r.delivered)} before</div>` : ''}</td>
         <td style="${tdR}">${f(r.wastage)}${r.missing ? `<div style="font-size:7pt;">Unrecorded ${poFmt(r.missing)}${typeof mqSheetsTxt === 'function' ? mqSheetsTxt(r.missingSheets) : ''}</div>` : ''}</td>
-        <td style="${td}white-space:nowrap;">${r.jobs.length ? esc([...new Set(r.jobs.map(poStageText))].join(' / ')) : PO_STATUS[r.status].label}${r.status === 'partial' ? '<br>Partly delivered' : ''}${r.waiting.length ? '<br>PM checked' : ''}</td></tr>`).join('')}
+        <td style="${td}white-space:nowrap;">${esc(poStatusText(r))}${r.status === 'partial' && !r.ship && poStatusText(r) !== 'Partly delivered' ? '<br>Partly delivered' : ''}</td></tr>`).join('')}
       <tr style="font-weight:bold;background:#f3eee4;"><td style="${td}" colspan="3">${list.length} line${list.length === 1 ? '' : 's'}</td><td style="${tdR}">${f(tot.qty)}</td><td style="${td}"></td><td style="${td}"></td><td style="${tdR}">${f(tot.uc)}</td><td style="${tdR}">${f(tot.del)}</td><td style="${tdR}">${f(tot.w)}${tot.m ? `<div style="font-size:7pt;">Unrecorded ${f(tot.m)}</div>` : ''}</td><td style="${td}"></td></tr>
     </table></div>`;
   const area = document.getElementById('print-area');
@@ -541,19 +626,52 @@ async function poLinkNewJob(entryId, jobId) {
 }
 
 // ── a job card with no P.O. No. ──
-async function poSaveJobPo(jobId) {
+// Saved by itself (owner, 2026-12-22 - no Save button): on Enter, or when the box is left. Not while typing, so a half
+// number never goes onto the job card.
+const poJrefSaving = new Set();
+async function poSaveJobPo(jobId, value) {
+  const v = String(value || '').trim();
+  if (!v || po.redrawing || poJrefSaving.has(jobId)) return;
+  poJrefSaving.add(jobId);
   const el = document.getElementById('po-jref-' + jobId);
-  const v = el ? el.value.trim() : '';
-  if (!v) { notify('Write the P.O. No.'); return; }
-  showSaving(true);
+  if (el) el.disabled = true;
   try {
     const r = await api('POST', `/api/po-register/job/${jobId}/po-no`, { po_no: v });
     jobs = jobs.map(x => Number(x.id) === Number(jobId) ? { ...x, ref: r.ref } : x);
-    poRender();
-    notify(`P.O. No. ${v} written on E-${jobId}`);
-  } catch (e) { notify('Error: ' + e.message); }
-  showSaving(false);
+    poJrefSaving.delete(jobId);
+    if (typeof mode === 'undefined' || mode === 'po-register') poRender();
+    notify(`P.O. No. ${v} saved on E-${jobId}`);
+  } catch (e) {
+    poJrefSaving.delete(jobId);
+    const box = document.getElementById('po-jref-' + jobId);
+    if (box) { box.disabled = false; box.style.borderColor = '#dc2626'; }
+    notify('P.O. No. not saved: ' + e.message);
+  }
 }
+// A redraw keeps what is being typed in the P.O. No. boxes, the cursor, and where the list was scrolled to.
+function poKeep(draw) {
+  const typed = [...document.querySelectorAll('#po-body .po-jref')].filter(x => x.value).map(x => [x.id, x.value]);
+  const a = document.activeElement;
+  const foc = a && (a.id === 'po-q' || (a.classList && a.classList.contains('po-jref'))) ? { id: a.id, at: a.selectionStart } : null;
+  const box = document.getElementById('po-scroll');
+  const top = box ? box.scrollTop : 0;
+  po.redrawing = true;
+  try { draw(); } finally { po.redrawing = false; }
+  for (const [id, v] of typed) { const x = document.getElementById(id); if (x) x.value = v; }
+  const box2 = document.getElementById('po-scroll');
+  if (box2 && top) box2.scrollTop = top;
+  if (foc) { const x = document.getElementById(foc.id); if (x && x !== document.activeElement) { x.focus({ preventScroll: true }); try { x.setSelectionRange(foc.at, foc.at); } catch (e) { /* a box without a cursor */ } } }
+  poFit();
+}
+// The list fits the screen (owner, 2026-12-22): it scrolls inside its own box, its headings and totals staying in view.
+function poFit() {
+  const box = document.getElementById('po-scroll');
+  if (!box) return;
+  if (window.innerWidth < 1000) { box.style.maxHeight = ''; return; }
+  const top = box.getBoundingClientRect().top + (window.scrollY || 0);
+  box.style.maxHeight = Math.max(300, window.innerHeight - top - 14) + 'px';
+}
+window.addEventListener('resize', poFit);
 
 // ── a company tab's short name ──
 async function poRenameTab() {
@@ -572,4 +690,18 @@ async function poRenameTab() {
     poRender();
   } catch (e) { notify('Error: ' + e.message); }
   showSaving(false);
+}
+
+// ── the delivery form's PO No. (owner, 2026-12-22) ──
+// A product delivered again on a new PO has no new job card: the PM records the delivery on the older job card and picks
+// the PO here. The box offers this company and product's PO lines that are not delivered; the number typed or picked
+// decides which line the delivery is on (poAllot).
+async function poFillPick(jobIds) {
+  const dl = document.getElementById('po-dl-deliv');
+  if (!dl) return;
+  if (!po.loaded) await poLoad();
+  const js = poJobsAll().filter(j => jobIds.map(Number).includes(Number(j.id)));
+  const same = r => js.some(j => poNorm(j.client) === poNorm(r.company) && poNorm(j.name) === poNorm(r.product));
+  const open = poRows().filter(r => r.kind === 'entry' && r.po_no && r.status !== 'done' && same(r));
+  dl.innerHTML = open.map(r => `<option value="${esc(r.po_no)}">${esc(`${r.product} · PO qty ${r.qty || '-'}${r.delivered ? ` · ${poFmt(r.delivered)} delivered` : ''}${poDateOf(r.e) ? ' · ' + fmtDMY(poDateOf(r.e)) : ''}`)}</option>`).join('');
 }
