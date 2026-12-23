@@ -187,6 +187,14 @@ function poFill(r, pm) {
   r.wastage = r.pm.reduce((a, x) => a + (+x.wastage || 0), 0);
   r.missing = r.pm.reduce((a, x) => a + (+x.missing || 0), 0);
   r.missingSheets = r.pm.reduce((a, x) => a + ((x.missing && parseFloat(x.j.ups) > 0) ? x.missing / parseFloat(x.j.ups) : 0), 0);
+  // Extra: the job tile's amber chip - more Ready / delivered than the issued sheets, wastage and ups say (owner, 2026-12-23).
+  r.extra = 0; r.extraSheets = 0; r.extraJob = null;
+  for (const j of facts) {
+    let m = null; try { m = typeof jobMissingQty === 'function' ? jobMissingQty(j) : null; } catch (e) { m = null; }
+    if (!m || m.state !== 'extra') continue;
+    r.extra += Math.round(-m.missing); r.extraSheets += -m.missingSheets;
+    if (!r.extraJob) r.extraJob = j.id;
+  }
 }
 function poIsoDay(v) { const s = String(v || '').slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : ''; }
 // When a row was written: the PO line's own time, else its newest job card's.
@@ -207,7 +215,7 @@ function poLines(rows) {
       const at = r.status === 'done' && !r.waiting.length && r.jobs.length ? poDayOf(((r.jobs[0].stages || {})[7] || {}).at) : '';
       mine.push({ ...r, row: r, ship: null, day: at || own });   // an old delivered job with no delivery list: the day it was closed
     }
-    mine.forEach((l, i) => { l.lineId = r.id + '-' + i; l.first = i === 0; if (i < mine.length - 1) { l.uc = 0; l.wastage = 0; l.missing = 0; l.missingSheets = 0; } });
+    mine.forEach((l, i) => { l.lineId = r.id + '-' + i; l.first = i === 0; if (i < mine.length - 1) { l.uc = 0; l.wastage = 0; l.missing = 0; l.missingSheets = 0; l.extra = 0; l.extraSheets = 0; } });
     out.push(...mine);
   }
   return poJoinLines(out);
@@ -237,7 +245,8 @@ function poJoinLines(lines) {
     const done = from.every(x => x.status === 'done') || (qty > 0 && ship.cartons >= qty);
     joined.set(g[0], { ...g[0], from, ship, ships: [ship], qty: qty ? String(qty) : g[0].qty, qtyWhole: whole, status: done ? 'done' : 'partial',
       jobs: from.flatMap(x => x.jobs), pm: from.flatMap(x => x.pm), delivered: ship.cartons, day: g.map(l => l.day).sort().pop(),
-      uc: add('uc'), wastage: add('wastage'), missing: add('missing'), missingSheets: add('missingSheets') });
+      uc: add('uc'), wastage: add('wastage'), missing: add('missing'), missingSheets: add('missingSheets'), extra: add('extra'), extraSheets: add('extraSheets'),
+      extraJob: (g.find(l => l.extra) || {}).extraJob || null });
     g.slice(1).forEach(l => drop.add(l));
   }
   return lines.filter(l => !drop.has(l)).map(l => joined.get(l) || l);
@@ -351,7 +360,7 @@ function poDraw() {
       .po-table thead th { position: sticky; top: 0; z-index: 2; background: #fff; }
       .po-table tfoot td { position: sticky; bottom: 0; z-index: 2; background: #f8f1ea; border-top: 2px solid var(--border); }
       .po-table .po-r0 td { border-top: 2px solid var(--border); } .po-table .po-r1 td { border-top: 1px dashed var(--border); }
-      .po-table .jr-missing { white-space: normal !important; display: inline-block; }
+      .po-table .jr-missing, .po-table .jr-extra { white-space: normal !important; display: inline-block; }
       .po-jref { width: 100%; box-sizing: border-box; padding: 4px 6px; border: 1px solid #f59e0b; border-radius: 6px; font-family: var(--font); }
       @media (max-width: 999px) { .po-table { min-width: 980px; } }
       @media (max-width: 1450px) { .po-table { font-size: 12px; } .po-table .btn-sm { font-size: 10.5px; padding: 3px 6px; } }</style>
@@ -398,8 +407,8 @@ function poTotals(list) {
     const own = r.from || [r.row || r], fresh = own.filter(x => !seen.has(x.id));
     own.forEach(x => seen.add(x.id));
     const q = !r.from ? (fresh.length ? poNum(r.qty) : 0) : r.qtyWhole ? (fresh.length === own.length ? poNum(r.qty) : 0) : fresh.reduce((a, x) => a + poNum(x.qty), 0);
-    return { qty: t.qty + q, uc: t.uc + r.uc, del: t.del + (r.ship ? r.ship.cartons : 0), w: t.w + r.wastage, m: t.m + r.missing, ms: t.ms + r.missingSheets };
-  }, { qty: 0, uc: 0, del: 0, w: 0, m: 0, ms: 0 });
+    return { qty: t.qty + q, uc: t.uc + r.uc, del: t.del + (r.ship ? r.ship.cartons : 0), w: t.w + r.wastage, m: t.m + r.missing, ms: t.ms + r.missingSheets, x: t.x + (r.extra || 0), xs: t.xs + (r.extraSheets || 0) };
+  }, { qty: 0, uc: 0, del: 0, w: 0, m: 0, ms: 0, x: 0, xs: 0 });
 }
 
 function poRenderBody(rowsIn) { poKeep(() => poDrawBody(rowsIn)); }
@@ -434,7 +443,7 @@ function poDrawBody(rowsIn) {
       <td colspan="${lead}" style="padding:8px 10px;">${flat.length} line${flat.length === 1 ? '' : 's'}</td>
       <td style="${tdT}">${tot.qty ? poFmt(tot.qty) : ''}</td><td></td><td></td>
       <td style="${tdT}">${tot.uc ? poFmt(tot.uc) : ''}</td><td style="${tdT}">${tot.del ? poFmt(tot.del) : ''}</td>
-      <td style="${tdT}">${tot.w ? poFmt(tot.w) + ' UC' : ''}${tot.m ? `<div style="margin-top:3px;"><span class="jr-missing">Unrecorded ${poFmt(tot.m)} UC${typeof mqSheetsTxt === 'function' ? mqSheetsTxt(tot.ms) : ''}</span></div>` : ''}</td>
+      <td style="${tdT}">${tot.w ? poFmt(tot.w) + ' UC' : ''}${tot.m ? `<div style="margin-top:3px;"><span class="jr-missing">Unrecorded ${poFmt(tot.m)} UC${typeof mqSheetsTxt === 'function' ? mqSheetsTxt(tot.ms) : ''}</span></div>` : ''}${tot.x ? `<div style="margin-top:3px;"><span class="jr-extra">Extra ${poFmt(tot.x)} UC${typeof mqSheetsTxt === 'function' ? mqSheetsTxt(tot.xs) : ''}</span></div>` : ''}</td>
       <td colspan="${nCols - lead - 6}"></td></tr></tfoot></table></div>`;
   body.innerHTML = html;
 }
@@ -551,7 +560,8 @@ function poRowHtml(r, i, n, showCo, tickCol) {
   // Wastage (what the operators recorded) and, under it, the Unrecorded - both in UC (owner, 2026-12-22: printed UC
   // less delivered = all the waste; the operators' share is Wastage, the rest is Unrecorded, also in sheets).
   const wasteCell = (r.wastage ? `${poFmt(r.wastage)} <span style="font-size:10.5px;color:var(--text2);">UC</span>` : '')
-    + (r.missing ? `<div style="margin-top:3px;"><span class="jr-missing" style="cursor:pointer;white-space:nowrap;" onclick="openMissingQty(${r.pm.find(x => x.missing).j.id})" title="Unrecorded: printed UC less delivered, less the wastage the operators wrote. Click for the working.">Unrecorded ${poFmt(r.missing)} UC${typeof mqSheetsTxt === 'function' ? mqSheetsTxt(r.missingSheets) : ''}</span></div>` : '');
+    + (r.missing ? `<div style="margin-top:3px;"><span class="jr-missing" style="cursor:pointer;white-space:nowrap;" onclick="openMissingQty(${r.pm.find(x => x.missing).j.id})" title="Unrecorded: printed UC less delivered, less the wastage the operators wrote. Click for the working.">Unrecorded ${poFmt(r.missing)} UC${typeof mqSheetsTxt === 'function' ? mqSheetsTxt(r.missingSheets) : ''}</span></div>` : '')
+    + (r.extra ? `<div style="margin-top:3px;"><span class="jr-extra" style="cursor:pointer;white-space:nowrap;" onclick="openMissingQty(${r.extraJob})" title="Extra: more Ready / delivered than the issued sheets, recorded wastage and ups say - some wastage may be written too high. Click for the working.">Extra ${poFmt(r.extra)} UC${typeof mqSheetsTxt === 'function' ? mqSheetsTxt(r.extraSheets) : ''}</span></div>` : '');
   const qtyCell = qty ? poFmt(qty) : esc(r.qty || '—');
   // The PO date in blue under the P.O. No. (owner, 2026-12-22).
   if (poPoDateOf(r)) poCell += `<div style="font-size:11px;color:#1d4ed8;font-weight:700;white-space:nowrap;" title="PO date">${fmtDMY(poPoDateOf(r))}</div>`;
@@ -591,9 +601,9 @@ function poPrint() {
         <td style="${td}white-space:nowrap;">${poLineJobs(r).map(j => 'E-' + j.id + (poMadeOf(j) ? `<div style="font-size:7pt;">${fmtDMY(poMadeOf(j))}</div>` : '')).join('')}</td>
         <td style="${tdR}">${f(r.uc)}</td>
         <td style="${tdR}">${f(r.ship ? r.ship.cartons : 0)}${r.ship ? poShipTags(r.ship).map(t => `<div style="font-size:7pt;">${t.txt}</div>`).join('') : r.ships.length ? `<div style="font-size:7pt;">${poFmt(r.delivered)} before</div>` : ''}</td>
-        <td style="${tdR}">${f(r.wastage)}${r.missing ? `<div style="font-size:7pt;">Unrecorded ${poFmt(r.missing)}${typeof mqSheetsTxt === 'function' ? mqSheetsTxt(r.missingSheets) : ''}</div>` : ''}</td>
+        <td style="${tdR}">${f(r.wastage)}${r.missing ? `<div style="font-size:7pt;">Unrecorded ${poFmt(r.missing)}${typeof mqSheetsTxt === 'function' ? mqSheetsTxt(r.missingSheets) : ''}</div>` : ''}${r.extra ? `<div style="font-size:7pt;">Extra ${poFmt(r.extra)}${typeof mqSheetsTxt === 'function' ? mqSheetsTxt(r.extraSheets) : ''}</div>` : ''}</td>
         <td style="${td}white-space:nowrap;">${esc(poStatusText(r))}${r.status === 'partial' && !r.ship && poStatusText(r) !== 'Partly delivered' ? '<br>Partly delivered' : ''}${poShipDatesHtml(r, true)}</td></tr>`).join('')}
-      <tr style="font-weight:bold;background:#f3eee4;"><td style="${td}" colspan="3">${list.length} line${list.length === 1 ? '' : 's'}</td><td style="${tdR}">${f(tot.qty)}</td><td style="${td}"></td><td style="${td}"></td><td style="${tdR}">${f(tot.uc)}</td><td style="${tdR}">${f(tot.del)}</td><td style="${tdR}">${f(tot.w)}${tot.m ? `<div style="font-size:7pt;">Unrecorded ${f(tot.m)}</div>` : ''}</td><td style="${td}"></td></tr>
+      <tr style="font-weight:bold;background:#f3eee4;"><td style="${td}" colspan="3">${list.length} line${list.length === 1 ? '' : 's'}</td><td style="${tdR}">${f(tot.qty)}</td><td style="${td}"></td><td style="${td}"></td><td style="${tdR}">${f(tot.uc)}</td><td style="${tdR}">${f(tot.del)}</td><td style="${tdR}">${f(tot.w)}${tot.m ? `<div style="font-size:7pt;">Unrecorded ${f(tot.m)}</div>` : ''}${tot.x ? `<div style="font-size:7pt;">Extra ${f(tot.x)}</div>` : ''}</td><td style="${td}"></td></tr>
     </table></div>`;
   const area = document.getElementById('print-area');
   area.innerHTML = `<style>@media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }</style>${html}`;
