@@ -35967,7 +35967,7 @@ function designChangesBoxHtml(j) {
   return `<div id="f-design-box" data-always="${d.status ? '1' : ''}" style="${show ? '' : 'display:none;'}margin:8px 0;border:1.5px solid #7dd3fc;border-radius:8px;background:#e0f2fe;padding:8px 10px;">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
       <span id="f-design-title" style="font-weight:800;color:#0369a1;font-size:12px;letter-spacing:.04em;text-transform:uppercase;">${verify ? '&#9998; Design check' : '&#9998; Design check - artwork changes'}</span>
-      <span style="font-size:11.5px;color:var(--text2);">${signed}${canWrite ? ` <button type="button" class="btn btn-sm jc-design-live" onclick="openDesignModal(${j.id})" style="margin-left:6px;padding:1px 8px;">${verify ? 'Verify' : 'Write'} / Send to CTP</button>` : ''}${j && j.id && !isInDesign(j) && canDesign() ? ` <button type="button" class="btn btn-sm jc-design-live" onclick="openArtworkModal(${j.id})" title="Change the artwork details, the checks and the coatings - your name goes beside CTP's" style="margin-left:6px;padding:1px 8px;border-color:#c4b5fd;color:#6d28d9;">&#127912; Artwork details</button>` : ''}</span>
+      <span style="font-size:11.5px;color:var(--text2);">${signed}${canWrite ? ` <button type="button" class="btn btn-sm jc-design-live" onclick="openDesignModal(${j.id})" style="margin-left:6px;padding:1px 8px;">${verify ? 'Verify' : 'Write'} / Send to CTP</button>` : ''}${j && j.id && !isInDesign(j) && canDesign() && canEditJob() ? ` <button type="button" class="btn btn-sm jc-design-live" onclick="openArtworkModal(${j.id})" title="Change the artwork details, the checks and the coatings - your name goes beside CTP's" style="margin-left:6px;padding:1px 8px;border-color:#c4b5fd;color:#6d28d9;">&#127912; Artwork details</button>` : ''}</span>
     </div>
     ${verify && !d.status && type !== 'new_product'
       ? `<div id="f-design-body" style="margin-top:4px;font-size:13px;color:var(--text3);font-style:italic;">Not sent to Design.</div>`
@@ -44745,6 +44745,9 @@ function openArtworkModal(id) {
   const j = jobs.find(x => x.id === id);
   if (!j) return;
   if (!canDesign()) { notify('Only Design can change the artwork details.'); return; }
+  // Out of Design, only someone who can edit job cards (owner, 2026-12-23: "designer can only edit them when the job is
+  // at design stage - if they have to make a change they will do so in the Products tab").
+  if (!isInDesign(j) && !canEditJob()) { notify('The artwork details change only while the job is with Design - change the product in the Products tab.'); return; }
   openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:620px;">
     <h2 style="margin:0 0 4px;">&#127912; Artwork details &middot; E-${j.id}</h2>
     <div style="font-size:13px;font-weight:700;margin-bottom:10px;">${esc(j.name || '')}${j.client ? ` <span style="font-weight:500;color:var(--text2);">&middot; ${esc(j.client)}</span>` : ''}</div>
