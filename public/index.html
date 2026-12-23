@@ -2746,7 +2746,27 @@
   #products-grid .pt-in:hover, .st-ctp-prods .pt-in:hover { border-color: var(--border2); background: #fff; }
   #products-grid .pt-in:focus, .st-ctp-prods .pt-in:focus { outline: none; border-color: #2563eb; background: #fff; box-shadow: 0 0 0 2px rgba(37,99,235,.15); }
   #products-grid .pt-in::placeholder, .st-ctp-prods .pt-in::placeholder { font-weight: 400; color: var(--text3); }
-  #dz-older-sets .pt-in { max-width: 100%; box-sizing: border-box; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; font-size: 13px; }
+  #dz-art .pset-size { box-sizing: border-box; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; font-size: 13px; font-weight: 700; }
+  /* A plate: its letter on its colour, then the colour it prints - one small chip, the same in every set (owner, 2026-12-23) */
+  .pchip { display: inline-flex; align-items: stretch; height: 24px; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; background: #fff; font-size: 12px; font-weight: 700; }
+  .pchip-l { appearance: none; -webkit-appearance: none; width: auto; min-width: 22px; field-sizing: content; display: flex; align-items: center; justify-content: center; border: none; border-radius: 0; margin: 0; padding: 0 6px; font: inherit; font-size: 11px; font-weight: 900; text-align: center; white-space: nowrap; }
+  select.pchip-l { cursor: pointer; }
+  span.pchip-n { display: flex; align-items: center; padding: 0 7px; white-space: nowrap; }
+  input.pchip-n { width: 76px !important; min-width: 0; border: none !important; border-radius: 0 !important; margin: 0; padding: 0 6px !important; background: transparent !important; font: inherit; font-size: 12px !important; font-weight: 700; color: inherit; }
+  input.pchip-n:focus { outline: none; background: #eff6ff !important; box-shadow: inset 0 -2px 0 #2563eb !important; }
+  @supports (field-sizing: content) { input.pchip-n { field-sizing: content; width: auto !important; min-width: 46px; max-width: 170px; } }
+  .st-ctp-prods .pchip { height: 34px; }   /* CTP Station tablet: a bigger box to tap */
+  .st-ctp-prods .pchip-l, .st-ctp-prods input.pchip-n { font-size: 14px !important; min-width: 34px; }
+  .pset-top { display: flex; justify-content: space-between; align-items: center; gap: 4px 8px; flex-wrap: wrap; }
+  .pset-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 5px; }
+  .pset-row .pset-size { width: 200px !important; flex: 0 1 auto; }
+  @supports (field-sizing: content) { .pset-row .pset-size { field-sizing: content; width: auto !important; min-width: 100px; max-width: 100%; } }
+  .pset-plates { display: flex; flex-wrap: wrap; gap: 4px; flex: 1 1 260px; min-width: 0; }
+  /* A product's tile: each detail only as wide as it needs, its plate sets side by side */
+  .pt-cells { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 6px; }
+  .pt-cells textarea.pt-in { display: block; field-sizing: content; min-height: 24px; }
+  .pt-sets { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 430px), 1fr)); gap: 8px; margin-top: 8px; }
+  .pt-sets > [data-set-block], .pt-sets .pset { margin-top: 0 !important; }
   .st-ctp-prods .pt-in { font-size: 14px; padding: 5px 6px; }   /* CTP Station tablet: a bigger box to tap */
   /* "New product" under the Job Name / PO product box. */
   .ctp-diffs { margin:12px 0; padding:10px 14px; background:#fef2f2; border:2px solid #dc2626; border-radius:10px; color:#7f1d1d; font-size:14px; }
@@ -38551,13 +38571,32 @@ function ptIn(field, val, ph, extra) { return `<input type="text" class="pt-in" 
 // The plates: each one's letter (C, M, Y, K, Spot 1 ..., Leaflet) and the colour it prints.
 function ptSlotsHtml(slots) {
   if (!slots.length) return '<span style="color:var(--text3);font-size:12px;">Type its No. of Colors - its plates show here.</span>';
-  const bg = { C: '#00aeef', M: '#ec008c', Y: '#ffe600', K: '#231f20' };
-  return slots.map(x => `<div class="pt-slot" style="display:inline-flex;align-items:center;gap:3px;border:1px solid var(--border);border-radius:8px;padding:2px 4px;background:#fff;">
-      ${/^Leaflet/.test(x.slot)
-        ? `<span class="pt-slot-l" data-slot="${esc(x.slot)}" style="font-weight:900;font-size:11px;padding:2px 6px;border-radius:5px;background:#e5e7eb;">${esc(x.slot)}</span>`
-        : `<select class="pt-slot-l" title="Which plate this is" style="font-weight:900;font-size:11px;padding:1px 2px;border:none;border-radius:5px;cursor:pointer;background:${bg[x.slot] || '#e5e7eb'};color:${x.slot === 'Y' || !bg[x.slot] ? '#111' : '#fff'};">${PLATE_SLOT_CHOICES.map(o => `<option value="${esc(o)}" ${o === x.slot ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`}
-      <input type="text" class="pt-in pt-slot-n" value="${esc(x.name || '')}" placeholder="colour" style="width:96px;">
-    </div>`).join('');
+  return slots.map(x => plateChipHtml(x.slot, x.name, { can: true, wrap: 'pt-slot', l: 'pt-slot-l', n: 'pt-in pt-slot-n' })).join('');
+}
+// One plate as a small chip: its letter on its colour, then the colour it prints. o.can: both can be changed; o.wrap,
+// o.l, o.n: the classes its screen reads it back by; o.attr: more on the chip. A plate with no letter shows its name only.
+const PLATE_SLOT_BG = { C: '#00aeef', M: '#ec008c', Y: '#ffe600', K: '#231f20' };
+function plateSlotCss(slot) { return `background:${PLATE_SLOT_BG[slot] || '#e5e7eb'};color:${slot === 'Y' || !PLATE_SLOT_BG[slot] ? '#111' : '#fff'};`; }
+function plateChipHtml(slot, name, o = {}) {
+  const letter = !slot ? ''
+    : o.can && !/^Leaflet/.test(slot)
+      ? `<select class="pchip-l ${o.l || ''}" onchange="plateChipLetter(this)" title="Which plate this is - click to change it" style="${plateSlotCss(slot)}">${PLATE_SLOT_CHOICES.map(c => `<option value="${esc(c)}" ${c === slot ? 'selected' : ''} style="background:#fff;color:#111;">${esc(c)}</option>`).join('')}</select>`
+      : `<span class="pchip-l ${o.l || ''}" data-slot="${esc(slot)}" style="${plateSlotCss(slot)}">${esc(slot)}</span>`;
+  const colour = o.can ? `<input type="text" class="pchip-n ${o.n || ''}" value="${esc(name || '')}" placeholder="colour" title="The colour this plate prints">`
+    : name || o.after ? `<span class="pchip-n">${esc(name || '')}${o.after || ''}</span>` : '';
+  return `<span class="pchip ${o.wrap || ''}" ${o.attr || ''}>${letter}${colour}</span>`;
+}
+// A plate's letter changed (owner, 2026-11-24): its colour and, when the name was the usual one, the new usual name.
+function plateChipLetter(sel) {
+  sel.style.cssText = plateSlotCss(sel.value);
+  const nm = sel.closest('.pchip').querySelector('input.pchip-n');
+  if (nm && (!nm.value.trim() || Object.values(PLATE_SLOT_DEFAULT).includes(nm.value.trim()))) nm.value = PLATE_SLOT_DEFAULT[sel.value] || '';
+}
+// A made plate's name in two: "Spot 1 · Gold" -> its letter and its colour; a name with no letter is all colour.
+function plateNameParts(name) {
+  const k = plateSlotKey(name), t = String(name || '').trim();
+  const slot = PLATE_SLOT_CHOICES.find(c => c.toLowerCase() === k) || (/^leaflet( \d+)?$/.test(k) ? 'L' + k.slice(1) : '');
+  return slot ? { slot, name: plateNameColour(t) } : { slot: '', name: t };
 }
 // At the Station only its own tiles (the Products tab's grid may still be in the page with the same numbers).
 function ptTile(i) {
@@ -38649,8 +38688,8 @@ function productTileHtml(g, i) {
   const canDetails = seeBtn('products_btn_new');
   const detailBits = [m.colors ? `<b>Colors:</b> ${esc(m.colors)}` : '', m.ups ? `<b>UPS:</b> ${esc(m.ups)}` : ''].filter(Boolean).join(' &middot; ');
   const tileStyle = noJob
-    ? 'border:2px solid #dc2626;border-radius:10px;padding:13px;background:#fef2f2;cursor:pointer;box-shadow:0 0 0 3px rgba(220,38,38,.10);'
-    : 'border:1px solid var(--border);border-radius:10px;padding:14px;background:#fff;cursor:pointer;';
+    ? 'border:2px solid #dc2626;border-radius:10px;padding:9px 12px;background:#fef2f2;cursor:pointer;box-shadow:0 0 0 3px rgba(220,38,38,.10);'
+    : 'border:1px solid var(--border);border-radius:10px;padding:10px 13px;background:#fff;cursor:pointer;';
   // Wide row with everything (owner, 2026-12-04: "all its info should show up on it"): the details - filled from the
   // newest job card where the product has none - across the width: code, company, colours and plates, plate size,
   // inside leaflet, UPS, die, revision, jobs / cartons / revenue.
@@ -38659,7 +38698,7 @@ function productTileHtml(g, i) {
   const slots = productPlateSlots(g.key, g.jobs);
   const dash = '<span style="color:var(--text3);font-weight:400;">&mdash;</span>';
   const cell = (label, val, x) => `<div style="min-width:0;${x || ''}"><div style="color:var(--text3);font-size:10px;text-transform:uppercase;letter-spacing:.03em;">${label}</div><div style="font-weight:700;font-size:12.5px;word-break:break-word;">${val || dash}</div></div>`;
-  const plateChips = slots.map(x => `<span style="display:inline-block;padding:0 6px;margin:1px 2px 1px 0;border-radius:999px;background:#e0e7ff;color:#1e3a8a;font-size:11px;font-weight:800;">${esc(plateSlotText(x))}</span>`).join('');
+  const plateChips = slots.map(x => plateChipHtml(x.slot, x.name)).join('');
   const curDies = productDiesOf(g.key).filter(d => d.link.status === 'current');
   const dieVal = (curDies.length ? curDies.map(d => esc(d.size)).join(', ') : '') + (seeBtn('die_btn_edit') ? ` <button type="button" onclick="event.stopPropagation(); openProductDiePicker(${i})" style="border:1px solid var(--border);background:#fff;border-radius:5px;padding:0 5px;font-size:10.5px;font-weight:600;cursor:pointer;color:var(--text2);">+ Die</button>` : '');
   const btn = (onclick, label, title, x) => `<button type="button" onclick="event.stopPropagation(); ${onclick}" title="${title}" style="border:1px solid var(--border);background:#fff;border-radius:6px;padding:2px 9px;font-size:11.5px;cursor:pointer;color:var(--text2);${x || ''}">${label}</button>`;
@@ -38668,7 +38707,7 @@ function productTileHtml(g, i) {
   const coatJob = [...(g.jobs || [])].filter(x => x && !x.is_shade_card && Array.isArray(x.coatings) && x.coatings.some(Boolean)).sort((a, b) => b.id - a.id)[0];
   const coatVal = coatJob ? `${esc(coatJob.coatings.filter(Boolean).join(', '))} <span style="font-weight:400;color:var(--text3);font-size:11px;">(E-${coatJob.id})</span>` : '';
   // The product's plate block (owner, 2026-12-23): its newest set's name, its plate size and its plates - one thing.
-  const setHead = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;"><div data-set-head><b style="font-size:12px;">Plates</b></div><div data-set-right style="display:flex;gap:6px;align-items:center;"></div></div>`;
+  const setHead = `<div class="pset-top"><div data-set-head><b style="font-size:12px;">Plates</b></div><div data-set-right style="display:flex;gap:6px;align-items:center;"></div></div>`;
   return `<div class="${noJob ? 'pt-nojob' : ''}" data-ptroot style="${tileStyle}" onclick="openProductHistoryModal(${i})" title="${noJob ? 'No job card yet - a new job with this name joins this tile' : 'Click to view shipment history'}">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
       <div style="font-weight:700;font-size:15px;color:var(--text);flex:1;min-width:0;word-break:break-word;">${esc(g.name)}${seeBtn('products_btn_name') ? ` <button type="button" onclick="event.stopPropagation(); openRenameProductModal(${i})" title="Rename this product - new and duplicated jobs take the new name" style="border:none;background:none;padding:0 2px;cursor:pointer;color:var(--text2);font-size:13px;vertical-align:middle;">&#9998;</button>` : ''}${g.type ? ` <span style="font-size:10px;font-weight:700;background:#eef2ff;color:#3730a3;padding:1px 6px;border-radius:999px;vertical-align:middle;white-space:nowrap;">${esc(g.type)}</span>` : ''} <span title="How many times the artwork was revised - typed on the product" style="font-size:10px;font-weight:800;padding:1px 7px;border-radius:999px;vertical-align:middle;white-space:nowrap;background:${rev > 1 ? '#e0f2fe;color:#0369a1' : '#ecfeff;color:#155e75'};">Revision-${rev}</span>${noJob ? ` <span title="A new product - no job card yet. Its first job card will be a New product job." style="display:inline-block;font-size:10.5px;font-weight:800;color:#fff;background:#dc2626;border-radius:999px;padding:1px 8px;letter-spacing:.03em;vertical-align:middle;">NEW &middot; NO JOB YET</span>` : ''}</div>
@@ -38679,65 +38718,59 @@ function productTileHtml(g, i) {
       </span>` : ''}
     </div>
     ${productTileCanEdit() ? `<div data-ptile="${i}" onclick="event.stopPropagation()" oninput="ptDirty(${i})" onchange="ptDirty(${i})" style="cursor:default;">
-      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px 14px;margin-top:8px;">
-        ${cell('Item Code', ptIn('code', v.code, 'item code'), 'grid-column:span 2;')}
-        ${cell('Company', ptIn('company', v.company || companies, 'company', 'list="company-names-dl" autocomplete="off"'), 'grid-column:span 2;')}
+      <div class="pt-cells">
+        ${cell('Item Code', ptIn('code', v.code, 'item code'), 'flex:0 1 130px;')}
+        ${cell('Company', ptIn('company', v.company || companies, 'company', 'list="company-names-dl" autocomplete="off"'), 'flex:1 1 200px;max-width:320px;')}
         ${cell('Revision', `<div style="display:flex;align-items:center;gap:4px;">
-          <button type="button" onclick="ptRevStep(${i}, -1)" title="One less" style="width:26px;height:26px;border:1px solid var(--border);border-radius:6px;background:#fff;font-weight:800;cursor:pointer;">&minus;</button>
+          <button type="button" onclick="ptRevStep(${i}, -1)" title="One less" style="width:24px;height:24px;padding:0;border:1px solid var(--border);border-radius:6px;background:#fff;font-weight:800;cursor:pointer;">&minus;</button>
           ${ptIn('revision', String(rev), '1', 'inputmode="numeric" title="How many times the artwork was revised - type it or use - / +" style="width:46px;text-align:center;"')}
-          <button type="button" onclick="ptRevStep(${i}, 1)" title="One more" style="width:26px;height:26px;border:1px solid var(--border);border-radius:6px;background:#fff;font-weight:800;cursor:pointer;">+</button></div>`)}
-        ${cell('No. of Colors', ptIn('colors', v.colors, 'e.g. 4 or 4+1', `oninput="ptRedrawSlots(${i})"`))}
+          <button type="button" onclick="ptRevStep(${i}, 1)" title="One more" style="width:24px;height:24px;padding:0;border:1px solid var(--border);border-radius:6px;background:#fff;font-weight:800;cursor:pointer;">+</button></div>`)}
+        ${cell('Colors', ptIn('colors', v.colors, 'e.g. 4+1', `title="No. of Colors, e.g. 4 or 4+1" oninput="ptRedrawSlots(${i})"`), 'flex:0 0 64px;')}
         ${cell('Inside Leaflet', `<label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" data-f="leaflet" ${v.leaflet ? 'checked' : ''} onchange="ptRedrawSlots(${i})" style="width:16px;height:16px;"> Yes</label>`)}
-        ${cell('UPS', ptIn('ups', v.ups, 'ups'))}
+        ${cell('UPS', ptIn('ups', v.ups, 'ups'), 'flex:0 0 52px;')}
         ${cell('Die', dieVal)}
-        ${cell('Coatings', coatVal, 'grid-column:span 2;')}
+        ${cell('Coatings', coatVal)}
         ${cell('Jobs', String(g.jobs.length))}
         ${cell('Cartons', g.cartons.toLocaleString())}
         ${canSeeRevenue ? cell('Revenue', g.revenue > 0 ? fmtRate(g.revenue) : '') + cell('Avg Rate', avgRate ? fmtRate(avgRate) : '') : ''}
-        ${cell('Design (reason)', `<textarea class="pt-in" data-f="design" rows="2" placeholder="the design, and why it changed - kept with each revision" style="resize:vertical;font-weight:600;">${esc(m.design || '')}</textarea>`, 'grid-column:1/-1;')}
+        ${cell('Design (reason)', `<textarea class="pt-in" data-f="design" rows="1" placeholder="the design, and why it changed - kept with each revision" style="resize:vertical;font-weight:600;">${esc(m.design || '')}</textarea>`, 'flex:1 1 260px;')}
       </div>
-      <div data-set-block style="${PLATE_SET_BOX}">${setHead}
-        <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start;margin-top:4px;">
-          <div style="min-width:170px;"><div style="${PLATE_LBL}">Plate size</div>${ptIn('size', productPlateSizeOf(g.key), 'pick or type', 'list="pt-size-dl" autocomplete="off" style="width:210px;"')}</div>
-          <div style="flex:1;min-width:0;"><div style="${PLATE_LBL}">Plates <span style="text-transform:none;">- under each plate, the colour it prints</span></div>
-            <div data-pt-slots style="display:flex;flex-wrap:wrap;gap:6px;margin-top:3px;">${ptSlotsHtml(slots)}</div></div>
-        </div>
+      <div class="pt-sets"><div data-set-block style="${PLATE_SET_BOX}">${setHead}
+        <div class="pset-row">${ptIn('size', productPlateSizeOf(g.key), 'plate size', 'list="pt-size-dl" autocomplete="off" title="Plate size"').replace('class="pt-in"', 'class="pt-in pset-size"')}
+          <div data-pt-slots class="pset-plates">${ptSlotsHtml(slots)}</div></div>
       </div>
+      <div data-plate-sets="${esc(g.key)}" oninput="event.stopPropagation()" onchange="event.stopPropagation()" style="display:contents;"></div></div>
       <div data-pt-save style="display:none;align-items:center;gap:8px;margin-top:10px;padding:8px 10px;background:#fef3c7;border:1px solid #fcd34d;border-radius:8px;">
         <span style="font-size:12.5px;font-weight:700;color:#92400e;flex:1;">Changed - save it?</span>
         <button type="button" class="btn btn-sm" onclick="ptCancel()">Cancel</button>
         <button type="button" class="btn btn-sm btn-primary" onclick="saveProductTile(${i})">Save</button>
       </div>
-    </div>
-    <div data-plate-sets="${esc(g.key)}" onclick="event.stopPropagation()" style="cursor:default;"></div>` : `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px 14px;margin-top:8px;">
-      ${cell('Item Code', productCodesLine(g) ? productCodesLine(g).replace(/^<div[^>]*>|<\/div>$/g, '').replace('<b>Code:</b> ', '') : esc(v.code || ''), 'grid-column:span 2;')}
-      ${cell('Company', esc(v.company || companies || ''), 'grid-column:span 2;')}
+    </div>` : `<div class="pt-cells">
+      ${cell('Item Code', productCodesLine(g) ? productCodesLine(g).replace(/^<div[^>]*>|<\/div>$/g, '').replace('<b>Code:</b> ', '') : esc(v.code || ''))}
+      ${cell('Company', esc(v.company || companies || ''))}
       ${cell('No. of Colors', esc(v.colors || ''))}
       ${cell('Inside Leaflet', v.leaflet ? '&#10004; Yes' : 'No')}
       ${cell('UPS', esc(v.ups || ''))}
       ${cell('Die', dieVal)}
-      ${cell('Coatings', coatVal, 'grid-column:span 2;')}
+      ${cell('Coatings', coatVal)}
       ${cell('Jobs', String(g.jobs.length))}
       ${cell('Cartons', g.cartons.toLocaleString())}
       ${canSeeRevenue ? cell('Revenue', g.revenue > 0 ? fmtRate(g.revenue) : '') + cell('Avg Rate', avgRate ? fmtRate(avgRate) : '') : ''}
-      ${cell('Design (reason)', m.design ? `<span style="white-space:pre-wrap;">${esc(m.design)}</span>` : '', 'grid-column:1/-1;')}
+      ${cell('Design (reason)', m.design ? `<span style="white-space:pre-wrap;">${esc(m.design)}</span>` : '', 'flex:0 1 auto;')}
     </div>
-    <div data-set-block style="${PLATE_SET_BOX}">${setHead}
-      <div data-set-view style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start;margin-top:4px;">
-        <div style="min-width:170px;"><div style="${PLATE_LBL}">Plate size</div><b>${esc(productPlateSizeOf(g.key)) || dash}</b></div>
-        <div style="flex:1;min-width:0;"><div style="${PLATE_LBL}">Plates</div>${plateChips || dash}</div>
-      </div>
+    <div class="pt-sets"><div data-set-block style="${PLATE_SET_BOX}">${setHead}
+      <div data-set-view class="pset-row"><div><b>${esc(productPlateSizeOf(g.key)) || dash}</b></div><div class="pset-plates">${plateChips || dash}</div></div>
     </div>
-    <div data-plate-sets="${esc(g.key)}" onclick="event.stopPropagation()" style="cursor:default;"></div>`}
-    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:10px;">
+    <div data-plate-sets="${esc(g.key)}" onclick="event.stopPropagation()" style="display:contents;"></div></div>`}
+    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px;">
       ${btn(`printProductSheet(${i})`, '&#128424; Artwork Specification Form', 'Every detail on one page (Revision-' + rev + ') - staple it with the job card' + (rev > 1 ? '; the Destruction Form prints with it as page 2' : ''))}
       ${rev > 1 ? btn(`printProductSheet(${i}, 'destruction')`, '&#128424; Destruction form', 'Old artwork, plates and shade card of Revision-' + (rev - 1) + ' destroyed - signed by Design, CTP and the Production Manager') : ''}
       ${btn(`openRevisionHistory(${i})`, '&#128366; Revision history', 'The current revision (as saved now) and every earlier one as its Artwork Specification Form was')}
       ${btn(`openProductChangeHistory(${i})`, '&#128340; Change history', 'Who changed what on this product, and when')}
       ${btn(`openProductPlates(${i})`, 'Plate history', "Plates made / used at CTP, and plates made before the app (+ Old plates)", 'border:none;background:none;text-decoration:underline;padding:2px 4px;')}
       ${noJob && canDetails ? btn(`deleteProductNoJobs(${i})`, 'Delete', 'Delete this product - it has no jobs', 'border-color:#fca5a5;color:#b91c1c;') : ''}
+      ${productSpecialsTileRow(g, i)}
     </div>
-    ${productSpecialsTileRow(g, i)}
   </div>`;
 }
 // A product's change history (owner, 2026-12-22: "there should be history of each product in product tab so we know
@@ -38786,9 +38819,9 @@ function productSpecialsTileRow(g, i) {
   if (!hasPerm('products_btn_specials', 'view')) return '';
   const list = productSpecialsFor(g.key);
   const canEdit = hasPerm('products_btn_specials', 'yes');
-  return `<div onclick="event.stopPropagation()" style="margin-top:10px;padding-top:8px;border-top:1px dashed var(--border);display:flex;align-items:center;gap:8px;font-size:11px;cursor:default;">
+  return `<div onclick="event.stopPropagation()" style="flex:1 1 280px;min-width:0;display:flex;align-items:center;justify-content:flex-end;gap:8px;font-size:11px;cursor:default;">
       <span style="color:var(--text3);font-size:10px;text-transform:uppercase;white-space:nowrap;">Special Colors</span>
-      <span style="flex:1;min-width:0;color:${list.length ? 'var(--text)' : 'var(--text3)'};word-break:break-word;">${list.length ? esc(specialColorsText(list)) : '&mdash;'}</span>
+      <span style="min-width:0;color:${list.length ? 'var(--text)' : 'var(--text3)'};word-break:break-word;">${list.length ? esc(specialColorsText(list)) : '&mdash;'}</span>
       ${list.length ? `<button type="button" class="btn btn-sm" onclick="event.stopPropagation(); printProductSpecialsTile(${i})" title="Print these Special Colors as 4x3 stickers (4 colours per sticker)" style="padding:2px 8px;font-size:11px;">&#128424; Print</button>` : ''}
       ${canEdit ? `<button type="button" class="btn btn-sm" onclick="event.stopPropagation(); openProductSpecialsModal(${i})" title="Set this product's Special Colors" style="padding:2px 8px;font-size:11px;">${list.length ? 'Edit' : '+ Add Special Color'}</button>` : ''}
     </div>`;
@@ -39172,12 +39205,12 @@ const PLATE_SET_BOX = 'margin-top:10px;border:1px solid #ddd6fe;border-radius:10
 function plateSetChips(s) {
   const counts = new Map();
   for (const p of s.plates) { const c = p.color_name || 'Plate'; counts.set(c, (counts.get(c) || 0) + 1); }
-  return [...counts.entries()].map(([c, n]) => `<span style="display:inline-block;padding:3px 9px;margin:2px;border-radius:999px;font-weight:800;font-size:12px;background:#e0e7ff;color:#1e3a8a;">${esc(c)}${n > 1 ? ` &times;${n}` : ''}</span>`).join('');
+  return [...counts.entries()].map(([c, n]) => { const x = plateNameParts(c); return plateChipHtml(x.slot, x.name, { after: n > 1 ? ` &times;${n}` : '' }); }).join('');
 }
 function plateSetSizeText(s) { return s.size_name ? `<b>${esc(s.size_name)}</b>` : '<b style="color:#b91c1c;">plate size not known</b>'; }
 // The head of the product's plate block: its set's name, when it was made, and the set's buttons on the right.
 function plateSetHeadHtml(s) {
-  return s ? `<b style="color:#6d28d9;font-size:13px;">Set ${s.no}</b> <span style="font-size:11.5px;color:var(--text2);">${plateSetMeta(s)} &middot; the product's plates - a new job of it starts with these</span>`
+  return s ? `<b style="color:#6d28d9;font-size:13px;">Set ${s.no}</b> <span style="font-size:11.5px;color:var(--text2);">${plateSetMeta(s)} &middot; new jobs start with this set</span>`
     : `<b style="font-size:12px;">Plates</b> <span style="font-size:11.5px;color:var(--text2);">- no set made at CTP yet; its first Make plate makes Set 1</span>`;
 }
 // The product's plate block filled from its newest set: the head, and the boxes (not while a change waits to be saved).
@@ -39187,7 +39220,7 @@ function plateSetEditorFill(block, s, right) {
   const r = block.querySelector('[data-set-right]'); if (r) r.innerHTML = right || '';
   if (!s) return;
   const view = block.querySelector('[data-set-view]');
-  if (view) { view.innerHTML = `<div style="min-width:170px;"><div style="${PLATE_LBL}">Plate size</div>${plateSetSizeText(s)}</div><div style="flex:1;min-width:0;"><div style="${PLATE_LBL}">Plates</div>${plateSetChips(s)}</div>`; return; }
+  if (view) { view.innerHTML = `<div>${plateSetSizeText(s)}</div><div class="pset-plates">${plateSetChips(s)}</div>`; return; }
   const tile = block.closest('[data-ptile]'), bar = tile && tile.querySelector('[data-pt-save]');
   if (bar && bar.style.display === 'flex') return;
   const size = block.querySelector('[data-f="size"]'); if (size && s.size_name) size.value = s.size_name;
@@ -39200,17 +39233,13 @@ function plateSetEditorFill(block, s, right) {
 // An older set: the same block - its plate size and plates - edited on its own (Products tab), or shown (CTP).
 function plateCanEditSet() { return isSuperAdmin() || hasPerm('products_btn_new', 'yes') || hasPerm('products_btn_specials', 'yes'); }
 function plateOlderSetHtml(key, s, canEdit, right) {
-  const size = canEdit ? `<input type="text" class="pt-in" data-ps-size value="${esc(s.size_name || '')}" placeholder="pick or type" list="pt-size-dl" autocomplete="off" style="width:210px;">` : plateSetSizeText(s);
+  const size = canEdit ? `<input type="text" class="pt-in pset-size" data-ps-size value="${esc(s.size_name || '')}" placeholder="plate size" title="Plate size" list="pt-size-dl" autocomplete="off">` : `<div>${plateSetSizeText(s)}</div>`;
   const plates = canEdit
-    ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:3px;">${s.plates.map(p => `<input type="text" class="pt-in" data-ps-plate="${p.id}" value="${esc(p.color_name || '')}" placeholder="e.g. Spot 1 · Gold" style="width:160px;">`).join('')}</div>`
+    ? s.plates.map(p => { const x = plateNameParts(p.color_name); return plateChipHtml(x.slot, x.name, { can: true, n: 'pt-in', attr: `data-ps-plate="${p.id}" data-name="${esc(p.color_name || '')}" data-was="${esc(x.slot + '|' + x.name)}"` }); }).join('')
     : plateSetChips(s);
   return `<div class="pset" data-key="${esc(key)}" data-no="${s.no || ''}" oninput="psetDirty(this)" onchange="psetDirty(this)" style="${PLATE_SET_BOX}background:#fff;">
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-      <div><b style="color:#6d28d9;font-size:13px;">Set ${s.no || '?'}</b> <span style="font-size:11.5px;color:var(--text2);">${plateSetMeta(s)}</span></div><div style="display:flex;gap:6px;align-items:center;">${right || ''}</div></div>
-    <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start;margin-top:4px;">
-      <div style="min-width:170px;"><div style="${PLATE_LBL}">Plate size</div>${size}</div>
-      <div style="flex:1;min-width:0;"><div style="${PLATE_LBL}">Plates${canEdit ? ' <span style="text-transform:none;">- the plate, then its colour: "Spot 1 · Gold"</span>' : ''}</div>${plates}</div>
-    </div>
+    <div class="pset-top"><div><b style="color:#6d28d9;font-size:13px;">Set ${s.no || '?'}</b> <span style="font-size:11.5px;color:var(--text2);">${plateSetMeta(s)} &middot; older set, kept until destroyed</span></div><div style="display:flex;gap:6px;align-items:center;">${right || ''}</div></div>
+    <div class="pset-row">${size}<div class="pset-plates">${plates}</div></div>
     ${canEdit ? `<div data-ps-save style="display:none;align-items:center;gap:8px;margin-top:8px;padding:7px 10px;background:#fef3c7;border:1px solid #fcd34d;border-radius:8px;">
       <span style="font-size:12.5px;font-weight:700;color:#92400e;flex:1;">Set ${s.no} changed - save it?</span>
       <button type="button" class="btn btn-sm" onclick="fillPlateSets()">Cancel</button>
@@ -39220,7 +39249,12 @@ function plateOlderSetHtml(key, s, canEdit, right) {
 function psetDirty(el) { const bar = el.querySelector('[data-ps-save]'); if (bar) bar.style.display = 'flex'; }
 function psetBody(box) {
   return { size_name: String((box.querySelector('[data-ps-size]') || {}).value || '').trim(),
-    names: [...box.querySelectorAll('[data-ps-plate]')].map(el => ({ id: +el.dataset.psPlate, name: el.value })) };
+    names: [...box.querySelectorAll('[data-ps-plate]')].map(el => {
+      const l = el.querySelector('.pchip-l'), slot = l ? (l.tagName === 'SELECT' ? l.value : l.dataset.slot) : '';
+      const name = String((el.querySelector('input.pchip-n') || {}).value || '').trim();
+      // Not touched: the name it has, as it was written.
+      return { id: +el.dataset.psPlate, name: slot + '|' + name === el.dataset.was ? el.dataset.name : [slot, name].filter(Boolean).join(' · ') };
+    }) };
 }
 async function psetSave(btn) {
   const box = btn.closest('.pset'); if (!box) return;
@@ -39253,8 +39287,7 @@ function fillPlateSets() {
     const root = el.closest('[data-ptroot]');
     plateSetEditorFill(root && root.querySelector('[data-set-block]'), newest, newest && canDel ? plateDestroyBtn(key, newest.no) : '');
     el.innerHTML = older.length
-      ? `<div style="${PLATE_LBL}margin-top:10px;">Older plate sets <span style="text-transform:none;">- kept until destroyed</span></div>`
-        + older.map(s => plateOlderSetHtml(key, s, canEdit && !!s.no, canDel && s.no ? plateDestroyBtn(key, s.no) : '')).join('')
+      ? older.map(s => plateOlderSetHtml(key, s, canEdit && !!s.no, canDel && s.no ? plateDestroyBtn(key, s.no) : '')).join('')
       : '';
   });
 }
@@ -39356,11 +39389,8 @@ function stationCtpProductTileHtml(g, i, job) {
       </div>
       <div data-set-block style="${PLATE_SET_BOX}">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;"><div data-set-head><b style="font-size:12px;">Plates</b></div><div data-set-right style="display:flex;gap:6px;align-items:center;"></div></div>
-        <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start;margin-top:4px;">
-          <div style="min-width:170px;"><div style="${PLATE_LBL}font-size:10.5px;">Plate size</div>${ptIn('size', productPlateSizeOf(g.key), 'pick or type', 'list="pt-size-dl" autocomplete="off" style="width:220px;"')}</div>
-          <div style="flex:1;min-width:0;"><div style="${PLATE_LBL}font-size:10.5px;">Plates <span style="text-transform:none;">- under each plate, the colour it prints</span></div>
-            <div data-pt-slots style="display:flex;flex-wrap:wrap;gap:6px;margin-top:3px;">${ptSlotsHtml(slots)}</div></div>
-        </div>
+        <div class="pset-row">${ptIn('size', productPlateSizeOf(g.key), 'plate size', 'list="pt-size-dl" autocomplete="off" title="Plate size"').replace('class="pt-in"', 'class="pt-in pset-size"')}
+          <div data-pt-slots class="pset-plates">${ptSlotsHtml(slots)}</div></div>
       </div>
       <div data-pt-save style="display:none;align-items:center;gap:8px;margin-top:10px;padding:8px 10px;background:#fef3c7;border:1px solid #fcd34d;border-radius:8px;">
         <span style="font-size:13px;font-weight:700;color:#92400e;flex:1;">${onJob ? 'Product changed - save it on the product?' : 'Changed - save it?'}</span>
@@ -40229,15 +40259,7 @@ async function openProductPlates(i) {
 // The plate cards: the letter (C, M, Y, K, Spot 1 ..., Leaflet) and under it the colour it prints.
 function ppSlotsHtml(slots, canName, c) {
   if (!slots.length) return `<div style="color:var(--text3);">${canName ? 'Type its No. of Colors / Plates above - its plates show here.' : 'No. of Colors / Plates is not set yet.'}</div>`;
-  const slotBg = { C: '#00aeef', M: '#ec008c', Y: '#ffe600', K: '#231f20' };
-  return `<div style="display:flex;flex-wrap:wrap;gap:10px;">${slots.map(x => `
-      <div class="pp-card" style="width:120px;border:1px solid var(--border);border-radius:10px;padding:8px;background:#fff;text-align:center;">
-        ${canName && !/^Leaflet/.test(x.slot)
-          ? `<select class="pp-slot" onchange="ppSlotChanged(this)" title="Which plate this is - edit it" style="width:100%;font-size:17px;font-weight:900;padding:5px 2px;border-radius:7px;border:none;cursor:pointer;text-align:center;background:${slotBg[x.slot] || '#e5e7eb'};color:${x.slot === 'Y' || !slotBg[x.slot] ? '#111' : '#fff'};">${PLATE_SLOT_CHOICES.map(o => `<option value="${esc(o)}" ${o === x.slot ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`
-          : `<div class="pp-slot" data-slot="${esc(x.slot)}" style="font-size:18px;font-weight:900;padding:6px 0;border-radius:7px;background:${slotBg[x.slot] || '#e5e7eb'};color:${x.slot === 'Y' || !slotBg[x.slot] ? '#111' : '#fff'};">${esc(x.slot)}</div>`}
-        <input type="text" class="pp-name" value="${esc(x.name)}" placeholder="colour name" ${canName ? '' : 'disabled'} style="width:100%;margin-top:6px;padding:5px 6px;border:1px solid var(--border);border-radius:6px;font-size:12.5px;text-align:center;box-sizing:border-box;">
-      </div>`).join('')}</div>
-      <div style="font-size:11.5px;color:var(--text2);margin-top:8px;">${slots.length} plates from its ${c.leaflet && !/\+/.test(c.colors) ? esc(c.colors) + ' plates + inside leaflet' : 'No. of Colors ' + esc(c.colors)}. Under each plate, the colour it prints.</div>`;
+  return `<div class="pset-plates">${slots.map(x => plateChipHtml(x.slot, x.name, { can: canName, wrap: 'pp-card', l: 'pp-slot', n: 'pp-name' })).join('')}</div>`;
 }
 // No. of Colors / Plates or Inside Leaflet typed: the cards again, the names typed so far kept.
 function ppRedraw() {
@@ -40254,16 +40276,6 @@ function ppRedraw() {
   }
   typed.__slots = order.filter(x => !/^Leaflet/.test(x));   // kept while the number of plates stays the same
   box.innerHTML = ppSlotsHtml(plateSlotsOf(count, leaflet, typed), true, { colors: count, leaflet });
-}
-// A plate's letter changed (owner, 2026-11-24): its colour and, when the name was the usual one, the new usual name.
-function ppSlotChanged(sel) {
-  const bg = { C: '#00aeef', M: '#ec008c', Y: '#ffe600', K: '#231f20' };
-  const v = sel.value;
-  sel.style.background = bg[v] || '#e5e7eb';
-  sel.style.color = v === 'Y' || !bg[v] ? '#111' : '#fff';
-  const nm = sel.closest('.pp-card').querySelector('.pp-name');
-  const usual = Object.values(PLATE_SLOT_DEFAULT);
-  if (nm && (!nm.value.trim() || usual.includes(nm.value.trim()))) nm.value = PLATE_SLOT_DEFAULT[v] || '';
 }
 async function saveProductPlateNames(i) {
   const g = __productGroupsCache[i]; if (!g) return;
@@ -45240,24 +45252,24 @@ function designArtworkHtml(j, can) {
   const box = 'width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid var(--border);border-radius:6px;font-size:13px;';
   const f = (id, label, val, ph, w) => `<div style="flex:1 1 ${w || 140}px;min-width:0;"><div class="dash-flbl">${label}</div><input type="text" id="${id}" value="${esc(val || '')}" placeholder="${ph}" ${dis} style="${box}"></div>`;
   return `<div id="dz-art" data-can="${canArt ? 1 : 0}" data-prod="${canProd ? 1 : 0}" data-die="${canDie ? 1 : 0}" data-key="${esc(x.key)}" style="border:1.5px solid #c4b5fd;border-radius:10px;padding:10px 12px;margin-bottom:12px;background:#faf5ff;">
-    <div style="font-weight:800;color:#6d28d9;">&#127912; Artwork details</div>
+    <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;"><span style="font-weight:800;color:#6d28d9;">&#127912; Artwork details</span><span style="font-size:12.5px;">Revision <b>${productRevisionOf(x.key)}</b>${x.g && x.g.master && x.g.master.design ? ` &middot; <b style="white-space:pre-wrap;">${esc(x.g.master.design)}</b>` : ''}</span></div>
     <div style="font-size:11.5px;color:var(--text2);margin:2px 0 8px;">Fill these from the artwork. They go on this job card${canProd ? ' and on the product in the Products tab, so its next job card fills itself' : ' (the product in the Products tab changes only for someone with Products - New / Edit)'}.</div>
     <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:8px;">
       ${f('dz-code', 'Item Code', j.jobcode || x.v.code, 'e.g. 4000004120')}
       ${f('dz-ups', 'UPS', j.ups || x.v.ups, 'e.g. 6', 80)}
-      <div style="flex:1 1 120px;min-width:0;"><div class="dash-flbl">No. of Colors / Plates</div><input type="text" id="pp-count" value="${esc(x.c.colors)}" placeholder="e.g. 4 or 4+1" ${dis} oninput="ppRedraw()" style="${box}"></div>
+      <div style="flex:1 1 120px;min-width:0;"><div class="dash-flbl">Colors / Plates</div><input type="text" id="pp-count" value="${esc(x.c.colors)}" placeholder="e.g. 4 or 4+1" ${dis} oninput="ppRedraw()" style="${box}"></div>
       <label style="display:flex;align-items:center;gap:6px;font-weight:600;font-size:13px;padding-bottom:6px;cursor:pointer;"><input type="checkbox" id="pp-leaflet" ${x.c.leaflet ? 'checked' : ''} ${dis} onchange="ppRedraw()" style="width:18px;height:18px;"> Inside Leaflet</label>
     </div>
     <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
-      <div style="flex:1 1 150px;min-width:0;"><div class="dash-flbl">Plate size</div><input type="text" id="pp-size" list="pp-size-dl" autocomplete="off" value="${esc(x.size)}" placeholder="pick or type" ${dis} style="${box}"><datalist id="pp-size-dl"></datalist></div>
-      <div style="flex:2 1 220px;min-width:0;"><div class="dash-flbl">Die</div>
+      <div style="flex:1 1 220px;min-width:0;"><div class="dash-flbl">Die</div>
         <select id="dz-die" ${canDie ? '' : 'disabled'} onchange="document.getElementById('dz-die-new').style.display = this.value === 'new' ? '' : 'none'" style="${box}"><option value="">Loading dies ...</option></select>
         <input type="text" id="dz-die-new" placeholder="the new die's size, e.g. 120x45x30" style="${box}display:none;margin-top:6px;"></div>
     </div>
-    <div style="font-size:12.5px;margin-bottom:8px;"><span class="dash-flbl" style="margin:0;">Revision</span> <b>${productRevisionOf(x.key)}</b>${x.g && x.g.master && x.g.master.design ? ` &nbsp; <span class="dash-flbl" style="margin:0;">Design (reason)</span> <b style="white-space:pre-wrap;">${esc(x.g.master.design)}</b>` : ''}</div>
-    <div id="dz-set-head" style="margin-bottom:6px;"></div>
-    <div class="dash-flbl" style="margin-bottom:4px;">Plates - under each one, the colour it prints</div>
-    <div id="pp-slots">${ppSlotsHtml(x.slots, canArt, x.c)}</div>
+    <div style="${PLATE_SET_BOX}margin-top:0;background:#fff;">
+      <div id="dz-set-head"><b style="font-size:12px;">Plates</b></div>
+      <div class="pset-row"><input type="text" id="pp-size" class="pset-size" list="pp-size-dl" autocomplete="off" value="${esc(x.size)}" placeholder="plate size" title="Plate size" ${dis}><datalist id="pp-size-dl"></datalist>
+        <div id="pp-slots" class="pset-plates">${ppSlotsHtml(x.slots, canArt, x.c)}</div></div>
+    </div>
     <div id="dz-older-sets" data-key="${esc(x.key)}" data-can="${canArt ? 1 : 0}"></div>
     <div style="margin-top:8px;font-size:12.5px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><span class="dash-flbl" style="margin:0;">Special Colors</span> <b>${specials.length ? esc(specialColorsText(specials)) : '&mdash;'}</b>
       ${canSpecials ? `<button type="button" class="btn btn-sm" onclick="designOpenSpecials(${j.id})" title="Save first - this window closes and the product's Special Colors open">Edit Special Colors</button>` : ''}</div>
@@ -45271,8 +45283,7 @@ function artworkOlderSetsFill() {
   artworkSetLoad(key).then(sets => {
     if (!el.isConnected) return;
     const older = (sets && sets.older) || [];
-    el.innerHTML = older.length ? `<div class="dash-flbl" style="margin-top:10px;">Older plate sets <span style="text-transform:none;">- kept until destroyed</span></div>`
-      + older.map(s => plateOlderSetHtml(key, s, canEdit && !!s.no, '')).join('').replace(/list="pt-size-dl"/g, 'list="pp-size-dl"') : '';
+    el.innerHTML = older.length ? older.map(s => plateOlderSetHtml(key, s, canEdit && !!s.no, '')).join('').replace(/list="pt-size-dl"/g, 'list="pp-size-dl"') : '';
   });
 }
 // The dies list and the plate sizes - fetched once the window is open.
