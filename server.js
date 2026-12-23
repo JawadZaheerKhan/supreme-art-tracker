@@ -9993,6 +9993,30 @@ async function plateTopUpSet(sql, key, setNo, expected, jobId) {
   }
   return miss.length;
 }
+// The product's plates saved (Products tab / CTP): its newest set takes the plate size and each plate's name - a plate
+// matched by its letter (C, M, Spot 1, Leaflet ...; an old "Cyan" is C). A plate with no letter ("Plate") stays.
+async function plateSyncNewestSet(sql, key, colors) {
+  const [top] = await sql`SELECT MAX(set_no) AS no FROM plates WHERE product_key = ${key} AND status = 'active' AND set_no IS NOT NULL`;
+  if (!top || top.no == null) return 0;
+  const no = top.no;
+  const plates = await sql`SELECT id, color_name, size_id FROM plates WHERE product_key = ${key} AND set_no = ${no} AND status = 'active' ORDER BY id`;
+  let n = 0;
+  if (colors && colors.__size) {
+    const sz = plateSizeByText(await sql`SELECT id, name, machines FROM plate_sizes`, colors.__size);
+    if (sz && plates.some(p => p.size_id !== sz.id)) {
+      await sql`UPDATE plates SET size_id = ${sz.id} WHERE product_key = ${key} AND set_no = ${no} AND status = 'active'`;
+      n++;
+    }
+  }
+  const slotKeys = Object.keys(colors || {}).filter(k => !k.startsWith('__'));
+  for (const p of plates) {
+    const sk = slotKeys.find(k => plateSlotOf(k) === plateSlotOf(p.color_name));
+    if (!sk) continue;
+    const want = colors[sk] ? `${sk} · ${colors[sk]}` : sk;
+    if (want !== p.color_name) { await sql`UPDATE plates SET color_name = ${want} WHERE id = ${p.id}`; n++; }
+  }
+  return n;
+}
 async function plateSetOnForward(sql, job, by) {
   const { key, name } = await plateProductOfJob(sql, job);
   if (!key) return null;
@@ -10644,6 +10668,13 @@ app.put('/api/plates/product/:key/sets/:no', requireAnyBtn(['products_btn_new', 
     if (!plates.length) return res.status(404).json({ error: 'That set has no plates in use any more.' });
     const b = req.body || {};
     const changes = [];
+    // The size by its id, or by its name as typed (the box lists the plate sizes).
+    if (b.size_name !== undefined && b.size_id === undefined) {
+      const t = String(b.size_name || '').trim();
+      const sz = t ? plateSizeByText(await sql`SELECT id, name, machines FROM plate_sizes`, t) : null;
+      if (t && !sz) return res.status(400).json({ error: `"${t}" is not a plate size - pick one from the list.` });
+      b.size_id = sz ? sz.id : null;
+    }
     if (b.size_id !== undefined) {
       const sizeId = b.size_id === null || b.size_id === '' ? null : parseInt(b.size_id, 10);
       let sizeName = null;
@@ -14707,6 +14738,9 @@ app.put('/api/products/:key/plate-colors', requireAnyBtn(['products_btn_new', 'p
     const changes = [...Object.keys(colors), ...(old.__size && !colors.__size ? ['__size'] : [])].filter(s => String(old[s] || '') !== String(colors[s] || '')).map(s => s === '__slots' ? `plates: ${(old.__slots || []).join(' ') || 'usual'} -> ${(colors.__slots || []).join(' ')}` : s === '__leaflet' ? `inside leaflet: ${old.__leaflet ? 'yes' : 'no'} -> ${colors.__leaflet ? 'yes' : 'no'}` : s === '__size' ? `plate size: "${old.__size || '—'}" -> "${colors.__size || '—'}"` :`${s}: "${old[s] || '—'}" -> "${colors[s] || '—'}"`);
     if (count !== null && String((before && before.colors) || '') !== count) changes.unshift(`No. of Colors / Plates: "${(before && before.colors) || '—'}" -> "${count || '—'}"`);
     if (changes.length) await logAudit(sql, req, { action: 'product.plate_colors', entityType: 'product', entityId: key, summary: `Plate names: "${name}" — ${changes.join('; ')}` });
+    // The product's plates are its newest set (owner, 2026-12-23: the set, its plate size and its plates are one thing):
+    // the plate size and plate names saved go on that set too.
+    try { await plateSyncNewestSet(sql, key, colors); } catch (e) { console.error('plate set sync', e); }
     res.json(row);
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });

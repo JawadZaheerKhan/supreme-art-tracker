@@ -38451,7 +38451,9 @@ async function saveProductTile(i) {
     await api('PUT', `/api/products/${encodeURIComponent(g.key)}/plate-colors`, { name: g.name, colors: plate, count: f('colors') });
     if (rev !== productRevisionOf(g.key)) await api('PUT', `/api/products/${encodeURIComponent(g.key)}/revision`, { name: g.name, revision: rev, snapshot, job_id: nextJob, reason });
     await loadProductsMaster();
+    await loadPlatesAll(true);   // its newest set took the plate size and names too
     _productPlatesCache.delete(g.key);
+    stationPlInvRows = null; _jobPlateSet.clear();
     notify(`"${g.name}" saved - a new job card of it starts with these`);
     refilterProductsGrid();
   } catch (e) { notify('Error: ' + e.message); }
@@ -38494,7 +38496,9 @@ function productTileHtml(g, i) {
   // checks; on this product only.
   const coatJob = [...(g.jobs || [])].filter(x => x && !x.is_shade_card && Array.isArray(x.coatings) && x.coatings.some(Boolean)).sort((a, b) => b.id - a.id)[0];
   const coatVal = coatJob ? `${esc(coatJob.coatings.filter(Boolean).join(', '))} <span style="font-weight:400;color:var(--text3);font-size:11px;">(E-${coatJob.id})</span>` : '';
-  return `<div class="${noJob ? 'pt-nojob' : ''}" style="${tileStyle}" onclick="openProductHistoryModal(${i})" title="${noJob ? 'No job card yet - a new job with this name joins this tile' : 'Click to view shipment history'}">
+  // The product's plate block (owner, 2026-12-23): its newest set's name, its plate size and its plates - one thing.
+  const setHead = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;"><div data-set-head><b style="font-size:12px;">Plates</b></div><div data-set-right style="display:flex;gap:6px;align-items:center;"></div></div>`;
+  return `<div class="${noJob ? 'pt-nojob' : ''}" data-ptroot style="${tileStyle}" onclick="openProductHistoryModal(${i})" title="${noJob ? 'No job card yet - a new job with this name joins this tile' : 'Click to view shipment history'}">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
       <div style="font-weight:700;font-size:15px;color:var(--text);flex:1;min-width:0;word-break:break-word;">${esc(g.name)}${seeBtn('products_btn_name') ? ` <button type="button" onclick="event.stopPropagation(); openRenameProductModal(${i})" title="Rename this product - new and duplicated jobs take the new name" style="border:none;background:none;padding:0 2px;cursor:pointer;color:var(--text2);font-size:13px;vertical-align:middle;">&#9998;</button>` : ''}${g.type ? ` <span style="font-size:10px;font-weight:700;background:#eef2ff;color:#3730a3;padding:1px 6px;border-radius:999px;vertical-align:middle;white-space:nowrap;">${esc(g.type)}</span>` : ''} <span title="How many times the artwork was revised - typed on the product" style="font-size:10px;font-weight:800;padding:1px 7px;border-radius:999px;vertical-align:middle;white-space:nowrap;background:${rev > 1 ? '#e0f2fe;color:#0369a1' : '#ecfeff;color:#155e75'};">Revision-${rev}</span>${noJob ? ` <span title="A new product - no job card yet. Its first job card will be a New product job." style="display:inline-block;font-size:10.5px;font-weight:800;color:#fff;background:#dc2626;border-radius:999px;padding:1px 8px;letter-spacing:.03em;vertical-align:middle;">NEW &middot; NO JOB YET</span>` : ''}</div>
       ${canSeeRate ? `<span onclick="event.stopPropagation()" style="display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--text2);white-space:nowrap;">
@@ -38512,7 +38516,6 @@ function productTileHtml(g, i) {
           ${ptIn('revision', String(rev), '1', 'inputmode="numeric" title="How many times the artwork was revised - type it or use - / +" style="width:46px;text-align:center;"')}
           <button type="button" onclick="ptRevStep(${i}, 1)" title="One more" style="width:26px;height:26px;border:1px solid var(--border);border-radius:6px;background:#fff;font-weight:800;cursor:pointer;">+</button></div>`)}
         ${cell('No. of Colors', ptIn('colors', v.colors, 'e.g. 4 or 4+1', `oninput="ptRedrawSlots(${i})"`))}
-        ${cell('Plate size', ptIn('size', productPlateSizeOf(g.key), 'pick or type', 'list="pt-size-dl" autocomplete="off"'))}
         ${cell('Inside Leaflet', `<label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" data-f="leaflet" ${v.leaflet ? 'checked' : ''} onchange="ptRedrawSlots(${i})" style="width:16px;height:16px;"> Yes</label>`)}
         ${cell('UPS', ptIn('ups', v.ups, 'ups'))}
         ${cell('Die', dieVal)}
@@ -38522,20 +38525,23 @@ function productTileHtml(g, i) {
         ${canSeeRevenue ? cell('Revenue', g.revenue > 0 ? fmtRate(g.revenue) : '') + cell('Avg Rate', avgRate ? fmtRate(avgRate) : '') : ''}
         ${cell('Design (reason)', `<textarea class="pt-in" data-f="design" rows="2" placeholder="the design, and why it changed - kept with each revision" style="resize:vertical;font-weight:600;">${esc(m.design || '')}</textarea>`, 'grid-column:1/-1;')}
       </div>
-      <div style="margin-top:8px;"><div style="color:var(--text3);font-size:10px;text-transform:uppercase;letter-spacing:.03em;">Plates <span style="text-transform:none;">- under each plate, the colour it prints</span></div>
-        <div data-pt-slots style="display:flex;flex-wrap:wrap;gap:6px;margin-top:3px;">${ptSlotsHtml(slots)}</div></div>
-      <div data-plate-sets="${esc(g.key)}"></div>
+      <div data-set-block style="${PLATE_SET_BOX}">${setHead}
+        <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start;margin-top:4px;">
+          <div style="min-width:170px;"><div style="${PLATE_LBL}">Plate size</div>${ptIn('size', productPlateSizeOf(g.key), 'pick or type', 'list="pt-size-dl" autocomplete="off" style="width:210px;"')}</div>
+          <div style="flex:1;min-width:0;"><div style="${PLATE_LBL}">Plates <span style="text-transform:none;">- under each plate, the colour it prints</span></div>
+            <div data-pt-slots style="display:flex;flex-wrap:wrap;gap:6px;margin-top:3px;">${ptSlotsHtml(slots)}</div></div>
+        </div>
+      </div>
       <div data-pt-save style="display:none;align-items:center;gap:8px;margin-top:10px;padding:8px 10px;background:#fef3c7;border:1px solid #fcd34d;border-radius:8px;">
         <span style="font-size:12.5px;font-weight:700;color:#92400e;flex:1;">Changed - save it?</span>
         <button type="button" class="btn btn-sm" onclick="ptCancel()">Cancel</button>
         <button type="button" class="btn btn-sm btn-primary" onclick="saveProductTile(${i})">Save</button>
       </div>
-    </div>` : `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px 14px;margin-top:8px;">
+    </div>
+    <div data-plate-sets="${esc(g.key)}" onclick="event.stopPropagation()" style="cursor:default;"></div>` : `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px 14px;margin-top:8px;">
       ${cell('Item Code', productCodesLine(g) ? productCodesLine(g).replace(/^<div[^>]*>|<\/div>$/g, '').replace('<b>Code:</b> ', '') : esc(v.code || ''), 'grid-column:span 2;')}
       ${cell('Company', esc(v.company || companies || ''), 'grid-column:span 2;')}
       ${cell('No. of Colors', esc(v.colors || ''))}
-      ${cell('Plates', plateChips ? `${slots.length} &middot; ${plateChips}` : '', 'grid-column:span 3;')}
-      ${cell('Plate size', esc(productPlateSizeOf(g.key)))}
       ${cell('Inside Leaflet', v.leaflet ? '&#10004; Yes' : 'No')}
       ${cell('UPS', esc(v.ups || ''))}
       ${cell('Die', dieVal)}
@@ -38544,7 +38550,14 @@ function productTileHtml(g, i) {
       ${cell('Cartons', g.cartons.toLocaleString())}
       ${canSeeRevenue ? cell('Revenue', g.revenue > 0 ? fmtRate(g.revenue) : '') + cell('Avg Rate', avgRate ? fmtRate(avgRate) : '') : ''}
       ${cell('Design (reason)', m.design ? `<span style="white-space:pre-wrap;">${esc(m.design)}</span>` : '', 'grid-column:1/-1;')}
-    </div><div data-plate-sets="${esc(g.key)}"></div>`}
+    </div>
+    <div data-set-block style="${PLATE_SET_BOX}">${setHead}
+      <div data-set-view style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start;margin-top:4px;">
+        <div style="min-width:170px;"><div style="${PLATE_LBL}">Plate size</div><b>${esc(productPlateSizeOf(g.key)) || dash}</b></div>
+        <div style="flex:1;min-width:0;"><div style="${PLATE_LBL}">Plates</div>${plateChips || dash}</div>
+      </div>
+    </div>
+    <div data-plate-sets="${esc(g.key)}" onclick="event.stopPropagation()" style="cursor:default;"></div>`}
     <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:10px;">
       ${btn(`printProductSheet(${i})`, '&#128424; Artwork Specification Form', 'Every detail on one page (Revision-' + rev + ') - staple it with the job card' + (rev > 1 ? '; the Destruction Form prints with it as page 2' : ''))}
       ${rev > 1 ? btn(`printProductSheet(${i}, 'destruction')`, '&#128424; Destruction form', 'Old artwork, plates and shade card of Revision-' + (rev - 1) + ' destroyed - signed by Design, CTP and the Production Manager') : ''}
@@ -38965,34 +38978,83 @@ async function plateDestroySet(key, no) {
   } catch (e) { notify('Error: ' + e.message); }
   showSaving(false);
 }
-// Edit a set (owner, 2026-12-23): its plate size, and each plate's name - one set's Spot 1 may print another colour.
-function plateEditSetVals() {
-  const v = (document.getElementById('pse-size') || {}).value;
-  return { size_id: v ? +v : null, names: [...document.querySelectorAll('.pse-name')].map(el => ({ id: +el.dataset.id, name: el.value })) };
+// ── Plate sets as one thing (owner, 2026-12-23: "set 1, its plate size, then all plates with its colors - one thing") ──
+// A product's newest set is its plates: the product's Plate size and Plates boxes, under that set's name - saving them
+// saves the set too. Its older sets each show as the same block below, edited on their own.
+const PLATE_COLOUR_SLOT_C = { cyan: 'c', magenta: 'm', yellow: 'y', black: 'k', 'inside leaflet': 'leaflet' };
+function plateSlotKey(name) { const s = String(name || '').split(' · ')[0].trim().toLowerCase(); return PLATE_COLOUR_SLOT_C[s] || s; }
+// The colour a plate prints: "Spot 1 · Pantone 299C" -> "Pantone 299C"; an old "Cyan" -> "Cyan".
+function plateNameColour(name) {
+  const t = String(name || ''), i = t.indexOf(' · ');
+  if (i >= 0) return t.slice(i + 3).trim();
+  const w = t.trim().toLowerCase();
+  return PLATE_COLOUR_SLOT_C[w] && w !== 'inside leaflet' ? t.trim() : '';
 }
-function plateCanEditSet() { return isSuperAdmin() || hasPerm('products_btn_new', 'yes') || hasPerm('products_btn_specials', 'yes'); }
-async function plateEditSet(key, no) {
-  const s = (plateSetsByProduct(platesAll || []).get(key) || []).find(x => x.no === no);
+function plateSetsSplit(sets) {
+  const numbered = (sets || []).filter(s => s.no);
+  const newest = numbered.length ? numbered.reduce((a, b) => (b.no > a.no ? b : a)) : null;
+  return { newest, older: (sets || []).filter(s => s !== newest).sort((a, b) => (b.no || 0) - (a.no || 0)) };
+}
+function plateSetMeta(s) { return `${s.job ? 'made for E-' + s.job : 'entered'}${s.at ? ' &middot; ' + esc(fmtDMY(s.at)) : ''} &middot; ${s.plates.length} plate${s.plates.length === 1 ? '' : 's'}`; }
+const PLATE_LBL = 'color:var(--text3);font-size:10px;text-transform:uppercase;letter-spacing:.03em;';
+const PLATE_SET_BOX = 'margin-top:10px;border:1px solid #ddd6fe;border-radius:10px;padding:8px 10px;background:#faf8ff;';
+function plateSetChips(s) {
+  const counts = new Map();
+  for (const p of s.plates) { const c = p.color_name || 'Plate'; counts.set(c, (counts.get(c) || 0) + 1); }
+  return [...counts.entries()].map(([c, n]) => `<span style="display:inline-block;padding:3px 9px;margin:2px;border-radius:999px;font-weight:800;font-size:12px;background:#e0e7ff;color:#1e3a8a;">${esc(c)}${n > 1 ? ` &times;${n}` : ''}</span>`).join('');
+}
+function plateSetSizeText(s) { return s.size_name ? `<b>${esc(s.size_name)}</b>` : '<b style="color:#b91c1c;">plate size not known</b>'; }
+// The head of the product's plate block: its set's name, when it was made, and the set's buttons on the right.
+function plateSetHeadHtml(s) {
+  return s ? `<b style="color:#6d28d9;font-size:13px;">Set ${s.no}</b> <span style="font-size:11.5px;color:var(--text2);">${plateSetMeta(s)} &middot; the product's plates - a new job of it starts with these</span>`
+    : `<b style="font-size:12px;">Plates</b> <span style="font-size:11.5px;color:var(--text2);">- no set made at CTP yet; its first Make plate makes Set 1</span>`;
+}
+// The product's plate block filled from its newest set: the head, and the boxes (not while a change waits to be saved).
+function plateSetEditorFill(block, s, right) {
+  if (!block) return;
+  const head = block.querySelector('[data-set-head]'); if (head) head.innerHTML = plateSetHeadHtml(s);
+  const r = block.querySelector('[data-set-right]'); if (r) r.innerHTML = right || '';
   if (!s) return;
-  let sizes = [];
-  try { sizes = await api('GET', '/api/plates/sizes'); } catch (e) { /* the size stays */ }
-  const inp = 'width:100%;padding:7px 9px;border:1px solid var(--border);border-radius:8px;font-size:14px;';
-  const body = `<div style="text-align:left;max-height:60vh;overflow:auto;">
-    <div style="font-size:13px;color:var(--text2);margin-bottom:10px;">${esc(s.plates[0].product_name || key)}</div>
-    <label class="form-label">Plate size (the machine)</label>
-    <select id="pse-size" style="${inp}margin-bottom:12px;">
-      <option value="">— not known —</option>
-      ${(Array.isArray(sizes) ? sizes : []).map(z => `<option value="${z.id}"${z.id === s.size_id ? ' selected' : ''}>${esc(z.name)}</option>`).join('')}
-    </select>
-    <label class="form-label">Plates - the colour each prints in this set</label>
-    ${s.plates.map(p => `<input type="text" class="pse-name" data-id="${p.id}" value="${esc(p.color_name || '')}" maxlength="60" style="${inp}margin-bottom:6px;" placeholder="e.g. Spot 1 · Pantone 299C">`).join('')}
-    <div style="font-size:11.5px;color:var(--text3);margin-top:4px;">Write it as on the plates above: the plate, then its colour - "Spot 1 · Pantone 299C".</div></div>`;
-  const buttons = `<button class="btn" onclick="dlgClose(null)">Cancel</button><button class="btn btn-primary" onclick="dlgClose(plateEditSetVals())">Save</button>`;
-  const vals = await _showDialog(_dialogTpl({ kind: 'prompt', icon: '&#9998;', iconBg: '#ede9fe', iconColor: '#6d28d9', title: `Edit plate Set ${no}`, message: '', body, buttons }), 'prompt', '#pse-size');
-  if (!vals) return;
+  const view = block.querySelector('[data-set-view]');
+  if (view) { view.innerHTML = `<div style="min-width:170px;"><div style="${PLATE_LBL}">Plate size</div>${plateSetSizeText(s)}</div><div style="flex:1;min-width:0;"><div style="${PLATE_LBL}">Plates</div>${plateSetChips(s)}</div>`; return; }
+  const tile = block.closest('[data-ptile]'), bar = tile && tile.querySelector('[data-pt-save]');
+  if (bar && bar.style.display === 'flex') return;
+  const size = block.querySelector('[data-f="size"]'); if (size && s.size_name) size.value = s.size_name;
+  block.querySelectorAll('.pt-slot').forEach(c => {
+    const l = c.querySelector('.pt-slot-l'), slot = l ? (l.tagName === 'SELECT' ? l.value : l.dataset.slot) : '';
+    const p = s.plates.find(x => plateSlotKey(x.color_name) === plateSlotKey(slot)), n = c.querySelector('.pt-slot-n');
+    if (p && n) n.value = plateNameColour(p.color_name);
+  });
+}
+// An older set: the same block - its plate size and plates - edited on its own (Products tab), or shown (CTP).
+function plateCanEditSet() { return isSuperAdmin() || hasPerm('products_btn_new', 'yes') || hasPerm('products_btn_specials', 'yes'); }
+function plateOlderSetHtml(key, s, canEdit, right) {
+  const size = canEdit ? `<input type="text" class="pt-in" data-ps-size value="${esc(s.size_name || '')}" placeholder="pick or type" list="pt-size-dl" autocomplete="off" style="width:210px;">` : plateSetSizeText(s);
+  const plates = canEdit
+    ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:3px;">${s.plates.map(p => `<input type="text" class="pt-in" data-ps-plate="${p.id}" value="${esc(p.color_name || '')}" placeholder="e.g. Spot 1 · Gold" style="width:160px;">`).join('')}</div>`
+    : plateSetChips(s);
+  return `<div class="pset" data-key="${esc(key)}" data-no="${s.no || ''}" oninput="psetDirty(this)" onchange="psetDirty(this)" style="${PLATE_SET_BOX}background:#fff;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+      <div><b style="color:#6d28d9;font-size:13px;">Set ${s.no || '?'}</b> <span style="font-size:11.5px;color:var(--text2);">${plateSetMeta(s)}</span></div><div style="display:flex;gap:6px;align-items:center;">${right || ''}</div></div>
+    <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start;margin-top:4px;">
+      <div style="min-width:170px;"><div style="${PLATE_LBL}">Plate size</div>${size}</div>
+      <div style="flex:1;min-width:0;"><div style="${PLATE_LBL}">Plates${canEdit ? ' <span style="text-transform:none;">- the plate, then its colour: "Spot 1 · Gold"</span>' : ''}</div>${plates}</div>
+    </div>
+    ${canEdit ? `<div data-ps-save style="display:none;align-items:center;gap:8px;margin-top:8px;padding:7px 10px;background:#fef3c7;border:1px solid #fcd34d;border-radius:8px;">
+      <span style="font-size:12.5px;font-weight:700;color:#92400e;flex:1;">Set ${s.no} changed - save it?</span>
+      <button type="button" class="btn btn-sm" onclick="fillPlateSets()">Cancel</button>
+      <button type="button" class="btn btn-sm btn-primary" onclick="psetSave(this)">Save</button></div>` : ''}
+  </div>`;
+}
+function psetDirty(el) { const bar = el.querySelector('[data-ps-save]'); if (bar) bar.style.display = 'flex'; }
+async function psetSave(btn) {
+  const box = btn.closest('.pset'); if (!box) return;
+  const key = box.dataset.key, no = +box.dataset.no;
+  const body = { size_name: String((box.querySelector('[data-ps-size]') || {}).value || '').trim(),
+    names: [...box.querySelectorAll('[data-ps-plate]')].map(el => ({ id: +el.dataset.psPlate, name: el.value })) };
   showSaving(true);
   try {
-    const r = await api('PUT', `/api/plates/product/${encodeURIComponent(key)}/sets/${no}`, vals);
+    const r = await api('PUT', `/api/plates/product/${encodeURIComponent(key)}/sets/${no}`, body);
     notify(r.changed ? `Set ${no} saved` : 'Nothing changed');
     await loadPlatesAll(true);
     _productPlatesCache.delete(key);
@@ -39001,23 +39063,24 @@ async function plateEditSet(key, no) {
   } catch (e) { notify('Error: ' + e.message); }
   showSaving(false);
 }
-// The Products tab tiles' "Plate sets" rows - filled once every plate in use is loaded.
+const plateDestroyBtn = (key, no) => `<button type="button" class="btn btn-sm" data-key="${esc(key)}" onclick="event.stopPropagation(); plateDestroySet(this.dataset.key, ${no})" style="color:#b91c1c;border-color:#fca5a5;padding:2px 8px;" title="All its plates leave the Plates Inventory - the Plate history keeps them">Destroy set</button>`;
+// The Products tab tiles: the product's plate block (its newest set) and its older sets - once every plate in use is loaded.
 function fillPlateSets() {
   const els = document.querySelectorAll('[data-plate-sets]');
   if (!els.length) return;
   if (!platesAll) { if (platesLoading) setTimeout(fillPlateSets, 400); else loadPlatesAll().then(() => { if (platesAll) fillPlateSets(); }); return; }
+  if (ptSizeNames === null) loadPtSizeNames();
   const by = plateSetsByProduct(platesAll);
   const canDel = plateCanDestroySet(), canEdit = plateCanEditSet();
   els.forEach(el => {
     const key = el.getAttribute('data-plate-sets');
-    const sets = by.get(key) || [];
-    const btns = s => !s.no ? '' : `<div style="display:flex;gap:6px;">`
-      + (canEdit ? `<button type="button" class="btn btn-sm" data-key="${esc(key)}" onclick="event.stopPropagation(); plateEditSet(this.dataset.key, ${s.no})" style="padding:2px 8px;" title="Its plate size, and the colour each plate prints">Edit set</button>` : '')
-      + (canDel ? `<button type="button" class="btn btn-sm" data-key="${esc(key)}" onclick="event.stopPropagation(); plateDestroySet(this.dataset.key, ${s.no})" style="color:#b91c1c;border-color:#fca5a5;padding:2px 8px;" title="All its plates leave the Plates Inventory - the Plate history keeps them">Destroy set</button>` : '')
-      + '</div>';
-    el.innerHTML = `<div style="color:var(--text3);font-size:10px;text-transform:uppercase;letter-spacing:.03em;margin-top:8px;">Plate sets in hand <span style="text-transform:none;">- made at CTP; a new set keeps the old ones until destroyed</span></div>`
-      + (sets.length ? sets.map(s => plateSetRowHtml(s, btns(s))).join('')
-        : '<div style="font-size:12px;color:var(--text3);margin-top:3px;">No plates made at CTP yet.</div>');
+    const { newest, older } = plateSetsSplit(by.get(key) || []);
+    const root = el.closest('[data-ptroot]');
+    plateSetEditorFill(root && root.querySelector('[data-set-block]'), newest, newest && canDel ? plateDestroyBtn(key, newest.no) : '');
+    el.innerHTML = older.length
+      ? `<div style="${PLATE_LBL}margin-top:10px;">Older plate sets <span style="text-transform:none;">- kept until destroyed</span></div>`
+        + older.map(s => plateOlderSetHtml(key, s, canEdit && !!s.no, canDel && s.no ? plateDestroyBtn(key, s.no) : '')).join('')
+      : '';
   });
 }
 function stationOpenPlatesInventory() { stationView = 'plates-inventory'; stationPlInvRows = null; stationRender(); }
@@ -39110,15 +39173,20 @@ function stationCtpProductTileHtml(g, i, job) {
         ${cell('Company', esc(v.company || [...g.companies].sort().join(', ')), 'grid-column:span 2;')}
         ${cell('Item Code', esc(v.code || ''))}
         ${onJob ? `<div style="display:none;">${colorsCell}${leafletCell}</div>` : cell('No. of Colors', colorsCell)}
-        ${cell('Plate size', ptIn('size', productPlateSizeOf(g.key), 'pick or type', 'list="pt-size-dl" autocomplete="off"'))}
         ${onJob ? '' : cell('Inside Leaflet', leafletCell)}
         ${cell('UPS', esc(v.ups || ''))}
         ${cell('Die', dies)}
         ${cell('Jobs', String(g.jobs.length))}
         ${g.master && g.master.design ? cell('Design (reason)', `<span style="white-space:pre-wrap;">${esc(g.master.design)}</span>`, 'grid-column:1/-1;') : ''}
       </div>
-      <div style="margin-top:8px;"><div style="color:var(--text3);font-size:10.5px;text-transform:uppercase;letter-spacing:.03em;">Plates <span style="text-transform:none;">- under each plate, the colour it prints</span></div>
-        <div data-pt-slots style="display:flex;flex-wrap:wrap;gap:6px;margin-top:3px;">${ptSlotsHtml(slots)}</div></div>
+      <div data-set-block style="${PLATE_SET_BOX}">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;"><div data-set-head><b style="font-size:12px;">Plates</b></div><div data-set-right style="display:flex;gap:6px;align-items:center;"></div></div>
+        <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start;margin-top:4px;">
+          <div style="min-width:170px;"><div style="${PLATE_LBL}font-size:10.5px;">Plate size</div>${ptIn('size', productPlateSizeOf(g.key), 'pick or type', 'list="pt-size-dl" autocomplete="off" style="width:220px;"')}</div>
+          <div style="flex:1;min-width:0;"><div style="${PLATE_LBL}font-size:10.5px;">Plates <span style="text-transform:none;">- under each plate, the colour it prints</span></div>
+            <div data-pt-slots style="display:flex;flex-wrap:wrap;gap:6px;margin-top:3px;">${ptSlotsHtml(slots)}</div></div>
+        </div>
+      </div>
       <div data-pt-save style="display:none;align-items:center;gap:8px;margin-top:10px;padding:8px 10px;background:#fef3c7;border:1px solid #fcd34d;border-radius:8px;">
         <span style="font-size:13px;font-weight:700;color:#92400e;flex:1;">${onJob ? 'Product changed - save it on the product?' : 'Changed - save it?'}</span>
         <button type="button" class="btn" onclick="${onJob ? 'stationCtpCancel()' : 'ptCancel()'}">Cancel</button>
@@ -39144,7 +39212,7 @@ function stationCtpJobProductHtml(j) {
   stationCtpSetsFill();
   return `<div style="margin:14px 0 6px;">
     <div style="font-weight:800;font-size:14px;letter-spacing:.03em;text-transform:uppercase;margin-bottom:4px;">&#127912; Product - plates, colours and plate size</div>
-    <div style="font-size:12.5px;color:var(--text2);margin-bottom:6px;">The plates follow No. of Colors and Inside Leaflet above. Check each plate's colour and the plate size against the artwork - a change asks Save or Cancel, like the Products tab; Save puts it on the product, so its next jobs show the same.</div>
+    <div style="font-size:12.5px;color:var(--text2);margin-bottom:6px;">The plates follow No. of Colors and Inside Leaflet above. Check the set's plate size and each plate's colour against the artwork - a change asks Save or Cancel, like the Products tab; Save puts it on the product and its set, so its next jobs show the same.</div>
     <datalist id="pt-size-dl">${(ptSizeNames || []).map(n => `<option value="${esc(n)}">`).join('')}</datalist>
     <div class="st-ctp-prods">${stationCtpProductTileHtml(g, 0, j)}</div>
     <div id="st-ctp-sets" data-job="${j.id}" style="margin-top:10px;"></div>
@@ -39164,21 +39232,34 @@ function stationCtpSetsFill(force) {
     }
     const box = document.getElementById('st-ctp-sets'); if (!box || Number(box.dataset.job) !== id) return;
     box.innerHTML = stationCtpSetsHtml(_stCtpSets);
+    // The product's plate block above is its newest set: its name, and Use this set / This job's set on it.
+    const d = _stCtpSets && _stCtpSets.d, tile = ptTile(0);
+    if (d && tile) {
+      const { newest } = plateSetsSplit([...plateSetsByProduct(d.plates || []).values()].flat());
+      plateSetEditorFill(tile.querySelector('[data-set-block]'), newest, newest ? stationCtpSetCtl(d, newest) : '');
+    }
   }, 0);
 }
+// The set this job printed with: the one made for it, or the one CTP picked for it (a damaged plate remade is not it).
+function stationCtpMineSet(d) {
+  const ev = [...((d && d.done) || [])].reverse().find(e => (e.action === 'reused' || (e.action === 'made' && e.reason !== 'damaged')) && e.set_no != null);
+  return ev ? { no: Number(ev.set_no), made: ev.action === 'made' } : null;
+}
+function stationCtpSetCtl(d, s) {
+  const mine = stationCtpMineSet(d);
+  return mine && s.no === mine.no
+    ? `<span style="font-weight:800;color:#166534;white-space:nowrap;">&#10003; This job's set${mine.made ? ' (made for it)' : ''}</span>`
+    : s.no ? `<button type="button" class="btn btn-sm" onclick="stationCtpUseSet(${d.job.id}, ${s.no})" style="font-weight:700;">Use this set</button>` : '';
+}
 function stationCtpSetsHtml(x) {
-  const head = '<div style="font-weight:800;font-size:14px;letter-spacing:.03em;text-transform:uppercase;margin-bottom:2px;">Plate set for this job</div>';
-  if (!x || x.loading) return head + '<div style="font-size:13px;color:var(--text3);">Loading…</div>';
-  if (x.error) return head + `<div style="font-size:13px;color:#b91c1c;">${esc(x.error)}</div>`;
+  if (!x || x.loading) return '<div style="font-size:13px;color:var(--text3);">Loading the plate sets…</div>';
+  if (x.error) return `<div style="font-size:13px;color:#b91c1c;">${esc(x.error)}</div>`;
   const d = x.d;
-  const sets = [...plateSetsByProduct(d.plates || []).values()].flat();
-  const ev = [...(d.done || [])].reverse().find(e => (e.action === 'reused' || (e.action === 'made' && e.reason !== 'damaged')) && e.set_no != null);
-  const mine = ev ? Number(ev.set_no) : null;
+  const { newest, older } = plateSetsSplit([...plateSetsByProduct(d.plates || []).values()].flat());
   const note = '<div style="font-size:12px;color:var(--text2);margin-top:6px;">A new set (another machine size, or the artwork changed): <b>Plates</b> tab &rarr; Make plate &rarr; New job. The old sets stay until they are destroyed.</div>';
-  if (!sets.length) return head + '<div style="font-size:13px;color:var(--text2);">This product has no plates at CTP yet - Make plate (Plates tab &rarr; New job) makes its first set.</div>' + note;
-  return head + sets.map(s => plateSetRowHtml(s, s.no === mine
-      ? `<span style="font-weight:800;color:#166534;white-space:nowrap;">&#10003; This job's set${ev.action === 'made' ? ' (made for it)' : ''}</span>`
-      : s.no ? `<button type="button" class="btn btn-sm" onclick="stationCtpUseSet(${d.job.id}, ${s.no})" style="font-weight:700;">Use this set</button>` : '')).join('') + note;
+  if (!newest && !older.length) return '<div style="font-size:13px;color:var(--text2);">No plate set made at CTP yet - Make plate (Plates tab &rarr; New job) makes Set 1.</div>' + note;
+  return (older.length ? `<div style="${PLATE_LBL}font-size:10.5px;">Older plate sets of this product <span style="text-transform:none;">- if this job printed with one of them, pick it</span></div>`
+    + older.map(s => plateOlderSetHtml('', s, false, stationCtpSetCtl(d, s))).join('') : '') + note;
 }
 async function stationCtpUseSet(jobId, no) {
   if (!stationOperator) { notify('You were signed out at the Station - enter your PIN again.'); return; }
@@ -39250,6 +39331,7 @@ async function stationSaveCtpProduct(i) {
     else await api('POST', `/api/station/products/${encodeURIComponent(g.key)}/plate-colors`, { name: g.name, colors: plate, count, pin: stationOperator.pin, person_name: (stationPerson && stationPerson.name) || '' });
     await loadProductsMaster();
     _productPlatesCache.delete(g.key);
+    _stCtpSets = null; _jobPlateSet.clear();   // its newest set took the plate size and names too
     delete stationCtpCancelled[stationJobId];
     notify(`"${g.name}" saved - a new job of it starts with these plates`);
     stationSnapshotDraft();   // on a job screen: the numbers typed so far stay
