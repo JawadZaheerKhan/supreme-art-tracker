@@ -4329,6 +4329,8 @@ app.put('/api/operators/:id/manager-persons', requireStationUser, requirePermiss
     const sql = getDb();
     const v = await verifyManagerPin(sql, String(req.body.pin || '').trim());
     if (v.error) return res.status(v.status).json({ error: v.error });
+    // QC only marks present / absent now (owner, 2026-12-23): a machine's people change in Users > Employees.
+    return res.status(403).json({ error: QC_NO_MOVES });
     const id = parseInt(req.params.id, 10);
     const persons = parsePersons(req.body);
     if (!persons.length) return res.status(400).json({ error: 'Add at least one operator on this machine' });
@@ -4351,6 +4353,9 @@ app.put('/api/operators/:id/manager-persons', requireStationUser, requirePermiss
 // one who uses the app the login (email) and a personal PIN. The Station's Manager PIN still only adds / renames.
 const EMPLOYEE_JOBS = ['ceo', 'director', 'operator', 'sorting', 'breaking', 'dispatch_incharge', 'designer', 'finance', 'admin', 'hr', 'production_manager', 'qc', 'qa', 'store_keeper', 'cook', 'gate_keeper', 'loader', 'driver', 'other'];
 const canSetEmployeeLogin = u => userHasRole(u, 'super_admin') || userHasRole(u, 'admin');
+// QC only marks present / absent (owner, 2026-12-23): with the QC PIN, no adding, renaming or moving employees.
+const QC_NO_MOVES = 'QC can only mark operators present or absent - moving or changing them is done in Users > Employees.';
+const noQcPin = (req, res, next) => req.managerPinOperator ? res.status(403).json({ error: QC_NO_MOVES }) : next();
 app.get('/api/floor-people', managerPinOr(requireOperatorViewer), async (req, res) => {
   try {
     await dbReady;
@@ -4429,7 +4434,7 @@ async function setEmployeeMachines(sql, name, nameUr, ids) {
   return { added: changes.filter(c => c.add).map(c => c.m.name), removed: changes.filter(c => !c.add).map(c => c.m.name) };
 }
 const jobLabel = j => ({ ceo: 'CEO', dispatch_incharge: 'Dispatch Incharge', production_manager: 'Production Manager', qc: 'QC', qa: 'QA', hr: 'HR', store_keeper: 'Store Keeper', gate_keeper: 'Gate Keeper' })[j] || (j ? j[0].toUpperCase() + j.slice(1) : '');
-app.post('/api/floor-people', managerPinOr(requireOperatorAdmin), async (req, res) => {
+app.post('/api/floor-people', managerPinOr(requireOperatorAdmin), noQcPin, async (req, res) => {
   try {
     await dbReady;
     const sql = getDb();
@@ -4453,7 +4458,7 @@ app.post('/api/floor-people', managerPinOr(requireOperatorAdmin), async (req, re
   }
 });
 // Renaming carries the new name onto every machine he is on.
-app.put('/api/floor-people/:id', managerPinOr(requireOperatorAdmin), async (req, res) => {
+app.put('/api/floor-people/:id', managerPinOr(requireOperatorAdmin), noQcPin, async (req, res) => {
   try {
     await dbReady;
     const sql = getDb();
@@ -4503,7 +4508,7 @@ app.put('/api/floor-people/:id', managerPinOr(requireOperatorAdmin), async (req,
   }
 });
 // Only someone on no machine can come off the list.
-app.delete('/api/floor-people/:id', managerPinOr(requireOperatorAdmin), async (req, res) => {
+app.delete('/api/floor-people/:id', managerPinOr(requireOperatorAdmin), noQcPin, async (req, res) => {
   try {
     await dbReady;
     const sql = getDb();
@@ -11089,7 +11094,8 @@ app.post('/api/station/machine-ops', requireStationUser, async (req, res) => {
     // (breaking, driver, loader...) too, not only the station machines; QC / QA people are not operators.
     const everyone = await sql`SELECT persons FROM operators WHERE active AND COALESCE(kind, '') = '' AND persons IS NOT NULL`;
     const people = [...new Set([...machines, ...everyone].flatMap(m => (Array.isArray(m.persons) ? m.persons : []).map(p => String((p && p.name) || '').trim()).filter(Boolean)))].sort((a, b) => a.localeCompare(b));
-    res.json({ date: today, from, assign, absent, people,
+    // QC only marks present / absent (owner, 2026-12-23): moving, adding or taking someone off is the QA Incharge's.
+    res.json({ date: today, from, assign, absent, people, can_move: v.operator.kind === 'qa',
       machines: machines.map(m => ({ name: m.name, code: m.machine_code || '', persons: (Array.isArray(m.persons) ? m.persons : []).map(p => String((p && p.name) || '').trim()).filter(Boolean) })) });
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
@@ -11099,6 +11105,7 @@ app.post('/api/station/machine-ops/save', requireStationUser, async (req, res) =
     const sql = getDb();
     const v = await verifyOpsPin(sql, req.body.pin);
     if (v.error) return res.status(v.status).json({ error: v.error });
+    if (v.operator.kind !== 'qa') return res.status(403).json({ error: 'QC can only mark operators present or absent - moving them is for the QA Incharge or Users > Employees.' });
     const stationMachines = await stationMachineList(sql);
     const names = new Set(stationMachines.map(m => m.name));
     const given = (req.body.assign && typeof req.body.assign === 'object') ? req.body.assign : {};
