@@ -24,7 +24,9 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
   const isSA = u => userHasRole(u, 'super_admin');
   const canSee = u => isSA(u) || userHasBtn(u, 'design_tasks_tab_access', 'view');
   const canAssign = u => isSA(u) || userHasBtn(u, 'design_tasks_assign');
-  const canWork = u => isSA(u) || userHasBtn(u, 'design_tasks_work');
+  // The designer side (their own list, the designer PIN) is only for a Design login (owner, 2026-12-23: the CEO,
+  // given "a designer" in the Access Register, was asked for a designer PIN). Any other login with it just looks.
+  const canWork = u => isSA(u) || (userHasBtn(u, 'design_tasks_work') && userHasRole(u, 'design'));
   // The designers share one login, so the designers' login works on every designer's tasks; the PM too.
   const canEditTask = (u, t) => !!t && (canAssign(u) || canWork(u));
   // The job, dates, description and the task itself: only the person who added it (or a Super Admin). So a designer

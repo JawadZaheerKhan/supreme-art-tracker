@@ -46513,13 +46513,16 @@ function opsPersonMachines(person) {
 // Driver). Worked out from what the entry does: any machine role makes it a machine - Paper Cutting too (owner:
 // "Cutting 1 and 2 are machines").
 const OPS_STATION_ROLES = new Set(['break', 'storage', 'dispatch']);
-const OPS_GROUPS = ['Machines', 'Stations', 'No entries'];
-const OPS_GROUP_NOTE = { Machines: 'a machine - its operators make the entries', Stations: 'entries, but no machine', 'No entries': 'no entries - who does the job (Breaking shows in Line Clearance)' };
+// Two groups (owner, 2026-12-23): Machines, and No machine - the Sorting and Breaking tables, Dispatch, QC, QA.
+// Driver / Loader is only a Job (nothing reads those entries), so Works on leaves them out.
+const OPS_GROUPS = ['Machines', 'No machine', 'Job only'];
+const OPS_GROUP_NOTE = { Machines: 'a machine - its operators make the entries', 'No machine': 'Sorting and Breaking tables, Dispatch, QC, QA',
+  'Job only': 'Driver / Loader - the Job says it; remove these once everyone has the right Job' };
 function opsGroupOf(o) {
-  if (o.is_manager || o.kind === 'qa' || o.kind === 'qc') return 'Stations';
+  if (o.is_manager || o.kind === 'qa' || o.kind === 'qc') return 'No machine';
   const roles = rolesOfOperator(o);
-  if (roles.length && roles.every(r => (roleById(r) || {}).info)) return 'No entries';
-  if (roles.length && roles.every(r => OPS_STATION_ROLES.has(r) || (roleById(r) || {}).info)) return 'Stations';
+  if (roles.length && roles.every(r => r === 'driver' || r === 'loader')) return 'Job only';
+  if (roles.length && roles.every(r => OPS_STATION_ROLES.has(r) || (roleById(r) || {}).info)) return 'No machine';
   return 'Machines';
 }
 function opsMachineHay(o) {
@@ -46689,10 +46692,10 @@ async function openFloorPersonModal(id) {
   const withLogin = full && canSetEmployeeLogin();
   if (withLogin && !employeeLogins) employeeLogins = await api('GET', '/api/floor-people/logins').catch(() => []);
   const job = (p && p.job_role) || 'operator';
-  // Every Station entry, grouped: Machines, Stations (entries, no machine), No entries (Breaking / Loader / Driver).
+  // Every Station entry, grouped: Machines, No machine. Driver / Loader entries are left out - the Job says it.
   const onIds = new Set(p ? opsPersonMachines(p).map(o => o.id) : []);
   const stations = operatorsList.filter(o => o.active !== false);
-  const groups = OPS_GROUPS.map(g => [g, stations.filter(o => opsGroupOf(o) === g)]).filter(([, list]) => list.length);
+  const groups = OPS_GROUPS.filter(g => g !== 'Job only').map(g => [g, stations.filter(o => opsGroupOf(o) === g)]).filter(([, list]) => list.length);
   const stationsHtml = groups.map(([g, list]) => `<div style="font-size:11px;font-weight:700;color:var(--text2);text-transform:uppercase;letter-spacing:.04em;margin:8px 0 4px;">${g} <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--text3);">— ${OPS_GROUP_NOTE[g]}</span></div>
     <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:4px 10px;">${list.map(o => `<label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;">
       <input type="checkbox" class="fp-station" value="${o.id}" ${onIds.has(o.id) ? 'checked' : ''} style="width:15px;height:15px;"> ${esc(o.name)}${o.machine_code ? ` <span style="color:var(--text3);font-size:11px;">${esc(o.machine_code)}</span>` : ''}</label>`).join('')}</div>`).join('');
