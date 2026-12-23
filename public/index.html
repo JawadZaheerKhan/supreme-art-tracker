@@ -5523,6 +5523,35 @@ function printedOnMachines(j) {
   else if (row && row.name) String(row.name).split('|').forEach(add);
   return list;
 }
+// The machine(s) a stage's work was done on, from its Qty row's entries (Coatings: its finishes too), in the order they
+// were done - each Station sees the one before it (owner, 2026-12-23).
+function stageMachinesOf(j, s) {
+  if (s === 1) return printedOnMachines(j);
+  const rows = { 2: ['coating_sheets_qty', 'embellish_sheets_qty'], 3: ['die_cutting_sheets'], 4: ['sorted_cartons_qty'], 5: ['pasted_cartons_qty'] }[s] || [];
+  const list = [];
+  const add = m => { m = String(m || '').trim(); if (m && !list.includes(m)) list.push(m); };
+  const p = (j && j.particulars) || {};
+  rows.forEach(k => { const row = p[k]; if (row && Array.isArray(row.entries)) row.entries.forEach(e => add(e && e.machine)); });
+  if (s === 2 && j && Array.isArray(j.coatings_done)) j.coatings_done.forEach(d => add(d && d.machine));
+  return list;
+}
+// The Station's job details: the printing machine (the PM's plan, and the one it was printed on if another), and at
+// Die Cutting on the machine of the stage before it - the nearest earlier stage that recorded one.
+function stationMachineCells(j, stIdx) {
+  const cell = (label, val, title) => `<div class="station-info-item"${title ? ` title="${esc(title)}"` : ''}><span class="sii-label">${label}</span><span class="sii-val">${val ? esc(val) : '—'}</span></div>`;
+  const planned = String(j.machine || '').trim();
+  const printed = stageMachinesOf(j, 1);
+  const other = printed.filter(m => plateNormTxt(m) !== plateNormTxt(planned));
+  let out = (stIdx <= 1 || !printed.length)
+    ? cell('Machine', planned + (other.length ? ' → ' + other.join(' + ') : ''), other.length ? 'Planned ' + planned + ', printed on ' + other.join(' + ') : '')
+    : cell('Printed on', printed.join(' + '), planned && other.length ? 'Planned: ' + planned : '');
+  for (let s = stIdx - 1; s >= 2; s--) {
+    const ms = stageMachinesOf(j, s);
+    if (ms.length) { out += cell(esc(STAGES[s] || 'Stage ' + s) + ' on', ms.join(' + ')); break; }
+  }
+  return out;
+}
+function plateNormTxt(s) { return String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9]/g, ''); }
 // What the job card's Machine Name shows: the printing machine(s) once the
 // job is past Printing, else the PM's plan (still editable while printing).
 function jobCardMachineText(j) {
@@ -38915,7 +38944,7 @@ function plateSetRowHtml(s, extra) {
   const counts = new Map();
   for (const p of s.plates) { const c = p.color_name || 'Plate'; counts.set(c, (counts.get(c) || 0) + 1); }
   return `<div style="margin-top:6px;display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap;">
-    <div style="min-width:190px;font-size:12.5px;"><b style="color:#6d28d9;">Set ${s.no || '?'}</b> &middot; <b>${esc(s.size_name || '(size not set)')}</b> <span style="color:#6d28d9;">&times; ${s.plates.length}</span>
+    <div style="min-width:190px;font-size:12.5px;"><b style="color:#6d28d9;">Set ${s.no || '?'}</b> &middot; ${s.size_name ? `<b>${esc(s.size_name)}</b>` : '<b style="color:#b91c1c;">plate size not known</b>'} <span style="color:#6d28d9;">&times; ${s.plates.length}</span>
       ${s.job || s.at ? `<div style="font-size:11px;color:var(--text2);">${s.job ? 'made for E-' + s.job : 'entered'}${s.at ? ' &middot; ' + esc(fmtDMY(s.at)) : ''}</div>` : ''}</div>
     <div style="flex:1;min-width:0;">${[...counts.entries()].map(([c, n]) => chip(esc(c) + (n > 1 ? ` &times;${n}` : ''))).join('')}</div>${extra || ''}</div>`;
 }
@@ -49383,7 +49412,7 @@ function stationQueueHtml() {
 let stationPlatesJob = null, stationPlateRows = [], stationPlatesQ = '', stationPlatesSize = null, stationPlatesNewSet = false;
 let stationPlatesActive = null, stationDamagedPick = null, stationDamagedQ = '';
 const PLATE_CMYK = ['Cyan', 'Magenta', 'Yellow', 'Black'];
-const PLATE_REASON_LABELS = { first: 'First set', damaged: 'Damaged', scratched: 'Scratched', worn: 'Worn out', artwork: 'Artwork changed', lost: 'Lost', size: 'New machine size', other: 'Other' };
+const PLATE_REASON_LABELS = { first: 'First set', forwarded: 'Job forwarded by CTP', 'before-app': 'Made before the app', destroyed: 'Set destroyed', remade: 'Made again', damaged: 'Damaged', scratched: 'Scratched', worn: 'Worn out', artwork: 'Artwork changed', lost: 'Lost', size: 'New machine size', other: 'Other' };
 // The CTP station's sub-tabs at the top (owner, 2026-11-24): Jobs (the queue) · Plates · Damaged Plate.
 // Each tab in its own colour, and a highlight that slides from the last tab to the new one - like the top bar
 // (owner, 2026-11-24). Jobs · In Process · Use (the Plate Store) · Register · Inventory (the products).
@@ -50416,6 +50445,7 @@ function stationUpdateHtml() {
       <div class="station-info-item"><span class="sii-label">Sheets</span><span class="sii-val">${infoVal(j.sheets)}</span></div>
       <div class="station-info-item"><span class="sii-label">Packets</span><span class="sii-val">${infoVal(packetsDisplay(j))}</span></div>
       <div class="station-info-item"><span class="sii-label">Urgency</span><span class="sii-val${jobPriority==='Urgent'?' sii-urgent':''}">${infoVal(jobPriority)}</span></div>
+      ${stationMachineCells(j, stIdx)}
     </div>`;
   return `
     <div class="station-head" style="justify-content:space-between;padding:4px 2px 8px;margin-bottom:6px;">
