@@ -36146,15 +36146,35 @@ function jobArtworkFor(j) {
   const key = productOfName(j && j.name).key;
   const snap = (j && j.design && j.design.artwork && typeof j.design.artwork === 'object') ? j.design.artwork : {};
   const die = key && diesData ? productDiesOf(key).filter(d => d.link.status === 'current').map(dieLabel).join(', ') : '';
-  const slots = key ? productPlateSlots(key) : [];
+  const set = key ? artworkSetOf(key) : null;
+  const slots = key ? productPlateSlots(key).map(x => x.name ? x : { ...x, name: artworkSetColour(set, x.slot) }) : [];
   const specials = key ? productSpecialsFor(key) : [];
   return {
     die: die || snap.die || '',
     // The job's own plate size first (owner, 2026-12-23: Design may give a job another size - another set).
-    plate_size: snap.plate_size || (key && productPlateSizeOf(key)) || '',
+    plate_size: snap.plate_size || (key && productPlateSizeOf(key)) || (set && set.size_name) || '',
     plates: (slots.length ? slots.map(x => plateSlotText(x)).join(' | ') : '') || snap.plates || '',
     special_colors: (specials.length ? specialColorsText(specials) : '') || snap.special_colors || '',
   };
+}
+// The product's newest plate set, for the job card's artwork details (owner, 2026-12-23: "shouldnt these details be here
+// on the job card"): its plate size and colours fill what is not written on the product itself. Fetched once per
+// product: a promise while asking, then the set or null.
+const _artworkSets = new Map();
+function artworkSetOf(key) { const v = _artworkSets.get(key); return v && !v.then ? v : null; }
+function artworkSetLoad(key) {
+  if (_artworkSets.has(key)) return Promise.resolve(_artworkSets.get(key));
+  const ask = api('GET', `/api/plates/product/${encodeURIComponent(key)}`).then(d => {
+    const rows = ((d && d.plates) || []).filter(p => p.status === 'active');
+    return plateSetsSplit(plateSetsByProduct(rows).get(rows.length ? rows[0].product_key || '' : '')).newest;
+  }).catch(() => null).then(set => { if (_artworkSets.get(key) === ask) _artworkSets.set(key, set); return set; });
+  _artworkSets.set(key, ask);
+  return ask;
+}
+function artworkSetColour(set, slot) {
+  const p = set && set.plates.find(x => plateSlotKey(x.color_name) === plateSlotKey(slot));
+  const c = p ? plateNameColour(p.color_name) : '';
+  return c.toLowerCase() === String(slot).toLowerCase() ? '' : c;   // a plate named only "Spot 1" has no colour yet
 }
 // The plate set each job printed with (owner, 2026-12-23) - fetched once per job: undefined = not asked yet, null =
 // asking, false = none yet, else { set_no, size_name, plates, in_use }.
@@ -36166,6 +36186,8 @@ function jobArtworkLineHtml(j) {
     _jobPlateSet.set(j.id, null);
     api('GET', `/api/plates/job/${j.id}/set`).then(r => { _jobPlateSet.set(j.id, r || false); jobArtworkRedraw(); }).catch(() => _jobPlateSet.set(j.id, false));
   }
+  const pKey = productOfName(j && j.name).key;
+  if (pKey && !_artworkSets.has(pKey)) artworkSetLoad(pKey).then(set => { if (set) jobArtworkRedraw(); });
   const ps = j && j.id ? _jobPlateSet.get(j.id) : false;
   const a = jobArtworkFor(j);
   const item = (label, val) => `<span style="margin-right:14px;white-space:nowrap;"><span style="font-size:10.5px;font-weight:800;color:#6d28d9;text-transform:uppercase;letter-spacing:.04em;">${label}</span> ${val ? `<b>${esc(val)}</b>` : '<span style="color:var(--text3);">-</span>'}</span>`;
@@ -38593,7 +38615,7 @@ async function saveProductTile(i) {
     await loadProductsMaster();
     await loadPlatesAll(true);   // its newest set took the plate size and names too
     _productPlatesCache.delete(g.key);
-    stationPlInvRows = null; _jobPlateSet.clear();
+    stationPlInvRows = null; _jobPlateSet.clear(); _artworkSets.clear();
     notify(`"${g.name}" saved - a new job card of it starts with these`);
     refilterProductsGrid();
   } catch (e) { notify('Error: ' + e.message); }
@@ -39198,7 +39220,7 @@ async function psetSave(btn) {
     notify(r.changed ? `Set ${no} saved` : 'Nothing changed');
     await loadPlatesAll(true);
     _productPlatesCache.delete(key);
-    stationPlInvRows = null; _jobPlateSet.clear();
+    stationPlInvRows = null; _jobPlateSet.clear(); _artworkSets.clear();
     fillPlateSets();
   } catch (e) { notify('Error: ' + e.message); }
   showSaving(false);
@@ -39568,7 +39590,7 @@ async function stationSaveCtpProduct(i) {
     else await api('POST', `/api/station/products/${encodeURIComponent(g.key)}/plate-colors`, { name: g.name, colors: plate, count, pin: stationOperator.pin, person_name: (stationPerson && stationPerson.name) || '' });
     await loadProductsMaster();
     _productPlatesCache.delete(g.key);
-    _stCtpSets = null; _jobPlateSet.clear();   // its newest set took the plate size and names too
+    _stCtpSets = null; _jobPlateSet.clear(); _artworkSets.clear();   // its newest set took the plate size and names too
     delete stationCtpCancelled[stationJobId];
     notify(`"${g.name}" saved - a new job of it starts with these plates`);
     stationSnapshotDraft();   // on a job screen: the numbers typed so far stay
@@ -39790,7 +39812,7 @@ async function plateStockSave(id, dir) {
     closeModal();
     const z = plateSizesCache.find(x => x.id === id);
     notify(`${dir === 'in' ? '+' : '-'}${qty} ${z ? z.name : ''} plates${res && res.plates_made ? ` · ${res.plates_made} on ${res.plates_product}${res.plates_set ? ' Set ' + res.plates_set : ''} (Plates Inventory)${res.plates_replaced ? `, ${res.plates_replaced} old replaced` : ''}` : ''}`);
-    if (res && res.plates_made) { _productPlatesCache.clear(); stationPlInvRows = null; platesAll = null; _stCtpSets = null; _jobPlateSet.clear(); }
+    if (res && res.plates_made) { _productPlatesCache.clear(); stationPlInvRows = null; platesAll = null; _stCtpSets = null; _jobPlateSet.clear(); _artworkSets.clear(); }
     plateRegRows = null;
     await renderPlateStore();
     storeFrameReload();
@@ -45231,6 +45253,18 @@ async function designArtworkFill(j) {
   const art = document.getElementById('dz-art'); if (!art) return;
   const key = art.dataset.key;
   if (art.dataset.can === '1') api('GET', '/api/plates/sizes').then(list => { const dl = document.getElementById('pp-size-dl'); if (dl && Array.isArray(list)) dl.innerHTML = [...new Set(list.map(s => s.name).filter(Boolean))].map(n => `<option value="${esc(n)}">`).join(''); }).catch(() => {});
+  // What the product has no plate size / colour for comes from its newest plate set - only into boxes still empty.
+  if (key) {
+    _artworkSets.delete(key);
+    artworkSetLoad(key).then(set => {
+      if (!set || !art.isConnected) return;
+      const size = art.querySelector('#pp-size'); if (size && !size.value.trim() && set.size_name) size.value = set.size_name;
+      art.querySelectorAll('.pp-card').forEach(card => {
+        const l = card.querySelector('.pp-slot'), n = card.querySelector('.pp-name');
+        if (l && n && !n.value.trim()) n.value = artworkSetColour(set, l.tagName === 'SELECT' ? l.value : l.dataset.slot);
+      });
+    });
+  }
   await loadDies();
   const sel = document.getElementById('dz-die'); if (!sel) return;
   const cur = productDiesOf(key).filter(d => d.link.status === 'current');
@@ -45303,7 +45337,7 @@ async function designArtworkSave(job0) {
   const sc = specialColorsText(productSpecialsFor(key));
   if (sc) out.special_colors = sc;
   await loadProductsMaster();
-  _productPlatesCache.delete(key);
+  _productPlatesCache.delete(key); _artworkSets.delete(key);
   return out;
 }
 // Artwork details from the job card (owner, 2026-12-22: "designer should be able to edit these details here in this job
