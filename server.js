@@ -19307,6 +19307,11 @@ app.post('/api/jobs/:id/station-update', requireStationUser, async (req, res) =>
     const withDie = !viaJobCard && bothMachine && req.body.with_die === true;
     const WITH_DIE_KEYS = new Set(['embellish_sheets_qty', 'embellish_waste_sheets', 'coating_sheets_qty', 'uv_waste_sheets']);
     const withDieMark = (key) => (withDie && WITH_DIE_KEYS.has(key) ? { with_die: true } : {});
+    // Which coating a new sheets / waste entry is (owner, 2026-12-23: every coating gets its own row on the job card).
+    // UV and Spot UV are saved on the same row, so each entry carries its own.
+    const entryFinish = curStage === 2
+      ? [req.body.entry_finish, req.body.finish_kind].map(x => String(x || '').trim()).find(x => ALL_FINISHES.includes(x)) || '' : '';
+    const finishMark = (key) => (entryFinish && WITH_DIE_KEYS.has(key) ? { finish: entryFinish } : {});
     // Ready to Deliver -> Delivered only once the PM has saved the job's delivery details (owner, 2026-11-25) - the
     // Delivered pill and the station's own Done alike.
     if (advance && curStage === STAGES.length - 2 && !machine.is_manager
@@ -19389,9 +19394,10 @@ app.post('/api/jobs/:id/station-update', requireStationUser, async (req, res) =>
               ...(old.time_fixed ? { time_fixed: true } : {}),
               ...(old.set_by ? { set_by: old.set_by, set_at: old.set_at } : {}),
               ...(old.with_die ? { with_die: true } : {}),
+              ...(old.finish ? { finish: old.finish } : {}),
             };
           }
-          return { qty, date: todayISO, operator: operator.name, machine: operator.machine || null, at: nowISO, ...withDieMark(key) };
+          return { qty, date: todayISO, operator: operator.name, machine: operator.machine || null, at: nowISO, ...withDieMark(key), ...finishMark(key) };
         });
         // Trim before dedup so subtle whitespace variants ("Ar" vs " Ar")
         // collapse to one entry — the owner wants a person / machine that
@@ -19423,7 +19429,7 @@ app.post('/api/jobs/:id/station-update', requireStationUser, async (req, res) =>
         const same = Array.isArray(prev.entries) && prev.entries.length === 1 && prev.entries[0]
           && String(prev.entries[0].qty ?? '').trim() === qty ? prev.entries[0] : null;
         const nextEntries = qty
-          ? [same || { qty, date: todayISO, operator: operator.name, machine: operator.machine || null, at: nowISO, ...withDieMark(key) }]
+          ? [same || { qty, date: todayISO, operator: operator.name, machine: operator.machine || null, at: nowISO, ...withDieMark(key), ...finishMark(key) }]
           : [];
         particulars[key] = {
           ...prev,
@@ -19543,8 +19549,10 @@ app.post('/api/jobs/:id/station-update', requireStationUser, async (req, res) =>
       // actually belongs to.
       const wf = ROLE_FINISHES.embellish.includes(finishKind) ? particulars.embellish_waste_sheets : particulars.uv_waste_sheets;
       if (wf && Array.isArray(wf.entries) && wf.entries.length) {
-        const mine = wf.entries.filter(e => e && (!e.machine || e.machine === (operator.machine || '')));
-        const src = mine.length ? mine : wf.entries;
+        // Only this coating's waste: UV's on the same machine is not Spot UV's (an entry with no coating marked counts, as before).
+        const ofFinish = wf.entries.filter(e => e && (!e.finish || e.finish === finishKind));
+        const mine = ofFinish.filter(e => !e.machine || e.machine === (operator.machine || ''));
+        const src = mine.length ? mine : ofFinish;
         const sum = src.reduce((a, e) => {
           const n = parseInt(String((e && e.qty) || '').replace(/[^0-9-]/g, ''), 10);
           return a + (Number.isFinite(n) ? n : 0);

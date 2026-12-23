@@ -5558,44 +5558,157 @@ function jobCardMachineText(j) {
   const printed = printedOnMachines(j);
   return printed.length && (j.stage_index || 0) > 1 ? printed.join(' + ') : (j.machine || '');
 }
-// Embellishment gets its own particulars row pair, right after the wet-
-// coating row — only shown once the job actually has an embellish finish
-// planned (Emboss / Color Seal / Dripup / Cylinder Emboss / Hot Foiling).
+// Every coating gets its own Sheets / Waste rows on the job card (owner, 2026-12-23: "if its uc, spot uv, emboss so
+// all these 3 will have their own rows" - UV and Spot UV shared one row, so a missed Spot UV could not be entered
+// after). Saved where they always were - one sheets row and one waste row per section, which every report adds up -
+// with each entry marked with its coating (entries[].finish); the card, the print and the Station show one row each.
 const EMBELLISH_SHEETS_KEY = 'embellish_sheets_qty';
 const EMBELLISH_WASTE_KEY  = 'embellish_waste_sheets';
-// Both the wet-coating row and the embellishment row are named after
-// whichever specific finish(es) are actually planned on the job (e.g.
-// "Emboss Sheets Qty"), falling back to the generic label when nothing in
-// that section is picked yet. roleId is 'coatings' (wet) or 'embellish'.
-function coatingRowLabel(job, roleId, suffix) {
-  const finishes = (roleById(roleId) || {}).finishes || [];
+const COAT_SECTIONS = [
+  { role: 'coatings',  sheets: 'coating_sheets_qty',   waste: 'uv_waste_sheets',     generic: 'Coating' },
+  { role: 'embellish', sheets: EMBELLISH_SHEETS_KEY,   waste: EMBELLISH_WASTE_KEY,   generic: 'Embellishment' },
+];
+const coatSectionOf = finish => COAT_SECTIONS.find(x => roleById(x.role).finishes.includes(finish)) || null;
+// A coating's own row key ("coating_sheets_qty__spot_uv") - on screen only, never saved.
+const COAT_ROW_INFO = {};
+const coatRowKey = (base, finish) => base + '__' + finish.toLowerCase().replace(/[^a-z0-9]+/g, '_');
+COAT_SECTIONS.forEach(sec => roleById(sec.role).finishes.forEach(fin => [sec.sheets, sec.waste].forEach(base => {
+  COAT_ROW_INFO[coatRowKey(base, fin)] = { base, finish: fin, sec };
+})));
+const coatRowBase = key => (COAT_ROW_INFO[key] ? COAT_ROW_INFO[key].base : key);
+const coatEntriesOf = row => (row && Array.isArray(row.entries) ? row.entries : []);
+// A section's coatings on a job: the planned ones, and any with sheets or waste recorded though no longer planned.
+function coatSectionFinishes(job, sec) {
+  if (job && job._coatFin) return job._coatFin[sec.role] || [];
   const planned = Array.isArray(job && job.coatings) ? job.coatings : [];
-  const picked = finishes.filter(f => planned.includes(f));
-  const name = picked.length ? picked.join(' + ') : (roleId === 'embellish' ? 'Embellishment' : 'Coating');
-  return `${name} ${suffix}`;
+  const p = (job && job.particulars) || {};
+  const done = new Set();
+  [sec.sheets, sec.waste].forEach(k => {
+    if (p[k] && p[k].finish && String(p[k].quantity || '').trim()) done.add(p[k].finish);
+    coatEntriesOf(p[k]).forEach(e => { if (e && e.finish && String(e.qty == null ? '' : e.qty).trim()) done.add(e.finish); });
+  });
+  return roleById(sec.role).finishes.filter(x => planned.includes(x) || done.has(x));
 }
-function embellishPlannedOnJob(job) {
-  const finishes = (roleById('embellish') || {}).finishes || [];
-  const planned = Array.isArray(job && job.coatings) ? job.coatings : [];
-  return finishes.some(f => planned.includes(f));
+// Which coating each entry of a sheets / waste row is. Entries saved before the mark: the coating recorded on the same
+// machine (that day first), in the order they were done; nothing recorded there - the section's first coating.
+function coatEntryFinishes(job, sec, key) {
+  const fins = coatSectionFinishes(job, sec);
+  const p = (job && job.particulars) || {};
+  const list = coatEntriesOf(p[key]);
+  if (fins.length < 2) return list.map(() => fins[0] || '');
+  const low = v => String(v || '').trim().toLowerCase();
+  const day = v => { const d = new Date(v); return isFinite(d.getTime()) ? d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') : ''; };
+  const done = (Array.isArray(job.coatings_done) ? job.coatings_done : []).filter(d => d && fins.includes(d.kind))
+    .map(d => ({ kind: d.kind, machine: low(d.machine), day: day(d.done_at) }));
+  const top = key === sec.sheets ? null : coatEntriesOf(p[sec.sheets]), topFins = top ? coatEntryFinishes(job, sec, sec.sheets) : [];
+  const seen = {};
+  return list.map((e, i) => {
+    if (!e) return fins[0];
+    if (fins.includes(e.finish)) return e.finish;
+    // A waste entry saved beside its sheets entry is the same coating.
+    if (top && top[i] && low(top[i].machine) === low(e.machine) && String(top[i].date || '') === String(e.date || '')) return topFins[i];
+    const m = low(e.machine), dt = String(e.date || '').slice(0, 10);
+    const onM = done.filter(d => d.machine === m), sameDay = onM.filter(d => d.day === dt);
+    if (sameDay.length) { const k = m + '|' + dt, n = seen[k] = (seen[k] || 0) + 1; return sameDay[Math.min(n, sameDay.length) - 1].kind; }
+    if (onM.length) return (onM.find(d => d.day >= dt) || onM[onM.length - 1]).kind;
+    return fins[0];
+  });
 }
-// The effective particulars row list for THIS job — same as
-// PARTICULARS_ROWS everywhere else, except the coating row is relabeled
-// and an embellishment row pair is spliced in right after it when
-// embellishPlannedOnJob(job) is true.
+const coatIsoToDmy = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || '')); return m ? `${m[3]}/${m[2]}/${m[1]}` : ''; };
+const coatDmyToIso = dmy => { const m = /^(\d{2})\/(\d{2})\/(\d{4})/.exec(String(dmy || '').trim()); return m ? `${m[3]}-${m[2]}-${m[1]}` : null; };
+// A row's Details / Quantity / Name / Signature from its entries - the same rule as the server's job card save.
+function coatFlatOf(entries, details) {
+  const uniq = part => [...new Set(entries.map(e => String((e && e[part]) || '').trim()).filter(Boolean))].join(' | ');
+  return {
+    details: [...new Set(entries.map(e => coatIsoToDmy(e && e.date)).filter(Boolean))].join(' | ') || details || '',
+    quantity: entries.map(e => (e && e.qty) || '').filter(q => q !== '').join(' | '),
+    name: uniq('machine'), signature: uniq('operator'),
+  };
+}
+// The job's particulars with each section of 2+ coatings split into a row per coating.
+function coatSplitParticulars(job) {
+  const p = (job && job.particulars) || {};
+  let out = p;
+  COAT_SECTIONS.forEach(sec => {
+    const fins = coatSectionFinishes(job, sec);
+    if (fins.length < 2) return;
+    if (out === p) out = { ...p };
+    [sec.sheets, sec.waste].forEach(base => {
+      const row = p[base], list = coatEntriesOf(row);
+      delete out[base];
+      if (!row) return;
+      if (!list.length && !['quantity', 'name', 'signature'].some(c => String(row[c] || '').trim())) return;   // emptied
+      if (!list.length) { out[coatRowKey(base, fins.includes(row.finish) ? row.finish : fins[0])] = row; return; }
+      const of = coatEntryFinishes(job, sec, base);
+      fins.forEach(fin => {
+        const mine = list.filter((e, i) => of[i] === fin);
+        if (mine.length) out[coatRowKey(base, fin)] = { ...coatFlatOf(mine, row.details), entries: mine };
+      });
+    });
+  });
+  return out;
+}
+// The other way, on a job card save. rows: { rowKey: { was, now } } - each coating row's four boxes as they were drawn
+// and as they are (now null = emptied: that coating's entries go). form: the particulars the card was drawn from;
+// saved: the job as it is now (an operator may have saved since) - a section nobody touched keeps that.
+function coatMergeRow(form, base, fins, sec, rows, saved, formEdited) {
+  const cells = ['details', 'quantity', 'name', 'signature'];
+  const keys = fins.map(fin => coatRowKey(base, fin));
+  const touched = keys.some(k => rows[k] && (!rows[k].now ? cells.some(c => rows[k].was[c]) : cells.some(c => rows[k].now[c] !== rows[k].was[c])));
+  const src = (form.particulars || {})[base];
+  if (!touched) {
+    const keep = formEdited ? src : saved;
+    const list = coatEntriesOf(keep);
+    return keep && list.length ? { ...keep, ...coatFlatOf(list, keep.details) } : keep;
+  }
+  const list = coatEntriesOf(src), of = coatEntryFinishes(form, sec, base);
+  const d = new Date(), today = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  const split = v => String(v || '').split('|').map(x => x.trim());
+  const kept = [], added = [];
+  fins.forEach((fin, n) => {
+    const r = rows[keys[n]];
+    if (!r || !r.now) return;
+    const { was, now } = r;
+    let mine = list.map((e, i) => ({ e, i })).filter(x => of[x.i] === fin).map(x => ({ i: x.i, e: { ...x.e, finish: fin } }));
+    if (mine.length) {
+      // One value per entry goes to each; one value for several entries goes to all of them (as the server does).
+      const put = (cell, part, conv) => {
+        if (now[cell] === was[cell]) return;
+        const vals = split(now[cell]);
+        if (conv && !vals.every(v => conv(v))) return;   // a note, not dates
+        const full = part === 'qty' ? mine.filter(x => String(x.e.qty || '') !== '') : mine;
+        const to = vals.length === mine.length ? mine : vals.length === full.length ? full : null;
+        if (to) to.forEach((x, k) => { x.e[part] = conv ? conv(vals[k]) : vals[k]; });
+        else mine.forEach(x => { x.e[part] = conv ? conv(vals[0]) : now[cell]; });
+      };
+      put('quantity', 'qty'); put('name', 'machine'); put('signature', 'operator'); put('details', 'date', coatDmyToIso);
+      kept.push(...mine);
+      return;
+    }
+    const qty = split(now.quantity), each = v => { const x = split(v); return x.length === qty.length ? x : qty.map(() => String(v || '').trim()); };
+    const dates = each(now.details), names = each(now.name), signs = each(now.signature);
+    qty.forEach((q, k) => added.push({ qty: q, date: coatDmyToIso(dates[k]) || today, operator: signs[k] || null, machine: names[k] || null, finish: fin }));
+  });
+  const entries = [...kept.sort((a, b) => a.i - b.i).map(x => x.e), ...added];
+  if (!entries.length) return undefined;
+  const { finish, ...rest } = src || {};
+  return { ...rest, ...coatFlatOf(entries, ''), entries };
+}
+// The effective particulars row list for THIS job - PARTICULARS_ROWS with the coating rows in their place: a Sheets and
+// a Waste row for each coating (one coating in a section keeps the section's own key), named after it.
 function particularsRowsFor(job) {
   const out = [];
   for (const r of PARTICULARS_ROWS) {
-    if (r.key === 'coating_sheets_qty') { out.push({ key: r.key, label: coatingRowLabel(job, 'coatings', 'Sheets Qty') }); continue; }
-    if (r.key === 'uv_waste_sheets') {
-      out.push({ key: r.key, label: coatingRowLabel(job, 'coatings', 'Waste Sheets') });
-      if (embellishPlannedOnJob(job)) {
-        out.push({ key: EMBELLISH_SHEETS_KEY, label: coatingRowLabel(job, 'embellish', 'Sheets Qty') });
-        out.push({ key: EMBELLISH_WASTE_KEY,  label: coatingRowLabel(job, 'embellish', 'Waste Sheets') });
-      }
-      continue;
+    if (r.key === 'uv_waste_sheets') continue;
+    if (r.key !== 'coating_sheets_qty') { out.push(r); continue; }
+    for (const sec of COAT_SECTIONS) {
+      const fins = coatSectionFinishes(job, sec);
+      if (!fins.length && sec.role === 'embellish') continue;
+      (fins.length ? fins : [sec.generic]).forEach(fin => {
+        const k = base => (fins.length > 1 ? coatRowKey(base, fin) : base);
+        out.push({ key: k(sec.sheets), label: `${fin} Sheets Qty` }, { key: k(sec.waste), label: `${fin} Waste Sheets` });
+      });
     }
-    out.push(r);
   }
   return out;
 }
@@ -7316,6 +7429,11 @@ function jobWarnDetect(j) {
       if (!planned.length) continue;
       let pend = planned;
       try { pend = jobCoatingsState(j).pending; } catch (e) { pend = planned; }
+      // Sheets entered for it on the job card (or its green dot) are its entry too (owner, 2026-12-23).
+      pend = pend.filter(c => {
+        const sec = coatSectionOf(c);
+        return !(sec && coatEntriesOf((j.particulars || {})[sec.sheets]).some(e => e && e.finish === c && parseQtyMult(e.qty || '').total > 0));
+      });
       if (pend.length) missing.push(pend.length === planned.length && planned.length === 1 ? STAGES[2] + ' (' + planned[0] + ')' : STAGES[2] + ' (' + pend.join(', ') + ')');
       continue;
     }
@@ -36468,6 +36586,7 @@ window.addEventListener('scroll', () => { if (_jcPickFor) jcPickClose(); }, true
 async function fillJcStageTimes(job) {
   const slots = [...document.querySelectorAll('.jc-stage-time')];
   if (!slots.length || !job || !job.id) return;
+  job = { ...job, particulars: coatSplitParticulars(job) };
   let starts = [];
   try { starts = await api('GET', '/api/jobs/' + job.id + '/qa-starts'); } catch (e) { starts = []; }
   const log = jcStageLog(job);
@@ -36681,6 +36800,16 @@ function openMultiDatePickerPopover(btn, targetEl, segments) {
 // A die + coating run (owner, 2026-12-12): the coating's sheets row says it was done at the same time as Die Cutting
 // - the sheets count under Die Cutting. Part of the row in such a run: how many sheets.
 const JC_WITH_DIE_ROWS = new Set(['embellish_sheets_qty', 'coating_sheets_qty']);
+// Each coating's own rows behave as the section's row they come from.
+COAT_SECTIONS.forEach(sec => roleById(sec.role).finishes.forEach(fin => {
+  const top = coatRowKey(sec.sheets, fin), bot = coatRowKey(sec.waste, fin);
+  PARTICULARS_STAGE_MAP[top] = PARTICULARS_STAGE_MAP[bot] = 'Coatings';
+  JC_STAGE_TIME_KEYS.add(top); JC_STAGE_TIME_KEYS.add(bot);
+  JC_ROW_PAIR[top] = bot; JC_ROW_PAIR[bot] = top;
+  JC_PAIR_TOPS.add(top); JC_WITH_DIE_ROWS.add(top);
+}));
+// What the open job card's coating rows were drawn from (see collectParticulars).
+let jcCoatForm = null;
 function jcWithDieNote(p, key) {
   if (!JC_WITH_DIE_ROWS.has(key)) return '';
   const ents = p && p[key] && Array.isArray(p[key].entries) ? p[key].entries.filter(e => e && String(e.qty || '').trim()) : [];
@@ -36692,13 +36821,19 @@ function jcWithDieNote(p, key) {
 }
 function particularsTable(p, job, opts) {
   opts = opts || {};
+  const coatJob = { ...(job || {}), particulars: p || {} };
+  coatJob._coatFin = Object.fromEntries(COAT_SECTIONS.map(sec => [sec.role, coatSectionFinishes(coatJob, sec)]));
+  jcCoatForm = { job: coatJob, edited: !!opts.formEdited };
+  p = coatSplitParticulars(coatJob);
   const get = (k, sub) => esc((p[k] && p[k][sub]) || '');
   const raw = (k, sub) => (p[k] && p[k][sub]) || '';
   const log = job && Array.isArray(job.log) ? job.log : [];
   // Build one machines datalist per relevant stage (dedup) so multiple
   // rows for the same stage (e.g. Printed Sheets + Printed Waste both
   // point at Printing) share a single option list.
-  const jobParticularsRows = particularsRowsFor(job);
+  // A coating's own row: each box's drawn value, so a save knows which were changed.
+  const wasAttr = (key, val) => (COAT_ROW_INFO[key] ? ` data-was="${val}"` : '');
+  const jobParticularsRows = particularsRowsFor(coatJob);
   const stagesUsed = new Set();
   jobParticularsRows.filter(r => !CTP_PARTICULARS_KEYS.has(r.key)).forEach(r => {
     const stage = PARTICULARS_STAGE_MAP[r.key];
@@ -36809,8 +36944,8 @@ function particularsTable(p, job, opts) {
       const mir = part => w ? ` data-mirror="p-${w}-${part}"` : '';
       const withDie = jcWithDieNote(p, r.key);
       const withDieHtml = withDie ? `<div style="color:#1d4ed8;font-weight:700;font-size:12px;margin-top:2px;" title="Embellishment / coating and die cutting in one run on the same machine - the sheets count under Die Cutting">${esc(withDie)}</div>` : '';
-      const qtyTd = `<td><div style="display:flex;align-items:center;"><input type="text" id="p-${r.key}-quantity"  value="${qtyDisplay}"${qtySum != null ? ` data-sum="${qtySum}" title="The entries added up: ${get(r.key, 'quantity')}"` : ''}${lockAttr} style="flex:1;min-width:0;">${entryDot}</div>${withDieHtml}${bottom
-        ? `<input type="hidden" id="p-${r.key}-details" value="${detailsVal}"><input type="hidden" id="p-${r.key}-name" value="${nameVal}"><input type="hidden" id="p-${r.key}-signature" value="${sigVal}">` : ''}</td>`;
+      const qtyTd = `<td><div style="display:flex;align-items:center;"><input type="text" id="p-${r.key}-quantity"  value="${qtyDisplay}"${wasAttr(r.key, qtyDisplay)}${qtySum != null ? ` data-sum="${qtySum}" title="The entries added up: ${get(r.key, 'quantity')}"` : ''}${lockAttr} style="flex:1;min-width:0;">${entryDot}</div>${withDieHtml}${bottom
+        ? `<input type="hidden" id="p-${r.key}-details" value="${detailsVal}"${wasAttr(r.key, detailsVal)}><input type="hidden" id="p-${r.key}-name" value="${nameVal}"${wasAttr(r.key, nameVal)}><input type="hidden" id="p-${r.key}-signature" value="${sigVal}"${wasAttr(r.key, sigVal)}>` : ''}</td>`;
       if (bottom) return `
     <tr${trCls ? ` class="${trCls}"` : ''}>
       <td class="jc-row-label">${r.label}</td>
@@ -36820,13 +36955,13 @@ function particularsTable(p, job, opts) {
     <tr${trCls ? ` class="${trCls}"` : ''}>
       <td class="jc-row-label">${r.label}</td>
       <td class="jc-details-cell"${rs}>
-        <input type="text" id="p-${r.key}-details" value="${detailsVal}"${lockAttr}${mir('details')}>
+        <input type="text" id="p-${r.key}-details" value="${detailsVal}"${wasAttr(r.key, detailsVal)}${lockAttr}${mir('details')}>
         ${locked ? '' : `<button type="button" class="jc-details-pick" onclick="pickDetailsDate(this, 'p-${r.key}-details')" title="Pick a date">&#128197;</button>`}
         ${stageTimeSlot}
       </td>
       ${qtyTd}
-      <td${rs}><input type="text" id="p-${r.key}-name"      value="${nameVal}"${JC_NO_DATE_ROWS.has(r.key) ? ` data-shown="${nameVal}"` : ''} placeholder="Machine" autocomplete="off"${namePick} oninput="refreshRowPersonsList('${r.key}')" onchange="refreshRowPersonsList('${r.key}')"${lockAttr}${mir('name')}><datalist id="${personsListId}" data-particulars-persons="${r.key}">${personsOpts}</datalist></td>
-      <td${rs}><input type="text" id="p-${r.key}-signature" value="${sigVal}"${JC_NO_DATE_ROWS.has(r.key) ? ` data-shown="${sigVal}"` : ''} placeholder="Operator" autocomplete="off"${sigPick}${lockAttr}${mir('signature')}></td>
+      <td${rs}><input type="text" id="p-${r.key}-name"      value="${nameVal}"${wasAttr(r.key, nameVal)}${JC_NO_DATE_ROWS.has(r.key) ? ` data-shown="${nameVal}"` : ''} placeholder="Machine" autocomplete="off"${namePick} oninput="refreshRowPersonsList('${r.key}')" onchange="refreshRowPersonsList('${r.key}')"${lockAttr}${mir('name')}><datalist id="${personsListId}" data-particulars-persons="${r.key}">${personsOpts}</datalist></td>
+      <td${rs}><input type="text" id="p-${r.key}-signature" value="${sigVal}"${wasAttr(r.key, sigVal)}${JC_NO_DATE_ROWS.has(r.key) ? ` data-shown="${sigVal}"` : ''} placeholder="Operator" autocomplete="off"${sigPick}${lockAttr}${mir('signature')}></td>
     </tr>`;
     }).join('');
   if (job && job.id) setTimeout(() => fillJcStageTimes(job), 0);
@@ -36866,7 +37001,7 @@ function refreshJobFormParticulars() {
   const snapshot = collectParticulars();
   const mergedParticulars = { ...(baseJob.particulars || {}), ...snapshot };
   const syntheticJob = { ...baseJob, coatings: liveCoatings };
-  wrap.innerHTML = particularsTable(mergedParticulars, syntheticJob, {});
+  wrap.innerHTML = particularsTable(mergedParticulars, syntheticJob, { formEdited: true });
 }
 
 function jobForm(j={}, opts) {
@@ -42538,12 +42673,21 @@ function collectParticulars() {
   const priorParticularsCP = editingIdCP
     ? ((jobs.find(x => x.id === editingIdCP) || {}).particulars || {})
     : {};
-  // Live coatings checkbox state, not job.coatings — the embellishment row
-  // (see particularsRowsFor) only exists in the DOM when its checkbox is
-  // currently ticked, so that's what decides which p-<key>-* inputs exist.
+  // The coating rows as they were drawn (a coating just ticked has no row until the redraw), else the live ticks.
   const liveCoatingsCP = [...document.querySelectorAll('input[name="f-coatings"]:checked')].map(c => c.value);
-  particularsRowsFor({ coatings: liveCoatingsCP }).forEach(r => {
+  const coatForm = jcCoatForm && (parseInt(jcCoatForm.job.id, 10) || 0) === (editingIdCP || 0) ? jcCoatForm : { job: { coatings: liveCoatingsCP, particulars: priorParticularsCP } };
+  const coatRows = {};
+  particularsRowsFor(coatForm.job).forEach(r => {
     if (r.type) return;
+    if (COAT_ROW_INFO[r.key]) {   // put together per section below
+      const was = {}, now = {};
+      ['details', 'quantity', 'name', 'signature'].forEach(sub => {
+        const el = document.getElementById(`p-${r.key}-${sub}`);
+        now[sub] = el ? el.value.trim() : ''; was[sub] = el ? String(el.dataset.was || '').trim() : '';
+      });
+      coatRows[r.key] = { was, now: Object.values(now).some(Boolean) ? now : null };
+      return;
+    }
     // CTP-setup fields (artworks_matter_approval / shade_card / plates /
     // no_of_colors) don't have p-<key>-details inputs anymore — they live
     // in the compact Row-7 mirror above and are collected below.
@@ -42564,6 +42708,20 @@ function collectParticulars() {
     if (anyInput) {
       out[r.key] = { ...priorRow, ...rowPatch };
     }
+  });
+  // The coatings: 2+ in a section are saved together on the section's own rows, each entry marked with its coating;
+  // one alone marks its entries too, so they stay its own when another coating is added later.
+  COAT_SECTIONS.forEach(sec => {
+    const fins = coatSectionFinishes(coatForm.job, sec);
+    [sec.sheets, sec.waste].forEach(base => {
+      if (fins.length > 1) {
+        const row = coatMergeRow(coatForm.job, base, fins, sec, coatRows, priorParticularsCP[base], coatForm.edited);
+        if (row) out[base] = row;
+      } else if (fins.length && out[base]) {
+        const list = coatEntriesOf(out[base]);
+        out[base] = list.length ? { ...out[base], entries: list.map(e => (e && !e.finish ? { ...e, finish: fins[0] } : e)) } : { ...out[base], finish: fins[0] };
+      }
+    });
   });
   // Carton Shipper + Loose Carton Shipper rows (their own rows under Ready
   // to Delivery Qty): same keep / merge / blank-to-delete rules as above.
@@ -45742,7 +45900,7 @@ function buildPrintCard(j) {
   // the app-wide convention.
   const fmt = d => d ? fmtDMY(d) : '';
   const coatings = Array.isArray(j.coatings) ? j.coatings : [];
-  const p = j.particulars || {};
+  const p = coatSplitParticulars(j);   // a row per coating, as on the screen
   // P.O. Qty prints the job's own PO - MIL members included (owner,
   // 2026-10-05), same as the job card.
   const poQtyLabelPrint = 'P.O. Qty';
@@ -45930,6 +46088,12 @@ function buildPrintCard(j) {
     if (same && ['details', 'name', 'signature'].some(s => pv(r.key, s))) { printMerged.add(r.key); printMerged.add(w.key); }
   });
   const partRows = printRowList.map(dataRow).join('') + commentsRow;
+  // More rows than the page has room for (13; 12 with the Special Colors block): the same height shared out, so the
+  // card stays on one page.
+  const roomRows = Array.isArray(p.special_colors) && p.special_colors.length ? 12 : 13;
+  const rowPx = Math.max(18, Math.floor(roomRows * 30 / printRowList.length));
+  const tightRows = printRowList.length > roomRows
+    ? ` style="--pp-row:${rowPx}px;--pp-pad:1px;--pp-font:${Math.min(14, Math.floor((rowPx - 4) / 1.1 * 0.75 * 2) / 2)}pt;"` : '';
 
   // Row 6 — only the coatings that were actually ticked, one line. Falls
   // back to a placeholder so the row height doesn't collapse when no
@@ -46095,14 +46259,14 @@ function buildPrintCard(j) {
          doubles the row height. The label column stays at its own
          (larger, wrap-friendly) font. */
       .pp-table .pp-data-row td {
-        height: 30px !important; padding: 3px 10px !important;
+        height: var(--pp-row, 30px) !important; padding: var(--pp-pad, 3px) 10px !important;
         line-height: 1.1;
       }
       /* Typed values (DETAILS / QUANTITY / NAME / SIGNATURE) — 14pt,
          single-line, clipped on overflow. fitPrintCardText() shrinks
          them if they'd otherwise clip. */
       .pp-table .pp-data-row td:not(.pp-row-label) {
-        font-size: 14pt;
+        font-size: var(--pp-font, 14pt);
         white-space: nowrap; overflow: hidden;
       }
       /* Left-column labels — smaller than the values so the longest
@@ -46291,7 +46455,7 @@ function buildPrintCard(j) {
       ${ctpRow}
       ${specialsBlock}
     </table>
-    <table class="pp-table">
+    <table class="pp-table"${tightRows}>
       <tr>
         <th class="pp-row-label">Particulars</th>
         <th>Details</th>
@@ -47464,25 +47628,74 @@ const STATION_STAGE_FIELDS = {
     { key: 'loose_shipper_qty',     label: 'Loose Carton Shipper', type: 'shipper' },
   ],
 };
-// Coatings (stage 2) fields depend on which section the operator belongs
-// to — a wet-coatings machine writes coating_sheets_qty/uv_waste_sheets,
-// an embellishments-only machine writes its own embellish_sheets_qty/
-// embellish_waste_sheets (see particularsRowsFor — same split the Job
-// Card shows). Both are labeled after whichever specific finish(es) are
-// actually planned on the job, same as the Job Card.
-function stationCoatingsFields(operator, job) {
+// Coatings (stage 2) fields are the coating's being entered (see stationActiveFinish): its section's sheets and waste
+// rows, showing only its own entries. No coating to go by: the section of the machine's role.
+function stationCoatingsFields(operator, job, finish) {
   const roles = rolesOfOperator(operator);
-  const isEmbellishOnly = roles.includes('embellish') && !roles.includes('coatings');
-  if (isEmbellishOnly) {
-    return [
-      { key: EMBELLISH_SHEETS_KEY, label: coatingRowLabel(job, 'embellish', 'Sheets Qty') },
-      { key: EMBELLISH_WASTE_KEY,  label: coatingRowLabel(job, 'embellish', 'Waste Sheets') },
-    ];
-  }
+  const sec = coatSectionOf(finish) || COAT_SECTIONS[roles.includes('embellish') && !roles.includes('coatings') ? 1 : 0];
+  const name = finish || coatSectionFinishes(job, sec).join(' + ') || sec.generic;
   return [
-    { key: 'coating_sheets_qty', label: coatingRowLabel(job, 'coatings', 'Sheets Qty') },
-    { key: 'uv_waste_sheets',    label: coatingRowLabel(job, 'coatings', 'Waste Sheets') },
+    { key: sec.sheets, label: `${name} Sheets Qty` },
+    { key: sec.waste,  label: `${name} Waste Sheets` },
   ];
+}
+// The coating the Station form is on: the job card row's (green dot), the one picked under "Which coating", else the
+// first still pending for this machine, else the only one of its role on the job ('' = none to go by).
+let stationFinish = '';
+function stationActiveFinish(j) {
+  if (!stationOperator || stationOperator.stage_index !== 2 || !j) return '';
+  if (stationOperator.viaJobCard) return stationOperator.finish || '';
+  const mine = allowedFinishesForOperator(stationOperator);
+  const doable = jobCoatingsState(j, mine).pendingForMe;
+  if (doable.length) return doable.includes(stationFinish) ? stationFinish : doable[0];
+  const planned = (Array.isArray(j.coatings) ? j.coatings : []).filter(c => mine.has(c));
+  return planned.length === 1 ? planned[0] : '';
+}
+// The entries of a stage field this Station form shows, by their place in the saved list. At Coatings: the coating
+// being entered, and only the machines of the same section (an entry with no machine shows to all; admin / PM see all).
+// The form and its save both use this, so a hidden entry always goes back as it was.
+function stationVisibleIdxs(j, key, stIdx, finish) {
+  const row = j.particulars && j.particulars[key];
+  const ent = row && row.entries;
+  if (!Array.isArray(ent)) return null;
+  const all = ent.map((e, i) => i);
+  if (stIdx !== 2) return all;
+  const sec = COAT_SECTIONS.find(x => x.sheets === key || x.waste === key);
+  const of = finish && sec && coatSectionFinishes(j, sec).includes(finish) ? coatEntryFinishes(j, sec, key) : null;
+  const bypass = isAdmin() || isProductionManager();
+  const myRoles = new Set(rolesOfOperator(stationOperator));
+  return all.filter(i => {
+    if (of && of[i] !== finish) return false;
+    const e = ent[i];
+    if (bypass || !e || !e.machine || e.machine === (stationOperator.machine || '')) return true;
+    const entryOp = findMachineForRoleCheck(e.machine);
+    return !entryOp || rolesOfOperator(entryOp).some(r => myRoles.has(r));
+  });
+}
+const stationSavedPasses = (j, fields, stIdx, finish) => Math.max(0, ...fields.map(f => (stationVisibleIdxs(j, f.key, stIdx, finish) || []).length));
+// Another coating picked: its own entries show; numbers typed but not saved yet go along.
+function stationPickFinish(finish) {
+  const j = jobs.find(x => x.id === stationJobId);
+  if (!j) return;
+  const was = stationActiveFinish(j), from = stationCoatingsFields(stationOperator, j, was), to = stationCoatingsFields(stationOperator, j, finish);
+  const n = stationSavedPasses(j, from, 2, was), at = stationSavedPasses(j, to, 2, finish);
+  const typed = {};
+  let extra = 0;
+  from.forEach((f, x) => {
+    for (let p = n; p < stationPassCount; p++) {
+      const el = document.getElementById(`sf-${f.key}-p${p}`);
+      if (el && el.value.trim()) { typed[`sf-${to[x].key}-p${at + p - n}`] = el.value; extra = Math.max(extra, p - n + 1); }
+    }
+  });
+  const note = (document.getElementById('sn-text') || {}).value || '';
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();   // else its box is kept as it is (renderKeepingFocus)
+  stationFinish = finish;
+  stationDraftValues = typed;
+  stationPassCount = Math.max(1, at + extra);
+  stationJobPassKey = j.id;
+  stationRender();
+  const t = document.getElementById('sn-text');
+  if (t && note) t.value = note;
 }
 
 // Maps a production stage index to the particulars key holding how much
@@ -47595,8 +47808,11 @@ async function openStationEntryFromJob(jobId, key) {
   // role since both share stage 2.
   const nameEl = document.getElementById(`p-${key}-name`);
   const machineName = nameEl ? String(nameEl.value || '').split('|')[0].trim() : '';
-  const preferRole = (key === EMBELLISH_SHEETS_KEY || key === EMBELLISH_WASTE_KEY)
-    ? 'embellish' : (stageIdx === 2 ? 'coatings' : '');
+  const coatSec = COAT_SECTIONS.find(x => x.sheets === coatRowBase(key) || x.waste === coatRowBase(key));
+  const preferRole = coatSec ? coatSec.role : '';
+  // The row's own coating (owner, 2026-12-23): its entries only, and a new one is saved as that coating.
+  const coatFins = coatSec ? coatSectionFinishes(jobs.find(x => x.id === jobId), coatSec) : [];
+  const rowFinish = COAT_ROW_INFO[key] ? COAT_ROW_INFO[key].finish : (coatFins.length === 1 ? coatFins[0] : '');
   showSaving(true);
   try {
     const machine = await api('POST', '/api/station/job-card-context',
@@ -47604,7 +47820,7 @@ async function openStationEntryFromJob(jobId, key) {
     const stages = (machine.stage_indices && machine.stage_indices.length) ? machine.stage_indices : [machine.stage_index];
     closeModal();
     setMode('station');                     // enterStation() wipes to the PIN pad first
-    stationOperator = { ...machine, pin: null, viaJobCard: true, stage_indices: stages, machine: machine.name, stage_index: stageIdx, qaPin: kindOp ? kindOp.pin : null };
+    stationOperator = { ...machine, pin: null, viaJobCard: true, stage_indices: stages, machine: machine.name, stage_index: stageIdx, finish: rowFinish, qaPin: kindOp ? kindOp.pin : null };
     stationPerson = kindBack ? { name: (kindBack.person && kindBack.person.name) || kindBack.op.name } : { name: (currentUser && (currentUser.name || currentUser.email)) || 'App user' };
     stationJobCardReturn = { jobId, kindBack };
     document.body.classList.add('station-jobcard-entry');
@@ -50149,6 +50365,7 @@ function stationOpenJob(id) {
   if (!stationWritesReady()) { const sj = jobs.find(x => x.id === id); stationOpenDeliver(id, !!(sj && isShadeOnly(sj))); return; }
   stationJobId = id;
   stationView = 'update';
+  stationFinish = '';
   stationExtraOn = false;
   if (stationIsBoth()) stationOperator.stage_index = stationBothStageFor(jobs.find(x => x.id === id));
   // Pasting / QC pick a carton type per Carton Shipper line - fresh list each job.
@@ -50173,7 +50390,8 @@ function stationUpdateHtml() {
   const stIdx = stationOperator.stage_index;
   const stageName = STAGES[stIdx] || ('Stage ' + stIdx);
   const nextName = stIdx < STAGES.length - 1 ? STAGES[stIdx + 1] : null;
-  const fields = stIdx === 2 ? stationCoatingsFields(stationOperator, j) : (STATION_STAGE_FIELDS[stIdx] || []);
+  const finish = stationActiveFinish(j);
+  const fields = stIdx === 2 ? stationCoatingsFields(stationOperator, j, finish) : (STATION_STAGE_FIELDS[stIdx] || []);
   // Tablet view uses an on-screen number pad (readonly + onclick that
   // slides up the custom pad). Laptop view lets the user type natively
   // with their physical keyboard. Detection is one-shot per render so
@@ -50183,41 +50401,16 @@ function stationUpdateHtml() {
   // together if the stage has both). Initial pass count = max length
   // of any field's entries[], minimum 1. Operator clicks the red + at
   // the corner to add another pass for a different day.
-  // At Coatings, TWO sections (Coatings + Embellishments) share stage 2
-  // and the same coating_sheets_qty particulars row. Each machine must
-  // At Coatings (stage 2), entries are grouped by role — all coatings
-  // machines see each other's entries, embellishments see embellishments.
-  // Entries with no machine stamp (legacy / admin-typed) stay visible to all.
-  const myRoles = stIdx === 2 ? new Set(rolesOfOperator(stationOperator)) : null;
-  // Admin / PM bypass the per-machine visibility filter at Coatings so they
-  // see every historical entry across all coating sections — needed because
-  // the delete button below only appears on entries this render can see.
+  // At Coatings only this coating's entries show, and only this section's machines' (stationVisibleIdxs).
+  // Admin / PM may delete any entry they see.
   const canDeleteEntry = isAdmin() || isProductionManager();
-  const entryVisible = (e) => {
-    if (canDeleteEntry) return true;
-    if (stIdx !== 2 || !e || !e.machine) return true;
-    if (e.machine === (stationOperator.machine || '')) return true;
-    const entryOp = findMachineForRoleCheck(e.machine);
-    if (!entryOp) return true;
-    const entryRoles = rolesOfOperator(entryOp);
-    return entryRoles.some(r => myRoles.has(r));
-  };
   const entriesOf = (f) => {
     const ent = j.particulars && j.particulars[f.key] && j.particulars[f.key].entries;
     return Array.isArray(ent) ? ent : null;
   };
   // Maps visible pass position → real index in the full entries[] array.
-  const visibleIdxsOf = (f) => {
-    const ent = entriesOf(f);
-    if (!ent) return null;
-    const out = [];
-    ent.forEach((e, i) => { if (entryVisible(e)) out.push(i); });
-    return out;
-  };
-  const existingPassCount = Math.max(0, ...fields.map(f => {
-    const vis = visibleIdxsOf(f);
-    return vis ? vis.length : 0;
-  }));
+  const visibleIdxsOf = (f) => stationVisibleIdxs(j, f.key, stIdx, finish);
+  const existingPassCount = stationSavedPasses(j, fields, stIdx, finish);
   if (stationJobPassKey !== j.id) {
     stationPassCount = Math.max(1, existingPassCount);
     stationJobPassKey = j.id;
@@ -50325,11 +50518,13 @@ function stationUpdateHtml() {
       });
       if (firstFieldWithEntry) {
         realIdxForPass = visibleIdxsOf(firstFieldWithEntry)[passIdx];
-        const keyList = fields.filter(f => {
+        // Its place in each field's own list - a coating with no waste entered has one entry less there.
+        const places = {};
+        fields.forEach(f => {
           const vis = visibleIdxsOf(f);
-          return vis && vis[passIdx] !== undefined;
-        }).map(f => f.key);
-        keysJsonForPass = esc(JSON.stringify(keyList));
+          if (vis && vis[passIdx] !== undefined) places[f.key] = vis[passIdx];
+        });
+        keysJsonForPass = esc(JSON.stringify(places));
       }
     }
     const localMinusOnLast = isLast && !savedPass && stationPassCount > 1;
@@ -50339,7 +50534,7 @@ function stationUpdateHtml() {
     // Saved-pass minus posts to the server delete endpoint; unsaved-last
     // minus just decrements the local pass counter.
     const minusOnClick = (savedPass && realIdxForPass !== null)
-      ? `stationDeleteEntry(${j.id}, ${realIdxForPass}, '${keysJsonForPass}')`
+      ? `stationDeleteEntry(${j.id}, '${keysJsonForPass}')`
       : 'stationRemovePass()';
     const minusTitle = savedPass ? 'Delete this saved entry' : 'Remove this pass';
     // Default CSS puts − at right:38px (beside the + on the last pass).
@@ -50453,7 +50648,9 @@ function stationUpdateHtml() {
   // right under the job name) and a "tail" block (remaining-coatings hint,
   // shown after the fields). Coating Sheets Qty + Waste Sheets are ordinary
   // round-tripping fields in fieldHtml, side by side like Printing.
-  const finishTopHtml = isCoatingsStage ? (() => {
+  const finishTopHtml = isCoatingsStage && stationOperator.viaJobCard
+    ? (finish ? `<div class="station-hint" style="margin:10px 0;">Coating: <b>${esc(finish)}</b></div>` : '')
+    : isCoatingsStage ? (() => {
     const doneBadges = coatState.done.map(d => `<span class="sa-pill sa-pill--done">✓ ${esc(d.kind)}${d.operator_name ? ' · ' + esc(d.operator_name) : ''}${d.machine ? ' · ⚙ ' + esc(d.machine) : ''}${d.waste_sheets ? ' · ' + esc(d.waste_sheets) + ' waste' : ''}</span>`).join(' ');
     if (!coatState.planned.length) {
       return `<div class="station-hint" style="margin:10px 0;">This job has no coatings planned. Hit Done to move it forward.</div>`;
@@ -50471,9 +50668,9 @@ function stationUpdateHtml() {
     // Multi-day (half today, half tomorrow) is handled by "Save numbers
     // (stay here)": the numbers persist via entries[] and the coating
     // stays pending until the operator clicks "Save — and send".
-    const opts = myDoable.map((c, i) => `
+    const opts = myDoable.map(c => `
       <label class="sf-radio">
-        <input type="radio" name="finish-kind" value="${esc(c)}" ${i === 0 ? 'checked' : ''}>
+        <input type="radio" name="finish-kind" value="${esc(c)}" ${c === finish ? 'checked' : ''} onchange="stationPickFinish(this.value)">
         <span>${esc(c)}</span>
       </label>`).join('');
     // Machine is whatever the admin set on this operator's profile — no
@@ -50496,7 +50693,7 @@ function stationUpdateHtml() {
   // both sections — so the hint/button don't claim "last coating" while
   // e.g. Emboss is still owed by the other section's machine.
   const stillPendingAfter = coatingPickable ? Math.max(0, coatState.pending.length - 1) : 0;
-  const finishTailHtml = coatingPickable ? (() => {
+  const finishTailHtml = coatingPickable && !stationOperator.viaJobCard ? (() => {
     const otherPending = coatState.pending.filter(c => !coatState.pendingForMe.includes(c));
     const othersList = otherPending.length
       ? `<div class="station-hint" style="margin-top:8px;">For the other section: ${otherPending.map(c => `<span class="sj-finish-badge sj-finish-badge--other">${esc(c)}</span>`).join(' ')}</div>`
@@ -50875,18 +51072,19 @@ function stationSetPrintMult(passIdx, mult, current) {
 // Admin / PM only: delete one already-saved pass from a job's particulars.
 // Called from the × next to a pass label. Confirms first (irreversible),
 // then posts field keys + the real entries[] index; the server rebuilds
-// derived quantity strings and refreshes the job. keysJson is a JSON
-// string of the field keys touched by this pass (usually 1-2 keys).
-async function stationDeleteEntry(jobId, idx, keysJson) {
+// derived quantity strings and refreshes the job. placesJson is a JSON
+// string { field key: entries[] index } for this pass (usually 1-2 keys).
+async function stationDeleteEntry(jobId, placesJson) {
   const isPrivileged = isAdmin() || isProductionManager();
   const stationPin   = stationOperator && stationOperator.pin;
   // Either admin/PM (auth cookie is enough) or a PIN'd operator whose
   // machine matches the entry (server verifies). No other caller has a
   // valid combination.
   if (!isPrivileged && !stationPin) return;
-  let keys;
-  try { keys = JSON.parse(keysJson); } catch { keys = []; }
-  if (!Array.isArray(keys) || !keys.length) return;
+  let places;
+  try { places = JSON.parse(placesJson); } catch { places = {}; }
+  const idxs = [...new Set(Object.values(places))];
+  if (!idxs.length) return;
   const ok = await confirmDialog({
     title: 'Delete this saved entry?',
     message: 'This removes the entry from the job’s history and the totals recalculate immediately. This cannot be undone from the app.',
@@ -50895,9 +51093,12 @@ async function stationDeleteEntry(jobId, idx, keysJson) {
   });
   if (!ok) return;
   try {
-    const body = { idx, keys };
-    if (stationPin) body.pin = stationPin;
-    const updated = await api('POST', `/api/jobs/${jobId}/particulars/delete-entry`, body);
+    let updated = null;
+    for (const idx of idxs) {
+      const body = { idx, keys: Object.keys(places).filter(k => places[k] === idx) };
+      if (stationPin) body.pin = stationPin;
+      updated = await api('POST', `/api/jobs/${jobId}/particulars/delete-entry`, body);
+    }
     // Merge the updated job back into memory so the station re-render
     // picks up fresh entries[] without another full loadJobs round-trip.
     if (updated && updated.id) {
@@ -51267,7 +51468,8 @@ async function stationSubmit(advance, skipTo) {
   const j = jobs.find(x => x.id === stationJobId);
   if (!j || !stationOperator) return;
   const stIdx = stationOperator.stage_index;
-  const fields = stIdx === 2 ? stationCoatingsFields(stationOperator, j) : (STATION_STAGE_FIELDS[stIdx] || []);
+  const finish = stationActiveFinish(j);
+  const fields = stIdx === 2 ? stationCoatingsFields(stationOperator, j, finish) : (STATION_STAGE_FIELDS[stIdx] || []);
   stationShipperSync();
   const patch = {};
   // Decide whether to use the legacy single-string payload or the new
@@ -51305,25 +51507,7 @@ async function stationSubmit(advance, skipTo) {
         // indexes, replace visible ones with the inputs, append any
         // brand-new passes at the end. Sending just the visible values
         // would overwrite the Emboss operator's numbers with ours.
-        // visIdxs MUST mirror the render-side entryVisible() so an admin
-        // (or PM) viewing the form — which bypasses the machine filter
-        // and shows every entry — doesn't cause the reassembly to treat
-        // those rendered other-machine values as brand-new and PUSH them
-        // (which is what doubled UV entries when Emboss then saved).
-        const myMachine = (stationOperator && stationOperator.machine) || '';
-        const adminBypass = isAdmin() || isProductionManager();
-        const myRoles = new Set(rolesOfOperator(stationOperator));
-        const entryVisibleForSubmit = (e) => {
-          if (adminBypass) return true;
-          if (!e || !e.machine) return true;
-          if (e.machine === myMachine) return true;
-          const entryOp = findMachineForRoleCheck(e.machine);
-          if (!entryOp) return true;
-          const entryRoles = rolesOfOperator(entryOp);
-          return entryRoles.some(r => myRoles.has(r));
-        };
-        const visIdxs = [];
-        ent.forEach((e, i) => { if (entryVisibleForSubmit(e)) visIdxs.push(i); });
+        const visIdxs = stationVisibleIdxs(j, f.key, stIdx, finish);
         passReal[f.key] = { vis: visIdxs, len: ent.length };
         const full = ent.map(e => String((e && e.qty) || ''));
         values.forEach((v, k) => {
@@ -51444,7 +51628,10 @@ async function stationSubmit(advance, skipTo) {
       .sort((a, b) => +a.id.match(re)[1] - +b.id.match(re)[1]);
     bothQty = ins.map(el => String(el.value || '').trim()).filter(Boolean).pop() || '';
     if (!bothQty) { notify(`Enter the sheets first - the same sheets go to ${bothX.label}`); return; }
-    if (bothX.finishes) { const r = document.querySelector('input[name="both-extra-finish"]:checked'); bothFinish = r ? r.value : bothX.finishes[0]; }
+    if (bothX.finishes) {
+      const r = document.querySelector('input[name="both-extra-finish"]:checked'); bothFinish = r ? r.value : bothX.finishes[0];
+      bothX.key = stationCoatingsFields(stationOperator, j, bothFinish)[0].key;
+    }
   }
   // CTP: the product's plates are saved only by their own Save (owner, 2026-12-22: "it should not save it directly. it
   // should ask for save or cancel") - a change not saved or cancelled yet holds this Save until it is.
@@ -51475,6 +51662,7 @@ async function stationSubmit(advance, skipTo) {
       ? { via_job_card: true, machine_name: stationOperator.machine, stage_index: stationOperator.stage_index, particulars_patch: patch, advance: false, ...(stationOperator.qaPin ? { qa_pin: stationOperator.qaPin } : {}) }
       : { pin: stationOperator.pin, particulars_patch: patch, advance };
     if (stationPerson && stationPerson.name) stationBody.person_name = stationPerson.name;
+    if (finish) stationBody.entry_finish = finish;   // new entries are marked with their coating
     if (stationOperator.viaJobCard) {
       const et = stationEntryTimesPatch(fields, patch, passReal);
       if (et && et.error) { showSaving(false); notify(et.error); return; }
