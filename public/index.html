@@ -1813,6 +1813,7 @@
   .jr-mode-slider.mode-ready::before { transform:translateX(200%); }
   .jr-mode-slider.mode-created::before { transform:translateX(300%); }
   /* Jobs Report Wastage UPS: the missing (unrecorded) part, kept out of the figure (owner, 2026-12-14). */
+  .jr-extra { display:inline-block; margin-top:2px; background:#fef3c7; color:#78350f; border:1px solid #d97706; border-radius:4px; padding:0 5px; font-size:11px; font-weight:800; white-space:nowrap; }
   .jr-missing { display:inline-block; margin-top:2px; background:#fef08a; color:#713f12; border:1px solid #eab308; border-radius:4px; padding:0 5px; font-size:11px; font-weight:800; white-space:nowrap; }
   /* MIL Products report tab: MIL purple (owner, 2026-10-12). */
   .rsb-item.rsb-item-mil { color:#6d28d9; font-weight:600; }
@@ -4324,7 +4325,7 @@ body.topbar-stacked:not([data-mode="station"]) #app-date { position: static; jus
     white-space: normal !important; overflow-wrap: break-word;
   }
   #jobs-group .ss-table th { line-height: 1.25; }
-  #jobs-group .jr-missing { white-space: normal; }
+  #jobs-group .jr-missing, #jobs-group .jr-extra { white-space: normal; }
   #rt-jobs-report tr[data-jr-row] td:nth-child(3), #rt-jobs-report tr[data-jr-row] td:nth-child(6), #jobs-group td.pmc-name, #jobs-group td.pmc-co {
     min-width: 9ch; max-width: 32ch; overflow-wrap: anywhere;
   }
@@ -22970,9 +22971,10 @@ function buildJobsReportRows() {
     const readyConfirmed = readyRow && (readyCartonsTotal(j) || 0) > 0;
     // Missing (owner, 2026-12-14): the job tile's missing-quantity check. It is part of the Wastage UPS figure but no
     // one wrote it as waste, so the report shows it apart: Wastage UPS = recorded wastage, "N missing" under it.
-    // Extra is not shown here.
+    // Extra (more made than the record says - the tile's amber chip) shows under it too (owner, 2026-12-23).
     let mqJR = null; try { mqJR = jobMissingQty(j); } catch (e) { mqJR = null; }
     const missingJR = mqJR && mqJR.state === 'miss' ? Math.round(mqJR.missing) : 0;
+    const extraJR = mqJR && mqJR.state === 'extra' ? Math.round(-mqJR.missing) : 0;
     // Linked-delivery partner — set on any delivery entry recorded via
     // "Deliver Linked Jobs". Used below to merge this job's row with its
     // partner's row into one combined line (only when BOTH rows survive
@@ -23015,6 +23017,8 @@ function buildJobsReportRows() {
       wastage: SF.jobWastageAll,
       missing: missingJR,
       missingSh: missingJR && mqJR && mqJR.ups > 0 ? missingJR / mqJR.ups : 0,
+      extra: extraJR,
+      extraSh: extraJR && mqJR && mqJR.ups > 0 ? extraJR / mqJR.ups : 0,
       readyQty: readyRow ? readyLeft : (SF.closed ? 0 : readyQty),
       readyNow: readyRow ? readyLeft : (SF.closed ? 0 : readyQty),   // current remainder - the footer's figure
       readyTotalAll: SF.closed ? SF.deliveredTotal : readyTotalJR, // per-shipment "ready as of" math below
@@ -23135,6 +23139,8 @@ function buildJobsReportRows() {
         wastage: sorted.every(b => b.wastage == null) ? null : sorted.reduce((s, b) => s + (b.wastage || 0), 0),
         missing: sorted.reduce((s, b) => s + (b.missing || 0), 0),
         missingSh: sorted.reduce((s, b) => s + (b.missingSh || 0), 0),
+        extra: sorted.reduce((s, b) => s + (b.extra || 0), 0),
+        extraSh: sorted.reduce((s, b) => s + (b.extraSh || 0), 0),
         readyQty: sorted.reduce((s, b) => s + (+b.readyQty || 0), 0),
         milQty: sorted[0].milQty,
         packets: sorted.reduce((s, b) => s + (+b.packets || 0), 0),
@@ -23258,6 +23264,8 @@ function buildJobsReportRows() {
         wastage:      s.wastage,
         missing:      i === list.length - 1 ? r.missing : 0,   // the job's missing rides its last delivery, like its wastage
         missingSh:    i === list.length - 1 ? r.missingSh : 0,
+        extra:        i === list.length - 1 ? r.extra : 0,
+        extraSh:      i === list.length - 1 ? r.extraSh : 0,
         // Ready Qty AS OF that delivery: produced total minus everything
         // delivered up to and including this row (E-146: 24,400 − 6,000 =
         // 18,400 on the first row, then 10,900) - not today's remainder
@@ -23482,6 +23490,8 @@ function renderJobsReport() {
       wastage:      a.wastage      + (+r.wastage || 0) - (+r.missing || 0),
       missing:      a.missing      + (+r.missing || 0),
       missingSh:    a.missingSh    + (+r.missingSh || 0),
+      extra:        a.extra        + (+r.extra || 0),
+      extraSh:      a.extraSh      + (+r.extraSh || 0),
       // Per-shipment rows carry the HISTORIC remainder; the footer wants
       // what is on the shelf now, counted once per job.
       readyQty:     a.readyQty     + once(r.readyNow != null ? r.readyNow : r.readyQty, 'readyNow'),
@@ -23495,7 +23505,7 @@ function renderJobsReport() {
       sheetsPackets: a.sheetsPackets + (r.packetsUnit === 'sheets' ? numCell(r.packets) + jrExtraTotalPackets(r) : 0),
       weightKg:      a.weightKg      + (+r.weightKg || 0),
     };
-  }, { poQty: 0, milQty: 0, cartonQty: 0, deliveredQty: 0, wastage: 0, missing: 0, missingSh: 0, readyQty: 0, readyShipped: 0, packets: 0, sheetsCount: 0, sheetsPackets: 0, weightKg: 0 });
+  }, { poQty: 0, milQty: 0, cartonQty: 0, deliveredQty: 0, wastage: 0, missing: 0, missingSh: 0, extra: 0, extraSh: 0, readyQty: 0, readyShipped: 0, packets: 0, sheetsCount: 0, sheetsPackets: 0, weightKg: 0 });
   const fmtKg = v => (v == null || !(+v > 0)) ? '—' : (+v).toLocaleString('en-IN', { maximumFractionDigits: 2 }) + ' kg';
   const tbody = rows.map(r => {
     // Wastage (carton qty − ready qty) is just a tracking number, not a
@@ -23507,9 +23517,9 @@ function renderJobsReport() {
     // Wastage, even once a job is finalized as delivered.
     const wastageCell = (r.stockGroupName && r.wastage === null)
       ? `<td style="padding:8px 10px;text-align:right;font-weight:800;color:#7c3aed;">MIL</td>`
-      : (r.wastage === null && !(+r.missing > 0)
+      : (r.wastage === null && !(+r.missing > 0) && !(+r.extra > 0)
           ? '<td ' + tdR + '>—</td>'
-          : `<td style="padding:8px 10px;text-align:right;font-weight:600;">${r.wastage === null ? '—' : fmt(+r.wastage - (+r.missing || 0))}${+r.missing > 0 ? `<br><span class="jr-missing" title="Missing: expected from issued sheets, recorded wastage and ups, less Ready / delivered - not counted in Wastage UPS">${fmt(r.missing)} missing${mqSheetsTxt(r.missingSh)}</span>` : ''}</td>`);
+          : `<td style="padding:8px 10px;text-align:right;font-weight:600;">${r.wastage === null ? '—' : fmt(+r.wastage - (+r.missing || 0))}${+r.missing > 0 ? `<br><span class="jr-missing" title="Missing: expected from issued sheets, recorded wastage and ups, less Ready / delivered - not counted in Wastage UPS">${fmt(r.missing)} missing${mqSheetsTxt(r.missingSh)}</span>` : ''}${+r.extra > 0 ? `<br><span class="jr-extra" title="Extra: Ready / delivered is more than expected from issued sheets, recorded wastage and ups - some wastage may be written too high">Extra ${fmt(r.extra)}${mqSheetsTxt(r.extraSh)}</span>` : ''}</td>`);
     // A Ready balance that LATER shipments took out reads "shipped" (all of
     // it) or "X shipped" (part) - also when those shipments fall outside the
     // date filter - and a click jumps to the next shipment of the job.
@@ -23646,7 +23656,7 @@ function renderJobsReport() {
           <td style="padding:8px 10px;text-align:right;">${fmt(totals.poQty + oldQty)}</td>
           <td style="padding:8px 10px;text-align:right;">${fmt(totals.cartonQty)}</td>
           <td style="padding:8px 10px;text-align:right;">${fmt(totals.deliveredQty + oldQty)}</td>
-          <td style="padding:8px 10px;text-align:right;">${fmt(totals.wastage)}${totals.missing > 0 ? `<br><span class="jr-missing">${fmt(totals.missing)} missing${mqSheetsTxt(totals.missingSh)}</span>` : ''}</td>
+          <td style="padding:8px 10px;text-align:right;">${fmt(totals.wastage)}${totals.missing > 0 ? `<br><span class="jr-missing">${fmt(totals.missing)} missing${mqSheetsTxt(totals.missingSh)}</span>` : ''}${totals.extra > 0 ? `<br><span class="jr-extra">Extra ${fmt(totals.extra)}${mqSheetsTxt(totals.extraSh)}</span>` : ''}</td>
           <td style="padding:8px 10px;text-align:right;white-space:nowrap;" title="Black: still on the shelf now. Green: the shipped Ready figures shown on the rows, added up.">${fmt(totals.readyQty)}${totals.readyShipped > 0 ? ` <span style="color:#166534;font-weight:700;">(${fmt(totals.readyShipped)} shipped)</span>` : ''}</td>
           <td style="padding:8px 10px;text-align:right;">${[totals.packets ? fmt(totals.packets) + (totals.sheetsCount ? ' pkts' : '') : '', totals.sheetsCount ? `${fmt(totals.sheetsCount)} sheets (${fmt(totals.sheetsPackets)} pkts)` : ''].filter(Boolean).join(' + ')}</td>
           <td style="padding:8px 10px;text-align:right;white-space:nowrap;">${totals.weightKg ? fmtKg(totals.weightKg) : ''}</td>
@@ -24573,7 +24583,7 @@ function printJobsReport() {
     <td style="border:1px solid #000;padding:4px;text-align:right;">${esc(r.poQty)}</td>
     <td ${tdR}>${ucWithJobTotal(r.cartonQty, r.jobUc, fmt, false)}</td>
     <td style="border:1px solid #000;padding:4px;text-align:right;${deliveredStyle}">${esc(r.deliveredQty)}${(r.isShadeCard && r.deliveredQty !== '') ? ' copies' : ''}</td>
-    <td ${tdR}>${(r.stockGroupName && r.wastage === null) ? '<b style="color:#7c3aed;">MIL</b>' : (r.wastage === null ? '—' : fmt(r.wastage - (+r.missing || 0)))}${+r.missing > 0 ? `<br><b>${fmt(r.missing)} missing</b>` : ''}</td>
+    <td ${tdR}>${(r.stockGroupName && r.wastage === null) ? '<b style="color:#7c3aed;">MIL</b>' : (r.wastage === null ? '—' : fmt(r.wastage - (+r.missing || 0)))}${+r.missing > 0 ? `<br><b>${fmt(r.missing)} missing</b>` : ''}${+r.extra > 0 ? `<br><b>Extra ${fmt(r.extra)}</b>` : ''}</td>
     <td ${tdR}>${fmt(r.readyQty)}${(+r.readyQty > 0 && +r.readyShipped > 0 && !r._merged) ? (+r.readyShipped >= +r.readyQty - 0.5 ? ' (shipped)' : ` (${fmt(r.readyShipped)} shipped)`) : ''}</td>
     <td ${tdR}>${r.paperParts ? jrPacketsCellHtml(r, fmt) : (r.packetsUnit === 'sheets' ? shipmentPacketsText(r.packets, 'sheets', r.packetsShown, fmt) : fmt(r.packets))}</td>
     <td ${tdR}>${r.weightKg ? (+r.weightKg).toLocaleString('en-IN', { maximumFractionDigits: 2 }) + ' kg' : '—'}</td>
@@ -53512,7 +53522,7 @@ init();
 <!-- Design Tasks tab (owner, 2026-12-13). Bump ?v= when the file changes: static files are cached for a day. -->
 <script src="/design-tasks.js?v=15"></script>
 <datalist id="po-dl-deliv"></datalist>
-<script src="/po-register.js?v=14"></script>
+<script src="/po-register.js?v=15"></script>
 <script src="/production-planning.js?v=5"></script>
 </body>
 </html>
