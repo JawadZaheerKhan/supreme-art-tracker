@@ -489,10 +489,14 @@ function poShipsHtml(r) {
   if (!r.ship) return r.ships.length ? tag(true, `${poFmt(r.delivered)} delivered before`) : '';
   return poShipTags(r.ship).map(t => tag(t.partial, t.txt)).join('');
 }
-// The job cards of a line: a delivery's own (an older one, when the PO line had none), else the line's.
+// The job cards of a line: a delivery's own (an older one, when the PO line had none), else the line's. The line for
+// what is still to go on a PO line with no job card of its own names the job card(s) its deliveries came from (owner,
+// 2026-12-23: "why is there no job number of this partial delivery").
 function poLineJobs(r) {
   if (r.ship) return poShipJobs(r.ship);
-  return r.jobs.length ? r.jobs : r.waiting.map(x => x.j);
+  if (r.jobs.length) return r.jobs;
+  if (r.waiting.length) return r.waiting.map(x => x.j);
+  return [...new Set(r.ships.flatMap(poShipJobs))];
 }
 // Status: Billing while a job waits for its delivery to be recorded, else the stage the job card is in.
 function poStatusText(r) {
@@ -524,7 +528,9 @@ function poRowHtml(r, i, n, showCo, tickCol) {
       + (r.kind === 'entry' && !r.ship && r.jobs.length > 1 ? `<div style="font-size:11px;color:#b91c1c;font-weight:800;margin-top:3px;" title="One PO line has one job card - delete the one made by mistake">&#9888; ${r.jobs.length} job cards - one PO line has one; delete the extra</div>` : '')
     : `<span style="color:var(--text3);">—</span>`;
   const qty = poNum(r.qty);
-  const delivered = lineJobs.length || r.ships.length ? `${poFmt(r.ship ? r.ship.cartons : 0)}${qty ? ` <span style="color:var(--text2);">/ ${poFmt(qty)}</span>` : ''}${poShipsHtml(r)}` : '—';
+  // Delivered: this delivery's quantity only - the PO Qty has its own column (owner, 2026-12-23). The line for what is
+  // still to go says how much went before.
+  const delivered = r.ship ? `${poFmt(r.ship.cartons)}${poShipsHtml(r)}` : r.ships.length ? poShipsHtml(r) : '<span style="color:var(--text3);">—</span>';
   const date = (poDatesHtml(r) || '<span style="color:var(--text3);">—</span>')
     + (r.late ? `<div style="font-size:11px;color:#b91c1c;font-weight:700;" title="Past the ${poDueOf(r) ? 'due date' : 'deadline'} and not delivered">${poDaysLate(r.date)} late</div>` : '');
   const billing = r.waiting.length > 0;

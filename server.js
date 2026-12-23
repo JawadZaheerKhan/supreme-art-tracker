@@ -14440,6 +14440,8 @@ app.post('/api/company-tolerances/:id/fix-jobs', requirePermission('job_btn_comp
     if (from === to) return res.json({ ok: true, jobs: 0, users: 0 });
     const jobsDone = await sql`UPDATE jobs SET client = ${to} WHERE lower(btrim(client)) = ${from} RETURNING id`;
     const usersDone = await sql`UPDATE users SET client_company = ${row.company} WHERE lower(btrim(client_company)) = ${from} RETURNING id`;
+    // The PO Register's lines of that company too, so they still go with their job cards (owner, 2026-12-23).
+    try { await sql`UPDATE po_entries SET company = ${row.company} WHERE lower(btrim(company)) = ${from}`; } catch (e) { /* no PO Register yet */ }
     await logAudit(sql, req, {
       action: 'company_settings.fix_jobs', entityType: 'company_settings', entityId: row.id,
       summary: `Company name fixed: "${from}" -> "${row.company}" on ${jobsDone.length} job${jobsDone.length === 1 ? '' : 's'}${usersDone.length ? ` and ${usersDone.length} client login${usersDone.length === 1 ? '' : 's'}` : ''}`,
@@ -14488,6 +14490,8 @@ app.post('/api/company-tolerances/:id/rename', requirePermission('job_btn_compan
       q.push(sql`UPDATE finance.company_settings SET company = ${to}, updated_by = ${req.user.email}, updated_at = NOW() WHERE id = ${id}`);
     }
     await sql.transaction(q);
+    // The PO Register's lines of that company too, so they still go with their job cards (owner, 2026-12-23).
+    try { await sql`UPDATE po_entries SET company = ${to} WHERE lower(btrim(company)) = ANY(${froms})`; } catch (e) { /* no PO Register yet */ }
     await logAudit(sql, req, {
       action: target ? 'company_settings.merge' : 'company_settings.rename', entityType: 'company_settings', entityId: target ? target.id : id,
       summary: target
@@ -15719,6 +15723,8 @@ app.post('/api/jobs/:id/history/:auditId/reverse', requireAuth, async (req, res)
                mrp = ${v.mrp}, cut_size = ${v.cut_size}, is_shade_card = ${!!v.is_shade_card}, client_visible = ${!!v.client_visible},
                particulars = ${JSON.stringify(particulars)}
          WHERE id = ${id} RETURNING *`;
+      // Its PO line follows the job card put back, as it does a save.
+      try { if (upd && app.locals.syncPoFromJob) await app.locals.syncPoFromJob(sql, req, job, upd); } catch (e) { console.error('po line from job reverse:', e.message); }
       const undone = (Array.isArray(m.changes) ? m.changes : []).map(s => String(s).replace(/^(.*?): ([\s\S]*) -> ([\s\S]*)$/, '$1: $3 -> $2'));
       // Issued paper (owner, 2026-11-26): undo what the edit set off - the over-issue decisions made since (Add to
       // Offcut credits reversed, a Use top-up taken off) - and work the over-issue / owed paper out again.
