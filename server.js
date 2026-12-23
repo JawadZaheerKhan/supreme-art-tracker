@@ -488,7 +488,7 @@ function getDb() {
 // Bumped again for stock_groups.old_shipped (MIL Products report: shipped before the app, 2026-11-17).
 // Bumped again for stock_groups.remarks (MIL Products report Remarks column, 2026-11-17).
 // Bumped again for stock_groups.old_shipments (more than one old shipment per MIL product, 2026-11-17).
-const SCHEMA_VERSION = 'v2026-12-23c-plate-sets';   // was v2026-12-23a-dispatch-role   // + floor_people.pin_enc   // was v2026-12-22e-plate-use   // + plate_stock_tx.plate_ids / plate_scrapped_ids / plate_event_ids   // was v2026-12-22d-audit-key   // + jobs.po_due_date (the client's delivery date) + jobs.po_date   // was v2026-12-22-employees   // + users.display_name (Users > Name)   // was v2026-12-12-offcut-paper   // + inventory_items.offcut_paper (in the unique key), + inv_btn_add_patti row   // was v2026-12-11-offcut-queue   // + offcut_queue, + job_btn_offcut_queue_issue / inv_btn_offcut_queue_accept / rpt_returns rows   // was v2026-12-07-product-design   // + finance.products.design, .revision_reason   // was v2026-12-07-delivery-forms   // + delivery_forms (one form, many jobs)   // was v2026-12-07-delivery-order   // + jobs.delivery_order (the PM's Delivery Form)   // was v2026-12-05-product-revisions   // + finance.product_revisions (the revision history)   // was v2026-12-04-product-revision   // + finance.products.revision   // was v2026-12-03-dies   // + dies, die_products, + die_btn_edit row   // was v2026-12-03-design-step   // + jobs.job_type, jobs.design, + job_btn_design row, Design on the Jobs tab   // was v2026-12-03-product-seq   // + jobs.product_seq (numbered once), jobs trigger skips it   // was v2026-12-03-design-role   // + 'design' in users_role_check, its Product Rate rows   // was v2026-12-02-push   // + push_subs, push_sent   // was v2026-12-01-lc-warn-ignore   // + line_clearance.warn_ignored, + rpt_line_clearance_warn_ignore row   // was v2026-12-01-lc-start-date   // + line_clearance.start_date   // was v2026-11-28-lc-start-time: + line_clearance.start_time   // was v2026-11-26-topups-in-packets   // Store / carton / plate-from-Store rows: Procurement only   // was v2026-11-24-cartons-in-store   // plate_btn_use / _stock_in -> Procurement   // was v2026-11-24-plates-from-store   // + plate_sizes_store_part_uq   // was v2026-11-24-store-procurement   // Store rows -> Procurement   // was v2026-11-24-plates-in-store   // + plate_sizes.store_part_id, plate_stock_tx.store_tx_ids   // + store_* Access Register rows (the Store's tables are made by store-routes.js)   // + plate_btn_add/_stock_in/_use/_pickup/_delete rows   // + plate_pickups   // + finance.products.plate_colors   // + plate_stock_tx.plate_names   // + plate_stock_tx.job_no   // + plate_sizes.brand/.supplier, plate_stock_tx.job_name/.damaged_by/.recorded_at   // + plate_sizes, plate_stock_tx, plates, plate_events tables (v2026-11-23-plates)   // + plate_sizes, plate_stock_tx, plates, plate_events tables, + inv_btn_plate_store row   // + finance.products table, + products_btn_new row   // + inv_btn_rename_paper row   // + inv_btn_edit_paper row   // + job_btn_low_issue_ignore row   // + qa_waiting_ignore table, + qa_btn_waiting_ignore row   // + jobs.pm_check, + rpt_pm_checked row, + jobs.warn_ignored, + job_btn_warning_ignore row   // + operators.machine_code, line_clearance.machine_code   // + line_clearance.qc_cleared, .waste, .prev_company, .new_company
+const SCHEMA_VERSION = 'v2026-12-23d-plate-sets-jobs';   // was v2026-12-23c-plate-sets   // was v2026-12-23a-dispatch-role   // + floor_people.pin_enc   // was v2026-12-22e-plate-use   // + plate_stock_tx.plate_ids / plate_scrapped_ids / plate_event_ids   // was v2026-12-22d-audit-key   // + jobs.po_due_date (the client's delivery date) + jobs.po_date   // was v2026-12-22-employees   // + users.display_name (Users > Name)   // was v2026-12-12-offcut-paper   // + inventory_items.offcut_paper (in the unique key), + inv_btn_add_patti row   // was v2026-12-11-offcut-queue   // + offcut_queue, + job_btn_offcut_queue_issue / inv_btn_offcut_queue_accept / rpt_returns rows   // was v2026-12-07-product-design   // + finance.products.design, .revision_reason   // was v2026-12-07-delivery-forms   // + delivery_forms (one form, many jobs)   // was v2026-12-07-delivery-order   // + jobs.delivery_order (the PM's Delivery Form)   // was v2026-12-05-product-revisions   // + finance.product_revisions (the revision history)   // was v2026-12-04-product-revision   // + finance.products.revision   // was v2026-12-03-dies   // + dies, die_products, + die_btn_edit row   // was v2026-12-03-design-step   // + jobs.job_type, jobs.design, + job_btn_design row, Design on the Jobs tab   // was v2026-12-03-product-seq   // + jobs.product_seq (numbered once), jobs trigger skips it   // was v2026-12-03-design-role   // + 'design' in users_role_check, its Product Rate rows   // was v2026-12-02-push   // + push_subs, push_sent   // was v2026-12-01-lc-warn-ignore   // + line_clearance.warn_ignored, + rpt_line_clearance_warn_ignore row   // was v2026-12-01-lc-start-date   // + line_clearance.start_date   // was v2026-11-28-lc-start-time: + line_clearance.start_time   // was v2026-11-26-topups-in-packets   // Store / carton / plate-from-Store rows: Procurement only   // was v2026-11-24-cartons-in-store   // plate_btn_use / _stock_in -> Procurement   // was v2026-11-24-plates-from-store   // + plate_sizes_store_part_uq   // was v2026-11-24-store-procurement   // Store rows -> Procurement   // was v2026-11-24-plates-in-store   // + plate_sizes.store_part_id, plate_stock_tx.store_tx_ids   // + store_* Access Register rows (the Store's tables are made by store-routes.js)   // + plate_btn_add/_stock_in/_use/_pickup/_delete rows   // + plate_pickups   // + finance.products.plate_colors   // + plate_stock_tx.plate_names   // + plate_stock_tx.job_no   // + plate_sizes.brand/.supplier, plate_stock_tx.job_name/.damaged_by/.recorded_at   // + plate_sizes, plate_stock_tx, plates, plate_events tables (v2026-11-23-plates)   // + plate_sizes, plate_stock_tx, plates, plate_events tables, + inv_btn_plate_store row   // + finance.products table, + products_btn_new row   // + inv_btn_rename_paper row   // + inv_btn_edit_paper row   // + job_btn_low_issue_ignore row   // + qa_waiting_ignore table, + qa_btn_waiting_ignore row   // + jobs.pm_check, + rpt_pm_checked row, + jobs.warn_ignored, + job_btn_warning_ignore row   // + operators.machine_code, line_clearance.machine_code   // + line_clearance.qc_cleared, .waste, .prev_company, .new_company
 
 // Extra papers on a job card beside the main one: the 2nd paper and the 3rd
 // paper (owner, 2026-10-21). Each lives in particulars[key] =
@@ -2725,6 +2725,13 @@ async function initDb() {
     } catch (e) { console.error('Top-ups into packets:', e.message); }
     // Every job's number within its product, once (owner, 2026-12-03) - oldest first.
     try { await fillProductSeqs(sql); } catch (e) { console.error('Product job numbers:', e.message); }
+    // Plate sets from the jobs already printed (owner, 2026-12-23), once.
+    try {
+      if (!(await sql`SELECT 1 FROM schema_meta WHERE key = 'plates_from_jobs_v1'`).length) {
+        const n = await plateSetsFromJobs(sql);
+        await sql`INSERT INTO schema_meta (key, value) VALUES ('plates_from_jobs_v1', ${String(n)}) ON CONFLICT (key) DO NOTHING`;
+      }
+    } catch (e) { console.error('Plate sets from jobs:', e.message); }
     await sql`
       INSERT INTO schema_meta (key, value) VALUES ('schema_version', ${SCHEMA_VERSION})
       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
@@ -8138,6 +8145,8 @@ app.post('/api/jobs/:id/process-from-ctp', requirePermission('job_btn_stage_move
       entityId: id,
       summary: `CTP done for Job E-${id}: ${job.name} — moved to ${stockDone ? 'Printing (stock already issued)' : 'Pending Stock'}`,
     });
+    // Forwarded from CTP: its plates are made - its product has a set for it (owner, 2026-12-23).
+    try { if (updated[0]) await plateSetOnForward(sql, updated[0], by); } catch (e) { console.error('plate set on forward', e); }
     res.json(updated[0]);
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
@@ -9830,7 +9839,7 @@ async function verifyPapercutPin(sql, rawPin) {
 // CTP makes them at the Station (Plates screen) - each new plate takes one blank plate of its size out of the Plate
 // Store - or reuses the set on a repeat job; a damaged plate is removed and remade on its own screen (Damaged Plate).
 // Every step is a row in the Plate Register (plate_events).
-const PLATE_REASONS = { first: 'First set', destroyed: 'Set destroyed', remade: 'Made again', damaged: 'Damaged', scratched: 'Scratched', worn: 'Worn out', artwork: 'Artwork changed', lost: 'Lost', size: 'New machine size', other: 'Other' };
+const PLATE_REASONS = { first: 'First set', forwarded: 'Job forwarded by CTP', 'before-app': 'Made before the app', destroyed: 'Set destroyed', remade: 'Made again', damaged: 'Damaged', scratched: 'Scratched', worn: 'Worn out', artwork: 'Artwork changed', lost: 'Lost', size: 'New machine size', other: 'Other' };
 const PLATE_OUT_REASONS = { 'new-job': 'New job', 'old-job': 'Old job', damaged: 'Damaged', adjustment: 'Adjustment' };
 const PLATE_IN_REASONS = { delivery: 'Delivery', adjustment: 'Adjustment' };
 const plateNorm = s => String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -9912,6 +9921,120 @@ async function plateProductOfJob(sql, job) {
   const key = await productKeyOf(sql, job.name);
   const [pn] = await sql`SELECT name FROM finance.product_names WHERE key = ${key}`;
   return { key, name: (pn && pn.name) || String(job.name || '').trim() };
+}
+// A product's plates named as the Products tab names them (plateSlotsOf there): "C · Cyan", "Spot 1", "Leaflet" -
+// from its No. of Colors / Plates ("4", "4+1"), Inside Leaflet and the names CTP saved on it.
+const PLATE_SLOT_NAMES = { C: 'Cyan', M: 'Magenta', Y: 'Yellow', K: 'Black' };
+function plateNamesFromColors(colors, leaflet, saved) {
+  const nums = String(colors || '').match(/\d+/g) || [];
+  const main = Math.min(16, parseInt(nums[0], 10) || 0);
+  let extra = Math.min(8, nums.slice(1).reduce((a, n) => a + (parseInt(n, 10) || 0), 0));
+  if (leaflet && !extra && main) extra = 1;
+  const sv = (saved && typeof saved === 'object') ? saved : {};
+  const cmyk = main >= 4 ? ['C', 'M', 'Y', 'K'] : main === 1 ? ['K'] : ['C', 'M', 'Y'].slice(0, main);
+  const main4 = cmyk.concat(Array.from({ length: Math.max(0, main - 4) }, (_, k) => 'Spot ' + (k + 1)));
+  const slots = (Array.isArray(sv.__slots) && sv.__slots.length === main4.length ? sv.__slots : main4).slice();
+  for (let k = 1; k <= extra; k++) slots.push(extra === 1 ? 'Leaflet' : 'Leaflet ' + k);
+  return slots.map(s => {
+    const n = Object.prototype.hasOwnProperty.call(sv, s) ? String(sv[s] || '') : (PLATE_SLOT_NAMES[s] || '');
+    return n ? `${s} · ${n}` : s;
+  });
+}
+// A job's plates: its product's No. of Colors / Plates (CTP sets it there) and Inside Leaflet, else the job's own.
+function plateNamesOfJob(job, pr) {
+  const pc = (pr && pr.plate_colors && typeof pr.plate_colors === 'object') ? pr.plate_colors : {};
+  const p = (job.particulars && typeof job.particulars === 'object') ? job.particulars : {};
+  const q = k => String(((p[k] || {}).quantity) || '').trim();
+  const own = String((pr && pr.colors) || '').trim();
+  const colors = own || q('plates') || q('no_of_colors');
+  const leaflet = own ? pc.__leaflet === true : q('inside_leaflet').toLowerCase() === 'yes';
+  return plateNamesFromColors(colors, leaflet, pc);
+}
+// A plate size by its name ("SM-74" finds "CTCP Plate SM-74, 745 x 605").
+function plateSizeByText(sizes, txt) {
+  const t = plateNorm(txt);
+  if (!t) return null;
+  return (sizes || []).find(s => plateNorm(s.name) === t)
+    || (sizes || []).find(s => { const n = plateNorm(s.name); return n && (n.includes(t) || t.includes(n)); }) || null;
+}
+// A job's plate size: the one Design gave it, else its product's, else its machine's.
+function plateSizeOfJob(sizes, job, pc) {
+  const art = (job.design && typeof job.design === 'object' && job.design.artwork) || {};
+  return plateSizeByText(sizes, art.plate_size) || plateSizeByText(sizes, pc && pc.__size) || plateSizeForMachine(sizes, job.machine);
+}
+// A job CTP forwards has its plates (owner, 2026-12-23: "if he is forwarding so obv its plates have been made"). One
+// with no plates made or set picked for it goes out with its product's newest set in its plate size; a product with
+// none in that size gets that set put on record - no blank plates out of the Store, they were made before.
+async function plateSetOnForward(sql, job, by) {
+  const [had] = await sql`SELECT 1 FROM plate_events WHERE job_id = ${job.id} AND action IN ('made', 'reused') LIMIT 1`;
+  if (had) return null;
+  const { key, name } = await plateProductOfJob(sql, job);
+  if (!key) return null;
+  const [pr] = await sql`SELECT colors, plate_colors FROM finance.products WHERE key = ${key}`;
+  const sizes = await sql`SELECT id, name, machines FROM plate_sizes`;
+  const sz = plateSizeOfJob(sizes, job, pr && pr.plate_colors);
+  const sizeId = sz ? sz.id : null;
+  const have = await sql`
+    SELECT id, set_no, size_id FROM plates
+     WHERE product_key = ${key} AND status = 'active' AND set_no IS NOT NULL AND (${sizeId}::int IS NULL OR size_id = ${sizeId})
+     ORDER BY set_no DESC, id`;
+  if (have.length) {
+    const no = have[0].set_no;
+    for (const p of have.filter(x => x.set_no === no)) {
+      await sql`INSERT INTO plate_events (plate_id, product_key, job_id, action, reason, size_id, by_name)
+                VALUES (${p.id}, ${key}, ${job.id}, 'reused', 'forwarded', ${p.size_id}, ${by})`;
+    }
+    return { set_no: no, made: 0 };
+  }
+  const names = plateNamesOfJob(job, pr);
+  if (!names.length) return null;
+  const no = await plateNextSetNo(sql, key);
+  for (const c of names) {
+    const [pl] = await sql`
+      INSERT INTO plates (product_key, product_name, color_name, size_id, made_job_id, made_by, set_no)
+      VALUES (${key}, ${name}, ${c}, ${sizeId}, ${job.id}, ${by}, ${no}) RETURNING id`;
+    await sql`INSERT INTO plate_events (plate_id, product_key, job_id, action, reason, size_id, by_name)
+              VALUES (${pl.id}, ${key}, ${job.id}, 'made', 'forwarded', ${sizeId}, ${by})`;
+  }
+  return { set_no: no, made: names.length };
+}
+// Once (owner, 2026-12-23): each product with a job past CTP and no plates on record gets Set 1 from its newest such
+// job - those plates were made before the app.
+async function plateSetsFromJobs(sql) {
+  const past = await sql`
+    SELECT DISTINCT ON (x.k) x.* FROM (
+      SELECT j.id, j.name, j.machine, j.design, j.particulars, j.created_at,
+             COALESCE(NULLIF(lower(btrim(a.canonical)), ''), lower(regexp_replace(btrim(j.name), '\\s+', ' ', 'g'))) AS k
+        FROM jobs j
+        LEFT JOIN finance.product_aliases a ON a.alias = lower(regexp_replace(btrim(j.name), '\\s+', ' ', 'g'))
+       WHERE j.deleted_at IS NULL AND COALESCE(j.stage_index, 0) > 0) x
+     WHERE x.k <> '' AND NOT EXISTS (SELECT 1 FROM plates p WHERE p.product_key = x.k)
+     ORDER BY x.k, x.id DESC`;
+  if (!past.length) return 0;
+  const keys = past.map(j => j.k);
+  const P = new Map((await sql`SELECT key, name, colors, plate_colors FROM finance.products WHERE key = ANY(${keys})`).map(r => [r.key, r]));
+  const N = new Map((await sql`SELECT key, name FROM finance.product_names WHERE key = ANY(${keys})`).map(r => [r.key, r.name]));
+  const sizes = await sql`SELECT id, name, machines FROM plate_sizes`;
+  const by = 'Before the app';
+  const k = [], n = [], c = [], s = [], jid = [], t = [];
+  for (const j of past) {
+    const pr = P.get(j.k);
+    const sz = plateSizeOfJob(sizes, j, pr && pr.plate_colors);
+    for (const name of plateNamesOfJob(j, pr)) {
+      k.push(j.k); n.push(N.get(j.k) || (pr && pr.name) || String(j.name || '').trim()); c.push(name);
+      s.push(sz ? sz.id : null); jid.push(j.id); t.push(new Date(j.created_at || Date.now()).toISOString());
+    }
+  }
+  if (!k.length) return 0;
+  await sql`
+    INSERT INTO plates (product_key, product_name, color_name, size_id, made_job_id, made_by, set_no, made_at)
+    SELECT u.k, u.n, u.c, u.s, u.j, ${by}, 1, u.t
+      FROM unnest(${k}::text[], ${n}::text[], ${c}::text[], ${s}::int[], ${jid}::int[], ${t}::timestamptz[]) AS u(k, n, c, s, j, t)`;
+  await sql`
+    INSERT INTO plate_events (plate_id, product_key, job_id, action, reason, size_id, by_name, created_at)
+    SELECT p.id, p.product_key, p.made_job_id, 'made', 'before-app', p.size_id, p.made_by, p.made_at FROM plates p
+     WHERE p.made_by = ${by} AND NOT EXISTS (SELECT 1 FROM plate_events e WHERE e.plate_id = p.id)`;
+  return k.length;
 }
 // Make plate (owner, 2026-12-22: "use means make plate"): a Use for a New job / Old job is that job's plates made - one
 // plate on the job's product (its Plates Inventory) for each plate used, named by the plates ticked ("C · Cyan"), the
@@ -19435,6 +19558,10 @@ app.post('/api/jobs/:id/station-update', requireStationUser, async (req, res) =>
        WHERE id = ${id}
        RETURNING *
     `;
+    // CTP forwarded it: its plates are made - its product has a set for it (owner, 2026-12-23).
+    if (ctpForward && updated[0]) {
+      try { await plateSetOnForward(sql, updated[0], person.name || operator.name); } catch (e) { console.error('plate set on forward', e); }
+    }
     // The Ready to Deliver station (production office) saving the Ready to Delivery Qty: the office checked it - its
     // own mark (its Ready tab). It does NOT tick the PM check any more - the PM checks on his own (owner, 2026-11-25).
     if (!viaJobCard && isPmCheckStation(machine) && Object.prototype.hasOwnProperty.call(particularsPatch, 'delivered_cartons_qty')
