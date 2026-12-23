@@ -30946,8 +30946,39 @@ function lcSecTagHtml(e, mixed, print) {
 }
 // No operator entry (owner, 2026-11-19, E-1193): a small red sign on the Previous Job when the job has no entry for
 // what this machine does (Printing / Die Cutting / Coating). The server works it out on each load - gone once entered.
+// Checked again against the job as it is now (owner, 2026-12-23: QA wrote the entry and the sign stayed - it was the
+// answer from when the log loaded): the same rule as the server's lcNoEntryWarn.
+const LC_WARN_WASTE = { 1: ['printed_waste_sheets'], 2: ['uv_waste_sheets', 'embellish_waste_sheets'], 3: ['die_cutting_waste'] };
+function lcWarnStillOn(e) {
+  const w = e && e.prev_warn;
+  if (!w) return false;
+  if (!Array.isArray(w.stages) || typeof jobs === 'undefined') return true;
+  const j = jobs.find(x => x && x.id === lcJobId(e.prev_job));
+  if (!j) return true;
+  const p = j.particulars || {};
+  const n = v => parseFloat(String(v == null ? '' : v).replace(/[^0-9.\-]/g, '')) || 0;
+  const sum = r => !r ? 0 : (Array.isArray(r.entries) && r.entries.length ? r.entries.reduce((a, x) => a + n(x && x.qty), 0) : String(r.quantity || '').split('|').reduce((a, v) => a + n(v), 0));
+  const lowM = String(e.machine || '').trim().toLowerCase();
+  if (Object.values(p).some(row => row && Array.isArray(row.entries) && row.entries.some(x => x && String(x.machine || '').trim().toLowerCase() === lowM && String(x.qty == null ? '' : x.qty).trim() !== ''))) return false;
+  return w.stages.some(st => {
+    if (stageDoneQty(j, st) > 0) return false;
+    if ((LC_WARN_WASTE[st] || []).some(k => sum(p[k]) > 0)) return false;
+    if (st === 2) return !Object.keys(p).some(k => /^(coating|uv|embellish|emboss|foil|lamination|varnish)/i.test(k) && /qty|sheets/i.test(k) && !/waste/i.test(k) && sum(p[k]) > 0);
+    return true;
+  });
+}
+// The Line Clearance Log on screen is drawn again when a job card closes, so a sign whose entry is now in goes.
+// Only when a sign shown is now gone (nothing typed in the log is redrawn for nothing).
+const _lcSignsShown = new Set();
+function lcRedrawSigns() {
+  const body = document.getElementById('lc-rep-body');
+  if (!body || typeof lcState === 'undefined' || !Array.isArray(lcState.rows) || !_lcSignsShown.size) return;
+  const gone = lcState.rows.some(r => r && _lcSignsShown.has(r.id) && !lcWarnStillOn(r));
+  if (gone) { try { body.innerHTML = lcBodyHtml(); } catch (e) { /* drawn on the next load */ } }
+}
 function lcWarnHtml(e, print) {
-  if (!e || !e.prev_warn || print) return '';
+  if (!e || !e.prev_warn || print || !lcWarnStillOn(e)) { if (e && !print) _lcSignsShown.delete(e.id); return ''; }
+  _lcSignsShown.add(e.id);
   return `<button type="button" class="jw-chip lc-warn" onclick="event.stopPropagation(); openLcWarn(${e.id})" title="No ${esc(e.prev_warn.stage)} entry - click for the reason">${JW_SVG}<span>NO ENTRY</span></button>`;
 }
 function openLcWarn(id) {
@@ -34954,6 +34985,8 @@ function closeModal() {
   // opened via createNextJobInGroup — without this reset the intent would
   // leak into the next unrelated New Job or Duplicate save.
   _pendingGroupName = null;
+  // An entry made from the job card may take a NO ENTRY sign off the Line Clearance Log behind it.
+  if (typeof lcRedrawSigns === 'function') setTimeout(lcRedrawSigns, 0);
 }
 function overlayClick(e) { if(e.target.id==='overlay') closeModal(); }
 
@@ -36655,7 +36688,9 @@ function particularsTable(p, job, opts) {
     const op = hasQty ? logOperatorForStage(log, stage) : { name: '', machine: '', time: '' };
     // Ready to Delivery Qty (owner, 2026-12-15): who saved it at the Ready station - Pasting's names were copied
     // onto it when Pasting finished. Nobody saved there yet: empty.
-    const readyBy = r.key === 'delivered_cartons_qty' ? jcReadyByline(job) : null;
+    // Carton Shipper / Loose Carton Shipper too (owner, 2026-12-23): Pasting's qty is copied onto them, never its
+    // machine / people - those rows show who checked them at Ready to Deliver.
+    const readyBy = JC_NO_DATE_ROWS.has(r.key) ? jcReadyByline(job) : null;
     const nameVal = readyBy ? esc(readyBy.machines.join(' | ')) : get(r.key, 'name') || esc(op.machine);
     const sigVal  = readyBy ? esc(readyBy.people.join(' | ')) : get(r.key, 'signature') || esc(op.name);
     // Details shows each entry's own DATE (no time — entries never
@@ -36736,8 +36771,8 @@ function particularsTable(p, job, opts) {
         ${stageTimeSlot}
       </td>
       ${qtyTd}
-      <td${rs}><input type="text" id="p-${r.key}-name"      value="${nameVal}"${r.key === 'delivered_cartons_qty' ? ` data-shown="${nameVal}"` : ''} placeholder="Machine" autocomplete="off"${namePick} oninput="refreshRowPersonsList('${r.key}')" onchange="refreshRowPersonsList('${r.key}')"${lockAttr}${mir('name')}><datalist id="${personsListId}" data-particulars-persons="${r.key}">${personsOpts}</datalist></td>
-      <td${rs}><input type="text" id="p-${r.key}-signature" value="${sigVal}"${r.key === 'delivered_cartons_qty' ? ` data-shown="${sigVal}"` : ''} placeholder="Operator" autocomplete="off"${sigPick}${lockAttr}${mir('signature')}></td>
+      <td${rs}><input type="text" id="p-${r.key}-name"      value="${nameVal}"${JC_NO_DATE_ROWS.has(r.key) ? ` data-shown="${nameVal}"` : ''} placeholder="Machine" autocomplete="off"${namePick} oninput="refreshRowPersonsList('${r.key}')" onchange="refreshRowPersonsList('${r.key}')"${lockAttr}${mir('name')}><datalist id="${personsListId}" data-particulars-persons="${r.key}">${personsOpts}</datalist></td>
+      <td${rs}><input type="text" id="p-${r.key}-signature" value="${sigVal}"${JC_NO_DATE_ROWS.has(r.key) ? ` data-shown="${sigVal}"` : ''} placeholder="Operator" autocomplete="off"${sigPick}${lockAttr}${mir('signature')}></td>
     </tr>`;
     }).join('');
   if (job && job.id) setTimeout(() => fillJcStageTimes(job), 0);
@@ -45551,13 +45586,16 @@ function buildPrintCard(j) {
       <td>${qtyOut}</td>
     </tr>`;
     const rs = printMerged.has(r.key) ? ' rowspan="2"' : '';
+    // Ready to Delivery Qty (with its Carton Shipper) prints who checked it at Ready to Deliver - not Pasting's date,
+    // machine and people copied onto it (owner, 2026-12-23), as on the screen.
+    const rb = JC_NO_DATE_ROWS.has(r.key) ? jcReadyByline(j) : null;
     return `
     <tr class="${cls}">
       <td class="pp-row-label">${r.label}</td>
-      <td${rs}>${v(p[r.key]?.details)}</td>
+      <td${rs}>${rb ? '' : v(p[r.key]?.details)}</td>
       <td>${qtyOut}</td>
-      <td${rs}>${v(p[r.key]?.name)}</td>
-      <td${rs}>${v(p[r.key]?.signature)}</td>
+      <td${rs}>${rb ? esc(rb.machines.join(' | ')) : v(p[r.key]?.name)}</td>
+      <td${rs}>${rb ? esc(rb.people.join(' | ')) : v(p[r.key]?.signature)}</td>
     </tr>`;
   };
   // Row 6 (coatings) now lives inline in the pc-table showing ONLY the

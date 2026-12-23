@@ -11210,6 +11210,7 @@ async function lineClearanceRows(sql, from, to) {
 // An entry counts when it was made on this machine (any number or waste), or the stage has its qty from any machine.
 const LC_WARN_STAGE = { Printing: 1, Coating: 2, 'Die Cutting': 3 };
 const LC_WARN_NAME = { 1: 'Printing', 2: 'Coating / Embellishment', 3: 'Die Cutting' };
+const LC_WARN_WASTE = { 1: ['printed_waste_sheets'], 2: ['uv_waste_sheets', 'embellish_waste_sheets'], 3: ['die_cutting_waste'] };
 function lcNoEntryWarn(r, pj, roles) {
   const secs = (r.sections || []).filter(s => LC_WARN_STAGE[s]);
   let stages;
@@ -11226,6 +11227,9 @@ function lcNoEntryWarn(r, pj, roles) {
   if (onMachine) return null;
   const missing = stages.filter(st => {
     if (stageDoneQtyServer(pj, st) > 0) return false;
+    // Its waste written from any machine counts too (owner, 2026-12-23: QA wrote the entry on the job card - it is
+    // saved under QA's machine, not the cleared one - and the sign stayed).
+    if ((LC_WARN_WASTE[st] || []).some(k => readyQtyFromParticularsRow(p[k]) > 0)) return false;
     // No coating planned on the job: nothing to enter, no warning (same as the job tile's rule).
     if (st === 2 && !(Array.isArray(pj.coatings) && pj.coatings.filter(Boolean).length)) return false;
     if (st === 2) return !Object.keys(p).some(k => /^(coating|uv|embellish|emboss|foil|lamination|varnish)/i.test(k) && /qty|sheets/i.test(k) && !/waste/i.test(k) && readyQtyFromParticularsRow(p[k]) > 0);
@@ -11233,7 +11237,8 @@ function lcNoEntryWarn(r, pj, roles) {
   });
   if (!missing.length) return null;
   const what = missing.map(st => LC_WARN_NAME[st]).join(' and ');
-  return { stage: what, text: `No ${what} entry by the operator for E-${pj.id}${pj.is_shade_card ? ' (a shade card)' : ''}. QA cleared ${r.machine} after this job, but nothing was entered for it on the job card.` };
+  // stages: so the page checks the job again as it is now (the sign goes the moment the entry is in, no reload).
+  return { stage: what, stages: missing, text: `No ${what} entry by the operator for E-${pj.id}${pj.is_shade_card ? ' (a shade card)' : ''}. QA cleared ${r.machine} after this job, but nothing was entered for it on the job card.` };
 }
 app.get('/api/reports/line-clearance', requirePermission('rpt_line_clearance', 'view'), async (req, res) => {
   try {
