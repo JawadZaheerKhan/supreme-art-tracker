@@ -5523,6 +5523,35 @@ function printedOnMachines(j) {
   else if (row && row.name) String(row.name).split('|').forEach(add);
   return list;
 }
+// The machine(s) a stage's work was done on, from its Qty row's entries (Coatings: its finishes too), in the order they
+// were done - each Station sees the one before it (owner, 2026-12-23).
+function stageMachinesOf(j, s) {
+  if (s === 1) return printedOnMachines(j);
+  const rows = { 2: ['coating_sheets_qty', 'embellish_sheets_qty'], 3: ['die_cutting_sheets'], 4: ['sorted_cartons_qty'], 5: ['pasted_cartons_qty'] }[s] || [];
+  const list = [];
+  const add = m => { m = String(m || '').trim(); if (m && !list.includes(m)) list.push(m); };
+  const p = (j && j.particulars) || {};
+  rows.forEach(k => { const row = p[k]; if (row && Array.isArray(row.entries)) row.entries.forEach(e => add(e && e.machine)); });
+  if (s === 2 && j && Array.isArray(j.coatings_done)) j.coatings_done.forEach(d => add(d && d.machine));
+  return list;
+}
+// The Station's job details: the printing machine (the PM's plan, and the one it was printed on if another), and at
+// Die Cutting on the machine of the stage before it - the nearest earlier stage that recorded one.
+function stationMachineCells(j, stIdx) {
+  const cell = (label, val, title) => `<div class="station-info-item"${title ? ` title="${esc(title)}"` : ''}><span class="sii-label">${label}</span><span class="sii-val">${val ? esc(val) : '—'}</span></div>`;
+  const planned = String(j.machine || '').trim();
+  const printed = stageMachinesOf(j, 1);
+  const other = printed.filter(m => plateNormTxt(m) !== plateNormTxt(planned));
+  let out = (stIdx <= 1 || !printed.length)
+    ? cell('Machine', planned + (other.length ? ' → ' + other.join(' + ') : ''), other.length ? 'Planned ' + planned + ', printed on ' + other.join(' + ') : '')
+    : cell('Printed on', printed.join(' + '), planned && other.length ? 'Planned: ' + planned : '');
+  for (let s = stIdx - 1; s >= 2; s--) {
+    const ms = stageMachinesOf(j, s);
+    if (ms.length) { out += cell(esc(STAGES[s] || 'Stage ' + s) + ' on', ms.join(' + ')); break; }
+  }
+  return out;
+}
+function plateNormTxt(s) { return String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9]/g, ''); }
 // What the job card's Machine Name shows: the printing machine(s) once the
 // job is past Printing, else the PM's plan (still editable while printing).
 function jobCardMachineText(j) {
@@ -50416,6 +50445,7 @@ function stationUpdateHtml() {
       <div class="station-info-item"><span class="sii-label">Sheets</span><span class="sii-val">${infoVal(j.sheets)}</span></div>
       <div class="station-info-item"><span class="sii-label">Packets</span><span class="sii-val">${infoVal(packetsDisplay(j))}</span></div>
       <div class="station-info-item"><span class="sii-label">Urgency</span><span class="sii-val${jobPriority==='Urgent'?' sii-urgent':''}">${infoVal(jobPriority)}</span></div>
+      ${stationMachineCells(j, stIdx)}
     </div>`;
   return `
     <div class="station-head" style="justify-content:space-between;padding:4px 2px 8px;margin-bottom:6px;">
