@@ -10632,6 +10632,44 @@ app.post('/api/plates/product/:key/sets/:no/destroy', requirePermission('plate_b
     res.json({ ok: true, destroyed: plates.length });
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
+// Edit a set (owner, 2026-12-23: "shouldnt i be able to set the size ... edit those names too"): its plate size, and
+// each plate's name - one set's Spot 1 may print another colour than the other set's.
+app.put('/api/plates/product/:key/sets/:no', requireAnyBtn(['products_btn_new', 'products_btn_specials']), async (req, res) => {
+  try {
+    await dbReady;
+    const sql = getDb();
+    const key = String(req.params.key || '').trim().toLowerCase();
+    const no = parseInt(req.params.no, 10);
+    const plates = await sql`SELECT p.*, s.name AS size_name FROM plates p LEFT JOIN plate_sizes s ON s.id = p.size_id WHERE p.product_key = ${key} AND p.set_no = ${no} AND p.status = 'active' ORDER BY p.id`;
+    if (!plates.length) return res.status(404).json({ error: 'That set has no plates in use any more.' });
+    const b = req.body || {};
+    const changes = [];
+    if (b.size_id !== undefined) {
+      const sizeId = b.size_id === null || b.size_id === '' ? null : parseInt(b.size_id, 10);
+      let sizeName = null;
+      if (sizeId) {
+        const [sz] = await sql`SELECT id, name FROM plate_sizes WHERE id = ${sizeId}`;
+        if (!sz) return res.status(400).json({ error: 'Pick a plate size from the list.' });
+        sizeName = sz.name;
+      }
+      if ((plates[0].size_id || null) !== (sizeId || null)) {
+        await sql`UPDATE plates SET size_id = ${sizeId} WHERE product_key = ${key} AND set_no = ${no} AND status = 'active'`;
+        changes.push(`plate size: "${plates[0].size_name || '—'}" -> "${sizeName || '—'}"`);
+      }
+    }
+    const names = Array.isArray(b.names) ? b.names : [];
+    for (const x of names.slice(0, 40)) {
+      const p = plates.find(pl => pl.id === parseInt(x && x.id, 10));
+      const name = String((x && x.name) || '').trim().replace(/\s+/g, ' ').slice(0, 60);
+      if (!p || !name || name === p.color_name) continue;
+      await sql`UPDATE plates SET color_name = ${name} WHERE id = ${p.id}`;
+      changes.push(`"${p.color_name}" -> "${name}"`);
+    }
+    if (changes.length) await logAudit(sql, req, { action: 'plates.set_edited', entityType: 'product', entityId: key, entityKey: key,
+      summary: `Plate set ${no} of "${plates[0].product_name || key}" edited — ${changes.join('; ')}` });
+    res.json({ ok: true, changed: changes.length });
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
 // The plate set a job printed with (the job card's Artwork line): the set made for it, or the one CTP picked for it.
 app.get('/api/plates/job/:id/set', requireAuth, async (req, res) => {
   try {

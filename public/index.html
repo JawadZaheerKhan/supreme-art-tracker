@@ -38965,18 +38965,58 @@ async function plateDestroySet(key, no) {
   } catch (e) { notify('Error: ' + e.message); }
   showSaving(false);
 }
+// Edit a set (owner, 2026-12-23): its plate size, and each plate's name - one set's Spot 1 may print another colour.
+function plateEditSetVals() {
+  const v = (document.getElementById('pse-size') || {}).value;
+  return { size_id: v ? +v : null, names: [...document.querySelectorAll('.pse-name')].map(el => ({ id: +el.dataset.id, name: el.value })) };
+}
+function plateCanEditSet() { return isSuperAdmin() || hasPerm('products_btn_new', 'yes') || hasPerm('products_btn_specials', 'yes'); }
+async function plateEditSet(key, no) {
+  const s = (plateSetsByProduct(platesAll || []).get(key) || []).find(x => x.no === no);
+  if (!s) return;
+  let sizes = [];
+  try { sizes = await api('GET', '/api/plates/sizes'); } catch (e) { /* the size stays */ }
+  const inp = 'width:100%;padding:7px 9px;border:1px solid var(--border);border-radius:8px;font-size:14px;';
+  const body = `<div style="text-align:left;max-height:60vh;overflow:auto;">
+    <div style="font-size:13px;color:var(--text2);margin-bottom:10px;">${esc(s.plates[0].product_name || key)}</div>
+    <label class="form-label">Plate size (the machine)</label>
+    <select id="pse-size" style="${inp}margin-bottom:12px;">
+      <option value="">— not known —</option>
+      ${(Array.isArray(sizes) ? sizes : []).map(z => `<option value="${z.id}"${z.id === s.size_id ? ' selected' : ''}>${esc(z.name)}</option>`).join('')}
+    </select>
+    <label class="form-label">Plates - the colour each prints in this set</label>
+    ${s.plates.map(p => `<input type="text" class="pse-name" data-id="${p.id}" value="${esc(p.color_name || '')}" maxlength="60" style="${inp}margin-bottom:6px;" placeholder="e.g. Spot 1 · Pantone 299C">`).join('')}
+    <div style="font-size:11.5px;color:var(--text3);margin-top:4px;">Write it as on the plates above: the plate, then its colour - "Spot 1 · Pantone 299C".</div></div>`;
+  const buttons = `<button class="btn" onclick="dlgClose(null)">Cancel</button><button class="btn btn-primary" onclick="dlgClose(plateEditSetVals())">Save</button>`;
+  const vals = await _showDialog(_dialogTpl({ kind: 'prompt', icon: '&#9998;', iconBg: '#ede9fe', iconColor: '#6d28d9', title: `Edit plate Set ${no}`, message: '', body, buttons }), 'prompt', '#pse-size');
+  if (!vals) return;
+  showSaving(true);
+  try {
+    const r = await api('PUT', `/api/plates/product/${encodeURIComponent(key)}/sets/${no}`, vals);
+    notify(r.changed ? `Set ${no} saved` : 'Nothing changed');
+    await loadPlatesAll(true);
+    _productPlatesCache.delete(key);
+    stationPlInvRows = null; _jobPlateSet.clear();
+    fillPlateSets();
+  } catch (e) { notify('Error: ' + e.message); }
+  showSaving(false);
+}
 // The Products tab tiles' "Plate sets" rows - filled once every plate in use is loaded.
 function fillPlateSets() {
   const els = document.querySelectorAll('[data-plate-sets]');
   if (!els.length) return;
   if (!platesAll) { if (platesLoading) setTimeout(fillPlateSets, 400); else loadPlatesAll().then(() => { if (platesAll) fillPlateSets(); }); return; }
   const by = plateSetsByProduct(platesAll);
-  const canDel = plateCanDestroySet();
+  const canDel = plateCanDestroySet(), canEdit = plateCanEditSet();
   els.forEach(el => {
     const key = el.getAttribute('data-plate-sets');
     const sets = by.get(key) || [];
+    const btns = s => !s.no ? '' : `<div style="display:flex;gap:6px;">`
+      + (canEdit ? `<button type="button" class="btn btn-sm" data-key="${esc(key)}" onclick="event.stopPropagation(); plateEditSet(this.dataset.key, ${s.no})" style="padding:2px 8px;" title="Its plate size, and the colour each plate prints">Edit set</button>` : '')
+      + (canDel ? `<button type="button" class="btn btn-sm" data-key="${esc(key)}" onclick="event.stopPropagation(); plateDestroySet(this.dataset.key, ${s.no})" style="color:#b91c1c;border-color:#fca5a5;padding:2px 8px;" title="All its plates leave the Plates Inventory - the Plate history keeps them">Destroy set</button>` : '')
+      + '</div>';
     el.innerHTML = `<div style="color:var(--text3);font-size:10px;text-transform:uppercase;letter-spacing:.03em;margin-top:8px;">Plate sets in hand <span style="text-transform:none;">- made at CTP; a new set keeps the old ones until destroyed</span></div>`
-      + (sets.length ? sets.map(s => plateSetRowHtml(s, canDel && s.no ? `<button type="button" class="btn btn-sm" data-key="${esc(key)}" onclick="event.stopPropagation(); plateDestroySet(this.dataset.key, ${s.no})" style="color:#b91c1c;border-color:#fca5a5;padding:2px 8px;" title="All its plates leave the Plates Inventory - the Plate history keeps them">Destroy set</button>` : '')).join('')
+      + (sets.length ? sets.map(s => plateSetRowHtml(s, btns(s))).join('')
         : '<div style="font-size:12px;color:var(--text3);margin-top:3px;">No plates made at CTP yet.</div>');
   });
 }
