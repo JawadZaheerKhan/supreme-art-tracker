@@ -35967,7 +35967,7 @@ function designChangesBoxHtml(j) {
   return `<div id="f-design-box" data-always="${d.status ? '1' : ''}" style="${show ? '' : 'display:none;'}margin:8px 0;border:1.5px solid #7dd3fc;border-radius:8px;background:#e0f2fe;padding:8px 10px;">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
       <span id="f-design-title" style="font-weight:800;color:#0369a1;font-size:12px;letter-spacing:.04em;text-transform:uppercase;">${verify ? '&#9998; Design check' : '&#9998; Design check - artwork changes'}</span>
-      <span style="font-size:11.5px;color:var(--text2);">${signed}${canWrite ? ` <button type="button" class="btn btn-sm" onclick="openDesignModal(${j.id})" style="margin-left:6px;padding:1px 8px;">${verify ? 'Verify' : 'Write'} / Send to CTP</button>` : ''}${j && j.id && !isInDesign(j) && canDesign() ? ` <button type="button" class="btn btn-sm" onclick="openArtworkModal(${j.id})" title="Change the artwork details, the checks and the coatings - your name goes beside CTP's" style="margin-left:6px;padding:1px 8px;border-color:#c4b5fd;color:#6d28d9;">&#127912; Artwork details</button>` : ''}</span>
+      <span style="font-size:11.5px;color:var(--text2);">${signed}${canWrite ? ` <button type="button" class="btn btn-sm jc-design-live" onclick="openDesignModal(${j.id})" style="margin-left:6px;padding:1px 8px;">${verify ? 'Verify' : 'Write'} / Send to CTP</button>` : ''}${j && j.id && !isInDesign(j) && canDesign() ? ` <button type="button" class="btn btn-sm jc-design-live" onclick="openArtworkModal(${j.id})" title="Change the artwork details, the checks and the coatings - your name goes beside CTP's" style="margin-left:6px;padding:1px 8px;border-color:#c4b5fd;color:#6d28d9;">&#127912; Artwork details</button>` : ''}</span>
     </div>
     ${verify && !d.status && type !== 'new_product'
       ? `<div id="f-design-body" style="margin-top:4px;font-size:13px;color:var(--text3);font-style:italic;">Not sent to Design.</div>`
@@ -44008,7 +44008,10 @@ function openEdit(id, opts) {
         else el.readOnly = true;
       });
       root.querySelectorAll('select').forEach(el => { if (outsideDeliveries(el)) el.disabled = true; });
+      // The Design buttons (Write / Send to CTP, Artwork details) open their own window with their own check, so they
+      // stay live for Design (owner, 2026-12-23: the designer's Artwork details button did nothing - it was locked).
       root.querySelectorAll('button').forEach(btn => {
+        if (btn.classList.contains('jc-design-live') && canDesign()) return;
         if (!btn.closest('.modal-actions') && outsideDeliveries(btn)) btn.disabled = true;
       });
     }
