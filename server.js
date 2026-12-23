@@ -2930,6 +2930,25 @@ async function jobCardEntryPin(sql, rawPin) {
 // Which machine a job-card entry acts as: by name when the particulars row
 // names one, else by preferred role (coatings vs embellish share stage 2),
 // else the first active machine covering the stage.
+// The designation written as the Machine of a job card entry by a signed-in user (owner, 2026-12-23): the Job of
+// the employee on that login - the one who signed in with their PIN on a shared login, or the login's only
+// employee - else the login's role (highest first).
+async function jobCardDesk(sql, user) {
+  try {
+    const rows = user && user.person_id
+      ? await sql`SELECT job_role FROM floor_people WHERE id = ${user.person_id}`
+      : user && user.id ? await sql`SELECT job_role FROM floor_people WHERE active AND login_user_id = ${user.id} LIMIT 2` : [];
+    const job = rows.length === 1 ? String(rows[0].job_role || '') : '';
+    if (job && job !== 'other') return jobLabel(job);
+  } catch (e) { /* the login's role below */ }
+  return jobCardDeskLabel(user);
+}
+const JOB_CARD_DESK = [['super_admin', 'Super Admin'], ['ceo', 'CEO'], ['admin', 'Admin'], ['production_manager', 'Production Manager'],
+  ['finance', 'Finance'], ['store_manager', 'Store Manager'], ['procurement', 'Procurement'], ['design', 'Design'], ['gate_admin', 'Gate']];
+function jobCardDeskLabel(user) {
+  const hit = JOB_CARD_DESK.find(([r]) => user && userHasRole(user, r));
+  return hit ? hit[1] : 'Job card';
+}
 async function resolveJobCardMachine(sql, body) {
   const stageIdx = parseInt(body.stage_index, 10);
   if (!Number.isFinite(stageIdx)) return null;
@@ -4330,7 +4349,7 @@ app.put('/api/operators/:id/manager-persons', requireStationUser, requirePermiss
 // machines; a machine picks its people from here.
 // Employees (owner, 2026-12-22): the same list, now every employee - code, job, the stations they work on, and for
 // one who uses the app the login (email) and a personal PIN. The Station's Manager PIN still only adds / renames.
-const EMPLOYEE_JOBS = ['operator', 'designer', 'finance', 'admin', 'hr', 'production_manager', 'qc', 'qa', 'store_keeper', 'cook', 'gate_keeper', 'loader', 'driver', 'other'];
+const EMPLOYEE_JOBS = ['ceo', 'director', 'operator', 'designer', 'finance', 'admin', 'hr', 'production_manager', 'qc', 'qa', 'store_keeper', 'cook', 'gate_keeper', 'loader', 'driver', 'other'];
 const canSetEmployeeLogin = u => userHasRole(u, 'super_admin') || userHasRole(u, 'admin');
 app.get('/api/floor-people', managerPinOr(requireOperatorViewer), async (req, res) => {
   try {
@@ -4409,7 +4428,7 @@ async function setEmployeeMachines(sql, name, nameUr, ids) {
   for (const c of changes) await sql`UPDATE operators SET persons = ${JSON.stringify(c.next)} WHERE id = ${c.m.id}`;
   return { added: changes.filter(c => c.add).map(c => c.m.name), removed: changes.filter(c => !c.add).map(c => c.m.name) };
 }
-const jobLabel = j => ({ production_manager: 'Production Manager', qc: 'QC', qa: 'QA', hr: 'HR', store_keeper: 'Store Keeper', gate_keeper: 'Gate Keeper' })[j] || (j ? j[0].toUpperCase() + j.slice(1) : '');
+const jobLabel = j => ({ ceo: 'CEO', production_manager: 'Production Manager', qc: 'QC', qa: 'QA', hr: 'HR', store_keeper: 'Store Keeper', gate_keeper: 'Gate Keeper' })[j] || (j ? j[0].toUpperCase() + j.slice(1) : '');
 app.post('/api/floor-people', managerPinOr(requireOperatorAdmin), async (req, res) => {
   try {
     await dbReady;
@@ -18845,7 +18864,9 @@ app.post('/api/jobs/:id/station-update', requireStationUser, async (req, res) =>
       stage_index: machine.stage_index,
       stage_indices: machine.stage_indices,
       roles: machine.roles,
-      machine: machine.name,
+      // A signed-in user's job card entry shows their designation, not the station that covers the stage (owner,
+      // 2026-12-23: "I got added as QC while I am Super Admin"). A QC / QA PIN entry keeps its own station.
+      machine: viaJobCard && !viaPinOp ? await jobCardDesk(sql, req.user) : machine.name,
     };
 
     // 2) Load job + guards.
