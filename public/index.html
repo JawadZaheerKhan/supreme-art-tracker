@@ -2748,6 +2748,11 @@
   #products-grid .pt-in::placeholder, .st-ctp-prods .pt-in::placeholder { font-weight: 400; color: var(--text3); }
   .st-ctp-prods .pt-in { font-size: 14px; padding: 5px 6px; }   /* CTP Station tablet: a bigger box to tap */
   /* "New product" under the Job Name / PO product box. */
+  .ctp-diffs { margin:12px 0; padding:10px 14px; background:#fef2f2; border:2px solid #dc2626; border-radius:10px; color:#7f1d1d; font-size:14px; }
+  .ctp-diffs table { margin-top:6px; border-collapse:collapse; width:100%; }
+  .ctp-diffs th, .ctp-diffs td { text-align:left; padding:4px 10px 4px 0; border-top:1px solid #fecaca; word-break:break-word; }
+  .ctp-diffs th { border-top:none; font-size:11px; text-transform:uppercase; }
+  .ctp-diffs .cd-job { font-weight:800; color:#dc2626; }
   .new-product-note { margin-top:5px; padding:6px 9px; background:#fef3c7; border:1px solid #f59e0b; border-radius:6px; color:#78350f; font-size:12px; line-height:1.4; text-align:left; white-space:normal; }
   .new-product-note .npn-close { margin-top:4px; }
   .new-product-note button { margin:2px 2px 0 0; padding:2px 8px; background:#fff; border:1px solid #d97706; border-radius:999px; color:#78350f; font:inherit; font-weight:700; cursor:pointer; }
@@ -35732,7 +35737,7 @@ function useJobDataAsTemplate(sourceId) {
   // clean New Job form from an existing job — it strips per-run
   // fields (deadline, PO, dateissued, delqty, stages, log) and keeps
   // the shared setup fields (paper, size, ups, coatings, particulars).
-  openDuplicateJob(sourceId);
+  openDuplicateJob(sourceId, { exact: true });
 }
 
 // Build the result list. Groups by job name (case-insensitive trim) so a
@@ -39332,6 +39337,103 @@ function stationCtpProductTileHtml(g, i, job) {
       <button type="button" onclick="openProductChangeHistory(${i})" title="Who changed what on this product" style="border:none;background:none;text-decoration:underline;padding:2px 0;font-size:12.5px;cursor:pointer;color:var(--text2);">Change history</button></div>
   </div>`;
 }
+// ── A product's latest job card (owner, 2026-12-23: "the product should have the latest job card details saved to it ...
+// when a job ctp is forwarding has different details than its product it will highlight it to ctp") ──
+// The product's newest job card (not a shade card); client: only that company's; forwarded: only ones past CTP.
+function productLatestJob(key, { client, exceptId, forwarded } = {}) {
+  let best = null;
+  for (const j of (jobs || [])) {
+    if (!j || j.deleted_at || j.is_shade_card || j.id === exceptId || (best && j.id < best.id)) continue;
+    if (forwarded && !((j.stage_index || 0) > 0)) continue;
+    if (client !== undefined && prodKey(j.client) !== prodKey(client)) continue;
+    if (productOfName(j.name).key === key) best = j;
+  }
+  return best;
+}
+// What is saved on the product goes over its latest job card on a duplicate: Item Code, UPS, No. of Colors, Inside
+// Leaflet. A card CTP has not forwarded yet, or forwarded after the product was last saved, is newer - it only gets
+// what it has empty.
+function productDetailsOnto(template, latest, key) {
+  const m = productMasterOf(key);
+  if (!m) return template;
+  const s0 = (latest.stages || {})[0] || {}, sent = Date.parse(s0.at || ''), saved = Date.parse(m.updated_at || '');
+  const wins = (latest.stage_index || 0) > 0 && Number.isFinite(saved) && (!Number.isFinite(sent) || saved + 60000 >= sent);
+  const pick = (mine, prod) => { const a = String(mine == null ? '' : mine).trim(), b = String(prod == null ? '' : prod).trim(); return wins ? (b || a) : (a || b); };
+  template.jobcode = pick(template.jobcode, m.code);
+  template.ups = pick(template.ups, m.ups);
+  const p = template.particulars, qty = k => String(((p[k] || {}).quantity) || '').trim();
+  const colors = pick(qty('no_of_colors') || qty('plates'), m.colors);
+  if (colors && colors !== qty('no_of_colors')) {
+    p.no_of_colors = { ...(p.no_of_colors || {}), quantity: colors };
+    p.plates = { ...(p.plates || {}), quantity: colors };
+  }
+  const pc = m.plate_colors || {};
+  if (Object.prototype.hasOwnProperty.call(pc, '__leaflet') && (wins || !p.inside_leaflet)) p.inside_leaflet = { ...(p.inside_leaflet || {}), quantity: pc.__leaflet === true ? 'Yes' : '' };
+  return template;
+}
+// Where a job is not the same as its product: [{ label, job, product }]. Item Code, UPS, company, colours and leaflet
+// against what is saved on the product (else its last job CTP forwarded); coatings and paper against that last job.
+// Quantities are each order's own. now: the No. of Colors / Inside Leaflet in the Station's boxes, not saved yet.
+function jobProductDiffs(j, now) {
+  if (!j || j.is_shade_card) return [];
+  const key = productOfName(j.name).key;
+  const m = key ? productMasterOf(key) : null, last = key ? productLatestJob(key, { exceptId: j.id, forwarded: true }) : null;
+  if (!m && !last) return [];
+  const L = last || {}, lp = L.particulars || {}, jp = j.particulars || {}, pc = (m && m.plate_colors) || {};
+  const q = (p, k) => String(((p[k] || {}).quantity) || '').trim();
+  const text = v => String(v == null ? '' : v).trim();
+  const flat = v => text(v).toLowerCase().replace(/\s+/g, '').replace(/[×*]/g, 'x');
+  const out = [];
+  const add = (label, job, product, same) => {
+    if (!text(product) || (same ? same(job) === same(product) : flat(job) === flat(product))) return;
+    out.push({ label, job: text(job) || 'empty', product: text(product) });
+  };
+  add('Company', companyNameOf(j.client), companyNameOf(text(m && m.company) || L.client || ''));
+  add('Item Code', j.jobcode, text(m && m.code) || L.jobcode);
+  add('UPS', j.ups, text(m && m.ups) || L.ups);
+  add('No. of Colors', now && now.colors !== undefined ? now.colors : (q(jp, 'no_of_colors') || q(jp, 'plates')), text(m && m.colors) || q(lp, 'no_of_colors') || q(lp, 'plates'));
+  const leafKnown = Object.prototype.hasOwnProperty.call(pc, '__leaflet');
+  if (leafKnown || last) {
+    const yes = v => v ? 'Yes' : 'No';
+    add('Inside Leaflet', yes(now && now.leaflet !== undefined ? now.leaflet : q(jp, 'inside_leaflet').toLowerCase() === 'yes'), yes(leafKnown ? pc.__leaflet === true : q(lp, 'inside_leaflet').toLowerCase() === 'yes'));
+  }
+  if (last) {
+    const coats = x => (Array.isArray(x.coatings) ? x.coatings : []).slice().sort().join(', ') || 'None';
+    add('Coatings', coats(j), coats(last));
+    add('Paper', j.paper_resolved || j.paper, last.paper_resolved || last.paper);
+    add('Size / GSM', j.size, last.size);
+    add('Cutting Size', normalizeCuttingSize(jp.cutting_size_gsm), normalizeCuttingSize(lp.cutting_size_gsm));
+  }
+  return out;
+}
+// No. of Colors / Inside Leaflet as they stand in the CTP Station's boxes.
+function stationCtpNow() {
+  const boxes = [...document.querySelectorAll('.station-update input[id^="sf-no_of_colors-p"]')].sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
+  const leaf = document.getElementById('sf-inside_leaflet-p0');
+  return { ...(boxes.length ? { colors: boxes.map(b => String(b.value || '').trim()).filter(Boolean).pop() || '' } : {}), ...(leaf ? { leaflet: leaf.checked } : {}) };
+}
+function stationCtpDiffsDraw() {
+  const box = document.getElementById('st-ctp-diffs'), j = (jobs || []).find(x => x && x.id === stationJobId);
+  if (!box || !j) return;
+  const d = jobProductDiffs(j, stationCtpNow());
+  box.innerHTML = d.length ? `<div class="ctp-diffs"><b>&#9888; Not the same as the product - check before forwarding</b>
+    <table><tr><th></th><th>This job</th><th>Product</th></tr>${d.map(x => `<tr><td>${esc(x.label)}</td><td class="cd-job">${esc(x.job)}</td><td>${esc(x.product)}</td></tr>`).join('')}</table></div>` : '';
+}
+// Asked before a job with other details than its product leaves CTP. true = forward it.
+async function ctpForwardDiffsOk(j, now) {
+  const d = jobProductDiffs(j, now);
+  if (!d.length) return true;
+  return !!(await confirmDialog({ title: `E-${j.id} is not the same as its product`, danger: true,
+    message: d.map(x => `${x.label}: this job ${x.job} - product ${x.product}`).join('\n') + '\n\nIf the job is wrong, go back and have the job card corrected. If it is right, forward it - the product then takes this job\'s details.' + (d.some(x => x.label === 'No. of Colors' || x.label === 'Inside Leaflet') ? ' Its colours and leaflet change only with Save on the product block.' : ''),
+    confirmText: 'It is right - forward', cancelText: 'Go back' }));
+}
+// A Station opened on its own has the open jobs only: the full list once, for the product's last job.
+let _ctpFullJobsAsked = false;
+function stationCtpFullJobs() {
+  if (jobsSyncAt || _ctpFullJobsAsked) return;
+  _ctpFullJobsAsked = true;
+  fetchJobsSynced(false).then(() => { if (mode === 'station' && stationView === 'update') stationCtpDiffsDraw(); }).catch(() => { _ctpFullJobsAsked = false; });
+}
 // The job's product on the CTP job screen (owner, 2026-12-22: "this ctp station should also have all his related
 // details which he can edit and check of the product - which plate and its color is it and which plate size"): the
 // CTP Products tile of this job's product - No. of Colors, plate size, Inside Leaflet, each plate and its colour - with
@@ -39343,7 +39445,8 @@ function stationCtpJobProductHtml(j) {
   __productGroupsCache = [g];
   if (!diesData) loadDies().then(() => { if (mode === 'station' && stationJobId === j.id && !ptAnyDirty()) { stationSnapshotDraft(); stationRender(); } });
   if (ptSizeNames === null) loadPtSizeNames();
-  setTimeout(() => stationCtpSyncProduct(true), 0);   // the boxes above are what the plates follow
+  setTimeout(() => { stationCtpSyncProduct(true); stationCtpDiffsDraw(); }, 0);   // the boxes above are what the plates follow
+  stationCtpFullJobs();
   stationCtpSetsFill();
   return `<div style="margin:14px 0 6px;">
     <div style="font-weight:800;font-size:14px;letter-spacing:.03em;text-transform:uppercase;margin-bottom:4px;">&#127912; Product - plates, colours and plate size</div>
@@ -39441,7 +39544,7 @@ function stationCtpSyncProduct(initial) {
 }
 if (typeof window !== 'undefined' && !window._ctpSyncInstalled) {
   window._ctpSyncInstalled = true;
-  const onBox = e => { const t = e.target; if (t && t.id && /^sf-(no_of_colors|inside_leaflet)-p\d+$/.test(t.id)) stationCtpSyncProduct(); };
+  const onBox = e => { const t = e.target; if (t && t.id && /^sf-(no_of_colors|inside_leaflet)-p\d+$/.test(t.id)) { stationCtpSyncProduct(); stationCtpDiffsDraw(); } };
   document.addEventListener('input', onBox);
   document.addEventListener('change', onBox);
 }
@@ -44168,10 +44271,16 @@ function nextJobCodeFromTemplate(sourceCode) {
 // Duplicate an existing job into a fresh New Job modal. Pre-fills most
 // fields from the source so a repeat order is one click + a few edits
 // (typically PO No. + Deadline). Original job is untouched.
-function openDuplicateJob(id) {
+// An old job duplicated takes the details of its product's latest job card (owner, 2026-12-23: "when pm duplicates even
+// the old job still the details of that product will be of the last latest job card"). opts.exact: that job as it is
+// (Job Data's Use as template). A shade card is copied as it is.
+function openDuplicateJob(id, opts) {
   window._poPendingEntryId = null;   // set again by the PO Register's Make Job Card, after this
-  const source = jobs.find(j => j.id === id);
-  if (!source) { notify('Job not found.'); return; }
+  const picked = jobs.find(j => j.id === id);
+  if (!picked) { notify('Job not found.'); return; }
+  const pKey = productOfName(picked.name).key;
+  const asIs = !!(opts && opts.exact) || !!picked.is_shade_card || !pKey;
+  const source = asIs ? picked : (productLatestJob(pKey, { client: picked.client }) || picked);
 
   // Build the template by SHALLOW-cloning the source and clearing the fields
   // that should never inherit on a repeat. JSON-roundtrip the particulars and
@@ -44211,17 +44320,18 @@ function openDuplicateJob(id) {
     design:         null,
     product_seq:    null,
   };
+  if (!asIs) productDetailsOnto(template, source, pKey);
 
   // Bug 6 fix — if the source sub job belongs to a group entity,
   // carry group_job_id onto the new sub via a hidden input so
   // getFormData() → POST /api/jobs stamps the same group link. Sub
   // jobs duplicated from another sub of the same group now show up
   // under the group tile automatically.
-  const groupJobIdInput = source.group_job_id
-    ? `<input type="hidden" id="f-group-job-id" value="${source.group_job_id}">`
+  const groupJobIdInput = picked.group_job_id
+    ? `<input type="hidden" id="f-group-job-id" value="${picked.group_job_id}">`
     : '';
   openModal(`<div class="modal modal-card" onclick="event.stopPropagation()">
-    <h2 style="text-align:center;letter-spacing:1px;">NEW JOB CARD <span style="font-size:12px;color:var(--text2);text-transform:none;letter-spacing:normal;font-weight:400;">· duplicating E-${source.id}${source.jobcode ? ' (' + esc(source.jobcode) + ')' : ''}</span></h2>
+    <h2 style="text-align:center;letter-spacing:1px;">NEW JOB CARD <span style="font-size:12px;color:var(--text2);text-transform:none;letter-spacing:normal;font-weight:400;">· duplicating E-${picked.id}${picked.jobcode ? ' (' + esc(picked.jobcode) + ')' : ''}${source !== picked ? ` · with the details of its latest job card E-${source.id}` : ''}</span></h2>
     ${groupJobIdInput}
     ${jobForm(template)}
     <div class="modal-actions">
@@ -45372,6 +45482,7 @@ async function processJobFromCtp(id) {
   if (!canStageMoves()) { notify('Only Production Manager / Admin can process jobs out of CTP.'); return; }
   const j = jobs.find(x => x.id === id);
   if (!j || !isCtpQueue(j)) return;
+  if (!(await ctpForwardDiffsOk(j))) return;
   const ok = await confirmDialog({
     title: `Process Job E-${id} to Printing?`,
     message: `Plates for "${j.name}" are done. The job will move to Pending Stock (waiting for paper) and be ready at the Printing stage once stock is issued.`,
@@ -45381,6 +45492,7 @@ async function processJobFromCtp(id) {
   showSaving(true);
   try {
     const updated = await api('POST', `/api/jobs/${id}/process-from-ctp`);
+    await loadProductsMaster();   // the product took this job's details
     const idx = jobs.findIndex(x => x.id === id);
     if (idx >= 0) jobs[idx] = updated;
     closeModal();
@@ -50780,6 +50892,7 @@ function stationUpdateHtml() {
       <div class="su-jobsub">${j.client?esc(j.client):''}${j.size?' · '+esc(j.size):''}</div>
       ${stationInfoGrid}
       ${notesIn}
+      ${stIdx === 0 ? '<div id="st-ctp-diffs"></div>' : ''}
       ${finishTopHtml}
       ${fieldHtml}
       ${finishTailHtml}
@@ -51640,6 +51753,8 @@ async function stationSubmit(advance, skipTo) {
     await alertDialog({ title: 'The product changed', message: 'Press Save (put it on the product) or Cancel (leave the product as it was) on the product block first.', kind: 'warn' });
     return;
   }
+  // Leaving CTP with other details than its product (owner, 2026-12-23): shown, and asked.
+  if (stIdx === 0 && advance && !(await ctpForwardDiffsOk(j, stationCtpNow()))) return;
   const pendingText  = (document.getElementById('sn-text') || {}).value?.trim() || '';
   const pendingClips = stationRecBlobs.slice();
   showSaving(true);
@@ -51679,6 +51794,7 @@ async function stationSubmit(advance, skipTo) {
     if (bothX && bothQty && stIdx === 2) stationBody.with_die = true;
     let updated = await api('POST', `/api/jobs/${j.id}/station-update`, stationBody);
     jobs = jobs.map(x => x.id === j.id ? { ...x, ...updated } : x);
+    if (stIdx === 0 && advance) await loadProductsMaster();   // the product took this job's details
     let bothMsg = '';
     if (bothX && bothQty) {
       // The other stage's entry: its sheets so far + this run. Die Cutting moves the job on only when this Save sent it

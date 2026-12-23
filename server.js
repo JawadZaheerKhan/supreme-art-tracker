@@ -8150,6 +8150,7 @@ app.post('/api/jobs/:id/process-from-ctp', requirePermission('job_btn_stage_move
       summary: `CTP done for Job E-${id}: ${job.name} — moved to ${stockDone ? 'Printing (stock already issued)' : 'Pending Stock'}`,
     });
     // Forwarded from CTP: its plates are made - its product has a set for it (owner, 2026-12-23).
+    try { if (updated[0]) await productTakeJobDetails(sql, req, updated[0]); } catch (e) { console.error('product details on forward', e); }
     try { if (updated[0]) await plateSetOnForward(sql, updated[0], by); } catch (e) { console.error('plate set on forward', e); }
     res.json(updated[0]);
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
@@ -14523,6 +14524,43 @@ async function fillPlatesFromProduct(sql, name, particulars) {
   } catch (e) { console.error('plates from the product not filled:', e.message); }
   return p;
 }
+// The product takes the details of the job CTP forwards (owner, 2026-12-23: "the product should have the latest job card
+// details saved to it"): company, item code, UPS - what the job has empty stays as the product has it. No. of Colors and
+// Inside Leaflet only when the product has none: a change of those is CTP's own Save on the product block, with its
+// plates. Not from a shade card, nor from an older job when a newer one was forwarded already.
+async function productTakeJobDetails(sql, req, job) {
+  if (!job || job.is_shade_card) return;
+  const { key, name } = await plateProductOfJob(sql, job);
+  if (!key) return;
+  const newer = await sql`
+    SELECT 1 FROM jobs j
+      LEFT JOIN finance.product_aliases a ON a.alias = lower(regexp_replace(btrim(j.name), '\\s+', ' ', 'g'))
+     WHERE j.deleted_at IS NULL AND COALESCE(j.stage_index, 0) > 0 AND NOT COALESCE(j.is_shade_card, false) AND j.id > ${job.id}
+       AND COALESCE(NULLIF(lower(btrim(a.canonical)), ''), lower(regexp_replace(btrim(j.name), '\\s+', ' ', 'g'))) = ${key}
+     LIMIT 1`;
+  if (newer.length) return;
+  const p = (job.particulars && typeof job.particulars === 'object') ? job.particulars : {};
+  const qty = k => String(((p[k] || {}).quantity) || '').trim();
+  const [before] = await sql`SELECT company, code, colors, ups, plate_colors FROM finance.products WHERE key = ${key}`;
+  const was = f => String((before && before[f]) || '').trim();
+  // The same but for capitals / spaces: kept as the product has it.
+  const take = (f, v) => { const n = productText(v); return n && n.toLowerCase() !== was(f).replace(/\s+/g, ' ').toLowerCase() ? n : (was(f) || null); };
+  const next = { company: take('company', job.client), code: take('code', job.jobcode), ups: take('ups', job.ups),
+    colors: was('colors') || productText(qty('no_of_colors') || qty('plates')) };
+  const hasLeaflet = !!(before && before.plate_colors && Object.prototype.hasOwnProperty.call(before.plate_colors, '__leaflet'));
+  const leaflet = !hasLeaflet && !was('colors') && p.inside_leaflet ? JSON.stringify({ __leaflet: qty('inside_leaflet').toLowerCase() === 'yes' }) : null;
+  await sql`
+    INSERT INTO finance.products (key, name, company, code, colors, ups, plate_colors, created_by, updated_by)
+    VALUES (${key}, ${name}, ${next.company}, ${next.code}, ${next.colors}, ${next.ups}, ${leaflet}::jsonb, ${req.user.email}, ${req.user.email})
+    ON CONFLICT (key) DO UPDATE SET company = EXCLUDED.company, code = EXCLUDED.code, colors = EXCLUDED.colors, ups = EXCLUDED.ups,
+                                    plate_colors = CASE WHEN ${leaflet}::jsonb IS NULL THEN finance.products.plate_colors
+                                                        ELSE COALESCE(finance.products.plate_colors, '{}'::jsonb) || ${leaflet}::jsonb END,
+                                    updated_by = EXCLUDED.updated_by, updated_at = NOW()`;
+  const label = { company: 'Company', code: 'Code', colors: 'No. of Colors', ups: 'UPS' };
+  const changes = PRODUCT_FIELDS.filter(f => was(f) !== String(next[f] || '')).map(f => `${label[f]}: "${was(f) || '—'}" -> "${next[f] || '—'}"`);
+  if (changes.length) await logAudit(sql, req, { action: 'product.update', entityType: 'product', entityId: key,
+    summary: `Product details from Job E-${job.id} (forwarded by CTP): "${name}" — ${changes.join('; ')}` });
+}
 // A job's number within its product (owner, 2026-12-03: "this is this product's 5th or 6th job card"): saved once,
 // never from today - a job with none gets the product's highest number + 1, oldest first. The product = the job's
 // name, or the product it is folded into. Shade cards are counted on their own. onlyIds: just these jobs.
@@ -19710,6 +19748,7 @@ app.post('/api/jobs/:id/station-update', requireStationUser, async (req, res) =>
     `;
     // CTP forwarded it: its plates are made - its product has a set for it (owner, 2026-12-23).
     if (ctpForward && updated[0]) {
+      try { await productTakeJobDetails(sql, req, updated[0]); } catch (e) { console.error('product details on forward', e); }
       try { await plateSetOnForward(sql, updated[0], person.name || operator.name); } catch (e) { console.error('plate set on forward', e); }
     }
     // The Ready to Deliver station (production office) saving the Ready to Delivery Qty: the office checked it - its
