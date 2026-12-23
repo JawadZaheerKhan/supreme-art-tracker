@@ -2746,6 +2746,7 @@
   #products-grid .pt-in:hover, .st-ctp-prods .pt-in:hover { border-color: var(--border2); background: #fff; }
   #products-grid .pt-in:focus, .st-ctp-prods .pt-in:focus { outline: none; border-color: #2563eb; background: #fff; box-shadow: 0 0 0 2px rgba(37,99,235,.15); }
   #products-grid .pt-in::placeholder, .st-ctp-prods .pt-in::placeholder { font-weight: 400; color: var(--text3); }
+  #dz-older-sets .pt-in { max-width: 100%; box-sizing: border-box; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; font-size: 13px; }
   .st-ctp-prods .pt-in { font-size: 14px; padding: 5px 6px; }   /* CTP Station tablet: a bigger box to tap */
   /* "New product" under the Job Name / PO product box. */
   .ctp-diffs { margin:12px 0; padding:10px 14px; background:#fef2f2; border:2px solid #dc2626; border-radius:10px; color:#7f1d1d; font-size:14px; }
@@ -36157,17 +36158,19 @@ function jobArtworkFor(j) {
     special_colors: (specials.length ? specialColorsText(specials) : '') || snap.special_colors || '',
   };
 }
-// The product's newest plate set, for the job card's artwork details (owner, 2026-12-23: "shouldnt these details be here
-// on the job card"): its plate size and colours fill what is not written on the product itself. Fetched once per
-// product: a promise while asking, then the set or null.
+// The product's plate sets, for the job card's artwork details (owner, 2026-12-23: "shouldnt these details be here on the
+// job card", "only one plate not all data of the product"): the newest one's plate size and colours fill what is not
+// written on the product itself, the older ones are listed. Fetched once per product: a promise while asking, then
+// { newest, older } or null.
 const _artworkSets = new Map();
-function artworkSetOf(key) { const v = _artworkSets.get(key); return v && !v.then ? v : null; }
+function artworkSetsOf(key) { const v = _artworkSets.get(key); return v && !v.then ? v : null; }
+function artworkSetOf(key) { const v = artworkSetsOf(key); return v ? v.newest : null; }
 function artworkSetLoad(key) {
   if (_artworkSets.has(key)) return Promise.resolve(_artworkSets.get(key));
   const ask = api('GET', `/api/plates/product/${encodeURIComponent(key)}`).then(d => {
     const rows = ((d && d.plates) || []).filter(p => p.status === 'active');
-    return plateSetsSplit(plateSetsByProduct(rows).get(rows.length ? rows[0].product_key || '' : '')).newest;
-  }).catch(() => null).then(set => { if (_artworkSets.get(key) === ask) _artworkSets.set(key, set); return set; });
+    return plateSetsSplit(plateSetsByProduct(rows).get(rows.length ? rows[0].product_key || '' : ''));
+  }).catch(() => null).then(sets => { if (_artworkSets.get(key) === ask) _artworkSets.set(key, sets); return sets; });
   _artworkSets.set(key, ask);
   return ask;
 }
@@ -36187,7 +36190,7 @@ function jobArtworkLineHtml(j) {
     api('GET', `/api/plates/job/${j.id}/set`).then(r => { _jobPlateSet.set(j.id, r || false); jobArtworkRedraw(); }).catch(() => _jobPlateSet.set(j.id, false));
   }
   const pKey = productOfName(j && j.name).key;
-  if (pKey && !_artworkSets.has(pKey)) artworkSetLoad(pKey).then(set => { if (set) jobArtworkRedraw(); });
+  if (pKey && !_artworkSets.has(pKey)) artworkSetLoad(pKey).then(sets => { if (sets) jobArtworkRedraw(); });
   const ps = j && j.id ? _jobPlateSet.get(j.id) : false;
   const a = jobArtworkFor(j);
   const item = (label, val) => `<span style="margin-right:14px;white-space:nowrap;"><span style="font-size:10.5px;font-weight:800;color:#6d28d9;text-transform:uppercase;letter-spacing:.04em;">${label}</span> ${val ? `<b>${esc(val)}</b>` : '<span style="color:var(--text3);">-</span>'}</span>`;
@@ -36197,10 +36200,16 @@ function jobArtworkLineHtml(j) {
   const setLine = ps
     ? item('Plate set', `Set ${ps.set_no}${ps.size_name ? ' · ' + ps.size_name : ''}`) + (ps.in_use ? '' : '<span style="font-size:11px;color:#b91c1c;font-weight:700;">set destroyed</span>')
     : item('Plate size', a.plate_size) + (ps === false && a.plate_size ? '<span style="font-size:11px;color:var(--text2);">no plate set made / picked at CTP yet</span>' : '');
+  // Every other set the product has in use, so the card shows them all.
+  const all = pKey ? artworkSetsOf(pKey) : null;
+  const shown = ps ? ps.set_no : all && all.newest ? all.newest.no : null;
+  const others = (all ? [all.newest, ...all.older] : []).filter(x => x && x.no !== shown);
+  const othersHtml = others.map(x => `<div style="margin-top:2px;">${item('Also has', `Set ${x.no || '?'} · ${x.size_name || 'plate size not known'}`)}${item('Plates', x.plates.map(p => p.color_name || 'Plate').join(' | ')).replace('white-space:nowrap;', '')}</div>`).join('');
   const platesTxt = ps && ps.plates && ps.plates.length ? ps.plates.join(' | ') : a.plates;
   return `<span style="font-size:10.5px;font-weight:800;color:#0369a1;text-transform:uppercase;letter-spacing:.04em;margin-right:10px;">Artwork</span>`
     + item('Die', a.die) + setLine
     + `<div style="margin-top:2px;">${item('Plates', platesTxt)}</div>`
+    + othersHtml
     + `<div style="margin-top:2px;white-space:normal;">${item('Special Colors', a.special_colors).replace('white-space:nowrap;', '')}</div>`
     + (d.checked_by ? `<div style="margin-top:2px;font-size:11.5px;color:var(--text2);">Checked by <b style="color:#0369a1;">${esc(d.checked_by)}</b>${d.checked_at ? ' &middot; ' + esc(fmtDMYT12(new Date(d.checked_at))) : ''}</div>` : '');
 }
@@ -39209,11 +39218,14 @@ function plateOlderSetHtml(key, s, canEdit, right) {
   </div>`;
 }
 function psetDirty(el) { const bar = el.querySelector('[data-ps-save]'); if (bar) bar.style.display = 'flex'; }
+function psetBody(box) {
+  return { size_name: String((box.querySelector('[data-ps-size]') || {}).value || '').trim(),
+    names: [...box.querySelectorAll('[data-ps-plate]')].map(el => ({ id: +el.dataset.psPlate, name: el.value })) };
+}
 async function psetSave(btn) {
   const box = btn.closest('.pset'); if (!box) return;
   const key = box.dataset.key, no = +box.dataset.no;
-  const body = { size_name: String((box.querySelector('[data-ps-size]') || {}).value || '').trim(),
-    names: [...box.querySelectorAll('[data-ps-plate]')].map(el => ({ id: +el.dataset.psPlate, name: el.value })) };
+  const body = psetBody(box);
   showSaving(true);
   try {
     const r = await api('PUT', `/api/plates/product/${encodeURIComponent(key)}/sets/${no}`, body);
@@ -39228,6 +39240,7 @@ async function psetSave(btn) {
 const plateDestroyBtn = (key, no) => `<button type="button" class="btn btn-sm" data-key="${esc(key)}" onclick="event.stopPropagation(); plateDestroySet(this.dataset.key, ${no})" style="color:#b91c1c;border-color:#fca5a5;padding:2px 8px;" title="All its plates leave the Plates Inventory - the Plate history keeps them">Destroy set</button>`;
 // The Products tab tiles: the product's plate block (its newest set) and its older sets - once every plate in use is loaded.
 function fillPlateSets() {
+  artworkOlderSetsFill();   // the artwork window's, when it is open
   const els = document.querySelectorAll('[data-plate-sets]');
   if (!els.length) return;
   if (!platesAll) { if (platesLoading) setTimeout(fillPlateSets, 400); else loadPlatesAll().then(() => { if (platesAll) fillPlateSets(); }); return; }
@@ -45241,12 +45254,26 @@ function designArtworkHtml(j, can) {
         <select id="dz-die" ${canDie ? '' : 'disabled'} onchange="document.getElementById('dz-die-new').style.display = this.value === 'new' ? '' : 'none'" style="${box}"><option value="">Loading dies ...</option></select>
         <input type="text" id="dz-die-new" placeholder="the new die's size, e.g. 120x45x30" style="${box}display:none;margin-top:6px;"></div>
     </div>
+    <div style="font-size:12.5px;margin-bottom:8px;"><span class="dash-flbl" style="margin:0;">Revision</span> <b>${productRevisionOf(x.key)}</b>${x.g && x.g.master && x.g.master.design ? ` &nbsp; <span class="dash-flbl" style="margin:0;">Design (reason)</span> <b style="white-space:pre-wrap;">${esc(x.g.master.design)}</b>` : ''}</div>
+    <div id="dz-set-head" style="margin-bottom:6px;"></div>
     <div class="dash-flbl" style="margin-bottom:4px;">Plates - under each one, the colour it prints</div>
     <div id="pp-slots">${ppSlotsHtml(x.slots, canArt, x.c)}</div>
+    <div id="dz-older-sets" data-key="${esc(x.key)}" data-can="${canArt ? 1 : 0}"></div>
     <div style="margin-top:8px;font-size:12.5px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><span class="dash-flbl" style="margin:0;">Special Colors</span> <b>${specials.length ? esc(specialColorsText(specials)) : '&mdash;'}</b>
       ${canSpecials ? `<button type="button" class="btn btn-sm" onclick="designOpenSpecials(${j.id})" title="Save first - this window closes and the product's Special Colors open">Edit Special Colors</button>` : ''}</div>
     ${designChecksHtml(j, canArt)}
   </div>`;
+}
+// The product's older plate sets in the artwork window, edited on their own as in the Products tab.
+function artworkOlderSetsFill() {
+  const el = document.getElementById('dz-older-sets'); if (!el) return;
+  const key = el.dataset.key, canEdit = el.dataset.can === '1' && plateCanEditSet();
+  artworkSetLoad(key).then(sets => {
+    if (!el.isConnected) return;
+    const older = (sets && sets.older) || [];
+    el.innerHTML = older.length ? `<div class="dash-flbl" style="margin-top:10px;">Older plate sets <span style="text-transform:none;">- kept until destroyed</span></div>`
+      + older.map(s => plateOlderSetHtml(key, s, canEdit && !!s.no, '')).join('').replace(/list="pt-size-dl"/g, 'list="pp-size-dl"') : '';
+  });
 }
 // The dies list and the plate sizes - fetched once the window is open.
 async function designArtworkFill(j) {
@@ -45256,8 +45283,11 @@ async function designArtworkFill(j) {
   // What the product has no plate size / colour for comes from its newest plate set - only into boxes still empty.
   if (key) {
     _artworkSets.delete(key);
-    artworkSetLoad(key).then(set => {
-      if (!set || !art.isConnected) return;
+    artworkSetLoad(key).then(sets => {
+      if (!art.isConnected) return;
+      artworkOlderSetsFill();
+      const set = sets && sets.newest; if (!set) return;
+      const head = art.querySelector('#dz-set-head'); if (head) head.innerHTML = plateSetHeadHtml(set);
       const size = art.querySelector('#pp-size'); if (size && !size.value.trim() && set.size_name) size.value = set.size_name;
       art.querySelectorAll('.pp-card').forEach(card => {
         const l = card.querySelector('.pp-slot'), n = card.querySelector('.pp-name');
@@ -45295,6 +45325,14 @@ async function designArtworkSave(job0) {
     out.coatings = [...document.querySelectorAll('#dz-coats input[type=checkbox]:checked')].map(c => c.value);
   }
   if (!key) return out;
+  // An older set changed here but not saved on its own bar goes with this Save.
+  for (const box of art.querySelectorAll('.pset')) {
+    const bar = box.querySelector('[data-ps-save]');
+    if (!bar || bar.style.display !== 'flex') continue;
+    await api('PUT', `/api/plates/product/${encodeURIComponent(key)}/sets/${+box.dataset.no}`, psetBody(box));
+    bar.style.display = 'none';
+    platesAll = null; stationPlInvRows = null; _jobPlateSet.clear(); _artworkSets.clear();
+  }
   const x = designArtworkCtx(job0);
   const name = (x.g && x.g.name) || productOfName(job0.name).name || job0.name;
   if (art.dataset.can === '1') {
