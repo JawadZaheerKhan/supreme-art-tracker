@@ -46750,7 +46750,11 @@ async function saveFloorPerson(id) {
   if (document.getElementById('fp-job')) {
     body.code = (document.getElementById('fp-code')?.value || '').trim();
     body.job_role = document.getElementById('fp-job').value;
-    body.machine_ids = [...document.querySelectorAll('.fp-station:checked')].map(x => Number(x.value));
+    // A Driver / Loader entry is not shown in Works on (owner, 2026-12-23) - the person stays on it as they are, so a
+    // save never tries to take them off one (the only one on 'loader' could not be saved).
+    const p0 = id ? floorPeople.find(x => x.id === id) : null;
+    const hiddenOn = p0 ? opsPersonMachines(p0).filter(o => opsGroupOf(o) === 'Job only').map(o => o.id) : [];
+    body.machine_ids = [...new Set([...document.querySelectorAll('.fp-station:checked')].map(x => Number(x.value)).concat(hiddenOn))];
   }
   if (document.getElementById('fp-login')) {
     body.login_user_id = document.getElementById('fp-login').value ? Number(document.getElementById('fp-login').value) : null;
@@ -46817,7 +46821,11 @@ function openOperatorModal(id) {
   const kind = (o && o.kind) || (o && o.is_manager ? 'qc' : '');   // a Manager PIN is QC now
   const isManager = kind === 'qc';
   const k = OP_KIND_TEXT[kind];
-  const boxes = ROLES.map(r => {
+  // Driver / Loader is only a Job now (owner, 2026-12-23): not offered here; an old entry that has it still shows it,
+  // with a note to set the Job in Employees and remove the entry.
+  const jobOnly = r => r.id === 'driver' || r.id === 'loader';
+  const oldJobOnly = ROLES.filter(r => jobOnly(r) && assigned.includes(r.id));
+  const boxes = ROLES.filter(r => !jobOnly(r) || assigned.includes(r.id)).map(r => {
     const hint = r.finishes ? ` <span style="font-weight:400;color:var(--text2);font-size:12px;">(${r.finishes.join(', ')})</span>` : r.info ? ' <span style="font-weight:400;color:var(--text2);font-size:12px;">(info only)</span>' : '';
     return `
       <label class="op-stage-chk" style="display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--border);border-radius:6px;cursor:pointer;">
@@ -46839,7 +46847,7 @@ function openOperatorModal(id) {
     <div class="form-row">
       <div class="form-group"><label class="form-label" id="op-name-label">${k.nameLabel}</label>
         <input type="text" id="op-name" value="${o?esc(o.name||''):''}" placeholder="e.g. SM-52, Heidelberg #2"></div>
-      <div class="form-group"><label class="form-label">3-digit PIN <span style="font-weight:400;color:var(--text2);font-size:12px;">(not needed for Breaking / Driver / Loader only)</span></label>
+      <div class="form-group"><label class="form-label">3-digit PIN <span style="font-weight:400;color:var(--text2);font-size:12px;">(not needed for Breaking only)</span></label>
         <input type="text" id="op-pin" inputmode="numeric" maxlength="3" value="${o?esc(o.pin):''}" placeholder="e.g. 123" style="max-width:160px;" oninput="opPinTyped()"></div>
     </div>
     <div class="form-group" id="op-code-group" style="${kind ? 'display:none;' : ''}">
@@ -46850,6 +46858,7 @@ function openOperatorModal(id) {
     <div class="form-group" id="op-roles-group" style="${kind ? 'display:none;' : ''}">
       <label class="form-label">Roles <span style="font-weight:400;color:var(--text2);">(tick all this machine handles)</span></label>
       <div id="op-roles" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:6px;">${boxes}</div>
+      ${oldJobOnly.length ? `<div style="margin-top:8px;padding:8px 10px;border-radius:8px;background:#fef3c7;border:1px solid #f59e0b;color:#92400e;font-size:13px;">${oldJobOnly.map(r => r.label).join(' / ')} is only a Job now: set <b>Job = ${oldJobOnly.map(r => r.label).join(' / ')}</b> on each person in <b>Employees</b>, then <b>Remove</b> this entry - it is not needed any more.</div>` : ''}
     </div>
     <div class="form-group">
       <label class="form-label" id="op-persons-label">${k.persons} <span style="font-weight:400;color:var(--text2);">(after PIN, they pick themselves from this list)</span></label>
@@ -46857,7 +46866,7 @@ function openOperatorModal(id) {
         ${startingPersons.map(p => personPickRowHtml(p)).join('')}
       </div>
       <button type="button" class="btn btn-sm" style="margin-top:8px;" onclick="addPersonRow()" id="op-add-person">+ Add ${k.person}</button>
-      <div style="font-size:12px;color:var(--text2);margin-top:6px;">Not in the list? Add them under <b>Operators</b> first.</div>
+      <div style="font-size:12px;color:var(--text2);margin-top:6px;">Not in the list? Add them under <b>Employees</b> first.</div>
     </div>
     ${o ? `<div class="form-group"><label class="form-label" style="display:flex;align-items:center;gap:8px;cursor:pointer;"><input type="checkbox" id="op-active" ${o.active!==false?'checked':''}> Active</label></div>` : ''}
     <div class="modal-actions">
