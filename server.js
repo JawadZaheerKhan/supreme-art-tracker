@@ -7837,6 +7837,9 @@ app.post('/api/jobs/:id/artwork', requirePermission('job_btn_design'), async (re
     const id = parseInt(req.params.id, 10);
     const [job] = await sql`SELECT id, name, design, log, jobcode, ups, particulars, coatings FROM jobs WHERE id = ${id} AND deleted_at IS NULL`;
     if (!job) return res.status(404).json({ error: 'Job not found' });
+    // A designer changes the artwork details only while the job is with Design (owner, 2026-12-23); after that, in the
+    // Products tab. Someone who can edit job cards (PM / Admin) still can.
+    if (!jobInDesign(job) && !userHasBtn(req.user, 'job_btn_edit')) return res.status(403).json({ error: 'The artwork details change only while the job is with Design - change the product in the Products tab.' });
     const aw = (req.body && req.body.artwork && typeof req.body.artwork === 'object') ? req.body.artwork : null;
     if (!aw) return res.status(400).json({ error: 'Nothing to save.' });
     const d = (job.design && typeof job.design === 'object') ? job.design : {};
