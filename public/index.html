@@ -47382,8 +47382,9 @@ function mgrOpsUnlocked() {
   try { return !!(stationOperator && stationOperator.is_manager && stationOperator.pin); } catch (e) { return false; }
 }
 function mgrOpsSyncTab() {
+  // The Operators tab is gone for the QC PIN (owner, 2026-12-23): QC only marks present / absent in Today's operators.
   const b = document.getElementById('mode-mgr-operators-btn');
-  if (b) b.style.display = mgrOpsUnlocked() ? '' : 'none';
+  if (b) b.style.display = 'none';
   const d = document.getElementById('mode-mgr-dp-btn');
   if (d) d.style.display = mgrOpsUnlocked() ? '' : 'none';
   if (typeof syncFlowingTabIndicator === 'function') requestAnimationFrame(() => syncFlowingTabIndicator('mode-switch'));
@@ -48024,14 +48025,17 @@ async function stationOpenQaOps() {
   for (const m of stationQaOps.machines) stationQaOpsEdit[m.name] = [...m.persons];
   stationRender();
 }
+// QC only marks present / absent (owner, 2026-12-23); the QA Incharge also moves, adds and takes off.
+function opsCanMove() { return !(stationQaOps && stationQaOps.can_move === false); }
 function stationQaOpsRemove(machine, person) {
+  if (!opsCanMove()) return;
   stationQaOpsEdit[machine] = (stationQaOpsEdit[machine] || []).filter(x => x !== person);
   stationResetIdle();
   stationRender();
   stationQaOpsAutoSave();
 }
 function stationQaOpsMove(from, to, person) {
-  if (!to || from === to) return;
+  if (!to || from === to || !opsCanMove()) return;
   stationQaOpsEdit[from] = (stationQaOpsEdit[from] || []).filter(x => x !== person);
   const l = stationQaOpsEdit[to] || (stationQaOpsEdit[to] = []);
   if (!l.includes(person)) l.push(person);
@@ -48053,6 +48057,7 @@ function opsDragMove(ev) {
   const d = _opsDrag;
   if (!d) return;
   if (!d.ghost) {
+    if (!opsCanMove()) return;   // QC: no dragging - a tap still marks absent / present
     if (Math.hypot(ev.clientX - d.x0, ev.clientY - d.y0) < 6) return;
     d.ghost = d.chip.cloneNode(true);
     d.ghost.classList.add('lc-ops-ghost');
@@ -48107,7 +48112,7 @@ async function stationQaOpsToggleAbsent(machine, person) {
 }
 function stationQaOpsAdd(machine, sel) {
   const p = sel.value; sel.value = '';
-  if (!p) return;
+  if (!p || !opsCanMove()) return;
   const l = stationQaOpsEdit[machine] || (stationQaOpsEdit[machine] = []);
   if (!l.includes(p)) l.push(p);
   stationRender();
@@ -48143,7 +48148,10 @@ function stationQaOpsHtml() {
       <div style="display:flex;gap:8px;"><button class="btn" onclick="stationView=stationOpsHome(); stationRender();">&lsaquo; Back</button><button class="btn station-logout" onclick="stationLogout()">Sign out</button></div>
     </div>`;
   if (!d || !stationQaOpsEdit) return head + '<div class="empty">Loading…</div>';
-  const note = `<div class="lc-ops-note">The same operators as Users &rarr; Operators - a change here changes them there too. Tap a name = absent today (the green goes - no credit for that machine today; tap again = present). Drag a name onto another machine to move them, &#128465; to take one off, + someone else to add. Every change saves by itself.</div>`;
+  const mv = opsCanMove();
+  const note = mv
+    ? `<div class="lc-ops-note">The same operators as Users &rarr; Operators - a change here changes them there too. Tap a name = absent today (the green goes - no credit for that machine today; tap again = present). Drag a name onto another machine to move them, &#128465; to take one off, + someone else to add. Every change saves by itself.</div>`
+    : `<div class="lc-ops-note">Tap a name = absent today (the green goes - no credit for that machine today; tap again = present). It saves by itself. Moving someone to another machine is done by the QA Incharge or in Users &rarr; Employees.</div>`;
   const machines = [...d.machines].sort((a, b) => (!a.code - !b.code) || (a.code || '').localeCompare(b.code || '', undefined, { numeric: true }) || a.name.localeCompare(b.name));
   const rows = machines.map(m => {
     const on = stationQaOpsEdit[m.name] || [];
@@ -48151,9 +48159,9 @@ function stationQaOpsHtml() {
     const M = esc(JSON.stringify(m.name));
     return `<div class="lc-ops-row${on.length ? '' : ' is-empty'}" data-machine="${esc(m.name)}">
       <div class="lc-ops-m">${m.code ? `<span class="lc-ops-code">${esc(m.code)}</span>` : ''}<b>${esc(m.name)}</b></div>
-      <div class="lc-ops-p">${on.map(p => `<span class="lc-ops-chip is-on${opsIsAbsent(m.name, p) ? ' is-absent' : ''}" onpointerdown="opsChipDown(event, ${M}, ${esc(JSON.stringify(p))})" title="${opsIsAbsent(m.name, p) ? 'Absent today - tap to mark present' : 'Tap = absent today (no credit) · drag onto another machine to move'}"><span class="lc-ops-name">${esc(p)}</span>${opsIsAbsent(m.name, p) ? '<span class="lc-ops-absent-tag">absent</span>' : ''}<button type="button" class="lc-ops-del" title="Take off this machine" onclick="stationQaOpsRemove(${M}, ${esc(JSON.stringify(p))})">&#128465;</button></span>`).join('')}
+      <div class="lc-ops-p">${on.map(p => `<span class="lc-ops-chip is-on${opsIsAbsent(m.name, p) ? ' is-absent' : ''}" onpointerdown="opsChipDown(event, ${M}, ${esc(JSON.stringify(p))})" title="${opsIsAbsent(m.name, p) ? 'Absent today - tap to mark present' : mv ? 'Tap = absent today (no credit) · drag onto another machine to move' : 'Tap = absent today (no credit)'}"><span class="lc-ops-name">${esc(p)}</span>${opsIsAbsent(m.name, p) ? '<span class="lc-ops-absent-tag">absent</span>' : ''}${mv ? `<button type="button" class="lc-ops-del" title="Take off this machine" onclick="stationQaOpsRemove(${M}, ${esc(JSON.stringify(p))})">&#128465;</button>` : ''}</span>`).join('')}
         ${on.length ? '' : '<span class="lc-ops-none">nobody</span>'}
-        ${others.length ? `<select class="lc-ops-add" onchange="stationQaOpsAdd(${M}, this)"><option value="">+ someone else</option>${others.map(p => `<option value="${esc(p)}">${esc(p)}</option>`).join('')}</select>` : ''}</div>
+        ${mv && others.length ? `<select class="lc-ops-add" onchange="stationQaOpsAdd(${M}, this)"><option value="">+ someone else</option>${others.map(p => `<option value="${esc(p)}">${esc(p)}</option>`).join('')}</select>` : ''}</div>
     </div>`;
   }).join('');
   return head + `<div class="lc-wrap">${note}<div class="lc-card lc-ops">${rows}</div></div>`;
