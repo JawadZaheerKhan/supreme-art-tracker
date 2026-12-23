@@ -5280,6 +5280,8 @@ const ROLES = [
   { id: 'break',     label: 'Sorting',          stage_index: 4 },
   { id: 'paste',     label: 'Pasting',          stage_index: 5 },
   { id: 'storage',   label: 'Ready to Deliver',  stage_index: 6 },
+  // Dispatch apart from Ready to Deliver (owner, 2026-12-23) - same stage, two stations. Mirrors server.
+  { id: 'dispatch',  label: 'Dispatch',          stage_index: 6 },
   // No stage — a Paper Cutting PIN opens the pending offcut issuance list.
   { id: 'papercut',  label: 'Paper Cutting',     stage_index: null },
   // Information only (owner, 2026-10-26): who does these jobs. No stage, no
@@ -5363,6 +5365,13 @@ function rolesOfOperator(o) {
   const idxs = (Array.isArray(o.stage_indices) && o.stage_indices.length) ? o.stage_indices : [o.stage_index];
   return ROLES.filter(r => r.id !== 'embellish' && idxs.includes(r.stage_index)).map(r => r.id);
 }
+// Stage 6's two stations (owner, 2026-12-23): Ready to Deliver writes the Ready cartons qty; Dispatch has the tabs and
+// records the deliveries. A machine with both roles does both (the Dispatch Incharge as he was).
+function stationIsDispatch() {
+  return !!stationOperator && !stationOperator.is_manager && !stationOperator.viaJobCard
+    && stationOperator.stage_index === STAGES.length - 2 && rolesOfOperator(stationOperator).includes('dispatch');
+}
+function stationWritesReady() { return !stationIsDispatch() || rolesOfOperator(stationOperator).includes('storage'); }
 function allowedFinishesForOperator(o) {
   const set = new Set();
   for (const id of rolesOfOperator(o)) {
@@ -5816,7 +5825,8 @@ function hasTwoDeliveries(j) {
   return (j.stage_index || 0) < 7 || shadeDeliveriesOf(j).length > 0 || (Array.isArray(j.deliveries) && j.deliveries.some(d => d && !isDcDelivery(d) && Date.parse(d.at) >= TWO_DELIVERIES_SINCE));
 }
 // The station's own name: Ready to Deliver is worked at the Dispatch station (owner, 2026-12-22); the job's stage keeps its name.
-function stationNameOf(i) { return i === STAGES.length - 2 ? 'Dispatch' : (STAGES[i] || ''); }
+// Ready to Deliver has its own station again (owner, 2026-12-23): 'Dispatch' only at the Dispatch.
+function stationNameOf(i) { return i === STAGES.length - 2 && typeof stationIsDispatch === 'function' && stationIsDispatch() ? 'Dispatch' : (STAGES[i] || ''); }
 function isShadeOnly(j) { return !!(j && j.is_shade_card) && !hasTwoDeliveries(j); }
 // A shade card with no PO Qty and no carton delivery is a proof so far: not in the job reports, the PO Register or the
 // job checks (missing qty, warnings).
@@ -30936,8 +30946,39 @@ function lcSecTagHtml(e, mixed, print) {
 }
 // No operator entry (owner, 2026-11-19, E-1193): a small red sign on the Previous Job when the job has no entry for
 // what this machine does (Printing / Die Cutting / Coating). The server works it out on each load - gone once entered.
+// Checked again against the job as it is now (owner, 2026-12-23: QA wrote the entry and the sign stayed - it was the
+// answer from when the log loaded): the same rule as the server's lcNoEntryWarn.
+const LC_WARN_WASTE = { 1: ['printed_waste_sheets'], 2: ['uv_waste_sheets', 'embellish_waste_sheets'], 3: ['die_cutting_waste'] };
+function lcWarnStillOn(e) {
+  const w = e && e.prev_warn;
+  if (!w) return false;
+  if (!Array.isArray(w.stages) || typeof jobs === 'undefined') return true;
+  const j = jobs.find(x => x && x.id === lcJobId(e.prev_job));
+  if (!j) return true;
+  const p = j.particulars || {};
+  const n = v => parseFloat(String(v == null ? '' : v).replace(/[^0-9.\-]/g, '')) || 0;
+  const sum = r => !r ? 0 : (Array.isArray(r.entries) && r.entries.length ? r.entries.reduce((a, x) => a + n(x && x.qty), 0) : String(r.quantity || '').split('|').reduce((a, v) => a + n(v), 0));
+  const lowM = String(e.machine || '').trim().toLowerCase();
+  if (Object.values(p).some(row => row && Array.isArray(row.entries) && row.entries.some(x => x && String(x.machine || '').trim().toLowerCase() === lowM && String(x.qty == null ? '' : x.qty).trim() !== ''))) return false;
+  return w.stages.some(st => {
+    if (stageDoneQty(j, st) > 0) return false;
+    if ((LC_WARN_WASTE[st] || []).some(k => sum(p[k]) > 0)) return false;
+    if (st === 2) return !Object.keys(p).some(k => /^(coating|uv|embellish|emboss|foil|lamination|varnish)/i.test(k) && /qty|sheets/i.test(k) && !/waste/i.test(k) && sum(p[k]) > 0);
+    return true;
+  });
+}
+// The Line Clearance Log on screen is drawn again when a job card closes, so a sign whose entry is now in goes.
+// Only when a sign shown is now gone (nothing typed in the log is redrawn for nothing).
+const _lcSignsShown = new Set();
+function lcRedrawSigns() {
+  const body = document.getElementById('lc-rep-body');
+  if (!body || typeof lcState === 'undefined' || !Array.isArray(lcState.rows) || !_lcSignsShown.size) return;
+  const gone = lcState.rows.some(r => r && _lcSignsShown.has(r.id) && !lcWarnStillOn(r));
+  if (gone) { try { body.innerHTML = lcBodyHtml(); } catch (e) { /* drawn on the next load */ } }
+}
 function lcWarnHtml(e, print) {
-  if (!e || !e.prev_warn || print) return '';
+  if (!e || !e.prev_warn || print || !lcWarnStillOn(e)) { if (e && !print) _lcSignsShown.delete(e.id); return ''; }
+  _lcSignsShown.add(e.id);
   return `<button type="button" class="jw-chip lc-warn" onclick="event.stopPropagation(); openLcWarn(${e.id})" title="No ${esc(e.prev_warn.stage)} entry - click for the reason">${JW_SVG}<span>NO ENTRY</span></button>`;
 }
 function openLcWarn(id) {
@@ -34944,6 +34985,8 @@ function closeModal() {
   // opened via createNextJobInGroup — without this reset the intent would
   // leak into the next unrelated New Job or Duplicate save.
   _pendingGroupName = null;
+  // An entry made from the job card may take a NO ENTRY sign off the Line Clearance Log behind it.
+  if (typeof lcRedrawSigns === 'function') setTimeout(lcRedrawSigns, 0);
 }
 function overlayClick(e) { if(e.target.id==='overlay') closeModal(); }
 
@@ -36645,7 +36688,9 @@ function particularsTable(p, job, opts) {
     const op = hasQty ? logOperatorForStage(log, stage) : { name: '', machine: '', time: '' };
     // Ready to Delivery Qty (owner, 2026-12-15): who saved it at the Ready station - Pasting's names were copied
     // onto it when Pasting finished. Nobody saved there yet: empty.
-    const readyBy = r.key === 'delivered_cartons_qty' ? jcReadyByline(job) : null;
+    // Carton Shipper / Loose Carton Shipper too (owner, 2026-12-23): Pasting's qty is copied onto them, never its
+    // machine / people - those rows show who checked them at Ready to Deliver.
+    const readyBy = JC_NO_DATE_ROWS.has(r.key) ? jcReadyByline(job) : null;
     const nameVal = readyBy ? esc(readyBy.machines.join(' | ')) : get(r.key, 'name') || esc(op.machine);
     const sigVal  = readyBy ? esc(readyBy.people.join(' | ')) : get(r.key, 'signature') || esc(op.name);
     // Details shows each entry's own DATE (no time — entries never
@@ -36726,8 +36771,8 @@ function particularsTable(p, job, opts) {
         ${stageTimeSlot}
       </td>
       ${qtyTd}
-      <td${rs}><input type="text" id="p-${r.key}-name"      value="${nameVal}"${r.key === 'delivered_cartons_qty' ? ` data-shown="${nameVal}"` : ''} placeholder="Machine" autocomplete="off"${namePick} oninput="refreshRowPersonsList('${r.key}')" onchange="refreshRowPersonsList('${r.key}')"${lockAttr}${mir('name')}><datalist id="${personsListId}" data-particulars-persons="${r.key}">${personsOpts}</datalist></td>
-      <td${rs}><input type="text" id="p-${r.key}-signature" value="${sigVal}"${r.key === 'delivered_cartons_qty' ? ` data-shown="${sigVal}"` : ''} placeholder="Operator" autocomplete="off"${sigPick}${lockAttr}${mir('signature')}></td>
+      <td${rs}><input type="text" id="p-${r.key}-name"      value="${nameVal}"${JC_NO_DATE_ROWS.has(r.key) ? ` data-shown="${nameVal}"` : ''} placeholder="Machine" autocomplete="off"${namePick} oninput="refreshRowPersonsList('${r.key}')" onchange="refreshRowPersonsList('${r.key}')"${lockAttr}${mir('name')}><datalist id="${personsListId}" data-particulars-persons="${r.key}">${personsOpts}</datalist></td>
+      <td${rs}><input type="text" id="p-${r.key}-signature" value="${sigVal}"${JC_NO_DATE_ROWS.has(r.key) ? ` data-shown="${sigVal}"` : ''} placeholder="Operator" autocomplete="off"${sigPick}${lockAttr}${mir('signature')}></td>
     </tr>`;
     }).join('');
   if (job && job.id) setTimeout(() => fillJcStageTimes(job), 0);
@@ -45541,13 +45586,16 @@ function buildPrintCard(j) {
       <td>${qtyOut}</td>
     </tr>`;
     const rs = printMerged.has(r.key) ? ' rowspan="2"' : '';
+    // Ready to Delivery Qty (with its Carton Shipper) prints who checked it at Ready to Deliver - not Pasting's date,
+    // machine and people copied onto it (owner, 2026-12-23), as on the screen.
+    const rb = JC_NO_DATE_ROWS.has(r.key) ? jcReadyByline(j) : null;
     return `
     <tr class="${cls}">
       <td class="pp-row-label">${r.label}</td>
-      <td${rs}>${v(p[r.key]?.details)}</td>
+      <td${rs}>${rb ? '' : v(p[r.key]?.details)}</td>
       <td>${qtyOut}</td>
-      <td${rs}>${v(p[r.key]?.name)}</td>
-      <td${rs}>${v(p[r.key]?.signature)}</td>
+      <td${rs}>${rb ? esc(rb.machines.join(' | ')) : v(p[r.key]?.name)}</td>
+      <td${rs}>${rb ? esc(rb.people.join(' | ')) : v(p[r.key]?.signature)}</td>
     </tr>`;
   };
   // Row 6 (coatings) now lives inline in the pc-table showing ONLY the
@@ -48890,7 +48938,7 @@ function stationReadyTabsHtml(active) {
 }
 // The MIL Jobs Report at the Dispatch Incharge's station (owner, 2026-11-25: as QA has the Line Clearance Log) - the
 // Reports table, read only: no typing into it, no jump to the Jobs tab.
-function stationCanMilReport() { return !!stationOperator && stationOperator.stage_index === STAGES.length - 2 && (isSuperAdmin() || hasPerm('station_btn_mil_report')); }
+function stationCanMilReport() { return stationIsDispatch() && (isSuperAdmin() || hasPerm('station_btn_mil_report')); }
 function stationMilButton() { return stationCanMilReport() ? `<button class="btn" onclick="stationOpenMilReport()" style="font-weight:700;">&#128230; MIL Jobs Report</button>` : ''; }
 function stationOpenMilReport() { _milReadOnly = true; stationView = 'mil-report'; stationRender(); }
 function stationMilBack() { _milReadOnly = false; stationView = 'queue'; stationRender(); }
@@ -48923,37 +48971,55 @@ function stationMilReportHtml(tabbed) {
 function stationReadyListHtml() {
   const stIdx = stationOperator.stage_index;
   const list = stationReadyTabJobs();
+  const writes = stationWritesReady();
   const rows = list.length ? list.map(j => {
     const partial = isPartialReady(j);
     const at = readyNotiAt(j);
     const tag = partial
       ? `<span class="sj-pending-badge" style="background:#fef3c7;color:#92400e;">Partial Ready &middot; ${earlyReadyTotal(j).toLocaleString()} at ${esc(STAGES[j.stage_index || 0] || '')}</span>`
       : `<span class="sj-pending-badge" style="background:#dcfce7;color:#166534;">Ready${at ? ' &middot; ' + esc(fmtDMYT12(new Date(at))) : ''}</span>`;
+    // The Dispatch alone (owner, 2026-12-23): a heads-up - Seen takes it off the list; tapping opens Record Delivery.
+    const seen = writes ? '' : `<span role="button" tabindex="0" class="btn btn-sm" onclick="event.stopPropagation();stationSeenReady(${j.id})" title="Seen - take it off the Notification list" style="font-weight:700;border-color:#16a34a;color:#166534;">&#10003; Seen</span>`;
     return `
-    <button class="station-job" onclick="stationOpenJob(${j.id})" title="Open its Ready to Deliver screen - write or check the Ready qty and save">
+    <button class="station-job" onclick="stationOpenJob(${j.id})" title="${writes ? 'Open its Ready to Deliver screen - write or check the Ready qty and save' : 'Open its Record Delivery'}">
       <div class="station-job-number"><div class="sj-id">#${j.id}</div>${(j.stock_group_name || j.group_job_id) ? '<span class="mil-sign">MIL</span>' : ''}</div>
       <div class="sj-main">
         <div class="sj-name">${esc(j.name)} ${tag}</div>
         <div class="sj-sub">${j.client ? esc(j.client) : ''}${j.size ? ' · ' + esc(j.size) : ''}</div>
       </div>
+      ${seen}
       <div class="sj-go">›</div>
     </button>`;
-  }).join('') : `<div class="empty">Nothing to check - every Ready job is checked.</div>`;
+  }).join('') : `<div class="empty">${writes ? 'Nothing to check - every Ready job is checked.' : 'No new Ready jobs.'}</div>`;
   return `
     <div class="station-head">
       <div><div class="station-who">${esc((stationPerson && stationPerson.name) || stationOperator.name)}${stationPerson && stationPerson.name_ur ? ` <span class="urdu station-who-ur" dir="rtl" lang="ur">${esc(stationPerson.name_ur)}</span>` : ''}${stationOperator.machine ? ` <span class="station-mach">⚙ ${esc(stationOperator.machine)}</span>` : ''}</div><div class="station-where">${esc(stationNameOf(stIdx))}</div></div>
       <button class="btn station-logout" onclick="stationLogout()">Sign out</button>
     </div>
     ${stationReadyTabsHtml('ready')}
-    <div style="padding:8px 16px 0;font-size:12.5px;color:var(--text2);">Jobs that got Ready or Partial Ready - open one, write or check its Ready qty and save.</div>
+    <div style="padding:8px 16px 0;font-size:12.5px;color:var(--text2);">${writes ? 'Jobs that got Ready or Partial Ready - open one, write or check its Ready qty and save.' : 'Jobs that got Ready or Partial Ready - press Seen to take one off the list (a delivery takes it off too).'}</div>
     <div class="station-queue">${rows}</div>`;
+}
+async function stationSeenReady(id) {
+  if (!stationOperator) return;
+  showSaving(true);
+  try {
+    const body = { pin: stationOperator.pin };
+    if (stationPerson && stationPerson.name) body.person_name = stationPerson.name;
+    const updated = await api('POST', `/api/jobs/${id}/station-seen`, body);
+    jobs = jobs.map(x => x.id === id ? { ...x, ...updated } : x);
+    stationRender();
+  } catch (e) { notify('Error: ' + e.message); }
+  showSaving(false);
 }
 
 function stationQueueHtml() {
   const both = stationIsBoth();
   const stIdx = both ? 3 : stationOperator.stage_index;
-  if (stIdx === STAGES.length - 2 && stationReadyView === 'ready') return stationReadyListHtml();
-  if (stIdx === STAGES.length - 2 && stationReadyView === 'mil' && stationCanMilReport()) return stationMilReportHtml(true);
+  // Only the Dispatch has the tabs (owner, 2026-12-23); the Ready to Deliver station has the jobs at Ready.
+  const dispatch = stIdx === STAGES.length - 2 && stationIsDispatch();
+  if (dispatch && stationReadyView === 'ready') return stationReadyListHtml();
+  if (dispatch && stationReadyView === 'mil' && stationCanMilReport()) return stationMilReportHtml(true);
   const stageName = both ? 'Embellishment / Coating or Die Cutting' : (stationNameOf(stIdx) || ('Stage ' + stIdx));
   const myFinishes = (stIdx === 2 || both) ? allowedFinishesForOperator(stationOperator) : null;
   // Jobs currently sitting at this operator's stage, ready to work — PLUS
@@ -49012,7 +49078,7 @@ function stationQueueHtml() {
   // Delivered = every partly delivered job (also one past Ready with cartons still owed).
   // MIL jobs have their own tab (owner, 2026-11-25).
   let diSets = null;
-  if (stIdx === STAGES.length - 2) { diSets = stationDiTabSets(queue); queue = diSets[stationReadyView] || diSets.jobs; }
+  if (dispatch) { diSets = stationDiTabSets(queue); queue = diSets[stationReadyView] || diSets.jobs; }
   const milView = !!diSets && stationReadyView === 'mil-jobs';
   // Job No. tab: the same queue, narrowed to one job number. Numbers only -
   // the operator is holding a printed job card and typing the number off it,
@@ -49034,7 +49100,7 @@ function stationQueueHtml() {
   const diElsewhere = (diSets && searching) ? stationDiElsewhereHtml(diSets, sq, queue) : '';
   const elsewhere = elsewhereAll.length === 1 ? elsewhereAll[0] : null;
   const emptyMsg = !searching
-    ? (stIdx === STAGES.length - 2 && stationReadyView === 'partial' ? 'No partly delivered jobs.' : milView ? 'No MIL jobs at Ready or partly delivered.' : diSets && stationReadyView === 'shade' ? 'No open shade card jobs.' : `Nothing waiting at ${esc(stageName)} right now.`)
+    ? (dispatch && stationReadyView === 'partial' ? 'No partly delivered jobs.' : milView ? 'No MIL jobs at Ready or partly delivered.' : diSets && stationReadyView === 'shade' ? 'No open shade card jobs.' : `Nothing waiting at ${esc(stageName)} right now.`)
     : !sq
       ? 'Type a job number, name or item code.'
       : elsewhere
@@ -49073,7 +49139,7 @@ function stationQueueHtml() {
     }
     // Ready to Deliver (Production Office, owner 2026-11-24): the stage pills - Delivered sends the job on - and
     // Record Delivery (the delivery fields only).
-    const readyRow = stIdx === STAGES.length - 2 && (isSuperAdmin() || hasPerm('station_btn_deliver'))
+    const readyRow = dispatch && (isSuperAdmin() || hasPerm('station_btn_deliver'))
       ? `<div class="pipeline" style="flex-basis:100%;flex-wrap:wrap;row-gap:6px;overflow:visible;margin-top:8px;align-items:center;" onclick="event.stopPropagation()">${stationReadyPipelineHtml(j)}
           <span style="margin-left:auto;display:inline-flex;gap:8px;flex-wrap:wrap;">${shadeDeliveryBtnHtml(j, `stationOpenDeliver(${j.id}, true)`, 'span')}
           ${isShadeOnly(j) || !canDeliverNow(j) || (isDone(j) && !isPartialCartons(j)) ? '' : `<span role="button" tabindex="0" class="btn btn-sm" style="background:#facc15;border-color:#eab308;color:#422006;font-weight:700;" onclick="event.stopPropagation();stationOpenDeliver(${j.id})" title="Record a delivery of this job">&#128666; Record Delivery</span>`}</span></div>`
@@ -49086,10 +49152,10 @@ function stationQueueHtml() {
         ${j.is_shade_card ? '<span class="shade-card-sign">&#127912; Shade Card</span>' : ''}
       </div>
       <div class="sj-main">
-        <div class="sj-name">${esc(j.name)} ${pendingBadge}${peekBadge}${noteBadge}${stIdx === STAGES.length - 2 ? diCheckHtml(j) + (isPmChecked(j) ? '<span class="pm-check is-on" style="cursor:default;" title="In Billing">Bill</span>' : '') : ''}</div>
+        <div class="sj-name">${esc(j.name)} ${pendingBadge}${peekBadge}${noteBadge}${dispatch ? diCheckHtml(j) + (isPmChecked(j) ? '<span class="pm-check is-on" style="cursor:default;" title="In Billing">Bill</span>' : '') : ''}</div>
         <div class="sj-sub">${j.client?esc(j.client):''}${j.size?' · '+esc(j.size):''}${j.sheets?' · '+esc(j.sheets)+' sheets':''}</div>
         ${finishBadges ? `<div class="sj-finishes" style="margin-top:4px;display:flex;flex-wrap:wrap;gap:4px;">${finishBadges}</div>` : ''}
-        ${stIdx === STAGES.length - 2 ? deliveryPendingBadgeHtml(j) + stationDiDetailsHtml(j) : ''}
+        ${dispatch ? deliveryPendingBadgeHtml(j) + stationDiDetailsHtml(j) : stIdx === STAGES.length - 2 ? stationDiDetailsHtml(j) : ''}
       </div>
       <div class="sj-go">›</div>
       ${readyRow}
@@ -49104,7 +49170,7 @@ function stationQueueHtml() {
       <button class="btn station-logout" onclick="stationLogout()">Sign out</button>
     </div>
     ${stIdx === 0 ? stationCtpTabsHtml('jobs') : ''}
-    ${stIdx === STAGES.length - 2 ? stationReadyTabsHtml(['partial', 'mil-jobs', 'shade'].includes(stationReadyView) ? stationReadyView : 'jobs') : ''}
+    ${dispatch ? stationReadyTabsHtml(['partial', 'mil-jobs', 'shade'].includes(stationReadyView) ? stationReadyView : 'jobs') : ''}
     ${searchBox}
     ${diElsewhere}
     <div class="station-queue">${rows}</div>`;
@@ -49433,7 +49499,7 @@ function stationDiDetailsHtml(j) {
   const shipped = totalDeliveredCartons(j) || num(j.delqty);
   const chip = (txt, bg) => `<span class="badge" style="background:${bg};color:#fff;font-weight:800;letter-spacing:0.04em;white-space:nowrap;">${txt}</span>`;
   let badges = '';
-  const canWaste = isSuperAdmin() || hasPerm('station_btn_waste_ready');
+  const canWaste = (isSuperAdmin() || hasPerm('station_btn_waste_ready')) && stationIsDispatch();   // the Dispatch's (2026-12-23)
   if (shipped > 0) badges = (isPartialDelivery(j) ? partialDeliveredSignHtml(j) + ' ' : '') + partialSegmentsHtml(j, booked || num(j.cartonqty), shipped, canWaste ? { waste: `stationWasteReady(${j.id})` } : null);
   else if ((j.stage_index || 0) >= STAGES.length - 2) { const r = readyCartonsTotal(j); badges = chip(`&#128230; READY TO DELIVER${r ? ' - ' + r.toLocaleString() : ''}`, '#16a34a'); }
   else if (isPartialReady(j)) badges = chip(`READY - ${earlyReadyTotal(j).toLocaleString()}`, '#16a34a');
@@ -49727,6 +49793,9 @@ function stationManagerQueueHtml() {
 }
 
 function stationOpenJob(id) {
+  // The Dispatch (owner, 2026-12-23): the Ready qty is written at the Ready to Deliver station - a job tapped here opens
+  // its Record Delivery (a shade card only: its Shade Card Delivery).
+  if (!stationWritesReady()) { const sj = jobs.find(x => x.id === id); stationOpenDeliver(id, !!(sj && isShadeOnly(sj))); return; }
   stationJobId = id;
   stationView = 'update';
   stationExtraOn = false;

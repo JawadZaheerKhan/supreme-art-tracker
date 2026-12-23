@@ -229,6 +229,10 @@ const ROLES = [
   { id: 'break',     label: 'Sorting',          stage_index: 4 },
   { id: 'paste',     label: 'Pasting',          stage_index: 5 },
   { id: 'storage',   label: 'Ready to Deliver',  stage_index: 6 },
+  // Dispatch apart from Ready to Deliver (owner, 2026-12-23): the same stage, two stations - Ready to Deliver writes the
+  // Ready cartons qty; Dispatch has the tabs (Notification, Ready to Deliver, Partial Delivered, MIL, Shade Cards) and
+  // records the deliveries. A machine with both does both, as the Dispatch Incharge did before.
+  { id: 'dispatch',  label: 'Dispatch',          stage_index: 6 },
   // Not a production stage — a Paper Cutting PIN gets its own Station screen
   // listing pending offcut issuance requests instead of a stage queue.
   { id: 'papercut',  label: 'Paper Cutting',     stage_index: null },
@@ -280,6 +284,9 @@ function rolesOf(operator) {
   for (const r of ROLES) if (idxs.includes(r.stage_index) && r.id !== 'embellish') out.push(r.id);
   return out;
 }
+// Stage 6's two stations (owner, 2026-12-23): writes the Ready qty / is the Dispatch.
+const isReadyStation = op => rolesOf(op || {}).includes('storage');
+const isDispatchStation = op => rolesOf(op || {}).includes('dispatch');
 function allowedFinishesForOperator(operator) {
   const set = new Set();
   for (const id of rolesOf(operator)) {
@@ -481,7 +488,7 @@ function getDb() {
 // Bumped again for stock_groups.old_shipped (MIL Products report: shipped before the app, 2026-11-17).
 // Bumped again for stock_groups.remarks (MIL Products report Remarks column, 2026-11-17).
 // Bumped again for stock_groups.old_shipments (more than one old shipment per MIL product, 2026-11-17).
-const SCHEMA_VERSION = 'v2026-12-22f-pin-view';   // + floor_people.pin_enc   // was v2026-12-22e-plate-use   // + plate_stock_tx.plate_ids / plate_scrapped_ids / plate_event_ids   // was v2026-12-22d-audit-key   // + jobs.po_due_date (the client's delivery date) + jobs.po_date   // was v2026-12-22-employees   // + users.display_name (Users > Name)   // was v2026-12-12-offcut-paper   // + inventory_items.offcut_paper (in the unique key), + inv_btn_add_patti row   // was v2026-12-11-offcut-queue   // + offcut_queue, + job_btn_offcut_queue_issue / inv_btn_offcut_queue_accept / rpt_returns rows   // was v2026-12-07-product-design   // + finance.products.design, .revision_reason   // was v2026-12-07-delivery-forms   // + delivery_forms (one form, many jobs)   // was v2026-12-07-delivery-order   // + jobs.delivery_order (the PM's Delivery Form)   // was v2026-12-05-product-revisions   // + finance.product_revisions (the revision history)   // was v2026-12-04-product-revision   // + finance.products.revision   // was v2026-12-03-dies   // + dies, die_products, + die_btn_edit row   // was v2026-12-03-design-step   // + jobs.job_type, jobs.design, + job_btn_design row, Design on the Jobs tab   // was v2026-12-03-product-seq   // + jobs.product_seq (numbered once), jobs trigger skips it   // was v2026-12-03-design-role   // + 'design' in users_role_check, its Product Rate rows   // was v2026-12-02-push   // + push_subs, push_sent   // was v2026-12-01-lc-warn-ignore   // + line_clearance.warn_ignored, + rpt_line_clearance_warn_ignore row   // was v2026-12-01-lc-start-date   // + line_clearance.start_date   // was v2026-11-28-lc-start-time: + line_clearance.start_time   // was v2026-11-26-topups-in-packets   // Store / carton / plate-from-Store rows: Procurement only   // was v2026-11-24-cartons-in-store   // plate_btn_use / _stock_in -> Procurement   // was v2026-11-24-plates-from-store   // + plate_sizes_store_part_uq   // was v2026-11-24-store-procurement   // Store rows -> Procurement   // was v2026-11-24-plates-in-store   // + plate_sizes.store_part_id, plate_stock_tx.store_tx_ids   // + store_* Access Register rows (the Store's tables are made by store-routes.js)   // + plate_btn_add/_stock_in/_use/_pickup/_delete rows   // + plate_pickups   // + finance.products.plate_colors   // + plate_stock_tx.plate_names   // + plate_stock_tx.job_no   // + plate_sizes.brand/.supplier, plate_stock_tx.job_name/.damaged_by/.recorded_at   // + plate_sizes, plate_stock_tx, plates, plate_events tables (v2026-11-23-plates)   // + plate_sizes, plate_stock_tx, plates, plate_events tables, + inv_btn_plate_store row   // + finance.products table, + products_btn_new row   // + inv_btn_rename_paper row   // + inv_btn_edit_paper row   // + job_btn_low_issue_ignore row   // + qa_waiting_ignore table, + qa_btn_waiting_ignore row   // + jobs.pm_check, + rpt_pm_checked row, + jobs.warn_ignored, + job_btn_warning_ignore row   // + operators.machine_code, line_clearance.machine_code   // + line_clearance.qc_cleared, .waste, .prev_company, .new_company
+const SCHEMA_VERSION = 'v2026-12-23a-dispatch-role';   // + floor_people.pin_enc   // was v2026-12-22e-plate-use   // + plate_stock_tx.plate_ids / plate_scrapped_ids / plate_event_ids   // was v2026-12-22d-audit-key   // + jobs.po_due_date (the client's delivery date) + jobs.po_date   // was v2026-12-22-employees   // + users.display_name (Users > Name)   // was v2026-12-12-offcut-paper   // + inventory_items.offcut_paper (in the unique key), + inv_btn_add_patti row   // was v2026-12-11-offcut-queue   // + offcut_queue, + job_btn_offcut_queue_issue / inv_btn_offcut_queue_accept / rpt_returns rows   // was v2026-12-07-product-design   // + finance.products.design, .revision_reason   // was v2026-12-07-delivery-forms   // + delivery_forms (one form, many jobs)   // was v2026-12-07-delivery-order   // + jobs.delivery_order (the PM's Delivery Form)   // was v2026-12-05-product-revisions   // + finance.product_revisions (the revision history)   // was v2026-12-04-product-revision   // + finance.products.revision   // was v2026-12-03-dies   // + dies, die_products, + die_btn_edit row   // was v2026-12-03-design-step   // + jobs.job_type, jobs.design, + job_btn_design row, Design on the Jobs tab   // was v2026-12-03-product-seq   // + jobs.product_seq (numbered once), jobs trigger skips it   // was v2026-12-03-design-role   // + 'design' in users_role_check, its Product Rate rows   // was v2026-12-02-push   // + push_subs, push_sent   // was v2026-12-01-lc-warn-ignore   // + line_clearance.warn_ignored, + rpt_line_clearance_warn_ignore row   // was v2026-12-01-lc-start-date   // + line_clearance.start_date   // was v2026-11-28-lc-start-time: + line_clearance.start_time   // was v2026-11-26-topups-in-packets   // Store / carton / plate-from-Store rows: Procurement only   // was v2026-11-24-cartons-in-store   // plate_btn_use / _stock_in -> Procurement   // was v2026-11-24-plates-from-store   // + plate_sizes_store_part_uq   // was v2026-11-24-store-procurement   // Store rows -> Procurement   // was v2026-11-24-plates-in-store   // + plate_sizes.store_part_id, plate_stock_tx.store_tx_ids   // + store_* Access Register rows (the Store's tables are made by store-routes.js)   // + plate_btn_add/_stock_in/_use/_pickup/_delete rows   // + plate_pickups   // + finance.products.plate_colors   // + plate_stock_tx.plate_names   // + plate_stock_tx.job_no   // + plate_sizes.brand/.supplier, plate_stock_tx.job_name/.damaged_by/.recorded_at   // + plate_sizes, plate_stock_tx, plates, plate_events tables (v2026-11-23-plates)   // + plate_sizes, plate_stock_tx, plates, plate_events tables, + inv_btn_plate_store row   // + finance.products table, + products_btn_new row   // + inv_btn_rename_paper row   // + inv_btn_edit_paper row   // + job_btn_low_issue_ignore row   // + qa_waiting_ignore table, + qa_btn_waiting_ignore row   // + jobs.pm_check, + rpt_pm_checked row, + jobs.warn_ignored, + job_btn_warning_ignore row   // + operators.machine_code, line_clearance.machine_code   // + line_clearance.qc_cleared, .waste, .prev_company, .new_company
 
 // Extra papers on a job card beside the main one: the 2nd paper and the 3rd
 // paper (owner, 2026-10-21). Each lives in particulars[key] =
@@ -1922,6 +1929,16 @@ async function initDb() {
       if (ids.length) {
         await sql`UPDATE operators SET roles = ${ids} WHERE id = ${op.id}`;
       }
+    }
+    // Dispatch apart from Ready to Deliver (owner, 2026-12-23), once: the machines that did Ready to Deliver were the
+    // Dispatch (its tabs, Record Delivery) - they become Dispatch, and a new machine is made for Ready to Deliver.
+    const [dispMoved] = await sql`SELECT 1 FROM schema_meta WHERE key = 'dispatch_role_v1'`;
+    if (!dispMoved) {
+      await sql`UPDATE operators SET roles = array_append(array_remove(roles, 'storage'), 'dispatch')
+                 WHERE NOT COALESCE(is_manager, false) AND 'storage' = ANY(roles) AND NOT ('dispatch' = ANY(roles))`;
+      await sql`UPDATE operators SET roles = array_remove(roles, 'storage')
+                 WHERE NOT COALESCE(is_manager, false) AND 'storage' = ANY(roles) AND 'dispatch' = ANY(roles)`;
+      await sql`INSERT INTO schema_meta (key, value) VALUES ('dispatch_role_v1', NOW()::TEXT) ON CONFLICT (key) DO NOTHING`;
     }
 
     // Dropdown blacklist — values removed from the brand/supplier dropdown
@@ -11193,6 +11210,7 @@ async function lineClearanceRows(sql, from, to) {
 // An entry counts when it was made on this machine (any number or waste), or the stage has its qty from any machine.
 const LC_WARN_STAGE = { Printing: 1, Coating: 2, 'Die Cutting': 3 };
 const LC_WARN_NAME = { 1: 'Printing', 2: 'Coating / Embellishment', 3: 'Die Cutting' };
+const LC_WARN_WASTE = { 1: ['printed_waste_sheets'], 2: ['uv_waste_sheets', 'embellish_waste_sheets'], 3: ['die_cutting_waste'] };
 function lcNoEntryWarn(r, pj, roles) {
   const secs = (r.sections || []).filter(s => LC_WARN_STAGE[s]);
   let stages;
@@ -11209,6 +11227,9 @@ function lcNoEntryWarn(r, pj, roles) {
   if (onMachine) return null;
   const missing = stages.filter(st => {
     if (stageDoneQtyServer(pj, st) > 0) return false;
+    // Its waste written from any machine counts too (owner, 2026-12-23: QA wrote the entry on the job card - it is
+    // saved under QA's machine, not the cleared one - and the sign stayed).
+    if ((LC_WARN_WASTE[st] || []).some(k => readyQtyFromParticularsRow(p[k]) > 0)) return false;
     // No coating planned on the job: nothing to enter, no warning (same as the job tile's rule).
     if (st === 2 && !(Array.isArray(pj.coatings) && pj.coatings.filter(Boolean).length)) return false;
     if (st === 2) return !Object.keys(p).some(k => /^(coating|uv|embellish|emboss|foil|lamination|varnish)/i.test(k) && /qty|sheets/i.test(k) && !/waste/i.test(k) && readyQtyFromParticularsRow(p[k]) > 0);
@@ -11216,7 +11237,8 @@ function lcNoEntryWarn(r, pj, roles) {
   });
   if (!missing.length) return null;
   const what = missing.map(st => LC_WARN_NAME[st]).join(' and ');
-  return { stage: what, text: `No ${what} entry by the operator for E-${pj.id}${pj.is_shade_card ? ' (a shade card)' : ''}. QA cleared ${r.machine} after this job, but nothing was entered for it on the job card.` };
+  // stages: so the page checks the job again as it is now (the sign goes the moment the entry is in, no reload).
+  return { stage: what, stages: missing, text: `No ${what} entry by the operator for E-${pj.id}${pj.is_shade_card ? ' (a shade card)' : ''}. QA cleared ${r.machine} after this job, but nothing was entered for it on the job card.` };
 }
 app.get('/api/reports/line-clearance', requirePermission('rpt_line_clearance', 'view'), async (req, res) => {
   try {
@@ -13348,10 +13370,9 @@ app.post('/api/jobs/:id/station-waste-ready', requireStationUser, requirePermiss
     const id = parseInt(req.params.id, 10);
     const pin = String(req.body.pin || '').trim();
     if (!validPin(pin)) return res.status(400).json({ error: 'Enter a 3-digit PIN' });
-    const [op] = await sql`SELECT id, name, stage_index, stage_indices, persons FROM operators WHERE pin = ${pin} AND active LIMIT 1`;
+    const [op] = await sql`SELECT id, name, stage_index, stage_indices, roles, persons FROM operators WHERE pin = ${pin} AND active LIMIT 1`;
     if (!op) return res.status(401).json({ error: 'PIN not recognized' });
-    const st = (Array.isArray(op.stage_indices) && op.stage_indices.length ? op.stage_indices : [op.stage_index]).map(Number);
-    if (!st.includes(STAGES.length - 2)) return res.status(403).json({ error: 'Ready cartons are written off at the Dispatch station.'});
+    if (!isDispatchStation(op)) return res.status(403).json({ error: 'Ready cartons are written off at the Dispatch station.'});
     const persons = Array.isArray(op.persons) ? op.persons : [];
     const want = String(req.body.person_name || '').trim();
     const person = (want && persons.find(p => p && String(p.name || '').trim() === want)) ? want : op.name;
@@ -13416,10 +13437,9 @@ app.post('/api/jobs/:id/station-deliver', requireStationUser, requirePermission(
     const sql = getDb();
     const pin = String(req.body.pin || '').trim();
     if (!validPin(pin)) return res.status(400).json({ error: 'Enter a 3-digit PIN' });
-    const [op] = await sql`SELECT id, name, stage_index, stage_indices, persons FROM operators WHERE pin = ${pin} AND active LIMIT 1`;
+    const [op] = await sql`SELECT id, name, stage_index, stage_indices, roles, persons FROM operators WHERE pin = ${pin} AND active LIMIT 1`;
     if (!op) return res.status(401).json({ error: 'PIN not recognized' });
-    const st = (Array.isArray(op.stage_indices) && op.stage_indices.length ? op.stage_indices : [op.stage_index]).map(Number);
-    if (!st.includes(STAGES.length - 2)) return res.status(403).json({ error: 'Deliveries are recorded at the Dispatch station.'});
+    if (!isDispatchStation(op)) return res.status(403).json({ error: 'Deliveries are recorded at the Dispatch station.'});
     const persons = Array.isArray(op.persons) ? op.persons : [];
     const want = String(req.body.person_name || '').trim();
     const person = (want && persons.find(p => p && String(p.name || '').trim() === want)) ? want : op.name;
@@ -18898,6 +18918,13 @@ app.post('/api/jobs/:id/station-update', requireStationUser, async (req, res) =>
         && !String(((job.delivery_draft && typeof job.delivery_draft === 'object') ? job.delivery_draft : {}).cartons ?? '').trim()) {
       return res.status(400).json({ error: "The PM has not saved this job's delivery details yet - it can not go to Delivered." });
     }
+    // Ready to Deliver and Dispatch are two stations (owner, 2026-12-23): the Ready qty is written at Ready to Deliver,
+    // Delivered is pressed at the Dispatch. (QC's manager PIN and the job card's dot do either, as before.)
+    if (!viaJobCard && !machine.is_manager && curStage === STAGES.length - 2) {
+      const hasNumbers = Object.keys(particularsPatch).length > 0;
+      if (hasNumbers && !isReadyStation(machine)) return res.status(403).json({ error: 'The Ready qty is written at the Ready to Deliver station.' });
+      if ((advance || skipTo !== null) && !isDispatchStation(machine)) return res.status(403).json({ error: 'Delivered is pressed at the Dispatch station.' });
+    }
 
     // 4) Merge the stage's number fields into particulars. Two payload
     // shapes are supported per key:
@@ -19409,10 +19436,34 @@ function pmCheckValue(job, by, via) {
   const list = Array.isArray(job && job.deliveries) ? job.deliveries : [];
   return { at: new Date().toISOString(), by: String(by || '').slice(0, 120), via, n: list.length, del: sumDeliveryCartons(list) };
 }
+// Since Ready to Deliver and Dispatch are two stations (owner, 2026-12-23): a machine with both (the Dispatch Incharge as
+// he was) marks it by saving the Ready qty; the Dispatch alone by its Seen (station-seen); the Ready station never - its
+// save is what puts the job on the Dispatch's Notification list.
 function isPmCheckStation(machine) {
   const r = Array.isArray(machine && machine.roles) ? machine.roles : [];
-  return r.length === 1 && r[0] === 'storage';
+  return r.includes('storage') && r.includes('dispatch') && r.every(x => x === 'storage' || x === 'dispatch');
 }
+app.post('/api/jobs/:id/station-seen', requireStationUser, async (req, res) => {
+  try {
+    if (!canProcessStation(req.user)) return res.status(403).json({ error: 'View-only: your role cannot process jobs at the station.' });
+    await dbReady;
+    const sql = getDb();
+    const pin = String(req.body.pin || '').trim();
+    if (!validPin(pin)) return res.status(400).json({ error: 'Enter a 3-digit PIN' });
+    const [op] = await sql`SELECT id, name, stage_index, stage_indices, roles, persons FROM operators WHERE pin = ${pin} AND active LIMIT 1`;
+    if (!op) return res.status(401).json({ error: 'PIN not recognized' });
+    if (!isDispatchStation(op)) return res.status(403).json({ error: 'Only the Dispatch station has the Notification list.' });
+    const id = parseInt(req.params.id, 10);
+    const [job] = await sql`SELECT * FROM jobs WHERE id = ${id} AND deleted_at IS NULL`;
+    if (!job) return res.status(404).json({ error: 'Job not found' });
+    const persons = Array.isArray(op.persons) ? op.persons : [];
+    const want = String(req.body.person_name || '').trim();
+    const person = (want && persons.find(p => p && String(p.name || '').trim() === want)) ? want : op.name;
+    const [updated] = await sql`UPDATE jobs SET office_check = ${JSON.stringify(pmCheckValue(job, `${person} (${op.name})`, 'dispatch'))} WHERE id = ${id} RETURNING *`;
+    if (!canSeeRates(req.user)) { delete updated.rate; delete updated.tax_pct; }
+    res.json(updated);
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
 app.post('/api/jobs/:id/pm-check', requirePermission('job_btn_pm_check'), async (req, res) => {
   try {
     await dbReady;
