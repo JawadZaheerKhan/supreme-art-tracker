@@ -46508,13 +46508,28 @@ function opsPersonMachines(person) {
   const n = String(person.name || '').trim().toLowerCase();
   return operatorsList.filter(o => o.active !== false && (Array.isArray(o.persons) ? o.persons : []).some(x => x && String(x.name || '').trim().toLowerCase() === n));
 }
+// Three kinds of Station entry (owner, 2026-12-23): a real machine; a station with entries but no machine (Sorting,
+// Ready to Deliver, Dispatch, Paper Cutting, QC, QA); and a job with no entries (Breaking - named in Line Clearance -,
+// Loader, Driver). Worked out from what the entry does: any machine role makes it a machine.
+const OPS_STATION_ROLES = new Set(['break', 'storage', 'dispatch', 'papercut']);
+const OPS_GROUPS = ['Machines', 'Stations', 'No entries'];
+const OPS_GROUP_NOTE = { Machines: 'a machine - its operators make the entries', Stations: 'entries, but no machine', 'No entries': 'no entries - who does the job (Breaking shows in Line Clearance)' };
+function opsGroupOf(o) {
+  if (o.is_manager || o.kind === 'qa' || o.kind === 'qc') return 'Stations';
+  const roles = rolesOfOperator(o);
+  if (roles.length && roles.every(r => (roleById(r) || {}).info)) return 'No entries';
+  if (roles.length && roles.every(r => OPS_STATION_ROLES.has(r) || (roleById(r) || {}).info)) return 'Stations';
+  return 'Machines';
+}
 function opsMachineHay(o) {
   return [o.name, ...(Array.isArray(o.persons) ? o.persons : []).flatMap(x => [x && x.name, x && x.name_ur])].filter(Boolean).join(' ');
 }
 // Employees (owner, 2026-12-22): each person has a code (typed by the owner), a job, the stations they work on and -
 // for one who uses the app - a login and a personal PIN (a login two people share asks for the PIN).
 // CEO / Director too (owner, 2026-12-23): the same words as the logins' roles, so everyone is one employee.
-const EMPLOYEE_JOBS = [['ceo', 'CEO'], ['director', 'Director'], ['operator', 'Operator'], ['designer', 'Designer'], ['finance', 'Finance'], ['admin', 'Admin'], ['hr', 'HR'],
+// Sorting / Breaking / Dispatch Incharge too (owner, 2026-12-23): the Job says what they do, Works on says where.
+const EMPLOYEE_JOBS = [['ceo', 'CEO'], ['director', 'Director'], ['operator', 'Operator'], ['sorting', 'Sorting'], ['breaking', 'Breaking'],
+  ['dispatch_incharge', 'Dispatch Incharge'], ['designer', 'Designer'], ['finance', 'Finance'], ['admin', 'Admin'], ['hr', 'HR'],
   ['production_manager', 'Production Manager'], ['qc', 'QC'], ['qa', 'QA'], ['store_keeper', 'Store Keeper'], ['cook', 'Cook'],
   ['gate_keeper', 'Gate Keeper'], ['loader', 'Loader'], ['driver', 'Driver'], ['other', 'Other']];
 const employeeJobLabel = j => (EMPLOYEE_JOBS.find(x => x[0] === j) || [, 'Operator'])[1];
@@ -46583,7 +46598,13 @@ function renderOperators() {
   }
   const shownOps = opsSubTab === 'machines' ? opsVisibleRows() : operatorsList;
   if (!shownOps.length) { el.innerHTML = opsNoMatchHtml(); return; }
-  el.innerHTML = shownOps.map(o => {
+  // In three groups (owner, 2026-12-23): Machines, Stations, No entries - each under its own heading.
+  el.innerHTML = OPS_GROUPS.map(g => [g, shownOps.filter(o => opsGroupOf(o) === g)]).filter(([, list]) => list.length).map(([g, list]) =>
+    `<div style="font-size:12px;font-weight:800;color:var(--text2);text-transform:uppercase;letter-spacing:.05em;margin:14px 2px 6px;">${g} (${list.length}) <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--text3);">— ${OPS_GROUP_NOTE[g]}</span></div>`
+    + list.map(opsMachineCardHtml).join('')).join('');
+}
+function opsMachineCardHtml(o) {
+  {   // (the card as it was drawn inline before)
     const persons = Array.isArray(o.persons) ? o.persons : [];
     const peopleStr = persons.length
       ? persons.map(p => esc(p.name || '')).join(', ')
@@ -46601,7 +46622,7 @@ function renderOperators() {
         <button class="btn btn-sm btn-danger ceo-hide" onclick="removeOperator(${o.id})">Remove</button>`}
       </div>
     </div>`;
-  }).join('');
+  }
 }
 
 // ── Floor operators: the people (owner, 2026-10-24) ──────────
@@ -46667,12 +46688,11 @@ async function openFloorPersonModal(id) {
   const withLogin = full && canSetEmployeeLogin();
   if (withLogin && !employeeLogins) employeeLogins = await api('GET', '/api/floor-people/logins').catch(() => []);
   const job = (p && p.job_role) || 'operator';
-  // Every Station entry, grouped: machines, QC, QA, then the info-only ones (Driver / Loader / Breaking).
+  // Every Station entry, grouped: Machines, Stations (entries, no machine), No entries (Breaking / Loader / Driver).
   const onIds = new Set(p ? opsPersonMachines(p).map(o => o.id) : []);
   const stations = operatorsList.filter(o => o.active !== false);
-  const groupOf = o => o.kind === 'qa' ? 'QA' : (o.kind === 'qc' || o.is_manager) ? 'QC' : (rolesOfOperator(o).length && rolesOfOperator(o).every(r => (roleById(r) || {}).info)) ? 'Driver / Loader / Breaking' : 'Machines';
-  const groups = ['Machines', 'QC', 'QA', 'Driver / Loader / Breaking'].map(g => [g, stations.filter(o => groupOf(o) === g)]).filter(([, list]) => list.length);
-  const stationsHtml = groups.map(([g, list]) => `<div style="font-size:11px;font-weight:700;color:var(--text2);text-transform:uppercase;letter-spacing:.04em;margin:8px 0 4px;">${g}</div>
+  const groups = OPS_GROUPS.map(g => [g, stations.filter(o => opsGroupOf(o) === g)]).filter(([, list]) => list.length);
+  const stationsHtml = groups.map(([g, list]) => `<div style="font-size:11px;font-weight:700;color:var(--text2);text-transform:uppercase;letter-spacing:.04em;margin:8px 0 4px;">${g} <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--text3);">— ${OPS_GROUP_NOTE[g]}</span></div>
     <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:4px 10px;">${list.map(o => `<label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;">
       <input type="checkbox" class="fp-station" value="${o.id}" ${onIds.has(o.id) ? 'checked' : ''} style="width:15px;height:15px;"> ${esc(o.name)}${o.machine_code ? ` <span style="color:var(--text3);font-size:11px;">${esc(o.machine_code)}</span>` : ''}</label>`).join('')}</div>`).join('');
   const loginOpts = ['<option value="">— No app login (unregistered) —</option>'].concat((employeeLogins || []).map(u => {

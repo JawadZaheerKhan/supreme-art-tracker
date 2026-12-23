@@ -4349,7 +4349,7 @@ app.put('/api/operators/:id/manager-persons', requireStationUser, requirePermiss
 // machines; a machine picks its people from here.
 // Employees (owner, 2026-12-22): the same list, now every employee - code, job, the stations they work on, and for
 // one who uses the app the login (email) and a personal PIN. The Station's Manager PIN still only adds / renames.
-const EMPLOYEE_JOBS = ['ceo', 'director', 'operator', 'designer', 'finance', 'admin', 'hr', 'production_manager', 'qc', 'qa', 'store_keeper', 'cook', 'gate_keeper', 'loader', 'driver', 'other'];
+const EMPLOYEE_JOBS = ['ceo', 'director', 'operator', 'sorting', 'breaking', 'dispatch_incharge', 'designer', 'finance', 'admin', 'hr', 'production_manager', 'qc', 'qa', 'store_keeper', 'cook', 'gate_keeper', 'loader', 'driver', 'other'];
 const canSetEmployeeLogin = u => userHasRole(u, 'super_admin') || userHasRole(u, 'admin');
 app.get('/api/floor-people', managerPinOr(requireOperatorViewer), async (req, res) => {
   try {
@@ -4428,7 +4428,7 @@ async function setEmployeeMachines(sql, name, nameUr, ids) {
   for (const c of changes) await sql`UPDATE operators SET persons = ${JSON.stringify(c.next)} WHERE id = ${c.m.id}`;
   return { added: changes.filter(c => c.add).map(c => c.m.name), removed: changes.filter(c => !c.add).map(c => c.m.name) };
 }
-const jobLabel = j => ({ ceo: 'CEO', production_manager: 'Production Manager', qc: 'QC', qa: 'QA', hr: 'HR', store_keeper: 'Store Keeper', gate_keeper: 'Gate Keeper' })[j] || (j ? j[0].toUpperCase() + j.slice(1) : '');
+const jobLabel = j => ({ ceo: 'CEO', dispatch_incharge: 'Dispatch Incharge', production_manager: 'Production Manager', qc: 'QC', qa: 'QA', hr: 'HR', store_keeper: 'Store Keeper', gate_keeper: 'Gate Keeper' })[j] || (j ? j[0].toUpperCase() + j.slice(1) : '');
 app.post('/api/floor-people', managerPinOr(requireOperatorAdmin), async (req, res) => {
   try {
     await dbReady;
