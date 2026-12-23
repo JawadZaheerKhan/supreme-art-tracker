@@ -4351,7 +4351,7 @@ app.put('/api/operators/:id/manager-persons', requireStationUser, requirePermiss
 // machines; a machine picks its people from here.
 // Employees (owner, 2026-12-22): the same list, now every employee - code, job, the stations they work on, and for
 // one who uses the app the login (email) and a personal PIN. The Station's Manager PIN still only adds / renames.
-const EMPLOYEE_JOBS = ['ceo', 'director', 'operator', 'sorting', 'breaking', 'dispatch_incharge', 'designer', 'finance', 'admin', 'hr', 'production_manager', 'qc', 'qa', 'store_keeper', 'cook', 'gate_keeper', 'loader', 'driver', 'other'];
+const EMPLOYEE_JOBS = ['ceo', 'director', 'operator', 'sorting', 'breaking', 'dispatch_incharge', 'designer', 'finance', 'admin', 'hr', 'production_manager', 'procurement', 'qc', 'qa', 'store_keeper', 'cook', 'gate_keeper', 'loader', 'driver', 'other'];
 const canSetEmployeeLogin = u => userHasRole(u, 'super_admin') || userHasRole(u, 'admin');
 // QC only marks present / absent (owner, 2026-12-23): with the QC PIN, no adding, renaming or moving employees.
 const QC_NO_MOVES = 'QC can only mark operators present or absent - moving or changing them is done in Users > Employees.';
