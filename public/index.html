@@ -46503,7 +46503,8 @@ async function loadUsersAndAudit() {
 // ── Floor operators management (admin) ───────────────────────
 // Search + a filter per kind of work, on both lists (owner, 2026-11-02).
 const opsFilter = { q: '', role: '' };
-function opsRoleIds(machine) { return machine.is_manager ? ['manager'] : rolesOfOperator(machine); }
+// A QA Incharge has no roles to tick - it is its own filter, not "No role" (owner, 2026-12-23).
+function opsRoleIds(machine) { return machine.kind === 'qa' ? ['qa'] : (machine.is_manager || machine.kind === 'qc') ? ['manager'] : rolesOfOperator(machine); }
 function opsPersonMachines(person) {
   const n = String(person.name || '').trim().toLowerCase();
   return operatorsList.filter(o => o.active !== false && (Array.isArray(o.persons) ? o.persons : []).some(x => x && String(x.name || '').trim().toLowerCase() === n));
@@ -46580,6 +46581,7 @@ function renderOpsFilterChips() {
   el.innerHTML = chip('', 'All', found.length)
     + ROLES.map(r => chip(r.id, r.label, count(r.id))).join('')
     + chip('manager', 'QC', count('manager'))
+    + (count('qa') ? chip('qa', 'QA Incharge', count('qa')) : '')
     + (none ? chip('none', 'No role', none) : '');
 }
 function renderOpsLists() { renderOpsFilterChips(); if (opsSubTab === 'people') renderFloorPeople(); else renderOperators(); }
