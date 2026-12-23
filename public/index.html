@@ -46750,7 +46750,11 @@ async function saveFloorPerson(id) {
   if (document.getElementById('fp-job')) {
     body.code = (document.getElementById('fp-code')?.value || '').trim();
     body.job_role = document.getElementById('fp-job').value;
-    body.machine_ids = [...document.querySelectorAll('.fp-station:checked')].map(x => Number(x.value));
+    // A Driver / Loader entry is not shown in Works on (owner, 2026-12-23) - the person stays on it as they are, so a
+    // save never tries to take them off one (the only one on 'loader' could not be saved).
+    const p0 = id ? floorPeople.find(x => x.id === id) : null;
+    const hiddenOn = p0 ? opsPersonMachines(p0).filter(o => opsGroupOf(o) === 'Job only').map(o => o.id) : [];
+    body.machine_ids = [...new Set([...document.querySelectorAll('.fp-station:checked')].map(x => Number(x.value)).concat(hiddenOn))];
   }
   if (document.getElementById('fp-login')) {
     body.login_user_id = document.getElementById('fp-login').value ? Number(document.getElementById('fp-login').value) : null;
