@@ -107,38 +107,52 @@ module.exports = function registerPoRegisterRoutes(app, deps) {
   const norm = s => String(s == null ? '' : s).replace(/\s+/g, ' ').trim().toLowerCase();
   const num = v => { const n = parseFloat(String(v == null ? '' : v).replace(/[^0-9.\-]/g, '')); return Number.isFinite(n) ? n : null; };
   const sameOrder = (e, j) => norm(e.product) === norm(j.name) && norm(e.company) === norm(j.client);
+  // (owner, 2026-12-23: "i added a po with a name - then i changed its name in the job card but it didnt got updated
+  // here") The line's ONLY job card is the order: its new name / company / Qty / P.O. No. all go onto the line. Only a
+  // line split over two job cards loses the one made into another product (E-2037 on the isopreg line).
+  const liveOthers = async (sql, e, id) => (await sql`SELECT id FROM jobs WHERE deleted_at IS NULL AND id <> ${id}
+    AND id IN (SELECT (x #>> '{}')::int FROM jsonb_array_elements(${JSON.stringify(e.job_ids || [])}::jsonb) x)`);
   async function syncPoFromJob(sql, req, before, after) {
     if (!after || !after.id) return;
     const id = Number(after.id);
-    const b = before || {};
+    const b = before || after;
     const linked = await sql`SELECT * FROM po_entries WHERE deleted_at IS NULL AND job_ids @> ${JSON.stringify([id])}::jsonb`;
-    // A line it belongs to by its P.O. No. (made the usual way, the line has no job card of its own).
-    const matched = linked.length ? [] : (String(after.ref || '').trim()
-      ? (await sql`SELECT * FROM po_entries WHERE deleted_at IS NULL AND job_ids = '[]'::jsonb`).filter(e => norm(e.po_no) && norm(e.po_no) === norm(after.ref) && sameOrder(e, after))
-      : []);
+    // A line it belongs to by its P.O. No. (made the usual way, the line has no job card of its own) - as it was before
+    // this save, else as it is now.
+    let matched = [];
+    if (!linked.length) {
+      const open = await sql`SELECT * FROM po_entries WHERE deleted_at IS NULL AND job_ids = '[]'::jsonb ORDER BY id`;
+      const hit = j => open.find(e => norm(j.ref) && norm(e.po_no) === norm(j.ref) && sameOrder(e, j));
+      const m = hit(b) || hit(after);
+      if (m) matched = [m];
+    }
     const movedAway = norm(b.name) !== norm(after.name) || norm(b.client) !== norm(after.client);
-    for (const e of [...linked, ...matched.slice(0, 1)]) {
+    for (const e of [...linked, ...matched]) {
       const isLinked = linked.includes(e);
-      if (isLinked && !sameOrder(e, after) && movedAway) {
-        const ids = (Array.isArray(e.job_ids) ? e.job_ids : []).map(Number).filter(x => x !== id);
-        await sql`UPDATE po_entries SET job_ids = ${JSON.stringify(ids)}::jsonb, updated_at = NOW() WHERE id = ${e.id}`;
-        await logAudit(sql, req, { action: 'po.unlink', entityType: 'po_entry', entityId: e.id,
-          summary: `PO Register: E-${id} is now "${after.name}"${norm(b.client) !== norm(after.client) ? ` for ${after.client}` : ''} - taken off ${say(e)}` });
+      if ((await liveOthers(sql, e, id)).length) {
+        // A split line: the job card made into another product or company comes off it.
+        if (isLinked && !sameOrder(e, after) && movedAway) {
+          const ids = (Array.isArray(e.job_ids) ? e.job_ids : []).map(Number).filter(x => x !== id);
+          await sql`UPDATE po_entries SET job_ids = ${JSON.stringify(ids)}::jsonb, updated_at = NOW() WHERE id = ${e.id}`;
+          await logAudit(sql, req, { action: 'po.unlink', entityType: 'po_entry', entityId: e.id,
+            summary: `PO Register: E-${id} is now "${after.name}"${norm(b.client) !== norm(after.client) ? ` for ${after.client}` : ''} - taken off ${say(e)} (it has its other job card)` });
+        }
         continue;
       }
-      if (!sameOrder(e, after)) continue;
-      // Its only job card (a line split over two is left as it is).
-      const others = isLinked ? (await sql`SELECT id FROM jobs WHERE deleted_at IS NULL AND id <> ${id}
-        AND id IN (SELECT (x #>> '{}')::int FROM jsonb_array_elements(${JSON.stringify(e.job_ids || [])}::jsonb) x)`) : [];
-      if (others.length) continue;
       const set = {};
+      if (movedAway && norm(after.name) && norm(after.name) !== norm(e.product)) set.product = String(after.name).trim().slice(0, 300);
+      if (movedAway && norm(after.client) && norm(after.client) !== norm(e.company)) set.company = String(after.client).trim().slice(0, 200);
       if (String(after.qty || '').trim() && num(after.qty) !== num(b.qty) && num(after.qty) !== num(e.po_qty)) set.po_qty = String(after.qty).trim().slice(0, 40);
       if (String(after.ref || '').trim() && norm(after.ref) !== norm(b.ref) && norm(after.ref) !== norm(e.po_no)) set.po_no = String(after.ref).trim().slice(0, 80);
       if (!Object.keys(set).length) continue;
-      const [n] = await sql`UPDATE po_entries SET po_qty = COALESCE(${set.po_qty || null}, po_qty), po_no = COALESCE(${set.po_no || null}, po_no), updated_at = NOW()
+      // A line matched by its P.O. No. is linked now, so it stays this job card's whatever changes next.
+      const [n] = await sql`UPDATE po_entries SET product = COALESCE(${set.product || null}, product), company = COALESCE(${set.company || null}, company),
+          po_qty = COALESCE(${set.po_qty || null}, po_qty), po_no = COALESCE(${set.po_no || null}, po_no),
+          job_ids = CASE WHEN job_ids @> ${JSON.stringify([id])}::jsonb THEN job_ids ELSE job_ids || ${JSON.stringify([id])}::jsonb END, updated_at = NOW()
         WHERE id = ${e.id} RETURNING *`;
-      await logAudit(sql, req, { action: 'po.update', entityType: 'po_entry', entityId: e.id,
-        summary: `PO Register: from job card E-${id} - ${[set.po_qty ? `PO qty ${e.po_qty || '-'} -> ${set.po_qty}` : '', set.po_no ? `P.O. No. ${e.po_no || '-'} -> ${set.po_no}` : ''].filter(Boolean).join(', ')} (${say(n)})` });
+      const what = [set.product ? `product "${e.product}" -> "${set.product}"` : '', set.company ? `company ${e.company} -> ${set.company}` : '',
+        set.po_qty ? `PO qty ${e.po_qty || '-'} -> ${set.po_qty}` : '', set.po_no ? `P.O. No. ${e.po_no || '-'} -> ${set.po_no}` : ''].filter(Boolean).join(', ');
+      await logAudit(sql, req, { action: 'po.update', entityType: 'po_entry', entityId: e.id, summary: `PO Register: from job card E-${id} - ${what} (${say(n)})` });
     }
   }
   if (app.locals) app.locals.syncPoFromJob = async (sql, req, before, after) => { await ensureSchema(); return syncPoFromJob(sql, req, before, after); };
@@ -169,6 +183,36 @@ module.exports = function registerPoRegisterRoutes(app, deps) {
     }
     await sql`INSERT INTO schema_meta (key, value) VALUES ('po_from_jobs_v1', NOW()::TEXT) ON CONFLICT (key) DO NOTHING`;
   }
+  // Once more (2026-12-23), now that a line's only job card renames it: a line whose only job card has another name or
+  // company takes them; a line's only job card that a rename took off it (yesterday's rule) goes back onto it.
+  async function reconcileOnceV2(sql, req) {
+    const [done] = await sql`SELECT 1 FROM schema_meta WHERE key = 'po_from_jobs_v2'`;
+    if (done) return;
+    const take = async (e, j, how) => {
+      const [n] = await sql`UPDATE po_entries SET product = ${String(j.name).trim()}, company = ${String(j.client).trim()},
+          job_ids = CASE WHEN job_ids @> ${JSON.stringify([j.id])}::jsonb THEN job_ids ELSE job_ids || ${JSON.stringify([j.id])}::jsonb END
+        WHERE id = ${e.id} RETURNING *`;
+      await logAudit(sql, req, { action: 'po.update', entityType: 'po_entry', entityId: e.id,
+        summary: `PO Register: ${how} E-${j.id} - product "${e.product}" -> "${j.name}"${norm(e.company) !== norm(j.client) ? `, company ${e.company} -> ${j.client}` : ''} (${say(n)})` });
+    };
+    const ok = j => j && norm(j.name) && norm(j.client);
+    let unlinks = [];
+    try { unlinks = await sql`SELECT entity_id, summary FROM audit_log WHERE action = 'po.unlink' AND entity_type = 'po_entry' AND summary LIKE '%is now%' ORDER BY id DESC`; } catch (er) { unlinks = []; }
+    for (const a of unlinks) {
+      const m = /E-(\d+) is now/.exec(a.summary || ''); if (!m) continue;
+      const [e] = await sql`SELECT * FROM po_entries WHERE id = ${a.entity_id} AND deleted_at IS NULL AND job_ids = '[]'::jsonb`;
+      const [j] = await sql`SELECT id, name, client FROM jobs WHERE id = ${Number(m[1])} AND deleted_at IS NULL`;
+      if (!e || !ok(j)) continue;
+      const [elsewhere] = await sql`SELECT 1 FROM po_entries WHERE deleted_at IS NULL AND job_ids @> ${JSON.stringify([j.id])}::jsonb`;
+      if (!elsewhere) await take(e, j, 'back onto its job card');
+    }
+    for (const e of await sql`SELECT * FROM po_entries WHERE deleted_at IS NULL AND jsonb_array_length(job_ids) > 0`) {
+      const ids = (Array.isArray(e.job_ids) ? e.job_ids : []).map(Number);
+      const js = await sql`SELECT id, name, client FROM jobs WHERE deleted_at IS NULL AND id = ANY(${ids})`;
+      if (js.length === 1 && ok(js[0]) && !sameOrder(e, js[0])) await take(e, js[0], 'the name of its only job card');
+    }
+    await sql`INSERT INTO schema_meta (key, value) VALUES ('po_from_jobs_v2', NOW()::TEXT) ON CONFLICT (key) DO NOTHING`;
+  }
   const say = e =>`PO ${e.po_no || '(no number)'}${e.po_date ? ' of ' + e.po_date : ''} · ${e.product} · ${e.company}${e.po_qty ? ' · qty ' + e.po_qty : ''}${e.delivery_date ? ' · delivery ' + e.delivery_date : ''}`;
 
   app.get('/api/po-register', requireAuth, async (req, res) => {
@@ -177,6 +221,7 @@ module.exports = function registerPoRegisterRoutes(app, deps) {
       await ensureSchema();
       const sql = getDb();
       try { await reconcileOnce(sql, req); } catch (e) { console.error('po from jobs (once):', e.message); }
+      try { await reconcileOnceV2(sql, req); } catch (e) { console.error('po from jobs (once, v2):', e.message); }
       // Job cards made since the last look (the usual way, same company / product / P.O. No.) get their PO date.
       try { await syncPoDue(sql); } catch (e) { console.error('po due sync:', e.message); }
       const entries = await sql`SELECT * FROM po_entries WHERE deleted_at IS NULL ORDER BY id`;
@@ -211,6 +256,20 @@ module.exports = function registerPoRegisterRoutes(app, deps) {
       if (!was) return res.status(404).json({ error: 'That PO line is gone - refresh.' });
       const f = fields({ ...was, ...(req.body || {}) });
       if (!f.company || !f.product) return res.status(400).json({ error: 'Pick the company and the product.' });
+      // A line that had its job card only by its P.O. No. (made the usual way) keeps it when the line's product,
+      // company or P.O. No. is changed: it is linked first.
+      if (!(Array.isArray(was.job_ids) && was.job_ids.length) && norm(was.po_no)
+          && (norm(f.product) !== norm(was.product) || norm(f.company) !== norm(was.company) || norm(f.po_no) !== norm(was.po_no))) {
+        const cands = (await sql`SELECT id, name, client, ref FROM jobs WHERE deleted_at IS NULL AND lower(trim(COALESCE(ref, ''))) = ${norm(was.po_no)} ORDER BY id`)
+          .filter(j => sameOrder(was, j));
+        for (const j of cands) {
+          const [taken] = await sql`SELECT 1 FROM po_entries WHERE deleted_at IS NULL AND job_ids @> ${JSON.stringify([j.id])}::jsonb`;
+          if (taken) continue;
+          await sql`UPDATE po_entries SET job_ids = ${JSON.stringify([j.id])}::jsonb WHERE id = ${id}`;
+          was.job_ids = [j.id];
+          break;
+        }
+      }
       const [e] = await sql`UPDATE po_entries SET company = ${f.company}, product = ${f.product}, po_no = ${f.po_no}, po_qty = ${f.po_qty},
           delivery_date = ${f.delivery_date}, notes = ${f.notes}, po_date = COALESCE(${f.po_date}, po_date), updated_at = NOW() WHERE id = ${id} RETURNING *`;
       // A new P.O. No. goes onto its job cards too (one that still had the old number, or none).
