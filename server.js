@@ -488,7 +488,7 @@ function getDb() {
 // Bumped again for stock_groups.old_shipped (MIL Products report: shipped before the app, 2026-11-17).
 // Bumped again for stock_groups.remarks (MIL Products report Remarks column, 2026-11-17).
 // Bumped again for stock_groups.old_shipments (more than one old shipment per MIL product, 2026-11-17).
-const SCHEMA_VERSION = 'v2026-12-24b-plates-picked-once';   // was v2026-12-24a-plates-picked-once (feature/hamza)   // was v2026-12-23f-plate-sets-by-size   // was v2026-12-23e-plate-sets-whole   // was v2026-12-23d-plate-sets-jobs   // was v2026-12-23c-plate-sets   // was v2026-12-23a-dispatch-role   // + floor_people.pin_enc   // was v2026-12-22e-plate-use   // + plate_stock_tx.plate_ids / plate_scrapped_ids / plate_event_ids   // was v2026-12-22d-audit-key   // + jobs.po_due_date (the client's delivery date) + jobs.po_date   // was v2026-12-22-employees   // + users.display_name (Users > Name)   // was v2026-12-12-offcut-paper   // + inventory_items.offcut_paper (in the unique key), + inv_btn_add_patti row   // was v2026-12-11-offcut-queue   // + offcut_queue, + job_btn_offcut_queue_issue / inv_btn_offcut_queue_accept / rpt_returns rows   // was v2026-12-07-product-design   // + finance.products.design, .revision_reason   // was v2026-12-07-delivery-forms   // + delivery_forms (one form, many jobs)   // was v2026-12-07-delivery-order   // + jobs.delivery_order (the PM's Delivery Form)   // was v2026-12-05-product-revisions   // + finance.product_revisions (the revision history)   // was v2026-12-04-product-revision   // + finance.products.revision   // was v2026-12-03-dies   // + dies, die_products, + die_btn_edit row   // was v2026-12-03-design-step   // + jobs.job_type, jobs.design, + job_btn_design row, Design on the Jobs tab   // was v2026-12-03-product-seq   // + jobs.product_seq (numbered once), jobs trigger skips it   // was v2026-12-03-design-role   // + 'design' in users_role_check, its Product Rate rows   // was v2026-12-02-push   // + push_subs, push_sent   // was v2026-12-01-lc-warn-ignore   // + line_clearance.warn_ignored, + rpt_line_clearance_warn_ignore row   // was v2026-12-01-lc-start-date   // + line_clearance.start_date   // was v2026-11-28-lc-start-time: + line_clearance.start_time   // was v2026-11-26-topups-in-packets   // Store / carton / plate-from-Store rows: Procurement only   // was v2026-11-24-cartons-in-store   // plate_btn_use / _stock_in -> Procurement   // was v2026-11-24-plates-from-store   // + plate_sizes_store_part_uq   // was v2026-11-24-store-procurement   // Store rows -> Procurement   // was v2026-11-24-plates-in-store   // + plate_sizes.store_part_id, plate_stock_tx.store_tx_ids   // + store_* Access Register rows (the Store's tables are made by store-routes.js)   // + plate_btn_add/_stock_in/_use/_pickup/_delete rows   // + plate_pickups   // + finance.products.plate_colors   // + plate_stock_tx.plate_names   // + plate_stock_tx.job_no   // + plate_sizes.brand/.supplier, plate_stock_tx.job_name/.damaged_by/.recorded_at   // + plate_sizes, plate_stock_tx, plates, plate_events tables (v2026-11-23-plates)   // + plate_sizes, plate_stock_tx, plates, plate_events tables, + inv_btn_plate_store row   // + finance.products table, + products_btn_new row   // + inv_btn_rename_paper row   // + inv_btn_edit_paper row   // + job_btn_low_issue_ignore row   // + qa_waiting_ignore table, + qa_btn_waiting_ignore row   // + jobs.pm_check, + rpt_pm_checked row, + jobs.warn_ignored, + job_btn_warning_ignore row   // + operators.machine_code, line_clearance.machine_code   // + line_clearance.qc_cleared, .waste, .prev_company, .new_company
+const SCHEMA_VERSION = 'v2026-12-24c-product-mil';   // + stock_groups.mil_on   // was v2026-12-24b-plates-picked-once   // was v2026-12-24a-plates-picked-once (feature/hamza)   // was v2026-12-23f-plate-sets-by-size   // was v2026-12-23e-plate-sets-whole   // was v2026-12-23d-plate-sets-jobs   // was v2026-12-23c-plate-sets   // was v2026-12-23a-dispatch-role   // + floor_people.pin_enc   // was v2026-12-22e-plate-use   // + plate_stock_tx.plate_ids / plate_scrapped_ids / plate_event_ids   // was v2026-12-22d-audit-key   // + jobs.po_due_date (the client's delivery date) + jobs.po_date   // was v2026-12-22-employees   // + users.display_name (Users > Name)   // was v2026-12-12-offcut-paper   // + inventory_items.offcut_paper (in the unique key), + inv_btn_add_patti row   // was v2026-12-11-offcut-queue   // + offcut_queue, + job_btn_offcut_queue_issue / inv_btn_offcut_queue_accept / rpt_returns rows   // was v2026-12-07-product-design   // + finance.products.design, .revision_reason   // was v2026-12-07-delivery-forms   // + delivery_forms (one form, many jobs)   // was v2026-12-07-delivery-order   // + jobs.delivery_order (the PM's Delivery Form)   // was v2026-12-05-product-revisions   // + finance.product_revisions (the revision history)   // was v2026-12-04-product-revision   // + finance.products.revision   // was v2026-12-03-dies   // + dies, die_products, + die_btn_edit row   // was v2026-12-03-design-step   // + jobs.job_type, jobs.design, + job_btn_design row, Design on the Jobs tab   // was v2026-12-03-product-seq   // + jobs.product_seq (numbered once), jobs trigger skips it   // was v2026-12-03-design-role   // + 'design' in users_role_check, its Product Rate rows   // was v2026-12-02-push   // + push_subs, push_sent   // was v2026-12-01-lc-warn-ignore   // + line_clearance.warn_ignored, + rpt_line_clearance_warn_ignore row   // was v2026-12-01-lc-start-date   // + line_clearance.start_date   // was v2026-11-28-lc-start-time: + line_clearance.start_time   // was v2026-11-26-topups-in-packets   // Store / carton / plate-from-Store rows: Procurement only   // was v2026-11-24-cartons-in-store   // plate_btn_use / _stock_in -> Procurement   // was v2026-11-24-plates-from-store   // + plate_sizes_store_part_uq   // was v2026-11-24-store-procurement   // Store rows -> Procurement   // was v2026-11-24-plates-in-store   // + plate_sizes.store_part_id, plate_stock_tx.store_tx_ids   // + store_* Access Register rows (the Store's tables are made by store-routes.js)   // + plate_btn_add/_stock_in/_use/_pickup/_delete rows   // + plate_pickups   // + finance.products.plate_colors   // + plate_stock_tx.plate_names   // + plate_stock_tx.job_no   // + plate_sizes.brand/.supplier, plate_stock_tx.job_name/.damaged_by/.recorded_at   // + plate_sizes, plate_stock_tx, plates, plate_events tables (v2026-11-23-plates)   // + plate_sizes, plate_stock_tx, plates, plate_events tables, + inv_btn_plate_store row   // + finance.products table, + products_btn_new row   // + inv_btn_rename_paper row   // + inv_btn_edit_paper row   // + job_btn_low_issue_ignore row   // + qa_waiting_ignore table, + qa_btn_waiting_ignore row   // + jobs.pm_check, + rpt_pm_checked row, + jobs.warn_ignored, + job_btn_warning_ignore row   // + operators.machine_code, line_clearance.machine_code   // + line_clearance.qc_cleared, .waste, .prev_company, .new_company
 
 // Extra papers on a job card beside the main one: the 2nd paper and the 3rd
 // paper (owner, 2026-10-21). Each lives in particulars[key] =
@@ -1211,6 +1211,9 @@ async function initDb() {
     await sql`ALTER TABLE stock_groups ADD COLUMN IF NOT EXISTS remarks TEXT`;
     // More than one old shipment (owner, 2026-11-17): [{ qty }] in order; old_shipped stays their total.
     await sql`ALTER TABLE stock_groups ADD COLUMN IF NOT EXISTS old_shipments JSONB`;
+    // The product's MIL tick (owner, 2026-12-24): on = its new jobs join this group by themselves; off = they are
+    // normal jobs, even duplicated from a MIL job. The group stays (its jobs, MIL Qty and report history).
+    await sql`ALTER TABLE stock_groups ADD COLUMN IF NOT EXISTS mil_on BOOLEAN NOT NULL DEFAULT TRUE`;
     // PM Check (owner, 2026-11-18): { at, by, via, n, del } - n / del = the job's delivery count and cartons
     // when it was checked; a delivery after that (partial or full) clears it.
     await sql`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS pm_check JSONB`;
@@ -7577,22 +7580,18 @@ app.post('/api/jobs', requireAnyBtn(['job_btn_new_job', 'job_btn_duplicate']), a
     // in searches, dropdowns, and reports.
     if (name)   name   = String(name).trim().toLowerCase();
     if (client) client = String(client).trim().toLowerCase();
-    // Group link — Duplicate from a group tile sends group_job_id so
-    // the new sub job attaches to that group and aggregates under
-    // its tile from day one. stock_group_name is derived from the
-    // group's product so every legacy grouper still finds the sub.
+    // MIL follows the product (owner, 2026-12-24): a product with its MIL tick on - its new jobs join its MIL group by
+    // themselves; tick off - a normal job, even duplicated from a MIL job (the group_job_id sent is not used).
+    // stock_group_name is the group's product so every legacy grouper still finds the sub.
     let groupIdInt = null;
     let stockGroupName = null;
     let stockGroupVisibleFromGroup = false;
-    if (group_job_id) {
-      const gid = parseInt(group_job_id, 10);
-      if (Number.isFinite(gid) && gid > 0) {
-        const gRows = await sql`SELECT product, client_visible FROM stock_groups WHERE id = ${gid} AND deleted_at IS NULL`;
-        if (gRows.length) {
-          groupIdInt = gid;
-          stockGroupName = gRows[0].product || null;
-          stockGroupVisibleFromGroup = !!gRows[0].client_visible;
-        }
+    if (name) {
+      const mg = await milGroupForProduct(sql, await productKeyOf(sql, name));
+      if (mg && mg.mil_on) {
+        groupIdInt = mg.id;
+        stockGroupName = mg.product || null;
+        stockGroupVisibleFromGroup = !!mg.client_visible;
       }
     }
     // Validate BEFORE the INSERT. name and client are NOT NULL, so a blank
@@ -14526,6 +14525,56 @@ async function productKeyOf(sql, name) {
   const [a] = await sql`SELECT canonical FROM finance.product_aliases WHERE alias = ${own}`;
   return a ? String(a.canonical || '').trim().toLowerCase() : own;
 }
+// A product's MIL group (owner, 2026-12-24): the group named after it (or one of its merged names), else the group its
+// jobs are in; one named after it first, then the newest. mil_on = its MIL tick.
+async function milGroupForProduct(sql, key) {
+  if (!key) return null;
+  const rows = await sql`
+    SELECT g.id, g.product, g.client, g.po_qty, g.jobcode, g.client_visible, COALESCE(g.mil_on, TRUE) AS mil_on,
+           (COALESCE((SELECT LOWER(TRIM(a.canonical)) FROM finance.product_aliases a WHERE a.alias = LOWER(TRIM(g.product)) LIMIT 1), LOWER(TRIM(g.product))) = ${key}) AS by_name
+      FROM stock_groups g
+     WHERE g.deleted_at IS NULL
+       AND (COALESCE((SELECT LOWER(TRIM(a.canonical)) FROM finance.product_aliases a WHERE a.alias = LOWER(TRIM(g.product)) LIMIT 1), LOWER(TRIM(g.product))) = ${key}
+            OR EXISTS (SELECT 1 FROM jobs j
+                        WHERE j.group_job_id = g.id AND j.deleted_at IS NULL
+                          AND COALESCE((SELECT LOWER(TRIM(a.canonical)) FROM finance.product_aliases a WHERE a.alias = LOWER(TRIM(j.name)) LIMIT 1), LOWER(TRIM(j.name))) = ${key}))
+     ORDER BY by_name DESC, g.id DESC
+     LIMIT 1`;
+  return rows[0] || null;
+}
+// The product's MIL tick (owner, 2026-12-24): on - its group (made now if it has none; the same one if it had one, with
+// its MIL Qty and history) takes its new jobs; off - its new jobs are normal. Jobs already made stay as they are.
+app.put('/api/products/:key/mil', requirePermission('job_btn_create_mil'), async (req, res) => {
+  try {
+    await dbReady;
+    const sql = getDb();
+    const key = await productKeyOf(sql, String(req.params.key || ''));
+    if (!key) return res.status(400).json({ error: 'Which product?' });
+    const on = !!(req.body && req.body.on);
+    const name = String((req.body && req.body.name) || key).trim().toLowerCase();
+    let g = await milGroupForProduct(sql, key);
+    if (g) {
+      if (!!g.mil_on !== on) await sql`UPDATE stock_groups SET mil_on = ${on}, updated_at = NOW() WHERE id = ${g.id}`;
+    } else if (on) {
+      // Its company and Code: the product's, else its newest job card's.
+      const [pr] = await sql`SELECT company, code FROM finance.products WHERE key = ${key}`;
+      const [lj] = await sql`SELECT client, jobcode FROM jobs WHERE deleted_at IS NULL AND LOWER(TRIM(name)) = ${name} ORDER BY id DESC LIMIT 1`;
+      const client = String((pr && pr.company) || (lj && lj.client) || '').trim().toLowerCase() || null;
+      const code = String((pr && pr.code) || (lj && lj.jobcode) || '').trim() || null;
+      const [made] = await sql`INSERT INTO stock_groups (client, product, jobcode, specs, template, client_visible, mil_on)
+        VALUES (${client}, ${name}, ${code}, '{}', '{}', false, true) RETURNING id`;
+      g = { id: made.id, product: name };
+    }
+    if (g) {
+      await logAudit(sql, req, {
+        action: on ? 'group.mil_on' : 'group.mil_off', entityType: 'group', entityId: g.id,
+        summary: `Product "${name}" ${on ? 'is MIL - its new jobs join the MIL group' : 'is no longer MIL - its new jobs are normal jobs (the jobs already in the MIL group stay MIL)'}`,
+      });
+    }
+    const [row] = g ? await sql`SELECT * FROM stock_groups WHERE id = ${g.id}` : [null];
+    res.json({ ok: true, group: row || null });
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
 // A new job of a product whose plates are set on it (owner, 2026-11-24: CTP adds the plates and colours on the
 // product, a new job picks them up and CTP checks them when processing): its empty Plates / No. of Colors (and Inside
 // Leaflet) boxes are filled from the product, marked from_product until CTP saves them at the Station.
@@ -15622,6 +15671,16 @@ app.post('/api/stock-groups', requirePermission('job_btn_create_mil'), async (re
       const seedRows = await sql`SELECT * FROM jobs WHERE id = ${seedJobId} AND deleted_at IS NULL`;
       if (!seedRows.length) return res.status(404).json({ error: 'Seed job not found' });
       const seed = seedRows[0];
+      // One MIL group per product (owner, 2026-12-24): a product that has one (its tick off, say) - the seed joins it
+      // and the tick goes on, with its MIL Qty and history.
+      const had = await milGroupForProduct(sql, await productKeyOf(sql, seed.name));
+      if (had) {
+        await sql`UPDATE stock_groups SET mil_on = TRUE, updated_at = NOW() WHERE id = ${had.id}`;
+        await sql`UPDATE jobs SET group_job_id = ${had.id}, stock_group_name = ${had.product}, stock_group_visible = ${!!had.client_visible} WHERE id = ${seed.id}`;
+        await logAudit(sql, req, { action: 'group.add_seed', entityType: 'group', entityId: had.id, summary: `Job E-${seed.id} joined the MIL group "${had.product}" (the product's MIL is on)` });
+        const [row] = await sql`SELECT * FROM stock_groups WHERE id = ${had.id}`;
+        return res.json(row);
+      }
       const seedParts = (seed.particulars && typeof seed.particulars === 'object') ? seed.particulars : {};
       const specs = {
         size: seed.size || null,
