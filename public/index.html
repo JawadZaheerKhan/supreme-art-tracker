@@ -39591,6 +39591,8 @@ function plateApi(method, path, body) {
   }
   if (method === 'PUT' && path.startsWith('/api/plates/sizes/')) return api('POST', '/api/station/plates/sizes/' + path.split('/').pop(), { ...(body || {}), ...who });
   if (method === 'PUT' && /^\/api\/plates\/stock-tx\/\d+$/.test(path)) return api('POST', `/api/station/plates/stock-tx/${path.split('/').pop()}/edit`, { ...(body || {}), ...who });   // Edit an entry (2026-12-03)
+  // A read (the Store's plate items on Edit) carries no PIN - a GET with a body was refused by the browser (2026-12-24).
+  if (method === 'GET') return api('GET', path.replace('/api/plates/', '/api/station/plates/'));
   return api(method, path.replace('/api/plates/', '/api/station/plates/'), { ...(body || {}), ...who });
 }
 async function renderPlateStore() {
@@ -48005,6 +48007,7 @@ function stationLogout(silent) {
   stationJobPassKey = null;
   stationPrintMult = {};
   stationNotes = [];
+  stationNoteDrafts = {};
   stationManagerTab = 0;
   stationManagerSearch = '';
   stationClosePad();
@@ -48208,15 +48211,21 @@ function stationScreenHtml() {
   if (stationView === 'plates-inventory') return stationPlatesInventoryHtml();
   return stationQueueHtml();
 }
+// The message typed for the next stations, per job, until it is sent (2026-12-24): a redraw of the job screen - the
+// product's Save / Cancel at CTP, Save numbers - wiped it, so Done went without it.
+let stationNoteDrafts = {};
 function stationRender() {
   const root = document.getElementById('station-root');
   if (!root) return;
+  const snBox = document.getElementById('sn-text');
+  if (snBox && snBox.dataset.job) stationNoteDrafts[snBox.dataset.job] = snBox.value;
   // The MIL report is read only only at the Station (its MIL Report tab, or the old full-screen view).
   _milReadOnly = stationView === 'mil-report' || (stationView === 'queue' && stationReadyView === 'mil' && !!stationOperator && stationOperator.stage_index === STAGES.length - 2);
   if (!stationOperator) { root.innerHTML = stationPinPadHtml(); return; }
   stationResetIdle();
   if (stationView === 'mil-report') { root.innerHTML = stationMilReportHtml(); setTimeout(renderJrMil, 0); return; }
   renderKeepingFocus(root, stationScreenHtml(), stationTabsIntoHead);
+  if (stationRecBlobs.length && document.getElementById('sn-preview')) stationRenderRecPreview();   // the voice clips waiting to go
   if (stationView === 'plate-store') setTimeout(stationPlateStoreFill, 0);
   if (document.getElementById('ctp-tab-ind')) setTimeout(stationCtpTabsSync, 0);   // slide the CTP tab highlight
   if (document.getElementById('mil-content')) setTimeout(renderJrMil, 0);          // the Dispatch Incharge's MIL Report tab
@@ -50854,8 +50863,8 @@ function stationUpdateHtml() {
         <button class="station-rec-btn" id="sn-rec-btn" onclick="stationRecToggle()">${micIconSvg()} Record voice</button>
       </div>
       ${isTouch
-        ? `<textarea id="sn-text" rows="2" placeholder="Tap here to type a note (optional)…" readonly inputmode="none" class="qwerty-target" onclick="stationOpenQwerty('sn-text', 'Message for the next stations')"></textarea>`
-        : `<textarea id="sn-text" rows="2" placeholder="Type a note (optional)…"></textarea>`}
+        ? `<textarea id="sn-text" data-job="${j.id}" rows="2" placeholder="Tap here to type a note (optional)…" readonly inputmode="none" class="qwerty-target" onclick="stationOpenQwerty('sn-text', 'Message for the next stations')">${esc(stationNoteDrafts[j.id] || '')}</textarea>`
+        : `<textarea id="sn-text" data-job="${j.id}" rows="2" placeholder="Type a note (optional)…">${esc(stationNoteDrafts[j.id] || '')}</textarea>`}
       <div id="sn-preview"></div>
     </div>` : '';
 
@@ -51295,7 +51304,13 @@ function stationPadPress(d) {
 }
 function stationPadBack()  { const i = stationPadInput(); if (i) i.value = i.value.slice(0, -1); stationPadSyncDisplay(); stationResetIdle(); stationPadShipperSum(i); }
 function stationPadClear() { const i = stationPadInput(); if (i) i.value = ''; stationPadSyncDisplay(); stationResetIdle(); stationPadShipperSum(i); }
-function stationPadShipperSum(i) { if (i && i.classList.contains('station-shipper-in')) stationReadyAutoSum(); }
+// A key on the pad is typing too (2026-12-24): what listens to the box hears it - at CTP the product's plates follow
+// No. of Colors (on the tablet they did not, so the product was never marked changed and its plates were never saved).
+function stationPadShipperSum(i) {
+  if (!i) return;
+  if (i.classList.contains('station-shipper-in')) stationReadyAutoSum();
+  else i.dispatchEvent(new Event('input', { bubbles: true }));
+}
 function stationPadDone()  { stationClosePad(); }
 function stationClosePad() {
   stationPadKey = null;
@@ -51764,6 +51779,9 @@ async function stationSubmit(advance, skipTo) {
       await api('POST', `/api/jobs/${j.id}/station-notes`, {
         pin: stationOperator.pin, kind: 'text', body: pendingText, person_name: noteWho,
       });
+      // Sent: not kept for the next redraw.
+      delete stationNoteDrafts[j.id];
+      const snSent = document.getElementById('sn-text'); if (snSent) snSent.value = '';
     }
     for (const clip of (stationOperator.viaJobCard ? [] : pendingClips)) {
       await api('POST', `/api/jobs/${j.id}/station-notes`, {
@@ -51847,7 +51865,9 @@ async function stationSubmit(advance, skipTo) {
       // coatings), NOT to the total entries[] length — using total
       // would flood an Emboss operator's view with empty rows once
       // hidden UV entries piled up.
-      stationPassCount = stationPassCount + 1;
+      // Not at CTP (2026-12-24): it is one entry - a second, empty row there showed the boxes twice, took the product's
+      // colours, and made the product block look changed, so Done waited for Save / Cancel on the product again.
+      if (stIdx !== 0) stationPassCount = stationPassCount + 1;
       stationShipperOverride = {};   // saved now - the field holds it
       // Kept-while-redrawing values are saved now too. Left in place they
       // would redraw over the saved numbers (e.g. boxes kept empty when the
