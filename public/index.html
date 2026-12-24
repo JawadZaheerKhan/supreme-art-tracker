@@ -38692,6 +38692,55 @@ async function saveProductTile(i) {
   } catch (e) { notify('Error: ' + e.message); }
   showSaving(false);
 }
+// The product's MIL (owner, 2026-12-24: "this product will have the MIL sign and check box and MIL Qty"): its group -
+// the one named after it, else the one its jobs are in (as the server finds it). mil_on false = the tick is off.
+function productMilGroup(g) {
+  if (!g) return null;
+  const ids = new Set((g.jobs || []).map(j => j && j.group_job_id).filter(Boolean));
+  const byName = s => resolveProductKey(String(s.product || '')).key === g.key;
+  const list = (stockGroups || []).filter(s => s && !s.deleted_at && (byName(s) || ids.has(s.id)));
+  return list.sort((a, b) => (byName(b) - byName(a)) || (b.id - a.id))[0] || null;
+}
+function productIsMil(g) { const m = productMilGroup(g); return !!(m && m.mil_on !== false); }
+function productMilCellsHtml(g, i, cell) {
+  const m = productMilGroup(g), on = !!(m && m.mil_on !== false);
+  const canTick = canCreateMil(), canQty = isSuperAdmin() || hasPerm('job_btn_edit');
+  const stop = 'onclick="event.stopPropagation()" oninput="event.stopPropagation()" onchange="event.stopPropagation()"';
+  const tick = `<label ${stop} style="display:inline-flex;align-items:center;gap:5px;cursor:${canTick ? 'pointer' : 'default'};" title="${canTick ? 'MIL: every new job of this product joins its MIL group. Off: its new jobs are normal jobs.' : 'Only the Create Mil Job button can change this'}"><input type="checkbox" ${on ? 'checked' : ''} ${canTick ? '' : 'disabled'} onchange="productMilToggle(${i}, this)" style="width:16px;height:16px;"> Yes</label>`;
+  const qty = !on ? '' : canQty
+    ? `<input type="text" class="pt-in" inputmode="numeric" value="${esc((m && m.po_qty) || '')}" placeholder="MIL qty" ${stop.replace('onchange="event.stopPropagation()"', '')} onchange="event.stopPropagation(); productMilQtySave(${i}, this)" title="The MIL Qty - the same one the MIL report and the MIL group tile show" style="width:90px;">`
+    : esc((m && m.po_qty) || '');
+  return cell('MIL', tick) + (on ? cell('MIL Qty', qty, 'flex:0 0 96px;') : '');
+}
+async function productMilToggle(i, cb) {
+  const g = __productGroupsCache[i]; if (!g || !cb) return;
+  const on = !!cb.checked;
+  const ok = await confirmDialog(on
+    ? { title: `Make "${g.name}" MIL?`, message: 'Every new job of this product joins its MIL group - its tile on the Jobs tab and the MIL report. Jobs already made stay as they are.', confirmText: 'Make it MIL' }
+    : { title: `"${g.name}" no longer MIL?`, message: 'Its new jobs will be normal jobs - even one duplicated from a MIL job. The jobs already in its MIL stay MIL until delivered; its MIL Qty and history are kept, and ticking it again brings them back.', confirmText: 'Turn MIL off' });
+  if (!ok) { cb.checked = !on; return; }
+  showSaving(true);
+  try {
+    await api('PUT', `/api/products/${encodeURIComponent(g.key)}/mil`, { name: g.name, on });
+    await loadStockGroups();
+    notify(on ? `"${g.name}" is MIL - its new jobs join its MIL` : `"${g.name}" is no longer MIL - its new jobs are normal jobs`);
+    refilterProductsGrid();
+  } catch (e) { cb.checked = !on; notify('Error: ' + e.message); }
+  showSaving(false);
+}
+async function productMilQtySave(i, el) {
+  const m = productMilGroup(__productGroupsCache[i]); if (!m || !el) return;
+  const v = String(el.value || '').trim();
+  if (String(m.po_qty || '') === v) return;
+  showSaving(true);
+  try {
+    const u = await api('PATCH', `/api/stock-groups/${m.id}`, { po_qty: v || null });
+    const ix = stockGroups.findIndex(s => s && s.id === u.id);
+    if (ix >= 0) stockGroups[ix] = { ...stockGroups[ix], ...u };
+    notify('MIL Qty saved');
+  } catch (e) { el.value = m.po_qty || ''; notify('Error: ' + e.message); }
+  showSaving(false);
+}
 function productTileHtml(g, i) {
   const rateRow = productRateRow(g.key);
   const savedRate = rateRow ? Number(rateRow.rate) : null;
@@ -38733,7 +38782,7 @@ function productTileHtml(g, i) {
   const setHead = `<div class="pset-top"><div data-set-head><b style="font-size:12px;">Plates</b></div><div data-set-right style="display:flex;gap:6px;align-items:center;"></div></div>`;
   return `<div class="${noJob ? 'pt-nojob' : ''}" data-ptroot style="${tileStyle}" onclick="openProductHistoryModal(${i})" title="${noJob ? 'No job card yet - a new job with this name joins this tile' : 'Click to view shipment history'}">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
-      <div style="font-weight:600;font-size:15.5px;color:var(--text);flex:1;min-width:0;word-break:break-word;">${esc(g.name)}${seeBtn('products_btn_name') ? ` <button type="button" onclick="event.stopPropagation(); openRenameProductModal(${i})" title="Rename this product - new and duplicated jobs take the new name" style="border:none;background:none;padding:0 2px;cursor:pointer;color:var(--text2);font-size:13px;vertical-align:middle;">&#9998;</button>` : ''}${g.type ? ` <span class="pt-tag">${esc(g.type)}</span>` : ''} <span class="pt-tag" title="How many times the artwork was revised - typed on the product">Revision-${rev}</span>${noJob ? ` <span title="A new product - no job card yet. Its first job card will be a New product job." style="display:inline-block;font-size:10.5px;font-weight:800;color:#fff;background:#dc2626;border-radius:999px;padding:1px 8px;letter-spacing:.03em;vertical-align:middle;">NEW &middot; NO JOB YET</span>` : ''}</div>
+      <div style="font-weight:600;font-size:15.5px;color:var(--text);flex:1;min-width:0;word-break:break-word;">${esc(g.name)}${seeBtn('products_btn_name') ? ` <button type="button" onclick="event.stopPropagation(); openRenameProductModal(${i})" title="Rename this product - new and duplicated jobs take the new name" style="border:none;background:none;padding:0 2px;cursor:pointer;color:var(--text2);font-size:13px;vertical-align:middle;">&#9998;</button>` : ''}${productIsMil(g) ? ` <span class="pt-tag" title="MIL - every new job of this product joins its MIL group" style="background:#f3efff;color:#6d28d9;font-weight:600;">&#128230; MIL</span>` : ''}${g.type ? ` <span class="pt-tag">${esc(g.type)}</span>` : ''} <span class="pt-tag" title="How many times the artwork was revised - typed on the product">Revision-${rev}</span>${noJob ? ` <span title="A new product - no job card yet. Its first job card will be a New product job." style="display:inline-block;font-size:10.5px;font-weight:800;color:#fff;background:#dc2626;border-radius:999px;padding:1px 8px;letter-spacing:.03em;vertical-align:middle;">NEW &middot; NO JOB YET</span>` : ''}</div>
       ${canSeeRate ? `<span onclick="event.stopPropagation()" style="display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--text2);white-space:nowrap;">
         Rate
         <input type="number" min="0" step="any" value="${savedRate !== null ? esc(String(savedRate)) : ''}" placeholder="&mdash;" ${canEditRate ? '' : 'disabled'} onchange="saveProductRateInline(${i}, this.value)" style="width:70px;padding:3px 5px;border:1px solid var(--border);border-radius:5px;text-align:right;">
@@ -38753,6 +38802,7 @@ function productTileHtml(g, i) {
         ${cell('UPS', ptIn('ups', v.ups, 'ups'), 'flex:0 0 52px;')}
         ${cell('Die', dieVal)}
         ${cell('Coatings', coatVal)}
+        ${productMilCellsHtml(g, i, cell)}
         ${cell('Jobs', String(g.jobs.length))}
         ${cell('Cartons', g.cartons.toLocaleString())}
         ${canSeeRevenue ? cell('Revenue', g.revenue > 0 ? fmtRate(g.revenue) : '') + cell('Avg Rate', avgRate ? fmtRate(avgRate) : '') : ''}
@@ -38776,6 +38826,7 @@ function productTileHtml(g, i) {
       ${cell('UPS', esc(v.ups || ''))}
       ${cell('Die', dieVal)}
       ${cell('Coatings', coatVal)}
+      ${productMilCellsHtml(g, i, cell)}
       ${cell('Jobs', String(g.jobs.length))}
       ${cell('Cartons', g.cartons.toLocaleString())}
       ${canSeeRevenue ? cell('Revenue', g.revenue > 0 ? fmtRate(g.revenue) : '') + cell('Avg Rate', avgRate ? fmtRate(avgRate) : '') : ''}
@@ -41702,9 +41753,12 @@ function groupStatChipsHtml(stats) {
   const d = stats.delivered > 0 ? `<span class="badge" style="background:#facc15;color:#422006;font-weight:800;letter-spacing:0.04em;white-space:nowrap;">&#128230; DELIVERED - ${stats.delivered.toLocaleString()}</span> ` : '';
   return p + r + d;
 }
-function groupBadgesHtml(groupName, stats) {
+function groupBadgesHtml(groupName, stats, groupId) {
   const g = `<span class="badge" style="background:#7c3aed;color:#fff;font-weight:700;" title="${esc(groupName)}">&#128230; GROUP</span>`;
-  return g + ' ' + groupStatChipsHtml(stats);
+  // The product's MIL tick is off (owner, 2026-12-24): its new jobs are normal; these stay MIL until delivered.
+  const ent = groupId ? stockGroupById(groupId) : null;
+  const off = ent && ent.mil_on === false ? ` <span class="badge" style="background:#f3f4f6;color:#6b7280;font-weight:700;" title="The product's MIL tick is off (Products tab) - its new jobs are normal jobs; the jobs here stay MIL until delivered">MIL off</span>` : '';
+  return g + off + ' ' + groupStatChipsHtml(stats);
 }
 
 // Group actions — replace the actions block in a normal tile.
@@ -41717,12 +41771,13 @@ function groupActionsHtml(groupName, reprId, latestId, count, hasReady, containe
   // group edit page, duplicate from group into new sub job). Fall back
   // to the legacy per-member Edit / duplicate when the group hasn't
   // been migrated to an entity yet (groupId undefined).
+  // No job card on the group (owner, 2026-12-24): the product and its latest job card hold the details. Edit Group =
+  // the MIL's own bits (MIL Qty, Code, shown to the client); Duplicate = a new job card from the product's latest job
+  // card, which joins this MIL while the product's MIL tick is on.
   const editBtn = groupId
-    ? `<button class="btn btn-sm btn-primary ceo-hide" onclick="openGroupEdit(${groupId})" title="Edit the group template (client / product / specs / PO qty)">Edit Group</button>`
+    ? `<button class="btn btn-sm btn-primary ceo-hide" onclick="openGroupEdit(${groupId})" title="MIL Qty, Code and whether the client sees it - the job card details are the product's (Products tab)">Edit Group</button>`
     : `<button class="btn btn-sm btn-primary" onclick="openEdit(${reprId})" title="Open the current representative job">Edit / View</button>`;
-  const dupBtn = groupId
-    ? `<button class="btn btn-sm ceo-hide" onclick="duplicateGroupIntoJob(${groupId})" title="Open a New Job Card pre-filled from this group — nothing is saved until Create &amp; Print">&#128203; Duplicate</button>`
-    : `<button class="btn btn-sm ceo-hide" onclick="createNextJobInGroup(${gName},${latestId})" title="Duplicate the latest job in this group — new job is auto-added to the same group">&#128203; Duplicate</button>`;
+  const dupBtn = `<button class="btn btn-sm ceo-hide" onclick="createNextJobInGroup(${gName},${latestId})" title="A new job card from the product's latest job card - it joins this MIL while the product's MIL tick is on (Products tab)">&#128203; Duplicate</button>`;
   return `<div class="${containerClass}">
     ${editBtn}
     <button class="btn btn-sm" onclick="openGroupJobsModal(${gName})" title="See every job in this group" style="background:#A32D2D;color:#fff;border-color:#A32D2D;">&#128194; View Jobs (${count})</button>
@@ -41765,8 +41820,8 @@ function renderGroupTile(groupName, groupJobs, hitIds) {
   if (!groupJobs.length) return '';
   const stats = groupStats(groupJobs);
   const repr = groupRepresentative(groupJobs);
-  const badges = groupBadgesHtml(groupName, stats);
   const latestId = Math.max(...groupJobs.map(j => j.id));
+  const badges = groupBadgesHtml(groupName, stats, (groupJobs.find(j => j && j.group_job_id) || {}).group_job_id || null);
   // Look up the group entity via any member's group_job_id so the
   // Edit / New-Sub-Job buttons route to the group-entity flow when
   // available; falls back to legacy per-member Edit otherwise.
@@ -41779,15 +41834,17 @@ function renderGroupTile(groupName, groupJobs, hitIds) {
   // from repr so the stage ribbon and machine badge animate correctly.
   const groupEntForSource = groupId ? stockGroupById(groupId) : null;
   const tpl = (groupEntForSource && groupEntForSource.template && typeof groupEntForSource.template === 'object') ? groupEntForSource.template : {};
+  const newest = groupJobs.reduce((a, b) => (b.id > a.id ? b : a), groupJobs[0]);
   const displaySource = groupEntForSource ? {
     ...repr,
     name:    (groupEntForSource.product || tpl.name || repr.name),
     client:  (groupEntForSource.client || tpl.client || repr.client),
     jobcode: (groupEntForSource.jobcode || tpl.jobcode || repr.jobcode || ''),
-    qty:     (groupEntForSource.po_qty  || tpl.qty     || ''),
-    size:    (tpl.size || repr.size || ''),
-    paper:   (tpl.paper || repr.paper || ''),
-    coatings: Array.isArray(tpl.coatings) ? tpl.coatings : (Array.isArray(repr.coatings) ? repr.coatings : []),
+    qty:     (groupEntForSource.po_qty || ''),   // MIL Qty
+    // The details of its newest job card (owner, 2026-12-24 - no job card on the group).
+    size:    (newest.size || repr.size || ''),
+    paper:   (newest.paper || repr.paper || ''),
+    coatings: Array.isArray(newest.coatings) ? newest.coatings : (Array.isArray(repr.coatings) ? repr.coatings : []),
     ref: '',
     bno: '',
   } : repr;
@@ -41821,8 +41878,8 @@ function renderGroupTileCompact(groupName, groupJobs, hitIds) {
   if (!groupJobs.length) return '';
   const stats = groupStats(groupJobs);
   const repr = groupRepresentative(groupJobs);
-  const badges = groupBadgesHtml(groupName, stats);
   const latestId = Math.max(...groupJobs.map(j => j.id));
+  const badges = groupBadgesHtml(groupName, stats, (groupJobs.find(j => j && j.group_job_id) || {}).group_job_id || null);
   const groupId = (groupJobs.find(j => j && j.group_job_id) || {}).group_job_id || null;
   const actions = groupActionsHtml(groupName, repr.id, latestId, groupJobs.length, stats.ready > 0, 'job-actions', groupId);
   const recordDelivery = groupRecordDeliveryHtml(groupName);
@@ -41831,15 +41888,17 @@ function renderGroupTileCompact(groupName, groupJobs, hitIds) {
   // the user set on the group, not on any sub job.
   const groupEntForSource = groupId ? stockGroupById(groupId) : null;
   const tpl = (groupEntForSource && groupEntForSource.template && typeof groupEntForSource.template === 'object') ? groupEntForSource.template : {};
+  const newest = groupJobs.reduce((a, b) => (b.id > a.id ? b : a), groupJobs[0]);
   const displaySource = groupEntForSource ? {
     ...repr,
     name:    (groupEntForSource.product || tpl.name || repr.name),
     client:  (groupEntForSource.client || tpl.client || repr.client),
     jobcode: (groupEntForSource.jobcode || tpl.jobcode || repr.jobcode || ''),
-    qty:     (groupEntForSource.po_qty  || tpl.qty     || ''),
-    size:    (tpl.size || repr.size || ''),
-    paper:   (tpl.paper || repr.paper || ''),
-    coatings: Array.isArray(tpl.coatings) ? tpl.coatings : (Array.isArray(repr.coatings) ? repr.coatings : []),
+    qty:     (groupEntForSource.po_qty || ''),   // MIL Qty
+    // The details of its newest job card (owner, 2026-12-24 - no job card on the group).
+    size:    (newest.size || repr.size || ''),
+    paper:   (newest.paper || repr.paper || ''),
+    coatings: Array.isArray(newest.coatings) ? newest.coatings : (Array.isArray(repr.coatings) ? repr.coatings : []),
     ref: '',
     bno: '',
   } : repr;
@@ -41891,133 +41950,36 @@ function openGroupEdit(groupId) {
     notify('Group not loaded — refresh and try again.');
     return;
   }
-  // Build a synthetic job-shaped object from the group's template so
-  // jobForm renders the exact same layout the seed job had. The form
-  // hydrates from this — save reads back via getFormData() and posts
-  // the whole shape back into the group's template.
-  const tpl = (g.template && typeof g.template === 'object') ? g.template : {};
-  const specs = g.specs || {};
-  const synthetic = {
-    id: null,   // no job id → jobForm treats this as new, hides per-job runtime bits
-    name: tpl.name || g.product || '',
-    client: tpl.client || g.client || '',
-    jobcode: tpl.jobcode || g.jobcode || '',
-    ref: tpl.ref || '',
-    bno: tpl.bno || '',
-    qty: tpl.qty || g.po_qty || '',
-    size: tpl.size || specs.size || '',
-    ups: tpl.ups || '',
-    sheets: tpl.sheets || '',
-    paper: tpl.paper || specs.paper || '',
-    machine: tpl.machine || '',
-    cartonqty: tpl.cartonqty || '',
-    priority: tpl.priority || 'Normal',
-    mfgdate: tpl.mfgdate || '',
-    expdate: tpl.expdate || '',
-    mrp: tpl.mrp || '',
-    notes: tpl.notes || '',
-    coatings: Array.isArray(tpl.coatings) ? tpl.coatings : [],
-    inventory_item_id: tpl.inventory_item_id || null,
-    cut_size: tpl.cut_size || null,
-    offcut_size: tpl.offcut_size || null,
-    is_shade_card: !!tpl.is_shade_card,
-    client_visible: !!g.client_visible,
-    particulars: (tpl.particulars && typeof tpl.particulars === 'object') ? tpl.particulars : {},
-  };
-  openModal(`<div class="modal modal-card" onclick="event.stopPropagation()">
-    <h2 style="text-align:center;letter-spacing:1px;">GROUP JOB CARD <span style="font-size:12px;color:var(--text2);text-transform:none;letter-spacing:normal;font-weight:400;">&middot; ${esc(g.product || '')}</span></h2>
-    <div style="text-align:center;font-size:12px;color:var(--text2);margin:-6px 0 10px;">Editing the group template only — existing sub jobs keep their current values.</div>
-    ${jobForm(synthetic).replace('<span class="jc-lbl">P.O. Qty</span>', '<span class="jc-lbl" style="color:#7c3aed;">MIL Qty</span>')}
+  // No job card on the group (owner, 2026-12-24: "we do need the MIL group tile but not the job card inside it"): the
+  // product and its latest job card hold the details. Edit Group is the MIL's own bits only - MIL Qty, Code, and
+  // whether the client sees it. Its MIL tick is on the product (Products tab).
+  const onTxt = g.mil_on === false
+    ? `<b style="color:#6b7280;">MIL is off</b> for this product - its new jobs are normal jobs. The jobs here stay MIL until delivered.`
+    : `<b style="color:#6d28d9;">MIL is on</b> - every new job of this product joins this MIL.`;
+  openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:460px;">
+    <h2 style="margin:0 0 4px;">&#128230; ${esc(g.product || '')}</h2>
+    <div style="font-size:12px;color:var(--text2);margin-bottom:12px;">${onTxt} The job card details (paper, size, colours, plates ...) come from the product's latest job card - change them there or on the product (Products tab), where the MIL tick is too.</div>
+    <div class="form-group"><label class="form-label">MIL Qty</label>
+      <input type="text" id="ge-qty" inputmode="numeric" value="${esc(g.po_qty || '')}" placeholder="e.g. 100000" style="width:100%;padding:8px;border-radius:6px;border:1px solid var(--border);box-sizing:border-box;"></div>
+    <div class="form-group"><label class="form-label">Code</label>
+      <input type="text" id="ge-code" value="${esc(g.jobcode || '')}" placeholder="item code" style="width:100%;padding:8px;border-radius:6px;border:1px solid var(--border);box-sizing:border-box;"></div>
+    <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;margin:4px 0 6px;"><input type="checkbox" id="ge-visible" ${g.client_visible ? 'checked' : ''} style="width:16px;height:16px;"> Show this MIL to the client</label>
     <div class="modal-actions">
+      ${seeBtn('job_btn_edit') ? `<button class="btn btn-danger btn-dark-maroon" onclick="deleteStockGroup(${groupId})" style="margin-right:auto;" title="Only an empty group can be deleted">Delete Group</button>` : ''}
       <button class="btn" onclick="closeModal()">Cancel</button>
-      ${seeBtn('job_btn_edit') ? `<button class="btn btn-danger btn-dark-maroon" onclick="deleteStockGroup(${groupId})" style="margin-right:auto;">Delete Group</button>` : ''}
-      <button class="btn btn-primary" onclick="saveGroupEdit(${groupId})">Save Group</button>
+      <button class="btn btn-primary" onclick="saveGroupEdit(${groupId})">Save</button>
     </div>
   </div>`);
-  // Same post-open hooks the job Edit modal uses so the paper picker,
-  // cut preview, and specials editor all wire up correctly.
-  updateStockHint();
-  if (typeof updateStockHint2 === 'function') updateStockHint2();
-  if (typeof updateStockHint3 === 'function') updateStockHint3();
-  renderCutPreview();
-  if (typeof initSpecialsEditor === 'function') initSpecialsEditor();
 }
 async function saveGroupEdit(groupId) {
-  // SCOPED reads — every field is looked up INSIDE the currently-open
-  // modal, not via a bare document.getElementById. Fixes a real bug
-  // where getElementById could grab a stale duplicate of #f-qty
-  // (etc.) lingering elsewhere in the DOM tree (browser back-forward
-  // cache, hidden template forms, race with a prior modal that
-  // hadn't fully torn down) and read the OLD value. Symptom: user
-  // typed 40000 in the group's PO QTY, hit Save, but the server
-  // received 34000 (the pre-existing value from the leftover input).
-  const modal = document.querySelector('#modal-root .modal-card');
-  if (!modal) { notify('Group edit modal not found — reopen and try again.'); return; }
-  const q  = id => { const el = modal.querySelector('#' + id); return el ? String(el.value || '').trim() : ''; };
-  const cb = id => { const el = modal.querySelector('#' + id); return !!(el && el.checked); };
-  const name = q('f-name');
-  if (!name) { await alertDialog({ title: 'Product name is required', kind: 'warn' }); return; }
-  const qtyVal = q('f-qty');
-  // Preserve rich particulars sub-blocks (special_colors, CTP setup
-  // fields, secondary_paper). Those are ALREADY collected correctly
-  // by collectParticulars regardless of which modal is showing —
-  // there's only one PARTICULARS_ROWS DOM structure per modal.
-  const collected = (typeof collectParticulars === 'function') ? collectParticulars() : {};
-  // Read coatings from the modal only.
-  const coatings = [...modal.querySelectorAll('input[name="f-coatings"]:checked')].map(c => c.value);
-  const invItemEl = modal.querySelector('#f-inventory-item');
-  const inventoryItemId = invItemEl && invItemEl.value ? parseInt(invItemEl.value, 10) : null;
-  const clientVal = q('f-client');
-  const body = {
-    product: name,
-    client: clientVal || null,
-    jobcode: q('f-jobcode') || null,
-    po_qty:  qtyVal || null,
-    specs: {
-      size:  q('f-size') || null,
-      gsm:   collected.cutting_size_gsm || null,
-      paper: (invItemEl && invItemEl.dataset.paperType) || null,
-    },
-    template: {
-      name, client: clientVal,
-      jobcode: q('f-jobcode') || null,
-      ref: q('f-ref') || null,
-      bno: q('f-bno') || null,
-      qty: qtyVal,
-      size: q('f-size'),
-      ups: q('f-ups'),
-      sheets: jobSecondPaperActive() ? String(jobFormTotalSheets()) : q('f-sheets'),
-      machine: q('f-machine'),
-      cartonqty: q('f-cartonqty'),
-      priority: q('f-priority') || 'Normal',
-      mfgdate: q('f-mfgdate'),
-      expdate: q('f-expdate'),
-      mrp: q('f-mrp'),
-      notes: q('f-notes'),
-      coatings,
-      inventory_item_id: Number.isFinite(inventoryItemId) ? inventoryItemId : null,
-      is_shade_card: cb('f-is-shade-card'),
-      particulars: {
-        cutting_size_gsm:    collected.cutting_size_gsm || '',
-        quantity_of_packets: collected.quantity_of_packets || '',
-        sheet_cut:           collected.sheet_cut || '1/1',
-        artworks_matter_approval: collected.artworks_matter_approval || {},
-        shade_card:               collected.shade_card               || {},
-        inside_leaflet:           collected.inside_leaflet           || {},
-        plates:                   collected.plates                   || {},
-        no_of_colors:             collected.no_of_colors             || {},
-        special_colors: Array.isArray(collected.special_colors) ? collected.special_colors : [],
-        secondary_paper: collected.secondary_paper || null,
-        third_paper: collected.third_paper || null,
-      },
-    },
-    client_visible: cb('f-client-visible'),
-  };
+  const v = id => String((document.getElementById(id) || {}).value || '').trim();
+  const body = { po_qty: v('ge-qty') || null, jobcode: v('ge-code') || null, client_visible: !!(document.getElementById('ge-visible') || {}).checked };
   showSaving(true);
   try {
     const updated = await api('PATCH', `/api/stock-groups/${groupId}`, body);
     const idx = stockGroups.findIndex(g => g && g.id === updated.id);
     if (idx >= 0) stockGroups[idx] = updated; else stockGroups.push(updated);
+    if (typeof loadJobs === 'function') await loadJobs();   // the Code / client view went onto its job cards
     closeModal();
     notify('Group saved');
     render();
@@ -42480,7 +42442,9 @@ async function confirmCreateGroupPicker() {
     // field lives on the group's template so Edit Group can render
     // an identical form.
     const created = await api('POST', '/api/stock-groups', { seed_job_id: jobId });
-    stockGroups.push(created);
+    // The product's group when it had one (owner, 2026-12-24 - one MIL group per product): replaced, not added twice.
+    const gi = stockGroups.findIndex(g => g && g.id === created.id);
+    if (gi >= 0) stockGroups[gi] = created; else stockGroups.push(created);
     // Reload the seed job (its group_job_id + stock_group_name are
     // now set on the server) so the tile immediately reads as grouped.
     await loadJobs();
@@ -42582,10 +42546,11 @@ async function removeJobFromGroup(jobId, groupName) {
 // ── Create Next Job in Group ──────────────────────────────────────────
 // Pending group to auto-assign after the new job is saved.
 let _pendingGroupName = null;
+// A new job of the MIL: the product's latest job card, duplicated. The server puts it in the MIL while the product's
+// MIL tick is on (owner, 2026-12-24) - no forced group link from here.
 function createNextJobInGroup(groupName, templateJobId) {
   if (!canDuplicateJob()) return;
   if (!templateJobId) { notify('No template job found.'); return; }
-  _pendingGroupName = groupName;
   openDuplicateJob(templateJobId);
 }
 
@@ -42659,15 +42624,17 @@ function renderClientGroupTile(groupName, groupJobs, opts) {
   const groupIdForTileSource = (groupJobs.find(j => j && j.group_job_id) || {}).group_job_id || null;
   const groupEntForSource = groupIdForTileSource ? stockGroupById(groupIdForTileSource) : null;
   const tpl = (groupEntForSource && groupEntForSource.template && typeof groupEntForSource.template === 'object') ? groupEntForSource.template : {};
+  const newest = groupJobs.reduce((a, b) => (b.id > a.id ? b : a), groupJobs[0]);
   const displaySource = groupEntForSource ? {
     ...repr,
     name:    (groupEntForSource.product || tpl.name || repr.name),
     client:  (groupEntForSource.client || tpl.client || repr.client),
     jobcode: (groupEntForSource.jobcode || tpl.jobcode || repr.jobcode || ''),
-    qty:     (groupEntForSource.po_qty  || tpl.qty     || ''),
-    size:    (tpl.size || repr.size || ''),
-    paper:   (tpl.paper || repr.paper || ''),
-    coatings: Array.isArray(tpl.coatings) ? tpl.coatings : (Array.isArray(repr.coatings) ? repr.coatings : []),
+    qty:     (groupEntForSource.po_qty || ''),   // MIL Qty
+    // The details of its newest job card (owner, 2026-12-24 - no job card on the group).
+    size:    (newest.size || repr.size || ''),
+    paper:   (newest.paper || repr.paper || ''),
+    coatings: Array.isArray(newest.coatings) ? newest.coatings : (Array.isArray(repr.coatings) ? repr.coatings : []),
     // PO No. + Batch No. vary per sub job — blank at the group level
     // so the tile doesn't misleadingly show one sub's ref / bno.
     ref: '',
@@ -44466,7 +44433,8 @@ async function saveAdd() {
         notify(`Job created and added to group "${gn}"!`);
       } catch(e) { notify('Job created! (Group assign failed: ' + e.message + ')'); }
     } else {
-      notify('Job created!');
+      // MIL follows the product (owner, 2026-12-24): say so when it went into the product's MIL.
+      notify(newJob && newJob.group_job_id ? `Job created - MIL ("${newJob.stock_group_name || ''}")` : 'Job created!');
     }
     _pendingJobNumber = null;
     const _tClose = performance.now();
