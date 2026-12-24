@@ -39663,7 +39663,8 @@ function plateApi(method, path, body) {
 // A plate's name in the Plates table (owner, 2026-12-24): "CTCP Plate" plain and grey, the machine - "SM-74" - bold,
 // on one line (on the tablet it broke over three); its size under it, plain and grey - "745 x 605". The size is the
 // one in the name, else the Store's.
-function plateSizeCellHtml(z) {
+// extra: put after the size on its line (the Usage register: the brand - "745 x 605 · Huafeng").
+function plateSizeCellHtml(z, extra) {
   const name = String((z && z.name) || '');
   const m = name.match(/\d+(?:\.\d+)?\s*[x×*]\s*\d+(?:\.\d+)?/i);
   const head = (m ? (name.slice(0, m.index) + name.slice(m.index + m[0].length)).replace(/[\s,\-–·]+$/, '').replace(/^[\s,\-–·]+/, '').replace(/\s*,\s*,/g, ',') : name) || name;
@@ -39671,7 +39672,7 @@ function plateSizeCellHtml(z) {
   const p = head.match(/^(.*\bplates?\b)\s+(.+)$/i);   // "CTCP Plate" + "SM-74"
   const grey = 'font-weight:500;color:#6b7280;';
   return `<div style="white-space:nowrap;">${p ? `<span style="${grey}">${esc(p[1])}</span> <b style="font-weight:800;color:var(--text);">${esc(p[2])}</b>` : `<b style="font-weight:800;color:var(--text);">${esc(head)}</b>`}</div>`
-    + (size ? `<div style="white-space:nowrap;font-size:12px;${grey}">${esc(size)}</div>` : '');
+    + (size || extra ? `<div style="white-space:nowrap;font-size:12px;${grey}">${esc([size, extra].filter(Boolean).join(' · '))}</div>` : '');
 }
 async function renderPlateStore() {
   const el = document.getElementById('plate-store-body'); if (!el) return;
@@ -40197,9 +40198,11 @@ function renderPlateRegister() {
     ? `<input type="date" class="pr-in" value="${esc(String(new Date(t.created_at).toLocaleDateString('en-CA', { timeZone: 'Asia/Karachi' })))}" max="${localDateISO()}" onchange="plateTxInline(${t.id}, 'date', this.value)" style="width:128px;">${date(t).replace(/^<div style="white-space:nowrap;">[^<]*<\/div>/, '')}`
     : date(t);
   const cell = (t, field, val, x, show) => editable(t) ? inp(t, field, val, x) : (show || esc(val || '') || dash);
+  // The plate as in the Plates table (owner, 2026-12-24): "CTCP Plate" grey, the machine bold, then size · brand.
+  const plateCell = t => t.size_name ? plateSizeCellHtml({ name: t.size_name }, t.size_brand || '') : '<span style="color:var(--text3)">&mdash;</span>';
   const body = rows.map(t => '<tr style="border-bottom:1px solid var(--border);">' + (isIn
-    ? td(dateCell(t)) + td(esc(plateOf(t)), 'font-weight:700;min-width:96px;') + td('+' + t.change, 'text-align:right;font-weight:800;color:#166534;') + td(editable(t) ? reasonSel(t) : esc(PLATE_TX_TXT[t.reason] || t.reason)) + td(cell(t, 'challan_no', t.challan_no)) + td(cell(t, 'notes', t.notes)) + td(by(t)) + delTd(t)
-    : td(dateCell(t)) + td(esc(plateOf(t)), 'font-weight:700;min-width:96px;') + td(String(Math.abs(t.change)), 'text-align:right;font-weight:800;color:#b91c1c;') + td(reasonJob(t), 'min-width:96px;') + td(cell(t, 'job_name', t.job_name), 'min-width:110px;') + td(cell(t, 'plate_names', t.plate_names, 'font-weight:700;color:#1e3a8a;'), 'font-weight:700;color:#1e3a8a;min-width:96px;') + td(cell(t, 'damaged_by', t.damaged_by), 'min-width:96px;') + td(cell(t, 'notes', t.notes), 'min-width:90px;') + td(by(t)) + delTd(t)) + '</tr>').join('');
+    ? td(dateCell(t)) + td(plateCell(t)) + td('+' + t.change, 'text-align:right;font-weight:800;color:#166534;') + td(editable(t) ? reasonSel(t) : esc(PLATE_TX_TXT[t.reason] || t.reason)) + td(cell(t, 'challan_no', t.challan_no)) + td(cell(t, 'notes', t.notes)) + td(by(t)) + delTd(t)
+    : td(dateCell(t)) + td(plateCell(t)) + td(String(Math.abs(t.change)), 'text-align:right;font-weight:800;color:#b91c1c;') + td(reasonJob(t), 'min-width:96px;') + td(cell(t, 'job_name', t.job_name), 'min-width:110px;') + td(cell(t, 'plate_names', t.plate_names, 'font-weight:700;color:#1e3a8a;'), 'font-weight:700;color:#1e3a8a;min-width:96px;') + td(cell(t, 'damaged_by', t.damaged_by), 'min-width:96px;') + td(cell(t, 'notes', t.notes), 'min-width:90px;') + td(by(t)) + delTd(t)) + '</tr>').join('');
   const sub = (id, label, n) => `<button class="btn btn-sm" style="${plateRegSub === id ? (id === 'in' ? 'background:#166534;border-color:#166534;color:#fff;' : 'background:#DC2626;border-color:#DC2626;color:#fff;') : ''}font-weight:700;" onclick="plateRegSub = '${id}'; renderPlateRegister()">${label} (${n})</button>`;
   // The search box stays while typing (2026-12-03 - it lost the cursor after every letter).
   renderKeepingFocus(el, `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:8px;">
