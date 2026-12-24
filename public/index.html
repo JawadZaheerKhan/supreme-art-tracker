@@ -2768,6 +2768,27 @@
   .pt-sets { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 430px), 1fr)); gap: 8px; margin-top: 8px; }
   .pt-sets > [data-set-block], .pt-sets .pset { margin-top: 0 !important; }
   .st-ctp-prods .pt-in { font-size: 14px; padding: 5px 6px; }   /* CTP Station tablet: a bigger box to tap */
+  /* The Products tab's tile, calmer (owner, 2026-12-24: "everything is too bold and colourful"): plain-weight values
+     under small grey labels, white plate-set boxes, each plate a small ink dot + its letter and colour, quiet buttons. */
+  #products-grid .pt-in { font-weight: 500; color: var(--text); background: transparent; border-color: #e7e2dc; }
+  #products-grid .pt-in:hover { background: #fff; }
+  #products-grid .pt-cells { gap: 8px 22px; margin-top: 10px; }
+  #products-grid [data-set-block], #products-grid .pset { background: #fff !important; border: 1px solid var(--border) !important; border-radius: 8px !important; padding: 8px 12px !important; }
+  #products-grid .pset-top b { color: var(--text) !important; font-size: 12.5px !important; font-weight: 600; }
+  #products-grid .pset-top span { color: var(--text3) !important; font-size: 11px !important; }
+  #products-grid .pset-row b { font-weight: 600; }
+  #products-grid .pset-top .btn { color: var(--text3) !important; border-color: transparent !important; background: none !important; box-shadow: none !important; font-size: 11px; font-weight: 500; padding: 1px 6px !important; }
+  #products-grid .pset-top .btn:hover { color: #b91c1c !important; background: #fef2f2 !important; }
+  #products-grid .pchip { align-items: center; height: 24px; padding-left: 8px; border-color: var(--border); border-radius: 999px; font-weight: 500; color: var(--text); }
+  #products-grid .pchip::before { content: ''; flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--ink, #fff); box-shadow: inset 0 0 0 1px rgba(0,0,0,.28); }
+  #products-grid .pchip-l { background: transparent !important; color: var(--text2) !important; font-size: 11px; font-weight: 600; min-width: 0; padding: 0 2px 0 5px; }
+  #products-grid span.pchip-n, #products-grid input.pchip-n { font-weight: 500 !important; color: var(--text); padding-left: 3px !important; }
+  #products-grid .pt-acts { display: flex; align-items: center; gap: 2px 4px; flex-wrap: wrap; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border); }
+  #products-grid .pt-act { border: 1px solid transparent; background: none; border-radius: 6px; padding: 3px 8px; font-size: 12px; color: var(--text2); cursor: pointer; }
+  #products-grid .pt-act:hover { background: var(--bg2); color: var(--text); }
+  #products-grid .pt-acts .btn { background: none; border-color: var(--border); color: var(--text2); box-shadow: none; font-weight: 500; }
+  #products-grid .pt-acts .btn:hover { background: var(--bg2); color: var(--text); }
+  #products-grid .pt-tag { font-size: 10.5px; font-weight: 500; background: #f3f1ee; color: var(--text2); padding: 1px 7px; border-radius: 999px; vertical-align: middle; white-space: nowrap; }
   /* "New product" under the Job Name / PO product box. */
   .ctp-diffs { margin:12px 0; padding:10px 14px; background:#fef2f2; border:2px solid #dc2626; border-radius:10px; color:#7f1d1d; font-size:14px; }
   .ctp-diffs table { margin-top:6px; border-collapse:collapse; width:100%; }
@@ -38584,11 +38605,13 @@ function plateChipHtml(slot, name, o = {}) {
       : `<span class="pchip-l ${o.l || ''}" data-slot="${esc(slot)}" style="${plateSlotCss(slot)}">${esc(slot)}</span>`;
   const colour = o.can ? `<input type="text" class="pchip-n ${o.n || ''}" value="${esc(name || '')}" placeholder="colour" title="The colour this plate prints">`
     : name || o.after ? `<span class="pchip-n">${esc(name || '')}${o.after || ''}</span>` : '';
-  return `<span class="pchip ${o.wrap || ''}" ${o.attr || ''}>${letter}${colour}</span>`;
+  // --ink: the plate's colour, for a screen that shows it as a dot (the Products tab).
+  return `<span class="pchip ${o.wrap || ''}" ${o.attr || ''}${PLATE_SLOT_BG[slot] ? ` style="--ink:${PLATE_SLOT_BG[slot]};"` : ''}>${letter}${colour}</span>`;
 }
 // A plate's letter changed (owner, 2026-11-24): its colour and, when the name was the usual one, the new usual name.
 function plateChipLetter(sel) {
   sel.style.cssText = plateSlotCss(sel.value);
+  sel.closest('.pchip').style.setProperty('--ink', PLATE_SLOT_BG[sel.value] || '');
   const nm = sel.closest('.pchip').querySelector('input.pchip-n');
   if (nm && (!nm.value.trim() || Object.values(PLATE_SLOT_DEFAULT).includes(nm.value.trim()))) nm.value = PLATE_SLOT_DEFAULT[sel.value] || '';
 }
@@ -38697,11 +38720,11 @@ function productTileHtml(g, i) {
   const rev = productRevisionOf(g.key);
   const slots = productPlateSlots(g.key, g.jobs);
   const dash = '<span style="color:var(--text3);font-weight:400;">&mdash;</span>';
-  const cell = (label, val, x) => `<div style="min-width:0;${x || ''}"><div style="color:var(--text3);font-size:10px;text-transform:uppercase;letter-spacing:.03em;">${label}</div><div style="font-weight:700;font-size:12.5px;word-break:break-word;">${val || dash}</div></div>`;
+  const cell = (label, val, x) => `<div style="min-width:0;${x || ''}"><div style="color:var(--text3);font-size:10.5px;font-weight:500;text-transform:uppercase;letter-spacing:.04em;margin-bottom:2px;">${label}</div><div style="font-weight:500;font-size:13px;color:var(--text);word-break:break-word;">${val || dash}</div></div>`;
   const plateChips = slots.map(x => plateChipHtml(x.slot, x.name)).join('');
   const curDies = productDiesOf(g.key).filter(d => d.link.status === 'current');
   const dieVal = (curDies.length ? curDies.map(d => esc(d.size)).join(', ') : '') + (seeBtn('die_btn_edit') ? ` <button type="button" onclick="event.stopPropagation(); openProductDiePicker(${i})" style="border:1px solid var(--border);background:#fff;border-radius:5px;padding:0 5px;font-size:10.5px;font-weight:600;cursor:pointer;color:var(--text2);">+ Die</button>` : '');
-  const btn = (onclick, label, title, x) => `<button type="button" onclick="event.stopPropagation(); ${onclick}" title="${title}" style="border:1px solid var(--border);background:#fff;border-radius:6px;padding:2px 9px;font-size:11.5px;cursor:pointer;color:var(--text2);${x || ''}">${label}</button>`;
+  const btn = (onclick, label, title, x) => `<button type="button" class="pt-act" onclick="event.stopPropagation(); ${onclick}" title="${title}" style="${x || ''}">${label}</button>`;
   // Coatings (owner, 2026-12-22: the artwork details "in product rate tab" too) - its newest job card's, which Design
   // checks; on this product only.
   const coatJob = [...(g.jobs || [])].filter(x => x && !x.is_shade_card && Array.isArray(x.coatings) && x.coatings.some(Boolean)).sort((a, b) => b.id - a.id)[0];
@@ -38710,7 +38733,7 @@ function productTileHtml(g, i) {
   const setHead = `<div class="pset-top"><div data-set-head><b style="font-size:12px;">Plates</b></div><div data-set-right style="display:flex;gap:6px;align-items:center;"></div></div>`;
   return `<div class="${noJob ? 'pt-nojob' : ''}" data-ptroot style="${tileStyle}" onclick="openProductHistoryModal(${i})" title="${noJob ? 'No job card yet - a new job with this name joins this tile' : 'Click to view shipment history'}">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
-      <div style="font-weight:700;font-size:15px;color:var(--text);flex:1;min-width:0;word-break:break-word;">${esc(g.name)}${seeBtn('products_btn_name') ? ` <button type="button" onclick="event.stopPropagation(); openRenameProductModal(${i})" title="Rename this product - new and duplicated jobs take the new name" style="border:none;background:none;padding:0 2px;cursor:pointer;color:var(--text2);font-size:13px;vertical-align:middle;">&#9998;</button>` : ''}${g.type ? ` <span style="font-size:10px;font-weight:700;background:#eef2ff;color:#3730a3;padding:1px 6px;border-radius:999px;vertical-align:middle;white-space:nowrap;">${esc(g.type)}</span>` : ''} <span title="How many times the artwork was revised - typed on the product" style="font-size:10px;font-weight:800;padding:1px 7px;border-radius:999px;vertical-align:middle;white-space:nowrap;background:${rev > 1 ? '#e0f2fe;color:#0369a1' : '#ecfeff;color:#155e75'};">Revision-${rev}</span>${noJob ? ` <span title="A new product - no job card yet. Its first job card will be a New product job." style="display:inline-block;font-size:10.5px;font-weight:800;color:#fff;background:#dc2626;border-radius:999px;padding:1px 8px;letter-spacing:.03em;vertical-align:middle;">NEW &middot; NO JOB YET</span>` : ''}</div>
+      <div style="font-weight:600;font-size:15.5px;color:var(--text);flex:1;min-width:0;word-break:break-word;">${esc(g.name)}${seeBtn('products_btn_name') ? ` <button type="button" onclick="event.stopPropagation(); openRenameProductModal(${i})" title="Rename this product - new and duplicated jobs take the new name" style="border:none;background:none;padding:0 2px;cursor:pointer;color:var(--text2);font-size:13px;vertical-align:middle;">&#9998;</button>` : ''}${g.type ? ` <span class="pt-tag">${esc(g.type)}</span>` : ''} <span class="pt-tag" title="How many times the artwork was revised - typed on the product">Revision-${rev}</span>${noJob ? ` <span title="A new product - no job card yet. Its first job card will be a New product job." style="display:inline-block;font-size:10.5px;font-weight:800;color:#fff;background:#dc2626;border-radius:999px;padding:1px 8px;letter-spacing:.03em;vertical-align:middle;">NEW &middot; NO JOB YET</span>` : ''}</div>
       ${canSeeRate ? `<span onclick="event.stopPropagation()" style="display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--text2);white-space:nowrap;">
         Rate
         <input type="number" min="0" step="any" value="${savedRate !== null ? esc(String(savedRate)) : ''}" placeholder="&mdash;" ${canEditRate ? '' : 'disabled'} onchange="saveProductRateInline(${i}, this.value)" style="width:70px;padding:3px 5px;border:1px solid var(--border);border-radius:5px;text-align:right;">
@@ -38722,9 +38745,9 @@ function productTileHtml(g, i) {
         ${cell('Item Code', ptIn('code', v.code, 'item code'), 'flex:0 1 130px;')}
         ${cell('Company', ptIn('company', v.company || companies, 'company', 'list="company-names-dl" autocomplete="off"'), 'flex:1 1 200px;max-width:320px;')}
         ${cell('Revision', `<div style="display:flex;align-items:center;gap:4px;">
-          <button type="button" onclick="ptRevStep(${i}, -1)" title="One less" style="width:24px;height:24px;padding:0;border:1px solid var(--border);border-radius:6px;background:#fff;font-weight:800;cursor:pointer;">&minus;</button>
+          <button type="button" onclick="ptRevStep(${i}, -1)" title="One less" style="width:22px;height:22px;padding:0;border:1px solid var(--border);border-radius:6px;background:#fff;font-weight:500;color:var(--text2);cursor:pointer;">&minus;</button>
           ${ptIn('revision', String(rev), '1', 'inputmode="numeric" title="How many times the artwork was revised - type it or use - / +" style="width:46px;text-align:center;"')}
-          <button type="button" onclick="ptRevStep(${i}, 1)" title="One more" style="width:24px;height:24px;padding:0;border:1px solid var(--border);border-radius:6px;background:#fff;font-weight:800;cursor:pointer;">+</button></div>`)}
+          <button type="button" onclick="ptRevStep(${i}, 1)" title="One more" style="width:22px;height:22px;padding:0;border:1px solid var(--border);border-radius:6px;background:#fff;font-weight:500;color:var(--text2);cursor:pointer;">+</button></div>`)}
         ${cell('Colors', ptIn('colors', v.colors, 'e.g. 4+1', `title="No. of Colors, e.g. 4 or 4+1" oninput="ptRedrawSlots(${i})"`), 'flex:0 0 64px;')}
         ${cell('Inside Leaflet', `<label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" data-f="leaflet" ${v.leaflet ? 'checked' : ''} onchange="ptRedrawSlots(${i})" style="width:16px;height:16px;"> Yes</label>`)}
         ${cell('UPS', ptIn('ups', v.ups, 'ups'), 'flex:0 0 52px;')}
@@ -38733,7 +38756,7 @@ function productTileHtml(g, i) {
         ${cell('Jobs', String(g.jobs.length))}
         ${cell('Cartons', g.cartons.toLocaleString())}
         ${canSeeRevenue ? cell('Revenue', g.revenue > 0 ? fmtRate(g.revenue) : '') + cell('Avg Rate', avgRate ? fmtRate(avgRate) : '') : ''}
-        ${cell('Design (reason)', `<textarea class="pt-in" data-f="design" rows="1" placeholder="the design, and why it changed - kept with each revision" style="resize:vertical;font-weight:600;">${esc(m.design || '')}</textarea>`, 'flex:1 1 260px;')}
+        ${cell('Design (reason)', `<textarea class="pt-in" data-f="design" rows="1" placeholder="the design, and why it changed - kept with each revision" style="resize:vertical;">${esc(m.design || '')}</textarea>`, 'flex:1 1 260px;')}
       </div>
       <div class="pt-sets"><div data-set-block style="${PLATE_SET_BOX}">${setHead}
         <div class="pset-row">${ptIn('size', productPlateSizeOf(g.key), 'plate size', 'list="pt-size-dl" autocomplete="off" title="Plate size"').replace('class="pt-in"', 'class="pt-in pset-size"')}
@@ -38762,12 +38785,12 @@ function productTileHtml(g, i) {
       <div data-set-view class="pset-row"><div><b>${esc(productPlateSizeOf(g.key)) || dash}</b></div><div class="pset-plates">${plateChips || dash}</div></div>
     </div>
     <div data-plate-sets="${esc(g.key)}" onclick="event.stopPropagation()" style="display:contents;"></div></div>`}
-    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px;">
+    <div class="pt-acts">
       ${btn(`printProductSheet(${i})`, '&#128424; Artwork Specification Form', 'Every detail on one page (Revision-' + rev + ') - staple it with the job card' + (rev > 1 ? '; the Destruction Form prints with it as page 2' : ''))}
       ${rev > 1 ? btn(`printProductSheet(${i}, 'destruction')`, '&#128424; Destruction form', 'Old artwork, plates and shade card of Revision-' + (rev - 1) + ' destroyed - signed by Design, CTP and the Production Manager') : ''}
       ${btn(`openRevisionHistory(${i})`, '&#128366; Revision history', 'The current revision (as saved now) and every earlier one as its Artwork Specification Form was')}
       ${btn(`openProductChangeHistory(${i})`, '&#128340; Change history', 'Who changed what on this product, and when')}
-      ${btn(`openProductPlates(${i})`, 'Plate history', "Plates made / used at CTP, and plates made before the app (+ Old plates)", 'border:none;background:none;text-decoration:underline;padding:2px 4px;')}
+      ${btn(`openProductPlates(${i})`, '&#9638; Plate history', "Plates made / used at CTP, and plates made before the app (+ Old plates)")}
       ${noJob && canDetails ? btn(`deleteProductNoJobs(${i})`, 'Delete', 'Delete this product - it has no jobs', 'border-color:#fca5a5;color:#b91c1c;') : ''}
       ${productSpecialsTileRow(g, i)}
     </div>
