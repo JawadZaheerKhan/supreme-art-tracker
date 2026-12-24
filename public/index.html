@@ -39660,6 +39660,15 @@ function plateApi(method, path, body) {
   if (method === 'GET') return api('GET', path.replace('/api/plates/', '/api/station/plates/'));
   return api(method, path.replace('/api/plates/', '/api/station/plates/'), { ...(body || {}), ...who });
 }
+// A plate's name in the Plates table (owner, 2026-12-24): the machine bold - "CTCP Plate SM-74" - and its size under
+// it, lighter - "745 x 605". The size is the one in the name, else the Store's.
+function plateSizeCellHtml(z) {
+  const name = String((z && z.name) || '');
+  const m = name.match(/\d+(?:\.\d+)?\s*[x×*]\s*\d+(?:\.\d+)?/i);
+  const head = m ? (name.slice(0, m.index) + name.slice(m.index + m[0].length)).replace(/[\s,\-–·]+$/, '').replace(/^[\s,\-–·]+/, '').replace(/\s*,\s*,/g, ',') : name;
+  const size = m ? m[0].replace(/\s*[x×*]\s*/i, ' x ') : String((z && z.store_size) || '').trim();
+  return `<div style="font-weight:800;color:var(--text);">${esc(head || name)}</div>${size ? `<div style="font-size:12px;font-weight:600;color:#6b7280;">${esc(size)}</div>` : ''}`;
+}
 async function renderPlateStore() {
   const el = document.getElementById('plate-store-body'); if (!el) return;
   try { plateSizesCache = await plateApi('GET', '/api/plates/sizes'); } catch (e) { el.textContent = 'Error: ' + e.message; return; }
@@ -39669,7 +39678,7 @@ async function renderPlateStore() {
   const rows = plateSizesCache.map(z => {
     const low = z.balance < 0 || (z.low_at > 0 && z.balance <= z.low_at);
     return `<tr style="border-bottom:1px solid var(--border);">
-      <td style="padding:8px;font-weight:800;">${esc(z.name)}${z.linked ? (z.store_size ? `<div style="font-size:11px;font-weight:600;color:#6b7280;">Size: ${esc(z.store_size)}</div>` : '') : '<div style="font-size:10.5px;font-weight:600;color:#b45309;">not linked to the Store</div>'}</td>
+      <td style="padding:8px;">${plateSizeCellHtml(z)}${z.linked ? '' : '<div style="font-size:10.5px;font-weight:600;color:#b45309;">not linked to the Store</div>'}</td>
       <td style="padding:8px;">${esc(z.brand || '') || '&mdash;'}</td>
       <td style="padding:8px;">${esc(z.supplier || '') || '&mdash;'}</td>
       <td style="padding:8px;">${(z.machines || []).map(esc).join(', ') || '&mdash;'}</td>
