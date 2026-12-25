@@ -36445,9 +36445,11 @@ function jcStageTimeLines(job, stage, starts, log, key) {
   const mine = starts.filter(x => (x.sections || []).some(sec => LC_SECTION_STAGE[sec] === stage));
   const ofStage = log.filter(l => l.stage === stage).sort((a, b) => a.ms - b.ms);
   if (!ofStage.length && !mine.length) {
-    // Nothing written: the day it was moved on.
+    // Nothing written: the day it was moved on - only a stage that is done. A stage the job has only reached (CTP done
+    // -> Printing "active", waiting for its stock) has the time it was reached, not finished: it showed as the red end
+    // time on a job nobody had printed (owner, 2026-12-25, E-2078).
     const st = job.stages && job.stages[STAGES.indexOf(stage)];
-    const stMs = st && st.at && !/^Skipped/.test(st.notes || '') ? new Date(st.at).getTime() : NaN;
+    const stMs = st && st.status === 'done' && st.at && !/^Skipped/.test(st.notes || '') ? new Date(st.at).getTime() : NaN;
     return isFinite(stMs) ? [jcSpan(null, stMs)] : [];
   }
   // One line per entry (owner, 2026-11-26, E-1548: two Die Cutting entries showed one time; both Printing runs ended
