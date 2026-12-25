@@ -40849,6 +40849,13 @@ function productAutofillJob() {
     if (had && now === 'new_product') jobTypeSetTicks('repeat');
     else if (!had && now === 'repeat') jobTypeSetTicks('new_product');
   }
+  // A New Job card (not Duplicate, not an existing job): the product's whole card - once per product picked.
+  const modal = nameEl.closest('.modal');
+  if (!editingId && p.key && modal && modal.dataset.newCard === '1' && modal.dataset.filledFrom !== p.key && !document.getElementById('f-group-job-id')) {
+    const client = String((document.getElementById('f-client') || {}).value || '').trim();
+    const src = (client && productLatestJob(p.key, { client })) || productLatestJob(p.key);
+    if (src) { newCardFromProduct(src, p.key); return; }
+  }
   productChecksAutofill(p.key);   // Artworks & Matter Approval / Shade Card as on the product
   if (!pm) return;
   const fill = (id, val) => { const el = document.getElementById(id); if (el && val && !String(el.value || '').trim()) { el.value = val; return true; } return false; };
@@ -44352,7 +44359,8 @@ async function checkStockBeforeSave(data) {
   });
 }
 
-function openAdd() {
+// template / from: the card drawn again from a product's latest job card, once its name is picked (newCardFromProduct).
+function openAdd(template, from) {
   _editingJobId = null;
   window._poPendingEntryId = null;   // set again by the PO Register's Make Job Card, after this
   // Fresh New Job entry — clear any stale group-join intent left by a
@@ -44366,10 +44374,11 @@ function openAdd() {
          This job card will be numbered <b>E-${_pendingJobNumber}</b> — a number that was issued but never used.
        </div>`
     : '';
-  openModal(`<div class="modal modal-card" onclick="event.stopPropagation()">
-    <h2 style="text-align:center;letter-spacing:1px;">NEW JOB CARD</h2>
+  const fromNote = from ? ` <span style="font-size:12px;color:var(--text2);text-transform:none;letter-spacing:normal;font-weight:400;">· with the details of its product's latest job card E-${from.id}</span>` : '';
+  openModal(`<div class="modal modal-card" data-new-card="1" data-filled-from="${from ? esc(from.key) : ''}" onclick="event.stopPropagation()">
+    <h2 style="text-align:center;letter-spacing:1px;">NEW JOB CARD${fromNote}</h2>
     ${reuseBanner}
-    ${jobForm()}
+    ${jobForm(template || {})}
     <div class="modal-actions">
       <button class="btn" onclick="_pendingJobNumber = null; closeModal();">Cancel</button>
       <button class="btn btn-primary" onclick="saveAdd()">Create &amp; Print</button>
@@ -44382,8 +44391,45 @@ function openAdd() {
   initSpecialsEditor();
   // A saved product's name fills its company, code, colours and UPS (owner, 2026-11-23).
   const fName = document.getElementById('f-name');
-  if (fName) fName.addEventListener('change', productAutofillJob);
-  refreshProductChecks();   // the products' Approval / Shade Card as they are now, for the name typed
+  if (fName) {
+    fName.addEventListener('change', productAutofillJob);
+    // A name picked from the list fills the card at once, not only when the box is left. Typing does not (a name
+    // half typed can be another product's whole name).
+    fName.addEventListener('input', e => { if (e.inputType === 'insertReplacementText' || e.inputType === undefined) productAutofillJob(); });
+  }
+  if (template) {
+    // The product's Approval / Shade Card as they are now (another job card may have changed them).
+    const card = document.getElementById('p-ctp-amma');
+    refreshProductChecks().then(() => { if (card && card.isConnected) jobChecksFollowType(); });
+  } else refreshProductChecks();   // the products' Approval / Shade Card as they are now, for the name typed
+}
+// A product picked on a New Job card (owner, 2026-12-25: "when I select the product in a new job it should get that
+// product's whole data on the job card, so that nothing goes missing"): the card is drawn again like Duplicate, from
+// the product's latest job card (of the company typed, else any) with the product's saved details over it. What the
+// PM already wrote for this order stays: P.O. No., P.O. Qty, dates, batch, MRP, notes, priority, the ticks at the top,
+// and a company / code typed by hand.
+function newCardFromProduct(src, key) {
+  const g = id => document.getElementById(id);
+  const val = id => String((g(id) || {}).value || '').trim();
+  const modal = g('f-name') && g('f-name').closest('.modal');
+  const refill = !!(modal && modal.dataset.filledFrom);   // drawn from another product before: its company / code are not the PM's
+  const template = jobTemplateFrom(src, false, key);
+  template.name = val('f-name');
+  const KEEP = { ref: 'f-ref', qty: 'f-qty', deadline: 'f-deadline', dateissued: 'f-dateissued', notes: 'f-notes', bno: 'f-bno', mfgdate: 'f-mfgdate', expdate: 'f-expdate', mrp: 'f-mrp', cartonqty: 'f-cartonqty' };
+  if (!refill) Object.assign(KEEP, { client: 'f-client', jobcode: 'f-jobcode' });
+  for (const [k, id] of Object.entries(KEEP)) { const x = val(id); if (x) template[k] = x; }
+  template.priority = val('f-priority') || template.priority;
+  template.client_visible = !!(g('f-client-visible') || {}).checked;
+  template.is_shade_card = !!(g('f-is-shade-card') || {}).checked;
+  const typeWas = jobTypeTicksOnCard() ? jobTypeFromForm() : '';
+  template.job_type = template.is_shade_card ? '' : 'repeat';
+  // Not this product's group, not its stock group: a new card joins none by itself.
+  template.group_job_id = null; template.stock_group_name = null; template.stock_group_visible = false;
+  const reuse = _pendingJobNumber;
+  openAdd(template, { id: src.id, key });
+  _pendingJobNumber = reuse;
+  if (typeWas === 'design_change') { jobTypeSetTicks('design_change'); jobChecksFollowType(); }
+  notify(`Filled from the product's latest job card E-${src.id} - check the order's own boxes (P.O., quantity, batch)`);
 }
 
 // Given a source job code like "SA-2026-001" or "10400", figure out the next
@@ -44436,7 +44482,14 @@ function openDuplicateJob(id, opts) {
   const pKey = productOfName(picked.name).key;
   const asIs = !!(opts && opts.exact) || !!picked.is_shade_card || !pKey;
   const source = asIs ? picked : (productLatestJob(pKey, { client: picked.client }) || picked);
-
+  const template = jobTemplateFrom(source, asIs, pKey);
+  openDuplicateCard(picked, source, template);
+}
+// The job card a new order starts from: the source job's setup (paper, size, coatings, colours, code ...), with what is
+// each order's own cleared, the product's saved details over it, and its Approval / Shade Card. Duplicate, and a New
+// Job card when a product is picked in it, both start from this (owner, 2026-12-25: "it should get the product's
+// whole data, so nothing goes missing").
+function jobTemplateFrom(source, asIs, pKey) {
   // Build the template by SHALLOW-cloning the source and clearing the fields
   // that should never inherit on a repeat. JSON-roundtrip the particulars and
   // coatings so editing the new job doesn't accidentally mutate the original.
@@ -44479,7 +44532,9 @@ function openDuplicateJob(id, opts) {
   // Artworks & Matter Approval and Shade Card as saved on the product (owner, 2026-12-25) - a Repeat; ticking Artwork
   // changed on the card unticks them (jobChecksFollowType), Design verifies.
   jobChecksOntoParticulars(template.particulars, productChecksOf(pKey || productOfName(template.name).key));
-
+  return template;
+}
+function openDuplicateCard(picked, source, template) {
   // Bug 6 fix — if the source sub job belongs to a group entity,
   // carry group_job_id onto the new sub via a hidden input so
   // getFormData() → POST /api/jobs stamps the same group link. Sub
