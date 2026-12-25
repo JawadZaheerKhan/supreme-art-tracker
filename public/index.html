@@ -4401,6 +4401,7 @@ body.topbar-stacked:not([data-mode="station"]) #app-date { position: static; jus
      here so the very first Print click has the asset already in cache. -->
 <link rel="preload" as="image" href="/logo.png">
 <link rel="preload" as="image" href="/logo-sticker.png">
+<link rel="stylesheet" href="/jobs-paging.css?v=1">
 </head>
 <body>
 
@@ -4514,23 +4515,24 @@ body.topbar-stacked:not([data-mode="station"]) #app-date { position: static; jus
   <div class="toolbar">
     <div class="tabs" id="tabs-wrap"></div>
     <div class="search-wrap">
-      <input type="text" id="search-input" placeholder="Search job, client, or ID..." oninput="setFilterDebounced(this.value)">
+      <input type="text" id="search-input" onfocus="ensureOldJobs()" placeholder="Search job, client, or ID..." oninput="setFilterDebounced(this.value)">
       <span class="search-icon">&#128269;</span>
     </div>
     <div class="search-wrap" style="flex:0 1 240px;" title="Paper or cut size: type / size / gsm / brand of any paper on the job, or the cutting / offcut size (every word has to match)">
-      <input type="text" id="paper-search-input" placeholder="Paper or cut size (e.g. 23x36, sulfit 26x18 250)…" oninput="setPaperFilterDebounced(this.value)">
+      <input type="text" id="paper-search-input" onfocus="ensureOldJobs()" placeholder="Paper or cut size (e.g. 23x36, sulfit 26x18 250)…" oninput="setPaperFilterDebounced(this.value)">
       <span class="search-icon">&#128196;</span>
     </div>
     <div class="jobs-filter-row" id="jobs-filter-row-1">
       <select class="filter" id="client-filter" onchange="setClientFilter(this.value)"><option value="">All companies</option></select>
       <select class="filter" id="machine-filter" onchange="setMachineFilter(this.value)"><option value="">All machines</option></select>
       <select class="filter" id="group-filter" onchange="setGroupFilter(this.value)" title="Filter by Job Group"><option value="">All groups</option></select>
-      <input class="filter" type="text" id="po-filter" placeholder="PO No." oninput="setPOFilterDebounced(this.value)" style="width:130px;" title="Filter jobs by P.O. No. substring">
-      <input class="filter" type="text" id="code-filter" placeholder="Item Code" oninput="setCodeFilterDebounced(this.value)" style="width:130px;" title="Filter jobs by the job card's Code (item code) - part of it is enough">
-      <input class="filter" type="text" id="batch-filter" placeholder="Batch No." oninput="setBatchFilterDebounced(this.value)" style="width:130px;" title="Find jobs by Batch No. - the job card's or any delivery's; part of it is enough">
+      <input class="filter" type="text" id="po-filter" onfocus="ensureOldJobs()" placeholder="PO No." oninput="setPOFilterDebounced(this.value)" style="width:130px;" title="Filter jobs by P.O. No. substring">
+      <input class="filter" type="text" id="code-filter" onfocus="ensureOldJobs()" placeholder="Item Code" oninput="setCodeFilterDebounced(this.value)" style="width:130px;" title="Filter jobs by the job card's Code (item code) - part of it is enough">
+      <input class="filter" type="text" id="batch-filter" onfocus="ensureOldJobs()" placeholder="Batch No." oninput="setBatchFilterDebounced(this.value)" style="width:130px;" title="Find jobs by Batch No. - the job card's or any delivery's; part of it is enough">
 
     </div>
     <div class="jobs-filter-row">
+      <select class="filter" id="job-sort" onchange="setJobsOldestFirst(this.value === 'old')" title="Order of the list"><option value="">Newest first</option><option value="old">Oldest first</option></select>
       <select class="filter" id="stage-filter" onchange="setStageFilter(this.value)"><option value="">All stages</option></select>
       <select class="filter" id="date-filter" onchange="setDateRange(this.value)">
         <option value="">All time</option><option value="this-week">This week</option><option value="last-week">Last week</option><option value="past-7">Past 7 days</option><option value="this-month">This month</option><option value="last-month">Last month</option><option value="past-30">Past 30 days</option><option value="this-year">This year</option><option value="last-year">Last year</option><option value="custom">Custom range…</option>
@@ -4550,7 +4552,9 @@ body.topbar-stacked:not([data-mode="station"]) #app-date { position: static; jus
        by renderNewJobsBulkBar(). Placed above the list so the counter and
        Print Selected button stay near the jobs the user is ticking. -->
   <div class="new-jobs-bulk" id="new-jobs-bulk" style="display:none;"></div>
+  <div id="jobs-archive-note" class="ui-note" role="status" style="display:none;"></div>
   <div class="jobs-list" id="jobs-list"></div>
+  <nav class="ui-pager" id="jobs-pager" aria-label="Pages of jobs" style="display:none;"></nav>
 </div>
 
 <div class="main" id="inventory-mode" style="display:none;">
@@ -5275,6 +5279,7 @@ body.topbar-stacked:not([data-mode="station"]) #app-date { position: static; jus
      when a user clicks "Export to Excel". ensureXlsx() (below) lazy-loads it
      on first export click so the initial page load stays light for everyone
      (especially CEO / read-only users who never export). -->
+<script src="/jobs-paging.js?v=1"></script>
 <script>
 // ── Lazy-load XLSX ──────────────────────────────────────────
 // The xlsx library is ~1.5 MB and we don't want to ship it to every user on
@@ -9283,7 +9288,7 @@ async function onGoogleCredential(response) {
     // Signing in on the page (not a reload) never reached init()'s start-up, so this page had no minute poll and no
     // live updates until it was reloaded (owner, 2026-12-15).
     startSmartPolling();
-    startLiveUpdates();
+    startLiveUpdates(); oldJobsPreload();
     hideLoadingScreen();
   } catch (e) {
     const err = document.getElementById('login-error');
@@ -9424,6 +9429,7 @@ async function jobsCacheRestore() {
     if (!c || c.v !== JOBS_CACHE_V || !who || c.who !== who || !Array.isArray(c.jobs) || !c.syncAt) return false;
     if (Date.now() - (c.savedAt || 0) > JOBS_CACHE_MAX_AGE) return false;
     jobs = c.jobs; jobsSyncAt = c.syncAt; jobsFullSyncAt = c.fullAt || 0; jobsSyncWho = who;
+    mergeJobsArchive();   // a tab opened during start-up may have brought the old jobs in already
     return true;
   } catch (e) { return false; }
 }
@@ -9470,10 +9476,15 @@ async function fetchJobsSyncedNet(forceFull, restored) {
     if (r && r.mode === 'delta' && Array.isArray(r.ids) && Array.isArray(r.jobs)) {
       const live = new Set(r.ids);
       const byId = new Map(jobs.map(j => [j.id, j]));
-      let changed = false;
+      let changed = false, aged = false;
       // Gone from the live ids = deleted, or aged into the archive. Archived jobs this page loaded on purpose
       // (_archived, see ensureJobsArchive) are never in the ids, so they stay.
-      for (const id of [...byId.keys()]) if (!live.has(id) && !byId.get(id)._archived) { byId.delete(id); changed = true; }
+      for (const id of [...byId.keys()]) if (!live.has(id) && !byId.get(id)._archived) {
+        if ((byId.get(id).stage_index || 0) >= STAGES.length - 1) aged = true;
+        byId.delete(id); changed = true;
+      }
+      // A delivered job just aged out of the list: the archive this page holds is short of it, so the next search asks again.
+      if (aged) { jobsArchive = null; _jobsArchiveLoad = null; oldJobsForget(); }
       for (const j of r.jobs) {
         const old = byId.get(j.id);
         if (!old || JSON.stringify(old) !== JSON.stringify(j)) { byId.set(j.id, j); changed = true; }
@@ -9494,8 +9505,9 @@ async function fetchJobsSyncedNet(forceFull, restored) {
     if (r.next_after_id == null) break;
     after = r.next_after_id;
   }
-  jobs = all;
+  jobs = oldJobsKept(all);
   mergeJobsArchive();
+  oldJobsForget();
   jobsSyncAt = serverNow;
   jobsFullSyncAt = Date.now();
   return true;
@@ -9508,7 +9520,7 @@ async function fetchJobsSyncedNet(forceFull, restored) {
 // jobsArchiveFor(): the first call pages them in (marked _archived), merges them into `jobs` and redraws that screen.
 // They stay for this page's life: the changed-only refresh keeps them, a full reload merges them back, and the
 // copy kept in this browser leaves them out.
-let jobsArchive = null, _jobsArchiveLoad = null;
+let jobsArchive = null, _jobsArchiveLoad = null, jobsArchiveFailed = false;
 function mergeJobsArchive() {
   if (!jobsArchive || !jobsArchive.length) return;
   const have = new Set(jobs.map(j => j.id));
@@ -9518,10 +9530,11 @@ function mergeJobsArchive() {
 function ensureJobsArchive() {
   if (jobsArchive) return Promise.resolve(false);
   if (!_jobsArchiveLoad) _jobsArchiveLoad = (async () => {
+    jobsArchiveFailed = false;
     const all = [];
     let after = 0;
     for (let guard = 0; guard < 200; guard++) {
-      const r = await api('GET', `/api/jobs?sync=1&archived=1&after_id=${after}&limit=250`);
+      const r = await api('GET', `/api/jobs?sync=1&archived=1&after_id=${after}&limit=500`);
       // An older server ignores archived=1 - its list already holds every job.
       if (!r || r.archived !== true || !Array.isArray(r.jobs)) { jobsArchive = []; return false; }
       for (const j of r.jobs) { j._archived = true; all.push(j); }
@@ -9531,13 +9544,19 @@ function ensureJobsArchive() {
     jobsArchive = all;
     mergeJobsArchive();
     return all.length > 0;
-  })().catch(e => { _jobsArchiveLoad = null; console.warn('archived jobs:', e && e.message); return false; });
+  })().catch(e => { _jobsArchiveLoad = null; jobsArchiveFailed = true; console.warn('archived jobs:', e && e.message); return false; });
   return _jobsArchiveLoad;
 }
-// Runs `redraw` once the archive has arrived (only if it brought jobs); nothing when it's already here.
+// Runs `redraw` once the archive has arrived (only if it brought jobs); nothing when it's already here. On the Jobs
+// tab the list is drawn again either way, so its "still looking" line goes, or says that it failed.
+// The Jobs tab itself only needs this for Finalized and Export: its search, Delivered and All use the small index of
+// old jobs in jobs-paging.js.
 function jobsArchiveFor(redraw) {
   if (jobsArchive) return;
-  ensureJobsArchive().then(added => { if (added) { try { redraw(); } catch (e) { console.warn(e); } } });
+  ensureJobsArchive().then(added => {
+    try { if (added) redraw(); else if (mode === 'jobs') renderJobs(); } catch (e) { console.warn(e); }
+  });
+  if (mode === 'jobs') syncOldJobsNote();
 }
 
 // ── Stage logs, fetched when needed (owner, 2026-12-14) ──
@@ -9555,6 +9574,11 @@ function loadJobLog(id) {
     }).finally(() => _jobLogLoads.delete(id)));
   }
   return _jobLogLoads.get(id);
+}
+// The jobs with their full logs, for a printed card; null (and a message) if they can't be loaded.
+async function jobsWithLogs(list) {
+  try { return await Promise.all(list.map(async j => (Array.isArray(j.log) ? j : { ...j, log: await loadJobLog(j.id) }))); }
+  catch (e) { notify('Could not load the job card to print: ' + e.message); return null; }
 }
 // The newest log entry: the full log when this page has it (it is newer after a save), else the list's last_log.
 function jobLastLog(j) {
@@ -10437,7 +10461,8 @@ function setMode(m) {
   if (jobsReturn && m !== (jobsReturn.where || 'jobs')) jobsClearReturn();
   mode = m;
   // Every top tab but Jobs and the Station may count or list old jobs: bring in the archive, then open it again.
-  if (m !== 'jobs' && m !== 'station') jobsArchiveFor(() => { if (mode === m) setMode(m); });
+  // Not Production Planning: the server sends each row's job with the plan, so it needs none of them.
+  if (m !== 'jobs' && m !== 'station' && m !== 'production-planning') jobsArchiveFor(() => { if (mode === m) setMode(m); });
   // For CSS: the phone / tablet rules leave the Station tab alone.
   document.body.dataset.mode = m;
   document.querySelectorAll('.mode-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === m));
@@ -11670,6 +11695,7 @@ async function explainMissingJob() {
   if (!m) return;
   const id = parseInt(m[1], 10);
   if (jobs.some(j => j && j.id === id)) return;   // it exists; some other filter hid it
+  if (!oldJobsReady() || oldJobRow(id)) return;   // it may be an old delivered job that is still loading
   try {
     const rows = await api('GET', `/api/audit?entity_type=job&entity_id=${id}&limit=200`);
     if (document.getElementById('job-missing-trace') === el) el.innerHTML = describeJobTrace(id, rows);
@@ -11723,6 +11749,7 @@ function jobsSearchActive() {
 // Search / PO / company / stage / machine / group / date filters - everything
 // except which tab the job sits in.
 function jobPassesFilters(j) {
+  if (j._slim && (filterPmChecked || filterStatCard || filterLowIssue || filterOverIssue)) return false;   // never true of an old job
   const t = String(filterText || '').trim().toLowerCase();
   // "E-350", "e350" and "350" all mean job 350 - that's how the id is shown
   // everywhere in the app, so the search box has to accept it written that way.
@@ -11774,6 +11801,7 @@ function jobPassesFilters(j) {
 // other tabs are offered as "go to" buttons above the list instead - see
 // searchElsewhereHtml().
 function jobInView(j, view) {
+  if (j._slim) return oldJobInView(j, view);
   if (view === 'new')     return isNewJob(j) && !isInDesign(j);
   if (view === 'design')  return isInDesign(j);
   if (view === 'ctp')     return isCtpQueue(j) && !isInDesign(j);
@@ -11817,11 +11845,16 @@ function jobsTabsList() {
 // per tab. A job number found in one other tab reads "E-350 is in New Jobs".
 function searchElsewhereHtml() {
   if (!jobsSearchActive() || view === 'all') return '';
-  const here = new Set(getFiltered().map(j => j.id));
-  const matches = jobs.filter(j => j && !here.has(j.id) && jobPassesFilters(j));
+  const here = new Set(jobsListRows().map(j => j.id));
+  const matches = jobsAndOld().filter(j => j && !here.has(j.id) && jobPassesFilters(j));
   if (!matches.length) return '';
   const claimed = new Set();
   const btns = [];
+  const typed = jobNumberTyped(), exact = typed && matches.find(j => j.id === typed);   // that very job first, on its own
+  if (exact) {
+    const tab = jobsTabsList().find(([v]) => v !== 'all' && v !== view && jobInView(exact, v));
+    if (tab) { claimed.add(exact.id); btns.push(`<button type="button" class="btn btn-sm" onclick="goToJobsTab('${tab[0]}')" style="background:#eff6ff;border-color:#93c5fd;color:#1e3a8a;font-weight:600;">E-${exact.id} is in <b>${tab[1]}</b> &rarr; Go</button>`); }
+  }
   for (const [v, label] of jobsTabsList()) {
     if (v === 'all' || v === view) continue;
     const inTab = matches.filter(j => !claimed.has(j.id) && jobInView(j, v));
@@ -11871,7 +11904,8 @@ function parseStageTime(t) {
 //     timestamp, so the most recently finished / delivered / blocked job
 //     sits on top.
 //   - All other views: keep the default reverse-by-id (newest first).
-function sortJobsForView(list) {
+function sortJobsForView(list) { return jobsListOrder(sortJobsNewest(list)); }   // Newest / Oldest first: jobs-paging.js
+function sortJobsNewest(list) {
   if (view === 'storage' || view === 'done' || view === 'blocked') {
     const stageIdxFor = (j) => {
       if (view === 'storage') return STAGES.indexOf('Ready to Deliver');
@@ -12363,7 +12397,7 @@ function renderTabs() {
   }
   const mf = document.getElementById('machine-filter');
   if (mf) {
-    const machines = [...new Set(jobs.map(j => j.machine).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    const machines = [...new Set(jobsAndOld().map(j => j.machine).filter(Boolean))].sort((a, b) => a.localeCompare(b));
     const machinesKey = machines.join('\x00') + '\x01' + filterMachine;
     if (mf.dataset.ck !== machinesKey) {
       mf.innerHTML = `<option value="">All machines</option>` + machines.map(m => `<option value="${esc(m)}" ${filterMachine===m?'selected':''}>${esc(m)}</option>`).join('');
@@ -12372,7 +12406,7 @@ function renderTabs() {
   }
   const gfl = document.getElementById('group-filter');
   if (gfl) {
-    const groups = [...new Set(jobs.filter(j => j && j.stock_group_name).map(j => j.stock_group_name))].sort((a,b)=>a.localeCompare(b));
+    const groups = [...new Set(jobsAndOld().filter(j => j && j.stock_group_name).map(j => j.stock_group_name))].sort((a,b)=>a.localeCompare(b));
     const groupsKey = groups.join('\x00') + '\x01' + filterGroup;
     if (gfl.dataset.ck !== groupsKey) {
       gfl.innerHTML = `<option value="">All groups</option>` + groups.map(g => `<option value="${esc(g)}" ${filterGroup===g?'selected':''}>${esc(g)}</option>`).join('');
@@ -12385,6 +12419,7 @@ function renderTabs() {
 // and sets the layout class on #jobs-list. Both renderers share every helper
 // (isDone, isPendingIssuance, moveToStage, issueStock, role gating, …).
 function renderJobs() {
+  syncOldJobsNote();
   const el = document.getElementById('jobs-list');
   el.classList.toggle('jobs-list--cards',   jobsViewMode === 'cards');
   el.classList.toggle('jobs-list--compact', jobsViewMode !== 'cards');
@@ -12405,7 +12440,7 @@ function renderJobs() {
 function renderShadeCardToggle() {
   const btn = document.getElementById('shade-card-toggle');
   if (!btn) return;
-  const count = jobs.filter(j => j && j.is_shade_card).length;
+  const count = jobsAndOld().filter(j => j && j.is_shade_card).length;
   const label = document.getElementById('shade-card-toggle-label');
   if (label) label.textContent = count ? `Shade Cards (${count})` : 'Shade Cards';
   btn.classList.toggle('sc-toggle-active', filterShadeCard === 'only');
@@ -12556,50 +12591,14 @@ function clearNewJobSelection() {
   render();
 }
 
-// The Jobs list draws in batches as you scroll, so a redraw builds only what
-// can be seen, not 1,200+ tiles (owner, 2026-10-31). A redraw of the same tab
-// keeps as many tiles as were on the page, so the scroll position holds.
-const JOBS_BATCH = 40;
-let _jobsWin = null;   // { view, shown, items, tileAt, pos, el }
-function jobsListNext(win, count) {
-  let html = '';
-  for (let n = 0; n < count && win.pos < win.items.length; n++) html += win.tileAt(win.items[win.pos++]);
-  win.shown = win.pos;
-  return html;
-}
-// Draw on while the end of the drawn list is near the screen.
-function jobsListCheck() {
-  const more = document.getElementById('jobs-list-more');
-  if (!more || mode !== 'jobs' || document.body.classList.contains('modal-open')) return;
-  if (more.getBoundingClientRect().top < window.innerHeight + 1500) jobsListAppend();
-}
-window.addEventListener('scroll', jobsListCheck, { passive: true, capture: true });
-setInterval(jobsListCheck, 400);
-// One more batch; false when the list is all on the page.
-function jobsListAppend() {
-  const win = _jobsWin, more = document.getElementById('jobs-list-more');
-  if (!win || !more) return false;
-  more.insertAdjacentHTML('beforebegin', jobsListNext(win, JOBS_BATCH));
-  if (win.pos >= win.items.length) { more.remove(); return false; }
-  return true;
-}
-function jobsListDraw(el, head, items, tileAt) {
-  const keep = _jobsWin && _jobsWin.view === view ? _jobsWin.shown : 0;
-  const win = _jobsWin = { view, shown: 0, items, tileAt, pos: 0 };
-  const html = jobsListNext(win, Math.max(JOBS_BATCH, keep));
-  el.innerHTML = head + html + (win.pos < items.length ? '<div id="jobs-list-more" style="height:1px;"></div>' : '');
-}
-// A jump to a job further down than has been drawn: draw down to it.
-function jobsListEnsureTile(jobId) {
-  while (!document.getElementById('cv-tile-' + jobId) && jobsListAppend());
-}
 function renderJobsCompact() {
-  const filtered = sortJobsForView(getFiltered());
+  const filtered = sortJobsForView(jobsListRows());
   const el = document.getElementById('jobs-list');
   const elsewhere = searchElsewhereHtml();
   if (!filtered.length) {
-    el.innerHTML = elsewhere || `<div class="empty">${jobs.length===0?'No jobs yet. Click <b>+ New Job</b> to create the first job card.':'No jobs match this filter.'}<div id="job-missing-trace"></div></div>`;
+    el.innerHTML = elsewhere || `<div class="empty">${jobs.length===0?'No jobs yet. Click <b>+ New Job</b> to create the first job card.':(oldJobsWanted() ? 'No match in the current jobs.' : 'No jobs match this filter.')}<div id="job-missing-trace"></div></div>`;
     if (!elsewhere) explainMissingJob();   // a searched-for job number gets an explanation, not a shrug
+    jobsPagerHide();
     return;
   }
   const seenGroupsC = new Set();
@@ -12620,7 +12619,7 @@ function renderJobsCompact() {
       const hits = searching ? filtered.filter(x => x.stock_group_name === j.stock_group_name).map(x => x.id) : null;
       return renderGroupTileCompact(j.stock_group_name, gJobs, hits);
     }
-    return renderJobRowCompact(j);
+    return j._slim ? oldJobLoadingHtml(j) : renderJobRowCompact(j);
   });
 }
 
@@ -12929,8 +12928,9 @@ function renderJobsCards() {
   const el = document.getElementById('jobs-list');
   const elsewhere = searchElsewhereHtml();
   if (!filtered.length) {
-    el.innerHTML = elsewhere || `<div class="empty">${jobs.length===0?'No jobs yet. Click <b>+ New Job</b> to create the first job card.':'No jobs match this filter.'}<div id="job-missing-trace"></div></div>`;
+    el.innerHTML = elsewhere || `<div class="empty">${jobs.length===0?'No jobs yet. Click <b>+ New Job</b> to create the first job card.':(oldJobsWanted() ? 'No match in the current jobs.' : 'No jobs match this filter.')}<div id="job-missing-trace"></div></div>`;
     if (!elsewhere) explainMissingJob();   // a searched-for job number gets an explanation, not a shrug
+    jobsPagerHide();
     return;
   }
   const seenGroups = new Set();
@@ -14440,24 +14440,24 @@ function setView(v) {
   if (v !== 'new' && v !== 'ctp' && selectedNewJobIds.size) selectedNewJobIds.clear();
   // Stats don't change on a tab switch — skip renderStats() for snappier response.
   view=v; renderTabs(); renderJobs();
-  if (v === 'done' || v === 'all') jobsArchiveFor(() => { if (view === v) { renderTabs(); renderJobs(); } });
+  if (v === 'done' || v === 'all') oldJobsFor(() => { if (view === v) renderJobs(); });   // old delivered jobs: jobs-paging.js
 }
 function setJobsViewMode() { jobsViewMode = 'compact'; renderJobs(); }   // Jobs list only (owner, 2026-10-27)
 function setFilter(v) {
   filterText = v;
   renderJobs();
-  if (v) jobsArchiveFor(() => { if (filterText === v) renderJobs(); });   // a search covers old jobs too
+  if (v) oldJobsFor(() => { if (filterText === v) renderJobs(); });   // a search covers old jobs too
 }
 function setStageFilter(v) { filterStage=v; renderJobs(); }
 function setClientFilter(v) { filterClient=v; renderJobs(); }
 function setMachineFilter(v) { filterMachine=v; renderJobs(); }
 function setPOFilter(v) {
   filterPO = v;
-  if (v) jobsArchiveFor(() => { if (filterPO === v) setPOFilter(v); });   // finds old jobs once they're here
+  if (v) oldJobsFor(() => { if (filterPO === v) setPOFilter(v); });   // finds old jobs once they're here
   // Smart PO search: find that job across all stages and auto-switch the tab
   if (v && jobs.length) {
     const poLower = String(v).trim().toLowerCase();
-    const found = jobs.find(j => searchMatch(j.ref, poLower));
+    const found = jobsAndOld().find(j => searchMatch(j.ref, poLower));
     if (found) {
       // Map the job to its correct tab view id
       let targetView = 'all';
@@ -14482,16 +14482,16 @@ function setPOFilterDebounced(v) { clearTimeout(_poTimer);  _poTimer  = setTimeo
 // Item Code box: filters the open tab; matches in other tabs get the "Go"
 // buttons above the list (searchElsewhereHtml), like the main search.
 let _codeTimer = null;
-function setCodeFilter(v) { filterCode = v; renderJobs(); if (v) jobsArchiveFor(() => { if (filterCode === v) renderJobs(); }); }
+function setCodeFilter(v) { filterCode = v; renderJobs(); if (v) oldJobsFor(() => { if (filterCode === v) renderJobs(); }); }
 function setCodeFilterDebounced(v) { clearTimeout(_codeTimer); _codeTimer = setTimeout(() => setCodeFilter(v), 120); }
 // Batch No. box: same as Item Code - the open tab, with Go buttons for matches in other tabs.
 let _batchTimer = null;
-function setBatchFilter(v) { filterBatch = v; renderJobs(); if (v) jobsArchiveFor(() => { if (filterBatch === v) renderJobs(); }); }
+function setBatchFilter(v) { filterBatch = v; renderJobs(); if (v) oldJobsFor(() => { if (filterBatch === v) renderJobs(); }); }
 function setBatchFilterDebounced(v) { clearTimeout(_batchTimer); _batchTimer = setTimeout(() => setBatchFilter(v), 120); }
 // Paper box: filters the open tab by paper type / size / gsm / brand, or the cutting / offcut size - every word of
 // what the PM types has to match. Matches in other tabs get the "Go" buttons like the other search boxes.
 let _paperTimer = null;
-function setPaperFilter(v) { filterPaper = v; renderJobs(); }
+function setPaperFilter(v) { filterPaper = v; renderJobs(); if (v) oldJobsFor(() => { if (filterPaper === v) renderJobs(); }); }
 function setPaperFilterDebounced(v) { clearTimeout(_paperTimer); _paperTimer = setTimeout(() => setPaperFilter(v), 120); }
 
 // Shade Cards toggle: '' = show everything, 'only' = show shade-card jobs.
@@ -14500,7 +14500,7 @@ function setPaperFilterDebounced(v) { clearTimeout(_paperTimer); _paperTimer = s
 function toggleShadeCardFilter() {
   filterShadeCard = filterShadeCard === 'only' ? '' : 'only';
   renderJobs();
-  if (filterShadeCard) jobsArchiveFor(() => { if (filterShadeCard) renderJobs(); });
+  if (filterShadeCard) oldJobsFor(() => { if (filterShadeCard) renderJobs(); });
 }
 // Over-issued warning (owner, 2026-10-24): shows only while a job has
 // over-issued paper waiting for a decision. Click -> list of those jobs ->
@@ -35765,7 +35765,7 @@ function openCalculatorHistoryMode() {
   if (!pop) return;
   // Distinct companies from every non-deleted job — this list drives
   // the top-of-popover filter dropdown.
-  const clients = [...new Set(jobs.map(j => j.client).filter(Boolean))].sort((a,b) => String(a).localeCompare(String(b)));
+  const clients = [...new Set(jobsAndOld().map(j => j.client).filter(Boolean))].sort((a,b) => String(a).localeCompare(String(b)));
   pop.innerHTML = `
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
       <h2 style="margin:0;font-size:16px;">&#129518; Calculator</h2>
@@ -35804,6 +35804,7 @@ function openCalculatorHistoryMode() {
   pop.style.display = 'block';
   setTimeout(() => { const s = document.getElementById('jd-search'); if (s) s.focus(); }, 30);
   jdRender();
+  jobsArchiveFor(jdRender);   // it searches the old jobs too
 }
 
 // Backward-compat alias so any older bookmark / caller still works.
@@ -39541,7 +39542,10 @@ function stationPlInvHistory(i) {
   openProductPlates(0);
 }
 // Products at the CTP Station: find a product, open its plates and set the colour under each plate.
-function stationOpenCtpProducts() { stationView = 'ctp-products'; stationRender(); }
+function stationOpenCtpProducts() {
+  stationView = 'ctp-products'; stationRender();
+  if (jobsSyncAt) jobsArchiveFor(() => { if (mode === 'station' && stationView === 'ctp-products' && !ptAnyDirty()) stationRender(); });   // products with only old jobs
+}
 function stationCtpProductsHtml() {
   const q = String(stationCtpProductsQ || '').trim().toLowerCase();
   let groups = buildProductGroups();
@@ -39687,6 +39691,7 @@ function stationCtpDiffsDraw() {
 }
 // Asked before a job with other details than its product leaves CTP. true = forward it.
 async function ctpForwardDiffsOk(j, now) {
+  await oldJobsBringProduct(productOfName(j.name).key);   // the product's last card may be an old one
   const d = jobProductDiffs(j, now);
   if (!d.length) return true;
   return !!(await confirmDialog({ title: `E-${j.id} is not the same as its product`, danger: true,
@@ -39696,9 +39701,14 @@ async function ctpForwardDiffsOk(j, now) {
 // A Station opened on its own has the open jobs only: the full list once, for the product's last job.
 let _ctpFullJobsAsked = false;
 function stationCtpFullJobs() {
-  if (jobsSyncAt || _ctpFullJobsAsked) return;
+  const j = (jobs || []).find(x => x && x.id === stationJobId), key = j ? productOfName(j.name).key : '';
+  const full = jobsSyncAt || _ctpFullJobsAsked;
+  if (full && !oldProductMissing(key)) return;
   _ctpFullJobsAsked = true;
-  fetchJobsSynced(false).then(() => { if (mode === 'station' && stationView === 'update') stationCtpDiffsDraw(); }).catch(() => { _ctpFullJobsAsked = false; });
+  (full ? Promise.resolve() : fetchJobsSynced(false)).then(() => oldJobsBringProduct(key)).then(() => {
+    if (mode !== 'station' || stationView !== 'update') return;
+    if (full && !ptAnyDirty()) { stationSnapshotDraft(); stationRender(); } else stationCtpDiffsDraw();   // the product's plates and job count too
+  }).catch(() => { _ctpFullJobsAsked = false; });
 }
 // The job's product on the CTP job screen (owner, 2026-12-22: "this ctp station should also have all his related
 // details which he can edit and check of the product - which plate and its color is it and which plate size"): the
@@ -40926,6 +40936,8 @@ function productAutofillJob() {
   const nameEl = document.getElementById('f-name');
   if (!nameEl) return;
   const p = productOfName(nameEl.value);
+  const was = nameEl.value;   // the product's latest card may be an old one, not loaded yet
+  if (oldProductWait(was, () => { const el = document.getElementById('f-name'); if (el && el.value === was) productAutofillJob(); }, 'The card was not filled in - pick the product again.')) return;
   const pm = p.key ? productMasterOf(p.key) : null;
   // Job type (owner, 2026-12-03): a new card starts New product; the name of a product that already has a job makes it
   // Repeat (back to New product for a name with none). Only on a new card (a Shade Card too), and Artwork changed
@@ -42650,7 +42662,7 @@ async function confirmCreateGroupPicker() {
 // ── Add job to existing Group ─────────────────────────────────────────
 async function openAddToGroupModal(jobId) {
   if (!canEditJob()) return;
-  const groups = [...new Set(jobs.filter(j => j && j.stock_group_name).map(j => j.stock_group_name))].sort((a,b)=>a.localeCompare(b));
+  const groups = [...new Set(jobsAndOld().filter(j => j && j.stock_group_name).map(j => j.stock_group_name))].sort((a,b)=>a.localeCompare(b));
   if (!groups.length) {
     await alertDialog({ title: 'No groups exist yet', message: 'Use "Create Mil Job" on a job card to start the first group.', kind: 'info' });
     return;
@@ -44569,6 +44581,8 @@ function openDuplicateJob(id, opts) {
   if (!picked) { notify('Job not found.'); return; }
   const pKey = productOfName(picked.name).key;
   const asIs = !!(opts && opts.exact) || !!picked.is_shade_card || !pKey;
+  // The product's latest card may be an old one, not loaded yet.
+  if (!asIs && oldProductWait(picked.name, () => openDuplicateJob(id, opts), 'Check the connection and press Duplicate again.')) return;
   const source = asIs ? picked : (productLatestJob(pKey, { client: picked.client }) || picked);
   const template = jobTemplateFrom(source, asIs, pKey);
   openDuplicateCard(picked, source, template);
@@ -45427,6 +45441,7 @@ function shadeCardTickChanged() { jobTypeTicked('f-is-shade-card'); }
 function openDesignModal(id) {
   const j = jobs.find(x => x.id === id);
   if (!j || !isInDesign(j)) return;
+  if (j && oldProductWait(j.name, () => openDesignModal(id), 'Check the connection and open it again.')) return;   // the product's details come from all its jobs
   const d = j.design || {};
   const can = canDesign();
   // A New product (owner, 2026-12-05): Design checks the artwork and ticks it verified; notes are optional. A Repeat /
@@ -45658,6 +45673,7 @@ async function designArtworkSave(job0) {
 function openArtworkModal(id) {
   const j = jobs.find(x => x.id === id);
   if (!j) return;
+  if (j && oldProductWait(j.name, () => openArtworkModal(id), 'Check the connection and open it again.')) return;   // the product's details come from all its jobs
   if (!canDesign()) { notify('Only Design can change the artwork details.'); return; }
   // Out of Design, only someone who can edit job cards (owner, 2026-12-23: "designer can only edit them when the job is
   // at design stage - if they have to make a change they will do so in the Products tab").
@@ -47010,8 +47026,10 @@ function poDateHtml(j, label) {
   if (!j || !j.po_date) return '';
   return `<span style="color:#1d4ed8;font-weight:700;" title="The PO's date - from the PO Register"><b>${esc(label || 'PO date')}</b> ${esc(fmtDMY(j.po_date))}</span>`;
 }
-function printJobCard(id) {
-  const j = jobs.find(x => x.id === id);
+async function printJobCard(id) {
+  let j = jobs.find(x => x.id === id);
+  if (!j) return;
+  j = (await jobsWithLogs([j]))?.[0];   // the card's Ready to Deliver names come from the history
   if (!j) return;
   const _tPrint = performance.now();
   // Fire-and-forget: bump the server-side print count so the UI dot
@@ -47110,10 +47128,10 @@ function waitForPrintImages(root, timeoutMs = 1200) {
 // forced page breaks and opens the print dialog once. Same @page override
 // and title-blank trick as printJobCard() so headers/paper size behave.
 // Fire-and-forget bumps print_count for each so the "printed" dot lights up.
-function printSelectedJobs() {
+async function printSelectedJobs() {
   const ids = Array.from(selectedNewJobIds);
-  const list = ids.map(id => jobs.find(x => x.id === id)).filter(Boolean);
-  if (!list.length) return;
+  const list = await jobsWithLogs(ids.map(id => jobs.find(x => x.id === id)).filter(Boolean));
+  if (!list || !list.length) return;
   // Bump each job's print count in parallel. Server just increments and
   // stamps last_printed_at — safe to fire concurrently. Local cache is
   // patched as each response lands so the dot flips on for this client.
@@ -51487,7 +51505,15 @@ function stationWhenBoxHtml(passIdx, m, j, stIdx) {
   let time = '';
   const own = m && m.at ? new Date(m.at) : null;
   if (own && isFinite(own.getTime())) time = pad(own.getHours()) + ':' + pad(own.getMinutes());
-  else if (m && !m.time_fixed && date && j) {
+  else if (m && !m.time_fixed && date && j && !Array.isArray(j.log)) {
+    // The history isn't here yet: the time goes in once it is, unless the box was touched.
+    loadJobLog(j.id).then(log => {
+      const el = document.getElementById(`sf-when-t-p${passIdx}`);
+      if (!el || stationJobId !== j.id || el.value || el.dataset.was) return;
+      const t = (/id="sf-when-t-p\d+" value="[^"]*" data-was="([^"]*)"/.exec(stationWhenBoxHtml(passIdx, m, { ...j, log }, stIdx)) || [])[1];
+      if (t) { el.value = t; el.dataset.was = t; }
+    }).catch(() => { /* the day only */ });
+  } else if (m && !m.time_fixed && date && j) {
     // An older entry: the time the job card shows for it (from the history).
     try {
       const log = jcStageLog(j).filter(l => l.stage === STAGES[stIdx] && !l.jobCard && (!m.machine || !l.machine || String(l.machine).trim().toLowerCase() === String(m.machine).trim().toLowerCase()));
@@ -54201,8 +54227,10 @@ function factoryOpenJob(shell, id) {
 
 // Factory tab: a new job's tile opens its job card - the printed card, on
 // screen (owner, 2026-10-24).
-function factoryJobCard(id) {
-  const j = jobs.find(x => x.id === id);
+async function factoryJobCard(id) {
+  let j = jobs.find(x => x.id === id);
+  if (!j) return;
+  j = (await jobsWithLogs([j]))?.[0];
   if (!j) return;
   openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:9.2in;background:#fff;color:#000;">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
@@ -54398,7 +54426,7 @@ async function init() {
     if (!document.body.dataset.mode) document.body.dataset.mode = mode;   // default Jobs tab: see onGoogleCredential
     syncJobsNewBtn();
     startSmartPolling();
-    startLiveUpdates();
+    startLiveUpdates(); oldJobsPreload();
   } finally {
     hideLoadingScreen();
   }
@@ -54532,7 +54560,7 @@ init();
 <!-- Design Tasks tab (owner, 2026-12-13). Bump ?v= when the file changes: static files are cached for a day. -->
 <script src="/design-tasks.js?v=15"></script>
 <datalist id="po-dl-deliv"></datalist>
-<script src="/po-register.js?v=15"></script>
-<script src="/production-planning.js?v=5"></script>
+<script src="/po-register.js?v=16"></script>
+<script src="/production-planning.js?v=8"></script>
 </body>
 </html>

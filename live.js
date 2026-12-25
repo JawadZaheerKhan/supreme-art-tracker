@@ -18,7 +18,8 @@ const LONG_RUNNING = !process.env.VERCEL;
 
 // POSTs that only read: they must not make every page refresh.
 const READ_ONLY = [/^\/api\/auth\//, /^\/api\/operators\/verify$/, /^\/api\/operators\/manager-roster$/,
-  /^\/api\/station\/line-clearance\/recent$/, /^\/api\/station\/job-card-context$/, /^\/api\/push\//];
+  /^\/api\/station\/line-clearance\/recent$/, /^\/api\/station\/job-card-context$/, /^\/api\/push\//,
+  /^\/api\/person\//];   // a floor person's PIN sign-in
 
 const HOT_MS = 3 * 60 * 60 * 1000;   // a report opened in the last 3 hours is kept worked out
 const CLOCK_MS = 60 * 1000;          // a report covering today is at most a minute old

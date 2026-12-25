@@ -280,7 +280,8 @@ async function poLoad() {
 async function enterPoRegister() {
   poRender();
   try { if (typeof fetchJobsSynced === 'function' && typeof jobsSyncAt !== 'undefined' && jobsSyncAt) await fetchJobsSynced(false); } catch (e) { /* the list on hand is used */ }
-  await poLoad();
+  await Promise.all([poLoad(), ensureJobsArchive()]);   // a PO line's job card may be an old one: no line is drawn without them
+  if (!jobsArchive) { po.loaded = false; po.err = 'Could not load the older jobs.'; }
   if (typeof mode === 'undefined' || mode === 'po-register') poRender();
 }
 
@@ -696,7 +697,10 @@ function poSetVal(id, val) {
   el.dispatchEvent(new Event('input', { bubbles: true }));
   el.dispatchEvent(new Event('change', { bubbles: true }));
 }
-function poMakeJob(entryId) {
+async function poMakeJob(entryId) {
+  if (!(await ensureJobsArchive()) && !jobsArchive) { notify('Could not load the older jobs - check the connection and try again.'); return; }
+  const line = poRows().find(r => r.kind === 'entry' && r.e.id === entryId);
+  if (line && line.jobs.length) { notify('This PO line has a job card already'); poRender(); return; }
   const e = po.entries.find(x => x.id === entryId);
   if (!e) { notify('That PO line is gone - refresh.'); return; }
   // Like Duplicate: the product's latest job card of this company.
@@ -795,6 +799,8 @@ async function poFillPick(jobIds) {
   const dl = document.getElementById('po-dl-deliv');
   if (!dl) return;
   if (!po.loaded) await poLoad();
+  const mine = jobs.filter(j => jobIds.map(Number).includes(Number(j.id)));   // the product's old job cards decide which PO lines are done
+  if (!(await oldJobsBring(rows => rows.filter(x => mine.some(j => poNorm(j.client) === poNorm(x.client) && poNorm(j.name) === poNorm(x.name)))))) return;
   const js = poJobsAll().filter(j => jobIds.map(Number).includes(Number(j.id)));
   const same = r => js.some(j => poNorm(j.client) === poNorm(r.company) && poNorm(j.name) === poNorm(r.product));
   const open = poRows().filter(r => r.kind === 'entry' && r.po_no && r.status !== 'done' && same(r));

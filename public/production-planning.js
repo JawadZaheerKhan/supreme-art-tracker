@@ -1,10 +1,10 @@
 // ── Production Planning (owner, 2026-12-16) ─────────────────────────────────────────────────────────────────────────
 // The Production Planning form (PRD/QR/009-1) as a tab, like Design Tasks: the PM puts jobs on the plan by number (the
 // P.O. No. comes from the job), the Required Date and the To Be Printed Date are typed, and each requirement is ticked
-// with its date as it comes. Automatic: Board when the paper is in the store or issued, Plates for an old (repeat) job
+// with its date as it comes. Automatic: Board when the paper is issued, Plates for an old (repeat) job
 // or once CTP is done. A printed job's row is green - marked late when it printed after its Required Date - and printed
 // after its To Be Printed Date, that print date shows as the Revised Print Date. Server side: production-planning-routes.js.
-// Uses the page's helpers (api, esc, fmtDMY, notify, openModal, jobs, inventoryAll, jobLeftPrintingMs...).
+// Uses the page's helpers (api, esc, fmtDMY, notify, openModal, jobs, jobLeftPrintingMs...).
 'use strict';
 
 const PP_BRAND = '#9b2743';
@@ -49,16 +49,6 @@ function ppPrinted(r) {
   const j = ppJob(r);
   if (!j || typeof jobLeftPrintingMs !== 'function') return '';
   return ppIsoOf(jobLeftPrintingMs(j));
-}
-// The board is in the store: enough of the job's paper (its paper group) for what it still needs.
-function ppBoardInStore(j) {
-  if (!j || !j.inventory_item_id || typeof inventoryAll === 'undefined' || !Array.isArray(inventoryAll) || !inventoryAll.length) return false;
-  const it = inventoryAll.find(x => x.id === j.inventory_item_id);
-  if (!it || typeof paperGroupKey !== 'function') return false;
-  const key = paperGroupKey(it);
-  const have = inventoryAll.filter(x => x && !x.deleted_at && paperGroupKey(x) === key).reduce((a, x) => a + (+x.current_balance || 0), 0);
-  const need = typeof jobDeductionSheetsClient === 'function' ? jobDeductionSheetsClient(j) : 0;
-  return need > 0 && have >= need;
 }
 // A requirement on a row: { on, auto, required, done, note }. `required` is the day the PM needs it by; `done` is the
 // day it arrived. Board ticks itself when the store keeper issues the job's paper; Plates when CTP processes the job.
@@ -106,10 +96,6 @@ async function ppLoad() {
 }
 async function enterProductionPlanning() {
   ppRender();
-  // The board ticks read the store's stock: load it once if the page has not yet.
-  if (typeof inventoryAll !== 'undefined' && Array.isArray(inventoryAll) && !inventoryAll.length && typeof loadInventory === 'function') {
-    try { await loadInventory(); } catch (e) { /* the issued tick still works */ }
-  }
   await ppLoad();
   ppRender();
   ppAlertDue();
@@ -312,7 +298,7 @@ function ppJobTyped() {
   const j = ppJobFromText(v);
   const hint = document.getElementById('pp-n-jobhint'), po = document.getElementById('pp-n-po');
   if (hint) {
-    if (!j) hint.innerHTML = String(v).trim() ? 'Not a job in the app' : '';
+    if (!j) hint.innerHTML = String(v).trim() ? 'Not in the current jobs' : '';
     else if (ppJobInPrinting(j)) hint.innerHTML = `<span style="color:#b91c1c;">&#9888; ${esc(j.name || '')} is already in Printing - not for the plan</span>`;
     else hint.innerHTML = `<span style="color:#15803d;">&#10003; ${esc(j.name || '')}</span>`;
   }
@@ -320,7 +306,8 @@ function ppJobTyped() {
 }
 async function ppAddRow() {
   const b = pp.newRow;
-  const j = ppJobFromText(b.jobno);
+  let j = ppJobFromText(b.jobno);
+  if (!j && /^(?:E-?\s*)?\d+$/i.test(String(b.jobno || '').trim())) { await ensureJobsArchive(); j = ppJobFromText(b.jobno); }
   if (!j) { notify('Type a job number from the app'); const el = document.getElementById('pp-n-jobno'); if (el) el.focus(); return; }
   if (pp.rows.some(r => r.job_id === j.id)) { notify(`E-${j.id} is on the plan already`); return; }
   if (ppJobInPrinting(j)) { notify(`E-${j.id} is already in Printing - it does not need planning`); return; }
@@ -382,8 +369,10 @@ async function ppRemove(id) {
   catch (e) { notify('Error: ' + e.message); }
   if (mode === 'production-planning') ppRender();
 }
-function ppOpenJob(id) {
-  if (typeof openEdit === 'function' && typeof jobs !== 'undefined' && jobs.some(j => j.id === id)) openEdit(id);
+async function ppOpenJob(id) {
+  const here = () => jobs.some(j => j.id === id);
+  if (!here()) { notify('Opening an older job…'); await ensureJobsArchive(); }   // delivered over 30 days ago: loads on demand
+  if (here()) openEdit(id);
   else notify(`E-${id} - open it from the Jobs tab`);
 }
 // The order: drag a row, or ▲▼ - saved at once. The top row is printed first.
