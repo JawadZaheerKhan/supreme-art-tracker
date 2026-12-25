@@ -1730,10 +1730,24 @@ function openModal(id){
   if(id==='bulkOut')resetBulkModal('bulkout');
   if(id==='addPart'){populateCatSelect('f-part-cat');populateMachineSelect('f-part-machine','');resetImagePick('add')}
   if(id==='addPart'||id==='editPart')syncInkCombos();
-  document.getElementById('modal-'+id).classList.add('open');
+  const ov=document.getElementById('modal-'+id);delete ov.dataset.typed;
+  ov.classList.add('open');
 }
 function closeModal(id){document.getElementById('modal-'+id).classList.remove('open')}
-document.querySelectorAll('.modal-overlay').forEach(m=>{m.addEventListener('click',e=>{if(e.target===m)m.classList.remove('open')})});
+// A click beside a window closes it - but not one with something typed in it (owner, 2026-12-25: "we write in Bulk
+// Stock In / Out, click on a side, it is gone and we write it again"): Cancel closes that one. A click that only ended
+// beside it (text selected in a box, the mouse let go outside) never closes it.
+document.querySelectorAll('.modal-overlay').forEach(m=>{
+  let downOnIt=false;
+  m.addEventListener('mousedown',e=>{downOnIt=e.target===m});
+  m.addEventListener('input',()=>{m.dataset.typed='1'});
+  m.addEventListener('click',e=>{
+    if(e.target!==m||!downOnIt)return;
+    downOnIt=false;
+    if(m.dataset.typed==='1'){const box=m.querySelector('.modal');if(box){box.style.transition='box-shadow .2s';box.style.boxShadow='0 0 0 3px #A32D2D';setTimeout(()=>{box.style.boxShadow=''},700)}return}
+    m.classList.remove('open');
+  });
+});
 
 // Carton Shippers and CTCP plates have a Size (shown under the name in the Stock In / Out lists).
 function sizeCat(c){return state.module==='consumables'&&/carton|ctcp|plates/i.test(String(c||''));}

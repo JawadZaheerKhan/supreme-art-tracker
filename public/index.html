@@ -17693,6 +17693,7 @@ function bulkOutRowHtml(idx) {
 // reason with chips selected AND the typed sheets exceed the sum of
 // selected chip needs. Silent in all other states.
 function bulkOutRecomputeWarning(idx) {
+  bulkOutBatchesFollow(idx);
   const tr = document.querySelector(`#bulkout-rows tr[data-row="${idx}"]`);
   const warnTr = document.querySelector(`#bulkout-rows tr[data-warn-for="${idx}"]`);
   if (!tr || !warnTr) return;
@@ -17770,7 +17771,7 @@ function bulkOutRefreshBrandSplits(idx) {
       <input type="number" class="bulkout-brand-qty" data-item-id="${m.id}" data-avail-sheets="${balSheets}"
              min="0" step="any" placeholder="0"
              style="width:70px;padding:3px 6px;border:1px solid var(--border);border-radius:4px;text-align:right;"
-             oninput="bulkOutBrandSplitChanged(${idx})">
+             oninput="bulkOutBatchHandOff(this); bulkOutBrandSplitChanged(${idx})">
     </div>`;
   }).join('');
   wrap.style.display = 'block';
@@ -18052,6 +18053,7 @@ function bulkOutRowSync(idx, source) {
   const ps = it ? packetSize(it.paper_type) : 100;
   const packetsEl = tr.querySelector('.bulkout-packets');
   const sheetsEl  = tr.querySelector('.bulkout-qty');
+  tr.querySelectorAll('.bulkout-batch[data-batch-ticks]').forEach(b => { delete b.dataset.hand; });
   if (source === 'packets') {
     const p = parseFloat(packetsEl.value);
     sheetsEl.value = isNaN(p) ? '' : Math.round(p * ps);
@@ -19646,7 +19648,7 @@ function invBatchSelectHtml(itemId, dir, cls, withItem) {
   const have = list.filter(b => b.left > 0);
   if (!have.length) return '';
   return `<div ${attr} data-batch-ticks="1" title="Tick the batches to take it from">`
-    + have.map((b, i) => `<div class="batch-line"><label class="batch-tick"><input type="checkbox" value="${b.n}"${i ? '' : ' checked data-first="1"'}> <span><b>${ordinalN(b.n)}</b> ${esc(b.label)}<small>${left(b)}</small></span></label>`
+    + have.map((b, i) => `<div class="batch-line"><label class="batch-tick"><input type="checkbox" value="${b.n}"${i ? '' : ' checked data-first="1"'} onchange="invBatchTickChanged(this)"> <span><b>${ordinalN(b.n)}</b> ${esc(b.label)}<small>${left(b)}</small></span></label>`
       + `<input type="number" class="batch-amt" data-n="${b.n}" min="0" step="any" placeholder="${esc(u)}" title="How many ${esc(u)} from the ${ordinalN(b.n)} batch (leave blank to use the ticks)" oninput="invBatchAmtChanged(this)"></div>`).join('') + '</div>';
 }
 // What a tick-box picker says to the server: an amount typed on any batch - exactly those
@@ -19656,14 +19658,16 @@ function invBatchAmounts(box) {
   if (!box) return [];
   const it = inventoryAll.find(x => x.id === parseInt(box.dataset.itemId, 10));
   const ps = packetSize(it ? it.paper_type : '');
-  return [...box.querySelectorAll('.batch-amt')].map(el => ({ n: parseInt(el.dataset.n, 10), sheets: Math.round((parseFloat(el.value) || 0) * ps) })).filter(x => x.sheets > 0);
+  return [...box.querySelectorAll('.batch-amt')].map(el => ({ n: parseInt(el.dataset.n, 10), sheets: boxSheets(el, ps) })).filter(x => x.sheets > 0);
 }
 // An amount typed on a batch: tick it, and the line's quantity becomes their total.
 function invBatchAmtChanged(el) {
   const box = el.closest('[data-batch-ticks]'); if (!box) return;
+  box.dataset.hand = '1';
   const cb = el.closest('.batch-line').querySelector('input[type=checkbox]');
   if (cb && parseFloat(el.value) > 0) cb.checked = true;
   const amts = invBatchAmounts(box);
+  if (cb && !(parseFloat(el.value) > 0) && amts.length) cb.checked = false;   // emptied while others have amounts: not taken from
   if (!amts.length) return;
   const sheets = amts.reduce((a, x) => a + x.sheets, 0);
   const itemId = parseInt(box.dataset.itemId, 10);
@@ -19808,6 +19812,50 @@ async function bulkOutRefreshBatches(idx) {
   cell.innerHTML = ids.length > 1
     ? ids.map(id => { const m = inventoryAll.find(x => x.id === id); return `<div style="margin-top:3px;"><div style="font-size:10px;font-weight:600;text-transform:uppercase;color:var(--text2);">${esc((m && m.brand) || 'no brand')}</div>${invBatchSelectHtml(id, 'out', 'bulkout-batch', true)}</div>`; }).join('')
     : invBatchSelectHtml(itemId, 'out', 'bulkout-batch', true);
+  bulkOutBatchesFollow(idx);
+}
+// The batches follow the amounts (owner, 2026-12-25: "I wrote it in PENDO, so why is NINGBO's batch ticked? And if I
+// write 20 in NINGBO and it has one batch, 20 should be written in it too"): a brand with nothing to take has no batch
+// ticked; a brand (or a one-brand paper) with an amount has it written on its batches, oldest first. A batch amount
+// typed or a batch ticked by hand stays as it is, until that brand's amount is typed again.
+function bulkOutBatchesFollow(idx) {
+  const tr = document.querySelector(`#bulkout-rows tr[data-row="${idx}"]`); if (!tr) return;
+  const rowItem = parseInt((tr.querySelector('.bulkout-item') || {}).value, 10);
+  const brands = [...tr.querySelectorAll('.bulkout-brand-qty')];
+  tr.querySelectorAll('.bulkout-batch[data-batch-ticks]').forEach(box => {
+    if (box.dataset.hand === '1') return;
+    const id = parseInt(box.dataset.itemId, 10);
+    const it = inventoryAll.find(x => x.id === id);
+    const ps = packetSize(it ? it.paper_type : '');
+    let sheets = 0;
+    if (brands.length) { const b = brands.find(el => parseInt(el.dataset.itemId, 10) === id); sheets = b ? boxSheets(b, ps) : 0; }
+    else if (id === rowItem) sheets = parseInt((tr.querySelector('.bulkout-qty') || {}).value, 10) || 0;
+    const list = _invBatchCache.get(id) || [];
+    const lines = [...box.querySelectorAll('.batch-line')];
+    let need = Math.max(0, sheets);
+    lines.forEach((line, i) => {
+      const cb = line.querySelector('input[type=checkbox]'), amt = line.querySelector('.batch-amt');
+      if (!cb || !amt) return;
+      const b = list.find(x => x.n === parseInt(amt.dataset.n, 10));
+      // The last batch takes what is still left over - more than it holds is said before saving.
+      const take = need <= 0 ? 0 : (i === lines.length - 1 ? need : Math.min(need, Math.max(0, Math.floor(b ? b.left : 0))));
+      need -= take;
+      cb.checked = take > 0;
+      fillExact(amt, take, ps);
+    });
+  });
+}
+// A brand's amount typed by hand: its batches follow it again.
+function bulkOutBatchHandOff(brandEl) {
+  const tr = brandEl.closest('tr[data-row]'); if (!tr) return;
+  const box = tr.querySelector(`.bulkout-batch[data-item-id="${brandEl.dataset.itemId}"]`);
+  if (box) delete box.dataset.hand;
+}
+// A batch ticked by hand in a bulk row: the ticks rule that brand (the amounts the app wrote come off).
+function invBatchTickChanged(cb) {
+  const box = cb.closest('[data-batch-ticks]'); if (!box || !box.closest('#bulkout-rows')) return;
+  box.dataset.hand = '1';
+  box.querySelectorAll('.batch-amt').forEach(a => { if (a.dataset.fillShown && a.value === a.dataset.fillShown) fillExact(a, 0, 1); });
 }
 function bulkOutBatchOf(tr, itemId) {
   return invBatchPicked(tr.querySelector(`.bulkout-batch[data-item-id="${itemId}"]`));
@@ -35180,7 +35228,7 @@ function setDateCustom() {
 }
 
 // ── Modals ────────────────────────────────────────────────────
-function openModal(html) { document.getElementById('modal-root').innerHTML=`<div class="overlay" id="overlay" onclick="overlayClick(event)">${html}</div>`; }
+function openModal(html) { document.getElementById('modal-root').innerHTML=`<div class="overlay" id="overlay" onmousedown="overlayDown(event)" oninput="this.dataset.typed='1'" onclick="overlayClick(event)">${html}</div>`; }
 // Smooth scrolling in a job card (owner, 2026-10-27). (1) While a window is
 // open, the animations running behind it are paused - watched on the modal
 // root, so any way a window opens or closes counts. One by one, not with a
@@ -35229,7 +35277,17 @@ function closeModal() {
   // An entry made from the job card may take a NO ENTRY sign off the Line Clearance Log behind it.
   if (typeof lcRedrawSigns === 'function') setTimeout(lcRedrawSigns, 0);
 }
-function overlayClick(e) { if(e.target.id==='overlay') closeModal(); }
+// A click beside a window closes it - but not one with something typed in it (owner, 2026-12-25: "we write in Stock
+// Out Bulk, click on a side, it is gone and we write it again"): Cancel closes that one. A click that only ended
+// beside it (text selected in a box, the mouse let go outside) never did close it.
+let _overlayDownOnIt = false;
+function overlayDown(e) { _overlayDownOnIt = e.target.id === 'overlay'; }
+function overlayClick(e) {
+  if (e.target.id !== 'overlay' || !_overlayDownOnIt) return;
+  _overlayDownOnIt = false;
+  if (e.target.dataset.typed === '1') { notify('Not closed - something is typed in it. Use Cancel to close it.'); return; }
+  closeModal();
+}
 
 // ── Branded Dialogs (confirm / alert / prompt replacements) ──────
 // Promise-returning replacements for the native browser dialogs. They
