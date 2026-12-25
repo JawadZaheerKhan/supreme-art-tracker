@@ -39672,8 +39672,14 @@ function stationCtpSyncProduct(initial) {
   const leafBox = document.getElementById('sf-inside_leaflet-p0');
   const cIn = el.querySelector('[data-f="colors"]'), lIn = el.querySelector('[data-f="leaflet"]');
   let changed = false;
-  // The job's box empty, the product has one: the box starts with the product's.
-  if (!colorsNow && boxes.length && cIn && cIn.value && !boxes.some(b => b === document.activeElement)) boxes[boxes.length - 1].value = cIn.value;
+  // The job's box empty, the product has one: the box starts with the product's - only when the screen opens. Never
+  // while CTP types: a box cleared to write a new number would get the old one back, and the number pad's next key
+  // went after it ("3" cleared, "4" typed -> "34", owner 2026-12-25).
+  if (initial === true && !colorsNow && boxes.length && cIn && cIn.value && !boxes.some(b => b === document.activeElement)) {
+    const last = boxes[boxes.length - 1];
+    last.value = cIn.value;
+    platesFollowColors(last, document.getElementById(last.id.replace('no_of_colors', 'plates')));   // its Plates too
+  }
   if (cIn && colorsNow && cIn.value !== colorsNow) { cIn.value = colorsNow; changed = true; }
   // Inside Leaflet never saved on this job: its box starts with the product's tick (a box not ticked yet is not a "no").
   const jj = jobs.find(x => x.id === stationJobId), leafPart = jj && jj.particulars && jj.particulars.inside_leaflet;
@@ -39681,9 +39687,25 @@ function stationCtpSyncProduct(initial) {
   if (lIn && leafBox && lIn.checked !== leafBox.checked) { lIn.checked = leafBox.checked; changed = true; }
   if (changed) ptRedrawSlots(0);   // keeps the colour names typed, marks it to be saved
 }
+// Plates follow No. of Colors (owner, 2026-12-25: "2 colours in the artwork, so the plates get 2 too"): while the
+// Plates box is empty or still shows the colours as they were, it takes the colours typed. A different number
+// written in Plates by hand stays.
+function platesFollowColors(colorsEl, platesEl) {
+  if (!colorsEl || !platesEl) return;
+  const now = String(colorsEl.value || '').trim();
+  const prev = colorsEl.dataset.prev !== undefined ? colorsEl.dataset.prev : String(colorsEl.defaultValue || '').trim();
+  const plates = String(platesEl.value || '').trim();
+  if (!plates || plates === prev) platesEl.value = now;
+  colorsEl.dataset.prev = now;
+}
 if (typeof window !== 'undefined' && !window._ctpSyncInstalled) {
   window._ctpSyncInstalled = true;
-  const onBox = e => { const t = e.target; if (t && t.id && /^sf-(no_of_colors|inside_leaflet)-p\d+$/.test(t.id)) { stationCtpSyncProduct(); stationCtpDiffsDraw(); } };
+  const onBox = e => {
+    const t = e.target;
+    if (!(t && t.id && /^sf-(no_of_colors|inside_leaflet)-p\d+$/.test(t.id))) return;
+    if (e.type === 'input' && t.id.startsWith('sf-no_of_colors-')) platesFollowColors(t, document.getElementById(t.id.replace('no_of_colors', 'plates')));
+    stationCtpSyncProduct(); stationCtpDiffsDraw();
+  };
   document.addEventListener('input', onBox);
   document.addEventListener('change', onBox);
 }
@@ -45233,7 +45255,8 @@ function designDieCan(can) { return !!can && (isSuperAdmin() || hasPerm('die_btn
 // The job card's checks the designer verifies (owner, 2026-12-22: "artwork matter color plates leaflet or not these are
 // also designer checks too also the coatings"): Artworks & Matter Approval, Shade Card, Plates, and the coatings.
 // No. of Colors and Inside Leaflet are with the artwork details above them.
-function designChecksHtml(j, can) {
+// platesAbove: the Plates box is beside Colors in the artwork details (owner, 2026-12-25), not here.
+function designChecksHtml(j, can, platesAbove) {
   const p = (j && j.particulars) || {};
   const yes = k => String(((p[k] || {}).quantity) || '').trim().toLowerCase() === 'yes';
   const dis = can ? '' : 'disabled';
@@ -45244,7 +45267,7 @@ function designChecksHtml(j, can) {
     <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
       ${tick('dz-amma', yes('artworks_matter_approval'), 'Artworks &amp; Matter Approval')}
       ${tick('dz-shade', yes('shade_card'), 'Shade Card')}
-      <label style="display:flex;align-items:center;gap:6px;font-weight:600;font-size:13px;">Plates <input type="text" id="dz-plates-qty" value="${esc(((p.plates || {}).quantity) || '')}" placeholder="count" ${dis} style="width:70px;padding:5px 7px;border:1px solid var(--border);border-radius:6px;"></label>
+      ${platesAbove ? '' : `<label style="display:flex;align-items:center;gap:6px;font-weight:600;font-size:13px;">Plates <input type="text" id="dz-plates-qty" value="${esc(((p.plates || {}).quantity) || '')}" placeholder="count" ${dis} style="width:70px;padding:5px 7px;border:1px solid var(--border);border-radius:6px;"></label>`}
     </div>
     <div class="dash-flbl" style="margin-bottom:4px;">Coatings</div>
     <div id="dz-coats" style="display:flex;gap:6px 14px;flex-wrap:wrap;">${COATING_OPTS.map(c => `<label style="display:flex;align-items:center;gap:5px;font-size:13px;cursor:pointer;"><input type="checkbox" value="${esc(c)}" ${coats.has(c) ? 'checked' : ''} ${dis} style="width:16px;height:16px;"> ${esc(c)}</label>`).join('')}</div>
@@ -45266,7 +45289,8 @@ function designArtworkHtml(j, can) {
     <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:8px;">
       ${f('dz-code', 'Item Code', j.jobcode || x.v.code, 'e.g. 4000004120')}
       ${f('dz-ups', 'UPS', j.ups || x.v.ups, 'e.g. 6', 80)}
-      <div style="flex:1 1 120px;min-width:0;"><div class="dash-flbl">Colors / Plates</div><input type="text" id="pp-count" value="${esc(x.c.colors)}" placeholder="e.g. 4 or 4+1" ${dis} oninput="ppRedraw()" style="${box}"></div>
+      <div style="flex:1 1 90px;min-width:0;"><div class="dash-flbl">Colors</div><input type="text" id="pp-count" value="${esc(x.c.colors)}" placeholder="e.g. 4 or 4+1" ${dis} oninput="platesFollowColors(this, document.getElementById('dz-plates-qty')); ppRedraw()" style="${box}"></div>
+      <div style="flex:1 1 90px;min-width:0;"><div class="dash-flbl">Plates</div><input type="text" id="dz-plates-qty" value="${esc(String(((((j.particulars || {}).plates) || {}).quantity) || '').trim() || x.c.colors)}" placeholder="as the colors" ${dis} title="Fills itself from Colors - change it if the plates are not the same as the colors" style="${box}"></div>
       <label style="display:flex;align-items:center;gap:6px;font-weight:600;font-size:13px;padding-bottom:6px;cursor:pointer;"><input type="checkbox" id="pp-leaflet" ${x.c.leaflet ? 'checked' : ''} ${dis} onchange="ppRedraw()" style="width:18px;height:18px;"> Inside Leaflet</label>
     </div>
     <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
@@ -45282,7 +45306,7 @@ function designArtworkHtml(j, can) {
     <div id="dz-older-sets" data-key="${esc(x.key)}" data-can="${canArt ? 1 : 0}"></div>
     <div style="margin-top:8px;font-size:12.5px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><span class="dash-flbl" style="margin:0;">Special Colors</span> <b>${specials.length ? esc(specialColorsText(specials)) : '&mdash;'}</b>
       ${canSpecials ? `<button type="button" class="btn btn-sm" onclick="designOpenSpecials(${j.id})" title="Save first - this window closes and the product's Special Colors open">Edit Special Colors</button>` : ''}</div>
-    ${designChecksHtml(j, canArt)}
+    ${designChecksHtml(j, canArt, true)}
   </div>`;
 }
 // The product's older plate sets in the artwork window, edited on their own as in the Products tab.
