@@ -488,7 +488,7 @@ function getDb() {
 // Bumped again for stock_groups.old_shipped (MIL Products report: shipped before the app, 2026-11-17).
 // Bumped again for stock_groups.remarks (MIL Products report Remarks column, 2026-11-17).
 // Bumped again for stock_groups.old_shipments (more than one old shipment per MIL product, 2026-11-17).
-const SCHEMA_VERSION = 'v2026-12-24c-product-mil';   // + stock_groups.mil_on   // was v2026-12-24b-plates-picked-once   // was v2026-12-24a-plates-picked-once (feature/hamza)   // was v2026-12-23f-plate-sets-by-size   // was v2026-12-23e-plate-sets-whole   // was v2026-12-23d-plate-sets-jobs   // was v2026-12-23c-plate-sets   // was v2026-12-23a-dispatch-role   // + floor_people.pin_enc   // was v2026-12-22e-plate-use   // + plate_stock_tx.plate_ids / plate_scrapped_ids / plate_event_ids   // was v2026-12-22d-audit-key   // + jobs.po_due_date (the client's delivery date) + jobs.po_date   // was v2026-12-22-employees   // + users.display_name (Users > Name)   // was v2026-12-12-offcut-paper   // + inventory_items.offcut_paper (in the unique key), + inv_btn_add_patti row   // was v2026-12-11-offcut-queue   // + offcut_queue, + job_btn_offcut_queue_issue / inv_btn_offcut_queue_accept / rpt_returns rows   // was v2026-12-07-product-design   // + finance.products.design, .revision_reason   // was v2026-12-07-delivery-forms   // + delivery_forms (one form, many jobs)   // was v2026-12-07-delivery-order   // + jobs.delivery_order (the PM's Delivery Form)   // was v2026-12-05-product-revisions   // + finance.product_revisions (the revision history)   // was v2026-12-04-product-revision   // + finance.products.revision   // was v2026-12-03-dies   // + dies, die_products, + die_btn_edit row   // was v2026-12-03-design-step   // + jobs.job_type, jobs.design, + job_btn_design row, Design on the Jobs tab   // was v2026-12-03-product-seq   // + jobs.product_seq (numbered once), jobs trigger skips it   // was v2026-12-03-design-role   // + 'design' in users_role_check, its Product Rate rows   // was v2026-12-02-push   // + push_subs, push_sent   // was v2026-12-01-lc-warn-ignore   // + line_clearance.warn_ignored, + rpt_line_clearance_warn_ignore row   // was v2026-12-01-lc-start-date   // + line_clearance.start_date   // was v2026-11-28-lc-start-time: + line_clearance.start_time   // was v2026-11-26-topups-in-packets   // Store / carton / plate-from-Store rows: Procurement only   // was v2026-11-24-cartons-in-store   // plate_btn_use / _stock_in -> Procurement   // was v2026-11-24-plates-from-store   // + plate_sizes_store_part_uq   // was v2026-11-24-store-procurement   // Store rows -> Procurement   // was v2026-11-24-plates-in-store   // + plate_sizes.store_part_id, plate_stock_tx.store_tx_ids   // + store_* Access Register rows (the Store's tables are made by store-routes.js)   // + plate_btn_add/_stock_in/_use/_pickup/_delete rows   // + plate_pickups   // + finance.products.plate_colors   // + plate_stock_tx.plate_names   // + plate_stock_tx.job_no   // + plate_sizes.brand/.supplier, plate_stock_tx.job_name/.damaged_by/.recorded_at   // + plate_sizes, plate_stock_tx, plates, plate_events tables (v2026-11-23-plates)   // + plate_sizes, plate_stock_tx, plates, plate_events tables, + inv_btn_plate_store row   // + finance.products table, + products_btn_new row   // + inv_btn_rename_paper row   // + inv_btn_edit_paper row   // + job_btn_low_issue_ignore row   // + qa_waiting_ignore table, + qa_btn_waiting_ignore row   // + jobs.pm_check, + rpt_pm_checked row, + jobs.warn_ignored, + job_btn_warning_ignore row   // + operators.machine_code, line_clearance.machine_code   // + line_clearance.qc_cleared, .waste, .prev_company, .new_company
+const SCHEMA_VERSION = 'v2026-12-25a-product-checks';   // + finance.product_checks   // was v2026-12-24c-product-mil   // + stock_groups.mil_on   // was v2026-12-24b-plates-picked-once   // was v2026-12-24a-plates-picked-once (feature/hamza)   // was v2026-12-23f-plate-sets-by-size   // was v2026-12-23e-plate-sets-whole   // was v2026-12-23d-plate-sets-jobs   // was v2026-12-23c-plate-sets   // was v2026-12-23a-dispatch-role   // + floor_people.pin_enc   // was v2026-12-22e-plate-use   // + plate_stock_tx.plate_ids / plate_scrapped_ids / plate_event_ids   // was v2026-12-22d-audit-key   // + jobs.po_due_date (the client's delivery date) + jobs.po_date   // was v2026-12-22-employees   // + users.display_name (Users > Name)   // was v2026-12-12-offcut-paper   // + inventory_items.offcut_paper (in the unique key), + inv_btn_add_patti row   // was v2026-12-11-offcut-queue   // + offcut_queue, + job_btn_offcut_queue_issue / inv_btn_offcut_queue_accept / rpt_returns rows   // was v2026-12-07-product-design   // + finance.products.design, .revision_reason   // was v2026-12-07-delivery-forms   // + delivery_forms (one form, many jobs)   // was v2026-12-07-delivery-order   // + jobs.delivery_order (the PM's Delivery Form)   // was v2026-12-05-product-revisions   // + finance.product_revisions (the revision history)   // was v2026-12-04-product-revision   // + finance.products.revision   // was v2026-12-03-dies   // + dies, die_products, + die_btn_edit row   // was v2026-12-03-design-step   // + jobs.job_type, jobs.design, + job_btn_design row, Design on the Jobs tab   // was v2026-12-03-product-seq   // + jobs.product_seq (numbered once), jobs trigger skips it   // was v2026-12-03-design-role   // + 'design' in users_role_check, its Product Rate rows   // was v2026-12-02-push   // + push_subs, push_sent   // was v2026-12-01-lc-warn-ignore   // + line_clearance.warn_ignored, + rpt_line_clearance_warn_ignore row   // was v2026-12-01-lc-start-date   // + line_clearance.start_date   // was v2026-11-28-lc-start-time: + line_clearance.start_time   // was v2026-11-26-topups-in-packets   // Store / carton / plate-from-Store rows: Procurement only   // was v2026-11-24-cartons-in-store   // plate_btn_use / _stock_in -> Procurement   // was v2026-11-24-plates-from-store   // + plate_sizes_store_part_uq   // was v2026-11-24-store-procurement   // Store rows -> Procurement   // was v2026-11-24-plates-in-store   // + plate_sizes.store_part_id, plate_stock_tx.store_tx_ids   // + store_* Access Register rows (the Store's tables are made by store-routes.js)   // + plate_btn_add/_stock_in/_use/_pickup/_delete rows   // + plate_pickups   // + finance.products.plate_colors   // + plate_stock_tx.plate_names   // + plate_stock_tx.job_no   // + plate_sizes.brand/.supplier, plate_stock_tx.job_name/.damaged_by/.recorded_at   // + plate_sizes, plate_stock_tx, plates, plate_events tables (v2026-11-23-plates)   // + plate_sizes, plate_stock_tx, plates, plate_events tables, + inv_btn_plate_store row   // + finance.products table, + products_btn_new row   // + inv_btn_rename_paper row   // + inv_btn_edit_paper row   // + job_btn_low_issue_ignore row   // + qa_waiting_ignore table, + qa_btn_waiting_ignore row   // + jobs.pm_check, + rpt_pm_checked row, + jobs.warn_ignored, + job_btn_warning_ignore row   // + operators.machine_code, line_clearance.machine_code   // + line_clearance.qc_cleared, .waste, .prev_company, .new_company
 
 // Extra papers on a job card beside the main one: the 2nd paper and the 3rd
 // paper (owner, 2026-10-21). Each lives in particulars[key] =
@@ -2362,6 +2362,16 @@ async function initDb() {
     // same but the design changed") and why the product went to its current revision.
     await sql`ALTER TABLE finance.products ADD COLUMN IF NOT EXISTS design TEXT`;
     await sql`ALTER TABLE finance.products ADD COLUMN IF NOT EXISTS revision_reason TEXT`;
+    // Artworks & Matter Approval and Shade Card of a product (owner, 2026-12-25): as last ticked on one of its job cards
+    // (see syncProductChecks). A table of its own - a row here does not make a product row in finance.products.
+    await sql`CREATE TABLE IF NOT EXISTS finance.product_checks (
+        key        TEXT PRIMARY KEY,
+        amma       BOOLEAN NOT NULL DEFAULT FALSE,
+        shade      BOOLEAN NOT NULL DEFAULT FALSE,
+        job_id     INTEGER,
+        updated_by TEXT,
+        updated_at TIMESTAMPTZ DEFAULT NOW()
+      )`;
     // A product's earlier revisions (owner, 2026-12-05: "the artwork form should have a history ... if the revision
     // number is 3 the last 2 should be there"): when the revision goes up, the form as it was is kept here.
     await sql`CREATE TABLE IF NOT EXISTS finance.product_revisions (
@@ -7634,6 +7644,7 @@ app.post('/api/jobs', requireAnyBtn(['job_btn_new_job', 'job_btn_duplicate']), a
     // store keeper's Pending Stock queue picks them up. Stock is only
     // deducted after that, via POST /api/jobs/:id/issue-stock.
     particulars = await fillPlatesFromProduct(sql, name, particulars);   // the product's plates (owner, 2026-11-24)
+    particulars = jobChecksForNew(particulars, jobTypeOf(req.body && req.body.job_type));   // Artwork changed: Design ticks them
     const result = await sql`
       INSERT INTO jobs (id, name, client, jobcode, ref, dateissued, deadline, size, ups, sheets, qty, paper, machine, coatings, priority, delqty, cartonqty, notes, bno, mfgdate, expdate, mrp, particulars, inventory_item_id, cut_size, offcut_size, is_shade_card, client_visible, group_job_id, stock_group_name, stock_group_visible, issuance_status)
       -- COALESCE short-circuits in Postgres, so nextval() is NOT called when a
@@ -7795,7 +7806,10 @@ app.post('/api/jobs/:id/design', requirePermission('job_btn_design'), async (req
     const log = Array.isArray(job.log) ? [...job.log] : [];
     if (send) log.push({ stage: 'Design', status: 'done', notes: verify ? (job.job_type === 'new_product' ? 'Design verified the new product - sent to CTP' : 'Design verified it - sent to CTP') : 'Design done - sent to CTP', by: designer ? designer.name : actorName(req), time: businessStamp() });
     // Sent on: into the CTP queue (and so the Store's Pending Stock) like Process to CTP.
-    if (jobArt) await sql`UPDATE jobs SET jobcode = ${jobArt.jobcode}, ups = ${jobArt.ups}, particulars = ${JSON.stringify(jobArt.particulars)}::jsonb, coatings = ${jobArt.coatings} WHERE id = ${id}`;
+    if (jobArt) {
+      await sql`UPDATE jobs SET jobcode = ${jobArt.jobcode}, ups = ${jobArt.ups}, particulars = ${JSON.stringify(jobArt.particulars)}::jsonb, coatings = ${jobArt.coatings} WHERE id = ${id}`;
+      await syncProductChecks(sql, job, { ...job, particulars: jobArt.particulars }, designer ? designer.name : actorName(req));
+    }
     const [row] = send && job.issuance_status === 'new'
       ? await sql`UPDATE jobs SET design = ${JSON.stringify(design)}::jsonb, log = ${JSON.stringify(log)}::jsonb, issuance_status = 'ctp' WHERE id = ${id} RETURNING *`
       : await sql`UPDATE jobs SET design = ${JSON.stringify(design)}::jsonb, log = ${JSON.stringify(log)}::jsonb WHERE id = ${id} RETURNING *`;
@@ -7896,6 +7910,7 @@ app.post('/api/jobs/:id/artwork', requirePermission('job_btn_design'), async (re
     if (awChanges.length) log.push({ stage: 'Design', status: 'done', notes: `Artwork details by Design: ${awChanges.join('; ')}`, by: who, time: businessStamp() });
     const [row] = await sql`UPDATE jobs SET jobcode = ${jobArt.jobcode}, ups = ${jobArt.ups}, particulars = ${JSON.stringify(jobArt.particulars)}::jsonb,
       coatings = ${jobArt.coatings}, design = ${JSON.stringify(design)}::jsonb, log = ${JSON.stringify(log)}::jsonb WHERE id = ${id} RETURNING *`;
+    await syncProductChecks(sql, job, row, who);
     await logAudit(sql, req, { action: 'job.design_artwork', entityType: 'job', entityId: id, entityKey: await productKeyOf(sql, job.name),
       summary: `Job E-${id}: ${job.name} — artwork details checked by ${who}${awChanges.length ? ': ' + awChanges.join('; ') : ' (nothing changed)'}` });
     res.json(row);
@@ -8678,6 +8693,7 @@ app.put('/api/jobs/:id', requirePermission('job_btn_edit'), async (req, res) => 
       WHERE id=${id} RETURNING *
     `;
     const job = result[0];
+    await syncProductChecks(sql, prior[0], job, req.user && (req.user.name || req.user.email));   // its ticks -> the product
     // The cut changed on a job whose paper already went out (owner, 2026-12-16: "i removed the cut check box ... so why
     // does its offcut queue still is here?"): the main paper's offcut still waiting in the queue follows the card - the
     // cut taken off takes it off the queue, a new offcut size moves it to that size. What the store accepted or the PM
@@ -14662,6 +14678,45 @@ async function productJobCount(sql, key) {
             OR lower(btrim(j.name)) IN (SELECT alias FROM finance.product_aliases WHERE lower(btrim(canonical)) = ${key}))`;
   return n;
 }
+// Artworks & Matter Approval and Shade Card on the product (owner, 2026-12-25: "should also be saved to product so that
+// new jobs get it unless that job is marked artwork changed"). A job card whose tick changes - the PM, Design or CTP -
+// gives the product that tick from then on; its next job cards (new and duplicated) start with it. A job made as
+// Artwork changed starts without them (jobChecksForNew) - Design verifies the new artwork and ticks them again.
+const PRODUCT_CHECK_ROWS = [['amma', 'artworks_matter_approval'], ['shade', 'shade_card']];
+function jobCheckTicks(job) {
+  const p = (job && job.particulars && typeof job.particulars === 'object') ? job.particulars : {};
+  return Object.fromEntries(PRODUCT_CHECK_ROWS.map(([k, row]) => [k, String(((p[row] || {}).quantity) || '').trim().toLowerCase() === 'yes']));
+}
+async function syncProductChecks(sql, before, after, by) {
+  try {
+    if (!after || !after.name) return;
+    const a = jobCheckTicks(before), b = jobCheckTicks(after);
+    const amma = a.amma !== b.amma, shade = a.shade !== b.shade;
+    if (!amma && !shade) return;
+    const key = await productKeyOf(sql, after.name);
+    if (!key) return;
+    await sql`
+      INSERT INTO finance.product_checks (key, amma, shade, job_id, updated_by, updated_at)
+      VALUES (${key}, ${b.amma}, ${b.shade}, ${after.id || null}, ${by || null}, NOW())
+      ON CONFLICT (key) DO UPDATE SET
+        amma = CASE WHEN ${amma}::boolean THEN EXCLUDED.amma ELSE finance.product_checks.amma END,
+        shade = CASE WHEN ${shade}::boolean THEN EXCLUDED.shade ELSE finance.product_checks.shade END,
+        job_id = EXCLUDED.job_id, updated_by = EXCLUDED.updated_by, updated_at = NOW()`;
+  } catch (e) { console.error('product checks not saved:', e.message); }   // never fails the job's own save
+}
+// A new job card's checks: an Artwork changed job starts with neither ticked, whatever was sent (Design verifies it).
+function jobChecksForNew(particulars, jobType) {
+  if (jobType !== 'design_change') return particulars;
+  const p = (particulars && typeof particulars === 'object') ? { ...particulars } : {};
+  for (const [, row] of PRODUCT_CHECK_ROWS) if (p[row]) p[row] = { ...p[row], quantity: '' };
+  return p;
+}
+app.get('/api/product-checks', requireAuth, async (req, res) => {
+  try {
+    await dbReady;
+    res.json(await getDb()`SELECT key, amma, shade, job_id, updated_by, updated_at FROM finance.product_checks`);
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
 app.get('/api/products', requireAuth, async (req, res) => {
   try {
     await dbReady;
@@ -19826,6 +19881,7 @@ app.post('/api/jobs/:id/station-update', requireStationUser, async (req, res) =>
        WHERE id = ${id}
        RETURNING *
     `;
+    await syncProductChecks(sql, job, updated[0], operator && operator.name);   // CTP's Shade Card tick -> the product
     // CTP forwarded it: its plates are made - its product has a set for it (owner, 2026-12-23).
     if (ctpForward && updated[0]) {
       try { await productTakeJobDetails(sql, req, updated[0]); } catch (e) { console.error('product details on forward', e); }
@@ -20155,6 +20211,7 @@ app.post('/api/jobs/:id/manager-update', requireStationUser, requirePermission('
       UPDATE jobs SET machine=${machine || null}, particulars=${JSON.stringify(particulars)}, log=${JSON.stringify(log)}, pm_check=${pmCheck}
       WHERE id=${id} RETURNING *
     `;
+    await syncProductChecks(sql, job, updated[0], v.operator.name);
     await logAudit(sql, req, { action: 'job.manager_update', entityType: 'job', entityId: id, summary: `Job E-${id} machine/particulars edited by manager ${v.operator.name}` });
     res.json(updated[0]);
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }

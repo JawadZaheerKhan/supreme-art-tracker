@@ -9504,6 +9504,8 @@ async function loadJobs(opts) {
       fetchJobsSynced(false),
       loadStockGroups(),
       loadOffcutQueue(),
+      // The products' Approval / Shade Card ticks follow job card saves (owner, 2026-12-25) - a small list.
+      refreshProductChecks(),
     ]);
     const groupsChanged = JSON.stringify(typeof stockGroups !== 'undefined' ? stockGroups : null) !== groupsBefore;
     const queueChanged = JSON.stringify(offcutQueue) !== queueBefore;   // a job's Issue Offcut Stock button follows it
@@ -9554,8 +9556,43 @@ async function loadProductNames() {
 // Products added without a job card, and every product's details (owner, 2026-11-23): company, item code, No. of
 // Colors, UPS - by the product key. Read by everyone who makes job cards: a new job with the name fills them in.
 let productsMaster = [];
+let productChecks = new Map();   // key -> { amma, shade } (see productChecksOf)
 async function loadProductsMaster() {
-  try { productsMaster = await api('GET', '/api/products'); } catch (e) { productsMaster = []; }
+  const [pm, pc] = await Promise.all([api('GET', '/api/products').catch(() => []), api('GET', '/api/product-checks').catch(() => [])]);
+  productsMaster = Array.isArray(pm) ? pm : [];
+  productChecks = new Map((Array.isArray(pc) ? pc : []).map(r => [prodKey(r.key), r]));
+}
+// Artworks & Matter Approval and Shade Card of a product (owner, 2026-12-25: "should also be saved to product so that
+// new jobs get it unless that job is marked artwork changed"): as last ticked on one of its job cards (the server keeps
+// it), else as on its newest job card that is not Artwork changed. null = nothing known (a new product).
+function productChecksOf(key) {
+  if (!key) return null;
+  const r = productChecks.get(prodKey(key));
+  if (r) return { amma: !!r.amma, shade: !!r.shade };
+  const j = (jobs || []).filter(x => x && x.job_type !== 'design_change' && productOfName(x.name).key === key).sort((a, b) => b.id - a.id)[0];
+  if (!j) return null;
+  const p = j.particulars || {};
+  const yes = k => String(((p[k] || {}).quantity) || '').trim().toLowerCase() === 'yes';
+  return { amma: yes('artworks_matter_approval'), shade: yes('shade_card') };
+}
+// Fresh from the server when a new card opens - another job card may have changed them since the page loaded.
+function refreshProductChecks() {
+  return api('GET', '/api/product-checks').then(pc => { if (Array.isArray(pc)) productChecks = new Map(pc.map(r => [prodKey(r.key), r])); }).catch(() => {});
+}
+function jobChecksOntoParticulars(p, c) {
+  if (!p || !c) return;
+  p.artworks_matter_approval = { ...(p.artworks_matter_approval || {}), quantity: c.amma ? 'Yes' : '' };
+  p.shade_card = { ...(p.shade_card || {}), quantity: c.shade ? 'Yes' : '' };
+}
+// The job card's two boxes follow its type (owner, 2026-12-25): Artwork changed ticked - both off, Design verifies
+// the new artwork and ticks them; Artwork changed taken off a new card - the product's ticks again.
+function jobChecksFollowType() {
+  const a = document.getElementById('p-ctp-amma'), s = document.getElementById('p-ctp-shade');
+  if (!a || !s) return;
+  if (jobTypeFromForm() === 'design_change') { a.checked = false; s.checked = false; return; }
+  if (String((document.getElementById('f-editing-id') || {}).value || '')) return;   // an existing job keeps its own
+  const c = productChecksOf(productOfName((document.getElementById('f-name') || {}).value || '').key);
+  if (c) { a.checked = c.amma; s.checked = c.shade; }
 }
 // Owner, 2026-12-21: these three scanned productsMaster / productRates /
 // diesData.links on every lookup, and the Products tab calls them once per
@@ -40785,6 +40822,7 @@ function productAutofillJob() {
     if (had && now === 'new_product') jobTypeSetTicks('repeat');
     else if (!had && now === 'repeat') jobTypeSetTicks('new_product');
   }
+  productChecksAutofill(p.key);   // Artworks & Matter Approval / Shade Card as on the product
   if (!pm) return;
   const fill = (id, val) => { const el = document.getElementById(id); if (el && val && !String(el.value || '').trim()) { el.value = val; return true; } return false; };
   let n = 0;
@@ -40797,6 +40835,16 @@ function productAutofillJob() {
   const leaf = !!(pm.plate_colors && pm.plate_colors.__leaflet === true && leafEl && !leafEl.checked);
   if (leaf) { leafEl.checked = true; n++; }
   if (n) notify(`Filled from the product: ${[pm.company && 'company', pm.code && 'code', pm.colors && 'colors', pm.ups && 'UPS', leaf && 'inside leaflet'].filter(Boolean).join(', ')}`);
+}
+// A new card's Artworks & Matter Approval and Shade Card from its product (owner, 2026-12-25) - ticked where the product
+// has them, a tick already there stays; never on an Artwork changed card (Design verifies) or an existing job.
+function productChecksAutofill(key) {
+  if (!key || String((document.getElementById('f-editing-id') || {}).value || '') || jobTypeFromForm() === 'design_change') return;
+  const c = productChecksOf(key);
+  if (!c) return;
+  const a = document.getElementById('p-ctp-amma'), s = document.getElementById('p-ctp-shade');
+  if (a && c.amma) a.checked = true;
+  if (s && c.shade) s.checked = true;
 }
 async function saveProductRateInline(i, valueStr) {
   const g = __productGroupsCache[i];
@@ -44308,6 +44356,7 @@ function openAdd() {
   // A saved product's name fills its company, code, colours and UPS (owner, 2026-11-23).
   const fName = document.getElementById('f-name');
   if (fName) fName.addEventListener('change', productAutofillJob);
+  refreshProductChecks();   // the products' Approval / Shade Card as they are now, for the name typed
 }
 
 // Given a source job code like "SA-2026-001" or "10400", figure out the next
@@ -44400,6 +44449,9 @@ function openDuplicateJob(id, opts) {
     product_seq:    null,
   };
   if (!asIs) productDetailsOnto(template, source, pKey);
+  // Artworks & Matter Approval and Shade Card as saved on the product (owner, 2026-12-25) - a Repeat; ticking Artwork
+  // changed on the card unticks them (jobChecksFollowType), Design verifies.
+  jobChecksOntoParticulars(template.particulars, productChecksOf(pKey || productOfName(template.name).key));
 
   // Bug 6 fix — if the source sub job belongs to a group entity,
   // carry group_job_id onto the new sub via a hidden input so
@@ -44422,6 +44474,9 @@ function openDuplicateJob(id, opts) {
   if (typeof updateStockHint2 === 'function') updateStockHint2();
   if (typeof updateStockHint3 === 'function') updateStockHint3();
   renderCutPreview();
+  // The product's Approval / Shade Card as they are now (another job card may have changed them): the boxes again.
+  const dupForm = document.getElementById('p-ctp-amma');
+  refreshProductChecks().then(() => { if (dupForm && dupForm.isConnected) jobChecksFollowType(); });
 }
 
 async function saveAdd() {
@@ -45157,11 +45212,13 @@ function jobTypeTicked(id) {
   const nw = g('f-jt-new'), rp = g('f-jt-repeat'), aw = g('f-jt-artwork'), sc = g('f-is-shade-card');
   const shade = !!(sc && sc.checked);
   const el = g(id);
+  const awWas = id === 'f-jt-artwork' ? !(el && el.checked) : !!(aw && aw.checked);
   if (el && el.checked) {
     if (id === 'f-jt-new' && rp) { rp.checked = false; if (aw) aw.checked = false; }
     if (id === 'f-jt-repeat' && nw) nw.checked = false;
     if (id === 'f-jt-artwork') { if (rp && !shade) rp.checked = true; if (nw) nw.checked = false; }
   } else if (id === 'f-jt-repeat' && aw && !shade) aw.checked = false;
+  if (aw && awWas !== aw.checked) jobChecksFollowType();   // Artwork changed on / off: Approval and Shade Card follow
   jobTypeApply();
 }
 // What the ticks open: the Design box (Artwork changes, or the new product's verification), and the job card's button
