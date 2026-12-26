@@ -1814,8 +1814,8 @@
   .jr-mode-slider.mode-created::before { transform:translateX(300%); }
   /* PM Register: the missing (unrecorded) part of the wastage (owner, 2026-12-14). */
   .jr-missing { display:inline-block; margin-top:2px; background:#fef08a; color:#713f12; border:1px solid #eab308; border-radius:4px; padding:0 5px; font-size:11px; font-weight:800; white-space:nowrap; }
-  /* Jobs Report: Above / Below tolerance, Partial... written under the figure instead of colours (owner, 2026-12-26). */
-  .jr-note { display:block; margin-top:2px; font-size:10.5px; font-weight:700; line-height:1.25; color:var(--text2); }
+  /* Jobs Report: Above / Below tolerance, Partial, Late... written under the figure, all in one red (owner, 2026-12-26). */
+  .jr-note { display:block; margin-top:2px; font-size:10.5px; font-weight:700; line-height:1.25; color:#dc2626; }
   /* MIL Products report tab: MIL purple (owner, 2026-10-12). */
   .rsb-item.rsb-item-mil { color:#6d28d9; font-weight:600; }
   .rsb-item.rsb-item-mil.active { background:#7c3aed; color:#fff; }
@@ -9851,11 +9851,11 @@ function tolState(j, got, closed) {
   if (!band) return { delivState: '', delivTip: '' };
   const n = v => Math.round(v).toLocaleString();
   const tip = `PO ${n(band.po)} ±${band.pct}% = ${n(band.lo)} to ${n(band.hi)} · delivered ${n(got)}`;
-  // Written on the Jobs Report by jrDelivNotes (owner, 2026-12-26; colours before). No tolerance set: against the PO itself.
-  const noTol = !(band.pct > 0);
-  if (got > band.hi) return { delivState: noTol ? 'overpo' : 'over', delivTip: (noTol ? 'Above the PO: ' : 'Above the tolerance: ') + tip };
-  if (closed && got < band.lo) return { delivState: noTol ? 'underpo' : 'under', delivTip: (noTol ? 'Below the PO: ' : 'Below the tolerance: ') + tip };
-  if (closed && got < band.po) return { delivState: 'short', delivTip: 'Less than the PO, within the tolerance: ' + tip };
+  // Written on the Jobs Report by jrDelivNotes (owner, 2026-12-26; colours before). Short of the PO but within the
+  // tolerance is said on hover only.
+  if (got > band.hi) return { delivState: 'over', delivTip: 'Above the tolerance: ' + tip };
+  if (closed && got < band.lo) return { delivState: 'under', delivTip: 'Below the tolerance: ' + tip };
+  if (closed && got < band.po) return { delivState: '', delivTip: 'Less than the PO, within the tolerance: ' + tip };
   return { delivState: '', delivTip: '' };
 }
 // Every company name: on jobs and in Company Settings, one each.
@@ -23764,7 +23764,7 @@ function jrJobCardFigures(j, F) {
   return { waste, figures, miss };
 }
 // What the Delivered Qty says beside its number, in words (owner, 2026-12-26: no yellow rows, no coloured numbers).
-const JR_DELIV_NOTES = { over: 'Above tolerance', under: 'Below tolerance', short: 'Within tolerance', overpo: 'Above PO', underpo: 'Below PO' };
+const JR_DELIV_NOTES = { over: 'Above tolerance', under: 'Below tolerance' };
 function jrDelivNotes(r) {
   const out = String(r.delivState || '').split(' ').map(k => JR_DELIV_NOTES[k]).filter(Boolean);
   if (r.isPartial) out.push('Partial');
@@ -23772,6 +23772,8 @@ function jrDelivNotes(r) {
 }
 const jrQtyText = (v, fmt) => (v !== '' && v != null && Number.isFinite(+v)) ? fmt(+v) : esc(v);
 const jrNotesHtml = list => list.map(t => `<span class="jr-note">${t}</span>`).join('');
+// "Late" under the delivered date - delivered (or, a partial job, still owing) after the deadline.
+const jrLateHtml = r => r.isLate && r.deliveredAt ? jrNotesHtml(['Late']) : '';
 function jrPacketsCellInner(r, fmt) {
   const parts = Array.isArray(r.paperParts) ? r.paperParts : null;
   const sheetsUnit = r.packetsUnit === 'sheets';
@@ -23938,7 +23940,7 @@ function renderJobsReport() {
       ${jobsReportState.mode === 'created' ? `<td ${wrapTd(180)} title="The PO's date, from the PO Register">${esc(r.poDate || '—')}</td>`
         : jobsReportState.mode === 'ready' || (jobsReportState.mode === 'all' && !r.deliveredAt)
         ? `<td style="padding:8px 10px;max-width:180px;white-space:normal;word-break:break-word;font-size:11.5px;line-height:1.5;" title="${r.partialReady ? 'Partly ready - still in production' : 'When it got ready'}">${jobsReportState.mode === 'all' ? esc(jrAllDateText(r)) : esc(r.readyAt)}${r.partialReady ? jrNotesHtml(['Partly ready']) : ''}</td>`
-        : `<td style="padding:8px 10px;max-width:180px;white-space:normal;word-break:break-word;font-size:11.5px;line-height:1.5;${r.isLate?'color:#dc2626;font-weight:600;':''}" title="${r.isLate?'Delivered after the deadline':''}">${esc(r.deliveredAt)}</td>`}
+        : `<td style="padding:8px 10px;max-width:180px;white-space:normal;word-break:break-word;font-size:11.5px;line-height:1.5;" title="${r.isLate?'Delivered after the deadline':''}">${esc(r.deliveredAt)}${jrLateHtml(r)}</td>`}
       <td ${td}>${esc(r.client)}</td>
       <td ${wrapTd(160)}>${esc(r.poNo)}</td>
       <td ${wrapTd(140)}>${esc(r.batchNo)}</td>
@@ -24066,7 +24068,7 @@ async function exportJobsReport() {
       r.idDisplay || ('E-' + r.id),
       nameCell,
       r.createdAt,
-      createdMode ? r.poDate || '' : readyMode ? `${r.readyAt}${r.partialReady ? ' (PARTLY READY)' : ''}` : allMode ? jrAllDateText(r) : r.deliveredAt,
+      createdMode ? r.poDate || '' : readyMode ? `${r.readyAt}${r.partialReady ? ' (PARTLY READY)' : ''}` : `${allMode ? jrAllDateText(r) : r.deliveredAt}${r.isLate && r.deliveredAt ? ' (LATE)' : ''}`,
       r.client,
       r.poNo,
       r.batchNo || '',
@@ -24943,7 +24945,7 @@ function printJobsReport() {
     <td ${tdL}>${r.readyConfirmed ? `<b style="color:#166534;">${esc(r.idDisplay || 'E-' + r.id)}</b>` : esc(r.idDisplay || 'E-' + r.id)}</td>
     <td ${tdL}>${esc(r.name)}${r.isShadeCard ? ' <b>(Shade Card)</b>' : ''}</td>
     <td ${tdL}>${esc(r.createdAt)}</td>
-    <td ${tdL}>${esc(jobsReportState.mode === 'created' ? r.poDate || '' : readyMode ? r.readyAt : jobsReportState.mode === 'all' ? jrAllDateText(r) : r.deliveredAt)}${r.partialReady ? jrNotesHtml(['Partly ready']) : ''}</td>
+    <td ${tdL}>${esc(jobsReportState.mode === 'created' ? r.poDate || '' : readyMode ? r.readyAt : jobsReportState.mode === 'all' ? jrAllDateText(r) : r.deliveredAt)}${r.partialReady ? jrNotesHtml(['Partly ready']) : ''}${jobsReportState.mode === 'created' || readyMode ? '' : jrLateHtml(r)}</td>
     <td ${tdL}>${esc(r.client)}</td>
     <td ${tdL}>${esc(r.poNo)}</td>
     <td ${tdL}>${esc(r.batchNo || '')}</td>
