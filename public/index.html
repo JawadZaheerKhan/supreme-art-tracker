@@ -9285,9 +9285,8 @@ async function onGoogleCredential(response) {
     // Operators don't have permission to read inventory; skip the call so it
     // doesn't 403 in their console. Store Manager lands on Inventory; Operator
     // lands on Station; everyone else stays on Jobs (default).
-    const loaders = [loadJobs(), loadProductNames(), loadCompanyTols()];
-    if (!isOperator()) loaders.push(loadInventory());
-    await Promise.all(loaders);
+    loadUserNames();
+    await Promise.all(startupLoaders());
     if (isOperator())            setMode('station');
     else if (isStoreManager())   setMode('inventory');
     else if (hasRole('ceo') && tabAllowed('dashboard')) setMode('dashboard');   // the CEO opens on the Dashboard (owner, 2026-10-26)
@@ -54511,6 +54510,17 @@ function userLabel(email) {
   return (u && (u.display_name || u.name)) || em.split('@')[0];
 }
 // ── Init ──────────────────────────────────────────────────────
+// What the app loads before it opens. Used by init() and by onGoogleCredential(): signing in on the page used to leave out
+// the machines, product rates, merged names and company settings until a refresh (owner, 2026-12-26).
+function startupLoaders() {
+  const loaders = [loadJobs(), loadPrintingMachines(), loadMachineRoster(), loadProductNames(), loadCompanyTols()];
+  // Finance reference data (Product Rate / aliases / Company Settings), only for roles that can see any of it.
+  if (hasPerm('products_tab_access', 'view') || hasPerm('rpt_sale_report', 'view') || hasPerm('job_btn_pricing', 'view')) {
+    loaders.push(loadProductRates(), loadProductAliases(), loadCompanySettings(), loadProductSpecials());
+  }
+  if (!isOperator()) loaders.push(loadInventory());
+  return loaders;
+}
 async function init() {
   try {
     const { user } = await api('GET', '/api/auth/me');
@@ -54548,12 +54558,7 @@ async function init() {
     renderUserChip();
     // Operators can't read inventory (403), so skip the call for them.
     // Everyone else loads jobs + inventory in parallel.
-    const loaders = [loadJobs(), loadPrintingMachines(), loadMachineRoster(), loadProductNames(), loadCompanyTols()];
-    // Finance reference data (Product Rate / aliases / Company Settings), only for roles that can see any of it.
-    if (hasPerm('products_tab_access', 'view') || hasPerm('rpt_sale_report', 'view') || hasPerm('job_btn_pricing', 'view')) {
-      loaders.push(loadProductRates(), loadProductAliases(), loadCompanySettings(), loadProductSpecials());
-    }
-    if (!isOperator()) loaders.push(loadInventory());
+    const loaders = startupLoaders();
     // Never stuck on the opening animation (owner, 2026-11-27): after 15 s the app shows with a "Still loading" bar
     // and fills in when the rest arrives.
     const slowT = setTimeout(() => { hideLoadingScreen(); showStillLoadingBar(true); }, 15000);
