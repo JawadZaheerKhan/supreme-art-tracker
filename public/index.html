@@ -22356,8 +22356,8 @@ function printImports() {
 // mode: 'delivered' (default, delivered-stage only, dfrom/dto = delivered date)
 //     | 'ready'     (jobs at Ready to Deliver + partly-ready jobs, dfrom/dto = the ready dates)
 //     | 'created'   (every non-deleted job, dfrom/dto = created_at)
-// Opens on Ready, Today (owner, 2026-10-23).
-const jobsReportState = { client: '', dfrom: '', dto: '', q: '', mode: 'ready', milOnly: false, shadeOnly: false, period: 'today', sortBy: '', sortDir: 'desc',
+// Opens on Ready (owner, 2026-10-23), All Time (owner, 2026-12-26; Today before).
+const jobsReportState = { client: '', dfrom: '', dto: '', q: '', mode: 'ready', milOnly: false, shadeOnly: false, period: 'all', sortBy: '', sortDir: 'desc',
   // milGroup narrows Delivered / Created to one MIL product after a click
   // from the MIL Products report; milReturn is what "Back" puts back.
   milGroup: '', milReturn: null,
@@ -22922,6 +22922,7 @@ const JR_COL_SEARCH_FIELDS = {
   created:   { label: 'Created',     get: r => r.createdAt },
   delivered: { label: 'Delivered',   get: r => r.deliveredAt },
   ready:     { label: 'Ready',       get: r => r.readyAt },
+  podate:    { label: 'PO Date',     get: r => r.poDate },
   po:        { label: 'PO No.',      get: r => r.poNo },
   batch:     { label: 'Batch No.',   get: r => r.batchNo },
   invoice:   { label: 'Invoice No.', get: r => r.challan },
@@ -23253,6 +23254,7 @@ function buildJobsReportRows() {
       createdAt: createdAt ? createdAt.toLocaleDateString('en-GB') : '',
       createdAtRaw: createdAt,
       deliveredAt: deliveryTime,
+      poDate: j.po_date ? fmtDMY(j.po_date) : '',   // Created: in place of the Delivered date (owner, 2026-12-26)
       readyAt: readyDates.map(d => d.text).join(' | '),
       readyAtMs: readyDates.length ? readyDates[0].ms : null,
       partialReady,
@@ -23376,6 +23378,7 @@ function buildJobsReportRows() {
         createdAt: latest.createdAt,
         createdAtRaw: latest.createdAtRaw,
         deliveredAt: dedupePipe(sorted.map(b => b.deliveredAt)),
+        poDate: dedupePipe(sorted.map(b => b.poDate)),
         readyAt: dedupePipe(sorted.map(b => b.readyAt)),
         readyAtMs: sorted.map(b => b.readyAtMs).filter(v => v != null).sort((x, y) => x - y)[0] ?? null,
         partialReady: sorted.some(b => b.partialReady),
@@ -23601,7 +23604,7 @@ function jrMergePoRows(g) {
   const readyOf = r => num(r.readyNow != null ? r.readyNow : r.readyQty);
   const ucOf = r => num(r.jobUc != null ? r.jobUc : r.cartonQty);
   const out = { ...newest, poRow: true };
-  for (const k of ['deliveredAt', 'readyAt', 'batchNo', 'challan', 'paper', 'paperBatches', 'machine', 'jobTime', 'coatings', 'colors', 'plates']) out[k] = list(k);
+  for (const k of ['deliveredAt', 'poDate', 'readyAt', 'batchNo', 'challan', 'paper', 'paperBatches', 'machine', 'jobTime', 'coatings', 'colors', 'plates']) out[k] = list(k);
   for (const k of ['deliveredQty', 'cartonQty', 'wastage', 'packets', 'weightKg']) out[k] = sum(k);
   for (const k of ['searchHit', 'isPartial', 'isLate', 'partialReady']) out[k] = some(k);
   out.poNo = String(newest.poNo).split('|').map(v => v.trim()).find(v => v && v !== '—');
@@ -23943,7 +23946,8 @@ function renderJobsReport() {
       <td ${td}>${idCell}</td>
       <td ${td}>${esc(r.name)}${r.isShadeCard ? ' <span style="display:inline-block;background:#fce7f3;color:#9d174d;font-weight:800;font-size:9px;letter-spacing:0.04em;text-transform:uppercase;padding:1px 6px;border-radius:999px;vertical-align:middle;white-space:nowrap;">&#127912; Shade Card</span>' : ''}</td>
       <td ${tdN}>${esc(r.createdAt)}</td>
-      ${jobsReportState.mode === 'ready' || (jobsReportState.mode === 'all' && !r.deliveredAt)
+      ${jobsReportState.mode === 'created' ? `<td ${wrapTd(180)} title="The PO's date, from the PO Register">${esc(r.poDate || '—')}</td>`
+        : jobsReportState.mode === 'ready' || (jobsReportState.mode === 'all' && !r.deliveredAt)
         ? `<td style="padding:8px 10px;max-width:180px;white-space:normal;word-break:break-word;font-size:11.5px;line-height:1.5;" title="${r.partialReady ? 'Partly ready - still in production' : 'When it got ready'}">${jobsReportState.mode === 'all' ? esc(jrAllDateText(r)) : esc(r.readyAt)}${r.partialReady ? jrNotesHtml(['Partly ready']) : ''}</td>`
         : `<td style="padding:8px 10px;max-width:180px;white-space:normal;word-break:break-word;font-size:11.5px;line-height:1.5;${r.isLate?'color:#dc2626;font-weight:600;':''}" title="${r.isLate?'Delivered after the deadline':''}">${esc(r.deliveredAt)}</td>`}
       <td ${td}>${esc(r.client)}</td>
@@ -24007,7 +24011,7 @@ function renderJobsReport() {
           <th ${th}>${jrColSearchHeaderHtml('job', 'Job ID')}</th>
           <th ${th}>${jrColSearchHeaderHtml('name', 'Job Name')}</th>
           <th ${th}>${jrColSearchHeaderHtml('created', 'Created')}</th>
-          <th ${th}>${jobsReportState.mode === 'ready' ? jrColSearchHeaderHtml('ready', 'Ready') : jobsReportState.mode === 'all' ? jrColSearchHeaderHtml('delivered', 'Ready / Delivered') : jrColSearchHeaderHtml('delivered', 'Delivered')}</th>
+          <th ${th}>${jobsReportState.mode === 'created' ? jrColSearchHeaderHtml('podate', 'PO Date') : jobsReportState.mode === 'ready' ? jrColSearchHeaderHtml('ready', 'Ready') : jobsReportState.mode === 'all' ? jrColSearchHeaderHtml('delivered', 'Ready / Delivered') : jrColSearchHeaderHtml('delivered', 'Delivered')}</th>
           <th ${th}>${jrColHeaderHtml('client', 'Company')}</th>
           <th ${th}>${jrColSearchHeaderHtml('po', 'PO No.')}</th>
           <th ${th}>${jrColSearchHeaderHtml('batch', 'Batch No.')}</th>
@@ -24061,7 +24065,8 @@ async function exportJobsReport() {
   const milMode = !!jobsReportState.milOnly;
   const readyMode = jobsReportState.mode === 'ready';
   const allMode = jobsReportState.mode === 'all';
-  const header = ['Job ID', 'Job Name', 'Created', readyMode ? 'Ready' : allMode ? 'Ready / Delivered' : 'Delivered', 'Company', 'PO No.', 'Batch No.', 'Invoice No.',
+  const createdMode = jobsReportState.mode === 'created';
+  const header = ['Job ID', 'Job Name', 'Created', createdMode ? 'PO Date' : readyMode ? 'Ready' : allMode ? 'Ready / Delivered' : 'Delivered', 'Company', 'PO No.', 'Batch No.', 'Invoice No.',
     ...(milMode ? ['Mil Qty'] : []),
     'PO Qty', 'Printed UC Qty', 'Delivered Qty', 'Delivery Status', 'Wastage', 'Ready Qty', 'Packets / Sheets', 'Packets Check', 'Weight (kg)', 'Paper', 'Batch', 'Machine', 'Time', 'Coatings', 'Colors', 'Plates'];
   const aoa = reportExcelAoa(header);
@@ -24074,7 +24079,7 @@ async function exportJobsReport() {
       r.idDisplay || ('E-' + r.id),
       nameCell,
       r.createdAt,
-      readyMode ? `${r.readyAt}${r.partialReady ? ' (PARTLY READY)' : ''}` : allMode ? jrAllDateText(r) : r.deliveredAt,
+      createdMode ? r.poDate || '' : readyMode ? `${r.readyAt}${r.partialReady ? ' (PARTLY READY)' : ''}` : allMode ? jrAllDateText(r) : r.deliveredAt,
       r.client,
       r.poNo,
       r.batchNo || '',
@@ -24952,7 +24957,7 @@ function printJobsReport() {
     <td ${tdL}>${r.readyConfirmed ? `<b style="color:#166534;">${esc(r.idDisplay || 'E-' + r.id)}</b>` : esc(r.idDisplay || 'E-' + r.id)}</td>
     <td ${tdL}>${esc(r.name)}${r.isShadeCard ? ' <b>(Shade Card)</b>' : ''}</td>
     <td ${tdL}>${esc(r.createdAt)}</td>
-    <td ${tdL}>${esc(readyMode ? r.readyAt : jobsReportState.mode === 'all' ? jrAllDateText(r) : r.deliveredAt)}${r.partialReady ? jrNotesHtml(['Partly ready']) : ''}</td>
+    <td ${tdL}>${esc(jobsReportState.mode === 'created' ? r.poDate || '' : readyMode ? r.readyAt : jobsReportState.mode === 'all' ? jrAllDateText(r) : r.deliveredAt)}${r.partialReady ? jrNotesHtml(['Partly ready']) : ''}</td>
     <td ${tdL}>${esc(r.client)}</td>
     <td ${tdL}>${esc(r.poNo)}</td>
     <td ${tdL}>${esc(r.batchNo || '')}</td>
@@ -24986,7 +24991,7 @@ function printJobsReport() {
           <th ${tdL}>Job ID</th>
           <th ${tdL}>Job Name</th>
           <th ${tdL}>Created</th>
-          <th ${tdL}>${jobsReportState.mode === 'ready' ? 'Ready' : jobsReportState.mode === 'all' ? 'Ready / Delivered' : 'Delivered'}</th>
+          <th ${tdL}>${jobsReportState.mode === 'created' ? 'PO Date' : jobsReportState.mode === 'ready' ? 'Ready' : jobsReportState.mode === 'all' ? 'Ready / Delivered' : 'Delivered'}</th>
           <th ${tdL}>Company</th>
           <th ${tdL}>PO No.</th>
           <th ${tdL}>Batch No.</th>
@@ -25117,7 +25122,7 @@ function resetReportFilters(kind) {
   const isSale = kind === 'sale';
   const st = isSale ? saleReportState : jobsReportState;
   Object.assign(st, { q: '', poSearch: '', challanSearch: '', client: '', milOnly: false, dfrom: '', dto: '', colSearch: {} });
-  if (isSale) { st.dateRange = ''; st.billOnly = false; } else { st.period = 'today'; st.shadeOnly = false; st.milGroup = ''; }   // Jobs: back to its default, Today
+  if (isSale) { st.dateRange = ''; st.billOnly = false; } else { st.period = 'all'; st.shadeOnly = false; st.milGroup = ''; }   // Jobs: back to its default, All Time
   for (const k of Object.keys(st.colFilters || {})) st.colFilters[k] = [];
   if (isSale) openSaleReport(); else openJobsReport();
 }
