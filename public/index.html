@@ -23672,6 +23672,10 @@ function jrExtraPapers(j) {
   }
   return out;
 }
+// The 1st paper's own packets: the card's Quantity of Packets and Sheets Qty are the total of every paper, so the 2nd /
+// 3rd paper's come off it, as the job card shows them (E-1665: 56 = 34 + 22; it read 1st 56 + 2nd 22 = 78).
+function jrMainPackets(total, extras) { return Math.max(0, +((+total || 0) - extras.reduce((a, e) => a + e.packets, 0)).toFixed(4)); }
+function jrMainSheets(total, extras) { return Math.max(0, (+total || 0) - Math.round(extras.reduce((a, e) => a + e.sheets * (e.cut || 1), 0))); }
 // A job's papers split FIFO over its deliveries (owner, 2026-11-10). Each paper's job card amount
 // (packets; sheets - printed pieces - for labels / leaflets) in order 1st, 2nd, 3rd; a delivery's
 // total is the papers' sum shared by its UC, taken from the 1st paper until it is used up, then
@@ -23682,7 +23686,8 @@ function jobPaperFifo(j, F, mainPackKg) {
   const inv = j.inventory_item_id ? inventoryAll.find(i => Number(i.id) === Number(j.inventory_item_id)) : null;
   const su = !!F.sheetUnit, ps = F.psJob || 100, cut = F.cutPieces || 1;
   const jobSheets = parseFloat(String(j.sheets || '').replace(/[^0-9.]/g, '')) || 0;
-  const papers = [{ label: '1st', offcut: !!(inv && inv.is_offcut), amt: su ? (jobSheets > 0 ? jobSheets : (+F.packets || 0) * ps * cut) : (+F.packets || 0), perPk: su ? ps * cut : 1, ps, packKg: mainPackKg }]
+  const mainPk = jrMainPackets(F.packets, extras);
+  const papers = [{ label: '1st', offcut: !!(inv && inv.is_offcut), amt: su ? (jobSheets > 0 ? jrMainSheets(jobSheets, extras) : mainPk * ps * cut) : mainPk, perPk: su ? ps * cut : 1, ps, packKg: mainPackKg }]
     .concat(extras.map(e => ({ label: e.label, offcut: e.offcut, amt: su ? e.packets * e.ps * (e.cut || 1) : e.packets, perPk: su ? e.ps * (e.cut || 1) : 1, ps: e.ps, packKg: e.packKg })));
   const J = papers.reduce((a, x) => a + x.amt, 0);
   const rows = Array.isArray(F.rows) ? F.rows : [];
@@ -23765,13 +23770,14 @@ function jrJobCardFigures(j, F) {
   let miss = '';
   if (mainSheets > 0 && perPacket > 0 && F.upsNum > 0) {
     const uc = Math.max(F.rows.length ? ucSum : printed, delivered);
-    const extra = jrExtraPapers(j).reduce((a, e) => a + e.sheets * e.cut, 0);
+    const extras = jrExtraPapers(j), extra = extras.reduce((a, e) => a + e.sheets * e.cut, 0);
+    const main = F.sheetUnit && cardSheets > 0 ? jrMainSheets(cardSheets, extras) : jrMainPackets(F.packets, extras) * perPacket;
     const topup = packetTopupsApproved(j).reduce((a, t) => a + num(t.qty), 0) * perPacket;
-    const made = [mainSheets, mainSheets + extra, mainSheets + topup, mainSheets + extra + topup].map(v => v * F.upsNum);
+    const made = [main + extra, main, main + extra + topup, main + topup].map(v => v * F.upsNum);
     const tol = Math.max(1, perPacket * 0.05) * F.upsNum;   // a packets figure rounded on the card is no mismatch
     if (made.every(m => Math.abs(m - uc) > tol)) {
       const n = v => (Math.round(v * 100) / 100).toLocaleString();
-      miss = `Unmatched with the delivered UC: E-${j.id}'s job card has ${n(F.packets)} packets = ${n(made[1])} UC, but ${n(delivered)} delivered${uc > delivered ? ` + ${n(uc - delivered)} wastage` : ''} = ${n(uc)} UC (${n(uc / F.upsNum / perPacket)} packets). Check the job card.`;
+      miss = `Unmatched with the delivered UC: E-${j.id}'s job card has ${n(F.packets)} packets = ${n(made[0])} UC, but ${n(delivered)} delivered${uc > delivered ? ` + ${n(uc - delivered)} wastage` : ''} = ${n(uc)} UC${extras.length ? '' : ` (${n(uc / F.upsNum / perPacket)} packets)`}. Check the job card.`;
     }
   }
   return { waste, figures, miss };
