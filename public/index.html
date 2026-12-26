@@ -22634,22 +22634,6 @@ function jrDur(mins) {
   mins = Math.max(0, Math.round(mins));
   return mins < 60 ? mins + 'm' : mins < 1440 ? Math.floor(mins / 60) + 'h ' + (mins % 60) + 'm' : Math.floor(mins / 1440) + 'd ' + Math.floor((mins % 1440) / 60) + 'h';
 }
-// When a job counts as delivered (owner): its latest shipment - a partial one counts, and a 2nd / 3rd
-// moves it on - not the day it was closed. No shipment: the Delivered stage. null = not delivered yet.
-function jobEndMs(j) {
-  const ds = (Array.isArray(j.deliveries) ? j.deliveries : []).map(deliveryEntryMs).filter(n => isFinite(n));
-  if (ds.length) return Math.max(...ds);
-  const st = j.stages && j.stages[STAGES.length - 1];
-  const ms = st && st.at ? new Date(st.at).getTime() : NaN;
-  return isFinite(ms) ? ms : null;
-}
-// Jobs Report Time (owner, 2026-11-11): created -> delivered, like the job card tile; "running" until then.
-function jobTotalTimeText(j) {
-  if (!j || !j.created_at) return '';
-  const start = new Date(j.created_at).getTime();
-  const end = jobEndMs(j);
-  return jrDur(end != null ? workMins(start, end, true) : workMins(start, Date.now(), false));   // work time only
-}
 // "1, 2" for the main paper, then " · 2nd: 1" for a 2nd / 3rd paper. Blank when nothing was issued.
 function jobPaperBatchesText(j) {
   if (!_jrTxBatches) return '';
@@ -22669,7 +22653,6 @@ function openJobsReport() {
   const pane = document.getElementById('rt-jobs-report');
   if (!pane) return;
   loadJrTxBatches();
-  ensureOffDays().then(() => { if (document.getElementById('rt-jobs-report')) renderJobsReport(); });
   if (jobsReportState.period !== 'custom') {   // re-applied every open so "Today" stays today
     const r = periodToDateRange(jobsReportState.period);
     jobsReportState.dfrom = r.from; jobsReportState.dto = r.to;
@@ -23299,7 +23282,6 @@ function buildJobsReportRows() {
       weightKg: (() => { const f = jobPaperFifo(j, PF, packKgJR); return f ? fifoSum(f.whole(), 'kg') : jrWeightKg(packets, packKgJR); })(),
       paperBatches: jobPaperBatchesText(j),
       machine: j.machine || '',
-      jobTime: jobTotalTimeText(j),
       coatings: Array.isArray(j.coatings) ? j.coatings.join(', ') : '',
       colors: String((((j.particulars || {}).no_of_colors) || {}).quantity || '').trim(),
       plates: String((((j.particulars || {}).plates) || {}).quantity || '').trim(),
@@ -23413,7 +23395,6 @@ function buildJobsReportRows() {
         // kg a packet across the members, weighted by their packets.
         packKg: (() => { const w = sorted.filter(b => b.packKg != null && +b.packets > 0); const pk = w.reduce((a, b) => a + (+b.packets), 0); return pk > 0 ? w.reduce((a, b) => a + (+b.packets) * b.packKg, 0) / pk : (sorted[0].packKg ?? null); })(),
         paperBatches: dedupePipe(sorted.map(b => b.paperBatches)),
-        jobTime: dedupePipe(sorted.map(b => b.jobTime)),
         weightKg: sorted.some(b => b.weightKg != null) ? sorted.reduce((a, b) => a + (+b.weightKg || 0), 0) : null,
         extraPapers: [], fifo: null, paperParts: null, overInfo: null, pkOver: null,
         machine: dedupePipe(sorted.map(b => b.machine)),
@@ -23606,7 +23587,7 @@ function jrMergePoRows(g) {
   const readyOf = r => num(r.readyNow != null ? r.readyNow : r.readyQty);
   const ucOf = r => num(r.jobUc != null ? r.jobUc : r.cartonQty);
   const out = { ...newest, poRow: true };
-  for (const k of ['deliveredAt', 'poDate', 'readyAt', 'batchNo', 'challan', 'paper', 'paperBatches', 'machine', 'jobTime', 'coatings', 'colors', 'plates']) out[k] = list(k);
+  for (const k of ['deliveredAt', 'poDate', 'readyAt', 'batchNo', 'challan', 'paper', 'paperBatches', 'machine', 'coatings', 'colors', 'plates']) out[k] = list(k);
   for (const k of ['deliveredQty', 'cartonQty', 'wastage', 'packets', 'weightKg']) out[k] = sum(k);
   for (const k of ['searchHit', 'isPartial', 'isLate', 'partialReady']) out[k] = some(k);
   out.poNo = String(newest.poNo).split('|').map(v => v.trim()).find(v => v && v !== '—');
@@ -23973,7 +23954,6 @@ function renderJobsReport() {
       <td ${td}>${esc(r.paper)}${(r.extraPapers || []).filter(e => e.paper).map(e => `<div style="font-size:11px;font-weight:600;color:#15803d;">${e.label}: ${esc(e.paper)}</div>`).join('')}</td>
       <td ${td} style="padding:8px 10px;white-space:nowrap;">${esc(r.paperBatches || '')}</td>
       <td ${td}>${esc(r.machine)}</td>
-      <td ${td} style="padding:8px 10px;white-space:nowrap;">${esc(r.jobTime || '')}</td>
       <td ${td}>${esc(r.coatings)}</td>
       <td ${td}>${esc(r.colors)}</td>
       <td ${td}>${esc(r.plates)}</td>
@@ -23997,7 +23977,7 @@ function renderJobsReport() {
       <td style="padding:8px 10px;text-align:right;">${fmt(q)}</td>
       <td></td>
       <td style="padding:8px 10px;text-align:right;">${fmt(q)}</td>
-      <td colspan="11"></td>
+      <td colspan="10"></td>
     </tr>`).join('');
   const oldBtn = old && old.canEdit ? `<div style="margin-top:8px;"><button class="btn btn-sm" style="background:#dc2626;border-color:#b91c1c;color:#fff;font-weight:700;" onclick="jrEditMilOldShipment()" title="Add a shipment from before the app - shows here before the app's shipments, counted in the MIL reports only">+ Old Shipment</button>${oldList.length ? ` <span style="font-size:12px;color:#b91c1c;font-weight:700;margin-left:6px;">${oldList.length} old shipment${oldList.length === 1 ? '' : 's'} · ${fmt(oldQty)} cartons - click one to change it</span>` : ''}</div>` : '';
   const shipN = rows.length + oldList.length;
@@ -24035,7 +24015,6 @@ function renderJobsReport() {
           <th ${th}>${jrColHeaderHtml('paper', 'Paper')}</th>
           <th ${th} title="Which batch(es) of the paper the job was issued from - 1st, 2nd... (2nd / 3rd paper after the dot)">Batch</th>
           <th ${th}>${jrColHeaderHtml('machine', 'Machine')}</th>
-          <th ${th} title="From when the job was created to its delivery (the latest shipment - a partial one counts); running until delivered. Each stage's own time is on the job card.">Time</th>
           <th ${th}>${jrColHeaderHtml('coatings', 'Coatings')}</th>
           <th ${th}>${jrColHeaderHtml('colors', 'Colors')}</th>
           <th ${th}>${jrColHeaderHtml('plates', 'Plates')}</th>
@@ -24055,7 +24034,7 @@ function renderJobsReport() {
           <td style="padding:8px 10px;text-align:right;white-space:nowrap;" title="Black: still on the shelf now. Green: the shipped Ready figures shown on the rows, added up.">${fmt(totals.readyQty)}${totals.readyShipped > 0 ? ` <span style="color:#166534;font-weight:700;">(${fmt(totals.readyShipped)} shipped)</span>` : ''}</td>
           <td style="padding:8px 10px;text-align:right;">${[totals.packets ? fmt(totals.packets) + (totals.sheetsCount ? ' pkts' : '') : '', totals.sheetsCount ? `${fmt(totals.sheetsCount)} sheets (${fmt(totals.sheetsPackets)} pkts)` : ''].filter(Boolean).join(' + ')}</td>
           <td style="padding:8px 10px;text-align:right;white-space:nowrap;">${totals.weightKg ? fmtKg(totals.weightKg) : ''}</td>
-          <td colspan="7"></td>
+          <td colspan="6"></td>
         </tr>
       </tfoot>
     </table>
@@ -24076,7 +24055,7 @@ async function exportJobsReport() {
   const createdMode = jobsReportState.mode === 'created';
   const header = ['Job ID', 'Job Name', 'Created', createdMode ? 'PO Date' : readyMode ? 'Ready' : allMode ? 'Ready / Delivered' : 'Delivered', 'Company', 'PO No.', 'Batch No.', 'Invoice No.',
     ...(milMode ? ['Mil Qty'] : []),
-    'PO Qty', 'Printed UC Qty', 'Delivered Qty', 'Delivery Status', 'Wastage', 'Ready Qty', 'Packets / Sheets', 'Packets Check', 'Weight (kg)', 'Paper', 'Batch', 'Machine', 'Time', 'Coatings', 'Colors', 'Plates'];
+    'PO Qty', 'Printed UC Qty', 'Delivered Qty', 'Delivery Status', 'Wastage', 'Ready Qty', 'Packets / Sheets', 'Packets Check', 'Weight (kg)', 'Paper', 'Batch', 'Machine', 'Coatings', 'Colors', 'Plates'];
   const aoa = reportExcelAoa(header);
   for (const r of rows) {
     // Partial / above / below tolerance is its own column, as the screen writes it. Shade cards get "copies" instead of a bare
@@ -24106,7 +24085,6 @@ async function exportJobsReport() {
       r.paper,
       r.paperBatches || '',
       r.machine,
-      r.jobTime || '',
       r.coatings,
       r.colors,
       r.plates,
@@ -24981,7 +24959,6 @@ function printJobsReport() {
     <td ${tdL}>${esc(r.paper)}</td>
     <td ${tdL}>${esc(r.paperBatches || '')}</td>
     <td ${tdL}>${esc(r.machine)}</td>
-    <td ${tdL}>${esc(r.jobTime || '')}</td>
     <td ${tdL}>${esc(r.coatings)}</td>
   </tr>`;
   }).join('');
@@ -25015,7 +24992,6 @@ function printJobsReport() {
           <th ${tdL}>Paper</th>
           <th ${tdL}>Batch</th>
           <th ${tdL}>Machine</th>
-          <th ${tdL}>Time</th>
           <th ${tdL}>Coatings</th>
         </tr>
         ${tableRows}
