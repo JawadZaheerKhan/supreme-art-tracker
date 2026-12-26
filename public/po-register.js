@@ -486,11 +486,12 @@ function poShipDatesHtml(r, print) {
   }).join('');
 }
 // Which delivery of its job card a line is: "1st · partial", "2nd · final", '' for a job delivered in one go. A line with
-// several deliveries says it for each, with its quantity: "E-155 2nd 4,000 · final".
+// several deliveries says it for each, with its quantity: "E-155 2nd 4,000 · final". Every one is listed, so they add up to the
+// total (owner, 2026-12-26: a job delivered in one go was left out).
 function poShipTags(ship) {
   const many = poShipJobs(ship).length > 1;
-  return (ship.parts || [ship]).filter(s => !(s.final && s.count === 1))
-    .map(s => ({ partial: !s.final, txt: (many ? 'E-' + s.j.id + ' ' : '') + ordinalOf(s.no) + (ship.parts ? ' ' + poFmt(s.cartons) : '') + (s.final ? ' · final' : ' · partial') }));
+  return (ship.parts || [ship]).filter(s => ship.parts || !(s.final && s.count === 1))
+    .map(s => ({ partial: !s.final, txt: (many ? 'E-' + s.j.id : '') + (s.final && s.count === 1 ? '' : ' ' + ordinalOf(s.no)) + (ship.parts ? ' ' + poFmt(s.cartons) : '') + (s.final ? ' · final' : ' · partial') })).map(t => ({ ...t, txt: t.txt.trim() }));
 }
 // The same under the quantity: partial yellow, final green. The line for what is still to go says how much went before.
 function poShipsHtml(r) {
