@@ -22379,10 +22379,16 @@ const jobsReportState = { client: '', dfrom: '', dto: '', q: '', mode: 'ready', 
 // say WHY. This is the sheet to hand an auditor who asks about a gap.
 let jobNumbersState = { rows: [], highest: 0, filter: 'all', loading: false, error: '' };
 const JOB_NUMBER_STATUS = {
-  live:     { label: 'Live',     color: '#166534', bg: 'rgba(22,101,52,0.10)' },
-  archived: { label: 'Archived', color: '#374151', bg: '#e5e7eb' },
-  gone:     { label: 'Deleted',  color: '#A32D2D', bg: 'rgba(163,45,45,0.10)' },
-  unused:   { label: 'Unused',   color: '#6b7280', bg: 'rgba(107,114,128,0.10)' },
+  live:     { label: 'Live' },
+  archived: { label: 'Archived' },
+  gone:     { label: 'Deleted', gap: true },
+  unused:   { label: 'Unused',  gap: true },
+};
+// Only a gap (a number with no job card behind it) is written in red, the
+// same red sign as the Jobs Report (owner, 2026-12-26).
+const jobNumberStatusHtml = (status, text) => {
+  const st = JOB_NUMBER_STATUS[status];
+  return st.gap ? `<span class="jr-note" style="display:inline;margin-top:0;font-size:inherit;">${esc(text || st.label)}</span>` : esc(text || st.label);
 };
 async function openJobNumbers() {
   const pane = document.getElementById('rt-job-numbers');
@@ -22422,8 +22428,7 @@ function renderJobNumbers() {
   const c = jobNumbersCounts();
   const gaps = c.gone + c.unused;
   const chip = (key, count) => {
-    const st = JOB_NUMBER_STATUS[key];
-    return `<span style="display:inline-flex;align-items:center;gap:6px;background:${st.bg};color:${st.color};font-weight:700;padding:3px 10px;border-radius:12px;font-size:12px;">${st.label} ${count.toLocaleString()}</span>`;
+    return `<span style="display:inline-flex;align-items:center;font-weight:700;padding:3px 10px;border:1px solid var(--border);border-radius:12px;font-size:12px;">${jobNumberStatusHtml(key, `${JOB_NUMBER_STATUS[key].label} ${count.toLocaleString()}`)}</span>`;
   };
   const filterBtn = (v, label) => `<button class="btn btn-sm${filter === v ? ' btn-primary' : ''}" onclick="setJobNumbersFilter('${v}')">${label}</button>`;
   pane.innerHTML = `
@@ -22447,10 +22452,9 @@ function jobNumbersTableHtml() {
   const th = 'style="text-align:left;padding:8px;color:var(--text);font-weight:700;"';
   const td = 'style="padding:6px 8px;"';
   const body = rows.map(r => {
-    const st = JOB_NUMBER_STATUS[r.status];
     return `<tr class="row-hover-red" style="border-bottom:1px solid var(--border);">
       <td ${td} style="padding:6px 8px;font-weight:700;color:#1d4ed8;">E-${r.id}</td>
-      <td ${td}><span style="background:${st.bg};color:${st.color};font-weight:700;padding:2px 9px;border-radius:10px;font-size:12px;">${st.label}</span></td>
+      <td ${td}>${jobNumberStatusHtml(r.status)}</td>
       <td ${td}>${esc(r.name) || '\u2014'}</td>
       <td ${td}>${esc(r.client) || '\u2014'}</td>
       <td ${td}>${r.created_at ? fmtDMYT12(r.created_at) : '\u2014'}</td>
@@ -22527,9 +22531,8 @@ function printJobNumbers() {
   if (!rows.length) { notify('Nothing to print.'); return; }
   const tdL = 'style="border:1px solid #000;padding:4px;"';
   const body = rows.map(r => {
-    const st = JOB_NUMBER_STATUS[r.status];
     const cells = jobNumbersRow(r).map((v, i) => i === 1
-      ? `<td ${tdL}><span style="color:${st.color};font-weight:bold;">${esc(v)}</span></td>`
+      ? `<td ${tdL}>${jobNumberStatusHtml(r.status)}</td>`
       : `<td ${tdL}>${esc(v) || '\u2014'}</td>`).join('');
     return `<tr>${cells}</tr>`;
   }).join('');
@@ -24691,6 +24694,16 @@ function setJrMilAsOf(v) { milRptState.asOf = (v && v < localDateISO()) ? v : ''
 // The MIL report at the Station is read only for everyone (owner, 2026-11-25).
 let _milReadOnly = false;
 function canEditMilGroup() { if (_milReadOnly) return false; return isSuperAdmin() || hasPerm('job_btn_edit'); }
+// What needs attention on a MIL row, in the same red words as the Jobs Report,
+// not a coloured row or number (owner, 2026-12-26). Screen, print and Excel.
+const jrMilHoldWord = r => !r.onHold ? '' : /\bhold\b/i.test(r.remarks) ? 'On hold' : 'Blocked';
+const jrMilNote = word => word ? jrNotesHtml([word]) : '';
+const jrMilNotes = r => ({
+  product: jrMilNote(jrMilHoldWord(r)),
+  ready:   jrMilNote(r.short ? 'Below MIL Qty' : ''),
+  shipped: jrMilNote(r.noOrders ? 'No delivery yet' : ''),
+  cartons: jrMilNote(r.cartonsMismatch ? 'Unmatched' : ''),
+});
 function renderJrMil() {
   const el = document.getElementById('mil-content');
   if (!el) return;
@@ -24703,15 +24716,13 @@ function renderJrMil() {
   const thR = 'style="text-align:right;padding:8px 10px;font-size:11px;text-transform:uppercase;letter-spacing:0.04em;font-weight:700;"';
   const t = rows.reduce((a, r) => ({ milQty: a.milQty + r.milQty, ready: a.ready + r.ready, inProcess: a.inProcess + r.inProcess, shipped: a.shipped + r.shippedAll, oldShipped: a.oldShipped + r.oldShipped, shipper: a.shipper + r.shipper, packed: a.packed + r.packedCartons }), { milQty: 0, ready: 0, inProcess: 0, shipped: 0, oldShipped: 0, shipper: 0, packed: 0 });
   const canEdit = canEditMilGroup();
-  const shortBg = 'background:rgba(220,38,38,0.12);';
   // Carton Shipper / Loose Carton Shipper: typed by hand (which sizes are on
   // hand isn't recorded anywhere), saved on the MIL group. Empty: the app's
-  // own estimate as a grey hint. Amber when the typed cartons don't add up
-  // to Total Cartons (on hand) - time to update them.
-  const mmBg = 'background:#fef3c7;box-shadow:inset 0 0 0 2px #f59e0b;';
+  // own estimate as a grey hint. "Unmatched" under
+  // Total Cartons when the typed cartons don't add up to it - time to update them.
   const noteCell = (r, i, field, note, auto) => {
     const warn = r.cartonsMismatch ? ` title="Typed cartons (${fmtN(r.typedCartons)}) don't match the cartons on hand (${fmtN(r.packedCartons)}) - update them"` : '';
-    const style = `padding:7px 10px;${r.cartonsMismatch ? mmBg : ''}`;
+    const style = 'padding:7px 10px;';
     if (canEdit && r.groupId) {
       // As wide as its text (typed or the "auto:" hint), wrapping onto a 2nd
       // line past 190px instead of widening the table (owner, 2026-10-16).
@@ -24725,29 +24736,26 @@ function renderJrMil() {
   const cell = (r, i, field, shown, align) => (canEdit && r.groupId)
     ? `<input type="text" class="sm-ref-input" value="${esc(shown)}" placeholder="—" onclick="event.stopPropagation()" onkeydown="if(event.key==='Enter')this.blur()" onchange="event.stopPropagation(); saveMilGroupField(${i}, '${field}', this.value)" title="Edit and press Enter - saved on the MIL group" style="width:${field === 'po_qty' || field === 'old_shipped' ? '90px' : '84px'};text-align:${align};">`
     : (esc(shown) || '<span style="color:var(--text3)">—</span>');
-  const noOrdersBg = 'background:#fef9c3;';
   const rowTip = r => [r.onHold ? 'On hold / blocked (Remarks)' : r.noOrders ? 'No delivery yet' : '', r.short ? 'Ready + In Process is below the MIL Qty' : ''].filter(Boolean).join(' - ');
-  const body = rows.map((r, i) => `<tr class="row-hover-red cv-summary-row" style="border-bottom:1px solid var(--border);cursor:pointer;${r.onHold ? shortBg : r.noOrders ? noOrdersBg : ''}" onclick="jrOpenMilGroup(${i})" title="${rowTip(r) ? rowTip(r) + ' - ' : ''}Open this MIL product's tile in the Jobs tab">
+  const body = rows.map((r, i) => { const notes = jrMilNotes(r); return `<tr class="row-hover-red cv-summary-row" style="border-bottom:1px solid var(--border);cursor:pointer;" onclick="jrOpenMilGroup(${i})" title="${rowTip(r) ? rowTip(r) + ' - ' : ''}Open this MIL product's tile in the Jobs tab">
       <td style="padding:7px 2px 7px 8px;text-align:right;font-size:11px;color:var(--text2);width:1%;white-space:nowrap;">${i + 1}</td>
       <td style="padding:7px 10px 7px 6px;">${cell(r, i, 'jobcode', r.code, 'left')}</td>
-      <td style="padding:7px 10px;font-weight:700;"><div style="min-width:130px;max-width:220px;">${esc(r.product)}</div><div style="font-size:11px;color:#7c3aed;font-weight:600;" title="${esc(r.client)}">${r.jobCount} job${r.jobCount === 1 ? '' : 's'}</div></td>
+      <td style="padding:7px 10px;font-weight:700;"><div style="min-width:130px;max-width:220px;">${esc(r.product)}</div><div style="font-size:11px;color:#7c3aed;font-weight:600;" title="${esc(r.client)}">${r.jobCount} job${r.jobCount === 1 ? '' : 's'}</div>${notes.product}</td>
       <td style="padding:7px 10px;text-align:right;">${cell(r, i, 'po_qty', r.milQty ? String(r.milQty) : '', 'right')}</td>
-      <td style="padding:7px 10px;text-align:right;font-weight:600;color:${r.short ? '#b91c1c' : '#166534'};">${fmtN(r.ready)}</td>
-      <td style="padding:7px 10px;text-align:right;color:#1e40af;">${fmtN(r.inProcess)}</td>
+      <td style="padding:7px 10px;text-align:right;font-weight:600;">${fmtN(r.ready)}${notes.ready}</td>
+      <td style="padding:7px 10px;text-align:right;">${fmtN(r.inProcess)}</td>
       <td style="padding:7px 10px;text-align:right;"${r.oldShipped ? ` title="${fmtN(r.shipped)} in the app + ${fmtN(r.oldShipped)} old shipment"` : ''}>${(r.shippedAll || canEditMilGroup())
         ? `<span onclick="event.stopPropagation(); jrOpenMilShipments(${i})" title="See these shipments in the Jobs report (Delivered), up to ${esc(fmtDMY(asOf))}${r.oldShipped ? ' - with ' + fmtN(r.oldShipped) + ' old shipment' : ''} - the Old Shipment button is there" style="color:var(--text);font-weight:700;text-decoration:underline;text-underline-offset:2px;cursor:pointer;">${fmtN(r.shippedAll)}</span>`
-        : fmtN(r.shippedAll)}</td>
+        : fmtN(r.shippedAll)}${notes.shipped}</td>
       ${noteCell(r, i, 'shipper_note', r.shipperNote, r.shipperText)}
       ${noteCell(r, i, 'loose_note', r.looseNote, r.looseText)}
-      <td style="padding:7px 10px;text-align:right;font-weight:600;${r.cartonsMismatch ? mmBg : ''}"${r.cartonsMismatch ? ` title="Typed cartons (${fmtN(r.typedCartons)}) don't match the cartons on hand (${fmtN(r.packedCartons)})"` : ''}>${fmtN(r.packedCartons)}</td>
-      <td style="padding:7px 10px;text-align:right;color:#9a3412;">${fmtN(r.shipper)}</td>
+      <td style="padding:7px 10px;text-align:right;font-weight:600;"${r.cartonsMismatch ? ` title="Typed cartons (${fmtN(r.typedCartons)}) don't match the cartons on hand (${fmtN(r.packedCartons)})"` : ''}>${fmtN(r.packedCartons)}${notes.cartons}</td>
+      <td style="padding:7px 10px;text-align:right;">${fmtN(r.shipper)}</td>
       <td style="padding:7px 8px;">${(canEdit && r.groupId) ? wrapEditHtml(r.remarks, '', `saveMilGroupField(${i}, 'remarks', this.value)`, 'Remarks - saved on the MIL product', 70, 140) : `<div style="max-width:140px;font-size:12px;">${r.remarks ? esc(r.remarks) : '<span style="color:var(--text3)">—</span>'}</div>`}</td>
-    </tr>`).join('');
+    </tr>`; }).join('');
   el.innerHTML = `
     <div style="font-size:12px;color:var(--text2);margin-bottom:6px;">${rows.length} MIL product${rows.length === 1 ? '' : 's'} · Ready (on the shelf), the cartons on hand (Carton Shipper / Loose / Total, after the shipments) and Shipped (up to the day) as on <b>${esc(fmtDMY(asOf))}</b>${asOf === localDateISO() ? ' (today)' : ''}. Click a row for its tile in the Jobs tab, a Shipped figure for its deliveries.
-      <span style="display:inline-flex;align-items:center;gap:5px;margin-left:8px;"><span style="display:inline-block;width:11px;height:11px;border-radius:3px;${shortBg}border:1px solid rgba(220,38,38,0.45);"></span>Red = on hold / blocked (write "hold" or "block" in Remarks)</span>
-      <span style="display:inline-flex;align-items:center;gap:5px;margin-left:8px;"><span style="display:inline-block;width:11px;height:11px;border-radius:3px;${noOrdersBg}border:1px solid #eab308;"></span>Yellow = no delivery yet</span>
-      <span style="display:inline-flex;align-items:center;gap:5px;margin-left:8px;"><span style="display:inline-block;width:11px;height:11px;border-radius:3px;${mmBg}"></span>Amber = typed cartons don't match Total Cartons</span></div>
+      Write "hold" or "block" in Remarks to mark a product. Unmatched = the typed cartons don't add up to Total Cartons.</div>
     <div class="report-scroll-wrap report-scroll-wrap--fit">
       <table class="ss-table" style="width:auto;border-collapse:collapse;font-size:13px;">
         <thead><tr style="background:var(--bg2);">
@@ -24757,12 +24765,12 @@ function renderJrMil() {
         <tfoot><tr style="background:var(--bg2);font-weight:700;border-top:2px solid var(--border);">
           <td colspan="3" style="padding:8px 10px;text-align:right;color:var(--text2);">Totals</td>
           <td style="padding:8px 10px;text-align:right;">${fmtN(t.milQty)}</td>
-          <td style="padding:8px 10px;text-align:right;color:#166534;">${fmtN(t.ready)}</td>
-          <td style="padding:8px 10px;text-align:right;color:#1e40af;">${fmtN(t.inProcess)}</td>
+          <td style="padding:8px 10px;text-align:right;">${fmtN(t.ready)}</td>
+          <td style="padding:8px 10px;text-align:right;">${fmtN(t.inProcess)}</td>
           <td style="padding:8px 10px;text-align:right;">${fmtN(t.shipped)}</td>
           <td></td><td></td>
           <td style="padding:8px 10px;text-align:right;">${fmtN(t.packed)}</td>
-          <td style="padding:8px 10px;text-align:right;color:#9a3412;">${fmtN(t.shipper)}</td>
+          <td style="padding:8px 10px;text-align:right;">${fmtN(t.shipper)}</td>
           <td></td>
         </tr></tfoot>
       </table>
@@ -24867,13 +24875,13 @@ function printJrMil() {
         title: 'MIL PRODUCTS REPORT',
         scope: [milRptState.client || 'All companies', `${rows.length} MIL product${rows.length === 1 ? '' : 's'}`, milRptState.q ? 'Search: ' + milRptState.q : ''].filter(Boolean).join(' · '),
         dateText: `Ready & Shipped as on: ${fmtDMY(asOf)}`,
-        note: `Generated: ${fmtDMYT12(new Date())} · red rows: on hold / blocked · yellow rows: no delivery yet`,
+        note: `Generated: ${fmtDMYT12(new Date())}`,
       })}</div>
       <table style="width:100%;font-size:8pt;border:1px solid #000;border-collapse:collapse;">
         <tr style="background:#f7f1ea;">
           <th ${tdL}>Product Code</th><th ${tdL}>Product Name</th><th ${tdR}>MIL Qty</th><th ${tdR}>Ready Qty</th><th ${tdR}>In Process</th><th ${tdR}>Shipped Qty</th><th ${tdL}>Carton Shipper</th><th ${tdL}>Loose Carton Shipper</th><th ${tdR}>Total Cartons</th><th ${tdR}>Shipped Cartons</th><th ${tdL}>Remarks</th>
         </tr>
-        ${rows.map(r => `<tr${r.onHold ? ' style="background:#fde2e2;"' : r.noOrders ? ' style="background:#fef9c3;"' : ''}><td ${tdL}>${esc(r.code)}</td><td ${tdL}>${esc(r.product)}</td><td ${tdR}>${f(r.milQty)}</td><td ${tdR}>${f(r.ready)}</td><td ${tdR}>${f(r.inProcess)}</td><td ${tdR}>${f(r.shippedAll)}</td><td ${tdL}>${esc(r.shipperNote || r.shipperText) || '—'}</td><td ${tdL}>${esc(r.looseNote || r.looseText) || '—'}</td><td ${tdR}>${f(r.packedCartons)}</td><td ${tdR}>${f(r.shipper)}</td><td ${tdL}>${esc(r.remarks)}</td></tr>`).join('')}
+        ${rows.map(r => { const notes = jrMilNotes(r); return `<tr><td ${tdL}>${esc(r.code)}</td><td ${tdL}>${esc(r.product)}${notes.product}</td><td ${tdR}>${f(r.milQty)}</td><td ${tdR}>${f(r.ready)}${notes.ready}</td><td ${tdR}>${f(r.inProcess)}</td><td ${tdR}>${f(r.shippedAll)}${notes.shipped}</td><td ${tdL}>${esc(r.shipperNote || r.shipperText) || '—'}</td><td ${tdL}>${esc(r.looseNote || r.looseText) || '—'}</td><td ${tdR}>${f(r.packedCartons)}${notes.cartons}</td><td ${tdR}>${f(r.shipper)}</td><td ${tdL}>${esc(r.remarks)}</td></tr>`; }).join('')}
         <tr style="background:#f7f1ea;font-weight:bold;"><td ${tdL} colspan="2" align="right">Totals</td><td ${tdR}>${f(t.milQty)}</td><td ${tdR}>${f(t.ready)}</td><td ${tdR}>${f(t.inProcess)}</td><td ${tdR}>${f(t.shipped)}</td><td ${tdL}></td><td ${tdL}></td><td ${tdR}>${f(t.packed)}</td><td ${tdR}>${f(t.shipper)}</td><td ${tdL}></td></tr>
       </table>
     </div>`;
@@ -24894,7 +24902,7 @@ async function exportJrMil() {
   const asOf = jrMilAsOf();
   const header = ['Product Code', 'Product Name', 'MIL Qty', 'Ready Qty', 'In Process', 'Shipped Qty', 'Carton Shipper', 'Loose Carton Shipper', 'Total Cartons', 'Shipped Cartons', 'Below MIL', 'Status', 'Remarks'];
   const aoa = reportExcelAoa(header);
-  for (const r of rows) aoa.push([r.code, r.product, r.milQty, r.ready, r.inProcess, r.shippedAll, r.shipperNote || r.shipperText, r.looseNote || r.looseText, r.packedCartons, r.shipper, r.short ? 'YES' : '', r.onHold ? 'On hold' : r.noOrders ? 'No delivery yet' : '', r.remarks]);
+  for (const r of rows) aoa.push([r.code, r.product, r.milQty, r.ready, r.inProcess, r.shippedAll, r.shipperNote || r.shipperText, r.looseNote || r.looseText, r.packedCartons, r.shipper, r.short ? 'YES' : '', [jrMilHoldWord(r), r.noOrders ? 'No delivery yet' : '', r.cartonsMismatch ? 'Cartons unmatched' : ''].filter(Boolean).join(', '), r.remarks]);
   const ws = XLSX.utils.aoa_to_sheet(aoa);
   applyReportExcelHeading(ws, header, {
     title: 'MIL PRODUCTS REPORT',
@@ -28578,6 +28586,10 @@ function printSaleReport() {
 // coatings_done, hours from manager notes).
 const prodReportState = { period: '', from: '', to: '', view: 'machine', pick: '', section: '', data: null, loading: false };
 
+// Sheets printed Nx: the total run through the machine, said in the same red
+// words as the Jobs Report instead of a green bracket (owner, 2026-12-26).
+const prRepeatNote = totalText => jrNotesHtml([`${totalText} with repeat printing`]);
+
 function openProductionReport() {
   const pane = document.getElementById('rt-prod-report');
   if (!pane) return;
@@ -28662,11 +28674,11 @@ async function openProdDayDetail(date, sectionsCsv) {
 // rather than printed as dashes - the point is what DID happen that day.
 function prodDayDetailBlock(sec, row) {
   const fmtN = v => (v === '' || v === null || v === undefined) ? '' : (+v || +v === 0 ? (+v).toLocaleString() : String(v));
-  // Same green figure the Daily Production tab shows: the Nx multiplied
-  // sheets beside the base count, when any entry carries a multiplier.
+  // Same figure the Daily Production tab shows in green: the Nx multiplied
+  // sheets under the base count, when any entry carries a multiplier.
   const mult = (typeof printedSheetsWithMultiplier === 'function') ? printedSheetsWithMultiplier(row) : null;
   const sheetsVal = row.units !== undefined ? fmtN(row.units) : fmtN(row.sheets);
-  // When the green figure shows, spell out how it was reached - the same
+  // When that figure shows, spell out how it was reached - the same
   // per-job lines the green dot's popup gives on the Daily Production tab:
   // each entry as "base x mult (E-nnn, total ...)", plain passes as "x 1".
   let multLines = '';
@@ -28676,7 +28688,7 @@ function prodDayDetailBlock(sec, row) {
       return `<div style="font-size:12px;color:var(--text2);margin-top:2px;"><b style="color:var(--text);">${base.toLocaleString()}</b> &times; ${m} <span>(E-${esc(String(e.job_id))}${m > 1 ? `, total ${(base * m).toLocaleString()}` : ''})</span></div>`;
     }).join('');
   }
-  const sheetsHtml = sheetsVal + (mult ? ` <span style="color:#166534;font-weight:700;">(${mult.toLocaleString()})</span>` : '') + multLines;
+  const sheetsHtml = sheetsVal + (mult ? prRepeatNote(mult.toLocaleString()) : '') + multLines;
   const jobsHtml = row.jobs ? esc(String(row.jobs)) + (row.jobs_count ? ` <span style="color:var(--text2);">(${row.jobs_count} job${row.jobs_count === 1 ? '' : 's'})</span>` : '') : '';
   const fields = [
     ['Operators', esc(String(row.operators || ''))],
@@ -28748,12 +28760,12 @@ function renderProductionReport() {
     .concat(entityNames.map(n => `<option value="${esc(n)}"${s.pick === n ? ' selected' : ''}>${esc(n)}</option>`)).join('');
   const fmt = n => !n && n !== 0 ? '' : (Number.isInteger(+n) ? (+n).toLocaleString() : (+n).toFixed(2));
   const sum = (rows, key) => rows.reduce((a, r) => a + (+r[key] || 0), 0);
-  // Sheets cell: plain base total, plus a green "(4400)" bracket for the
+  // Sheets cell: plain base total, plus a red "4,400 with repeat printing" for the
   // Printing-only Nx-multiplied physical total whenever it differs from
   // the base — see parseQtyMult / sheets vs sheets_mult on the server.
   const fmtSheets = (base, mult) => {
     const b = +base || 0, m = +mult || 0;
-    return m > b ? `${fmt(b)} <span style="color:#16a34a;font-weight:700;">(${fmt(m)})</span>` : fmt(b);
+    return m > b ? `${fmt(b)}${prRepeatNote(fmt(m))}` : fmt(b);
   };
   const th  = 'style="text-align:left;padding:8px 10px;font-size:11px;text-transform:uppercase;letter-spacing:0.04em;color:var(--text);font-weight:700;"';
   const thR = 'style="text-align:right;padding:8px 10px;font-size:11px;text-transform:uppercase;letter-spacing:0.04em;color:var(--text);font-weight:700;"';
@@ -28920,7 +28932,7 @@ function printProductionReport() {
   const fmt = n => !n && n !== 0 ? '' : (Number.isInteger(+n) ? (+n).toLocaleString() : (+n).toFixed(2));
   const fmtDate = d => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || ''); return m ? `${m[3]}/${m[2]}/${m[1]}` : (d || ''); };
   // Each row carries its Nx-multiplied sheet total in slot 5 — printed as the
-  // same green bracket the on-screen table shows, and only when it differs
+  // same red words the on-screen table shows, and only when it differs
   // from the base (Printing is the only stage that can run a job Nx).
   let rows, headers, title;
   if (s.pick) {
@@ -28945,7 +28957,7 @@ function printProductionReport() {
   }
   const fmtSheets = (base, mult) => {
     const b = +base || 0, m = +mult || 0;
-    return m > b ? `${fmt(b)} <span style="color:#166534;font-weight:bold;">(${fmt(m)})</span>` : fmt(b);
+    return m > b ? `${fmt(b)}${prRepeatNote(fmt(m))}` : fmt(b);
   };
   const totals = rows.reduce((t, r) => ({
     sheets: t.sheets + (+r[1] || 0),
@@ -29056,10 +29068,10 @@ async function exportProductionReport() {
     dateText: `Date: ${fmtDate(s.from)} to ${fmtDate(s.to)}`,
   });
   applyReportExcelCols(ws, headers, aoa);
-  // Green, matching the printed bracket and the on-screen figure.
+  // The column's own heading says what it is, so no colour.
   for (let r = REPORT_XL_HEADER_ROWS; r < aoa.length; r++) {
     const cell = ws[XLSX.utils.encode_cell({ r, c: 2 })];
-    if (cell) cell.s = { font: { name: 'Arial', sz: 9, bold: true, color: { rgb: '166534' } },
+    if (cell) cell.s = { font: { name: 'Arial', sz: 9, bold: true },
                          alignment: { vertical: 'center', horizontal: 'right' } };
   }
   const wb = XLSX.utils.book_new();
