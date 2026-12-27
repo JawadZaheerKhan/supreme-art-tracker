@@ -22714,6 +22714,8 @@ function openJobsReport() {
   const pane = document.getElementById('rt-jobs-report');
   if (!pane) return;
   loadJrTxBatches();
+  // The MIL rows' "Partial" reads the PO Register's lines (jrMilPartial).
+  if (typeof poLoad === 'function' && !po.loading) poLoad().then(() => { if (po.loaded && document.getElementById('jr-content')) renderJobsReport(); });
   if (jobsReportState.period !== 'custom') {   // re-applied every open so "Today" stays today
     const r = periodToDateRange(jobsReportState.period);
     jobsReportState.dfrom = r.from; jobsReportState.dto = r.to;
@@ -23065,7 +23067,50 @@ function jrColSearchApply(field, forced) {
   renderJobsReport();
 }
 
-function buildJobsReportRows() {
+// "Partial" on a MIL row (owner, 2026-12-27): by the PO its delivery went on, not by the stock its job card still holds -
+// partial only while everything delivered on that P.O. No. is short of the PO Qty in the PO Register (less the company's
+// tolerance, as there). The PO may be delivered from several job cards. No PO line and no PO Qty: no sign.
+function jrMilPartial(rows) {
+  if (typeof po === 'undefined' || !po.loaded) return rows.map(r => r.stockGroupName ? { ...r, isPartial: false } : r);
+  const facts = new Map();
+  const factsOf = r => {   // the MIL product's job cards and PO lines
+    if (facts.has(r.stockGroupName)) return facts.get(r.stockGroupName);
+    const members = jobs.filter(j => j && !j.deleted_at && j.stock_group_name === r.stockGroupName);
+    const ent = members.map(j => j.group_job_id && stockGroupById(j.group_job_id)).find(Boolean);
+    const names = new Set([r.stockGroupName, ent && ent.product, ...members.map(j => j.name)].map(poNorm).filter(Boolean));
+    const clients = new Set(members.map(j => poNorm(j.client)));
+    const ours = (company, product) => clients.has(poNorm(company)) && names.has(poNorm(product));
+    const cards = jobs.filter(j => j && !j.deleted_at && !isShadeOnly(j) && (j.stock_group_name === r.stockGroupName || ours(j.client, j.name)));
+    const f = { cards, lines: po.entries.filter(e => ours(e.company, e.product)), short: new Map() };
+    facts.set(r.stockGroupName, f);
+    return f;
+  };
+  const isShort = (f, r, no) => {
+    if (f.short.has(no)) return f.short.get(no);
+    const lines = f.lines.filter(e => poNorm(e.po_no) === no);
+    // No PO line: the PO Qty on the job card made for that PO.
+    const qtys = f.cards.filter(j => poNorm(j.ref) === no).map(j => poNum(j.qty)).filter(q => q > 0);
+    const want = lines.length ? lines.reduce((a, e) => a + poNum(e.po_qty), 0) : poWholeQty(qtys, 0) ? qtys[0] : qtys.reduce((a, q) => a + q, 0);
+    const got = f.cards.reduce((a, j) => a + (Array.isArray(j.deliveries) ? j.deliveries : [])
+      .filter(d => d && !isShadeShipment(j, d) && poNorm(d.po_no || j.ref) === no).reduce((x, d) => x + poNum(d.cartons), 0), 0);
+    const v = got > 0 && got < poEnough({ company: (f.cards[0] || {}).client || r.client, qty: want });
+    f.short.set(no, v);
+    return v;
+  };
+  return rows.map(r => {
+    if (!r.stockGroupName) return r;
+    if (r.isShadeCard) return { ...r, isPartial: false };
+    let nos = String(r.poNo || '').split('|').map(x => poNorm(x.replace(/&amp;/g, '&'))).filter(x => x && x !== '\u2014');
+    // A delivery with no P.O. No. shows the job's other numbers in the PO column - they are not its own.
+    const own = !r.poRow && r.shipmentIndex != null && (r.shipments || [])[r.shipmentIndex];
+    if (own && !own.poNo) nos = [];
+    else if (!nos.length) nos = [poNorm((jobs.find(j => j.id === r.id) || {}).ref)].filter(Boolean);
+    const f = factsOf(r);
+    return { ...r, isPartial: nos.some(no => isShort(f, r, no)) };
+  });
+}
+function buildJobsReportRows() { return jrMilPartial(jrBuildRows()); }
+function jrBuildRows() {
   const { client, dfrom, dto, q, mode, milOnly, shadeOnly } = jobsReportState;
   const isCreatedMode = mode === 'created';
   const isReadyMode = mode === 'ready';
