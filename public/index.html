@@ -22666,11 +22666,12 @@ function openJobsReportPage() {
   openReportsGroup('jobs-group');
 }
 
-function jrSortKey() { return jobsReportState.sortBy || (jobsReportState.mode === 'created' || jobsReportState.mode === 'all' ? 'created' : jobsReportState.mode === 'ready' ? 'ready' : 'delivered'); }
-// Sort by PO (owner, 2026-12-26): one row per PO and product - see jrPoRows.
-function jrByPo() { return jobsReportState.sortBy === 'po'; }
-// The jobs on the rows shown: with one row per PO, every job of each row.
-function jrJobCount(rows) { return new Set(jrByPo() ? rows.flatMap(r => r._merged || [r.id]) : rows.map(r => r.id)).size; }
+function jrSortKey() { return jrByShipment() ? 'shipment' : (jobsReportState.sortBy !== 'shipment' && jobsReportState.sortBy) || (jobsReportState.mode === 'created' || jobsReportState.mode === 'all' ? 'created' : jobsReportState.mode === 'ready' ? 'ready' : 'delivered'); }
+// Sort by Shipment (owner, 2026-12-27, before: by PO): one row per PO and invoice number - see jrShipmentRows. Ready and
+// Created list jobs, not shipments, so there the sort is that view's own.
+function jrByShipment() { return jobsReportState.sortBy === 'shipment' && ['delivered', 'all'].includes(jobsReportState.mode || 'delivered'); }
+// The jobs on the rows shown: with one row per shipment, every job of each row.
+function jrJobCount(rows) { return new Set(jrByShipment() ? rows.flatMap(r => r._merged || [r.id]) : rows.map(r => r.id)).size; }
 // 'delivered' | 'ready' | 'created', as a word for the count line and messages.
 function jrModeWord() { return jobsReportState.mode === 'created' ? 'created' : jobsReportState.mode === 'ready' ? 'ready' : jobsReportState.mode === 'all' ? 'ready / delivered' : 'delivered'; }
 // The Ready / Delivered date cell in All mode: the delivery dates, else "Ready dd/mm/yyyy".
@@ -22818,7 +22819,7 @@ function openJobsReport() {
           <option value="ready"${jrSortKey()==='ready'?' selected':''}>Ready Date</option>
           <option value="client"${jrSortKey()==='client'?' selected':''}>Company</option>
           <option value="deliveredQty"${jrSortKey()==='deliveredQty'?' selected':''}>Delivered Qty</option>
-          <option value="po" title="One row per PO and product, with all its jobs and invoices"${jrSortKey()==='po'?' selected':''}>PO</option>
+          ${mode === 'delivered' || mode === 'all' ? `<option value="shipment" title="One row per shipment: the same product, P.O. No. and invoice number together, with all its jobs"${jrSortKey()==='shipment'?' selected':''}>Shipment</option>` : ''}
           </select>
           <button class="btn btn-sm" id="jr-sort-dir" onclick="toggleJrSortDir()" title="Toggle ascending/descending">${jobsReportState.sortDir === 'asc' ? '&#8593; Asc' : '&#8595; Desc'}</button>
         </div>
@@ -22908,7 +22909,7 @@ function jrModeSliderHtml(mode) {
   return `<div class="jr-mode-slider mode-${mode}">${JR_MODES.map(([k, l]) => `<button class="jr-mode-toggle-btn ${mode === k ? 'is-selected' : ''}" onclick="setJrMode('${k}')">${l}</button>`).join('')}</div>`;
 }
 function setJrMode(m) {
-  if (!jrByPo()) jobsReportState.sortBy = '';   // Sort by follows the mode again (Delivered Date for Delivered, Created Date for Created); one row per PO stays
+  if (jobsReportState.sortBy !== 'shipment') jobsReportState.sortBy = '';   // Sort by follows the mode again (Delivered Date for Delivered, Created Date for Created); one row per shipment stays
   if (jobsReportState.mode === m) return;
   jobsReportState.mode = m;
   jobsReportSel.clear();
@@ -22976,7 +22977,7 @@ async function bulkDeleteJobsReport() {
   for (const id of ids) {
     const row = rows.find(r => r.id === id);
     if (row && row.mergedPartnerId) allIds.add(row.mergedPartnerId);
-    if (row && row.poRow && row._merged) row._merged.forEach(x => allIds.add(x));   // one row per PO: all its jobs
+    if (row && row.poRow && row._merged) row._merged.forEach(x => allIds.add(x));   // one row per shipment: all its jobs
   }
   const count = allIds.size;
   const ok = await confirmDialog({
@@ -23110,6 +23111,7 @@ function jrMilPartial(rows) {
   return rows.map(r => {
     if (!r.stockGroupName) return r;
     if (r.isShadeCard) return { ...r, isPartial: false };
+    if (r.poRow && !r.poNo) return { ...r, isPartial: false };
     let nos = String(r.poNo || '').split('|').map(x => x.replace(/&amp;/g, '&').trim()).filter(x => x && x !== '\u2014');
     // A delivery with no P.O. No. shows the job's other numbers in the PO column - they are not its own.
     const own = !r.poRow && r.shipmentIndex != null && (r.shipments || [])[r.shipmentIndex];
@@ -23442,8 +23444,8 @@ function jrBuildRows() {
   // on; the partners drop again after the shipment merge below unless they
   // ended up inside a matching row.
   const hitSets = new Set(out.filter(r => r.searchHit && r.linkGroup).map(r => r.linkGroup));
-  // One row per PO: every job goes on, a PO's row shows when any of its jobs matches.
-  const merged = jrByPo() ? out : out.filter(r => r.searchHit || (r.linkGroup && hitSets.has(r.linkGroup)));
+  // One row per shipment: every job goes on, a shipment's row shows when any of its jobs matches.
+  const merged = jrByShipment() ? out : out.filter(r => r.searchHit || (r.linkGroup && hitSets.has(r.linkGroup)));
   // Merge Mill (stock group) rows that share the same delivery — same
   // group, same PO No., same Challan No. means they were all paid out by
   // one "Record Delivery" FIFO click on the group, so they're really one
@@ -23455,7 +23457,7 @@ function jrBuildRows() {
   const dedupePipe = (vals) => [...new Set(vals.map(v => String(v || '').trim()).filter(Boolean))].join(' | ');
   const milBuckets = new Map();
   for (const r of merged) {
-    if (jrByPo() || !r.stockGroupName || !r.poNo || !r.challan) continue;
+    if (jrByShipment() || !r.stockGroupName || !r.poNo || !r.challan) continue;
     const key = `${r.stockGroupName} ${r.poNo} ${r.challan}`;
     if (!milBuckets.has(key)) milBuckets.set(key, []);
     milBuckets.get(key).push(r);
@@ -23464,7 +23466,7 @@ function jrBuildRows() {
   const withMilMerge = [];
   for (const r of merged) {
     if (milConsumed.has(r)) continue;
-    const key = (!jrByPo() && r.stockGroupName && r.poNo && r.challan) ? `${r.stockGroupName} ${r.poNo} ${r.challan}` : null;
+    const key = (!jrByShipment() && r.stockGroupName && r.poNo && r.challan) ? `${r.stockGroupName} ${r.poNo} ${r.challan}` : null;
     const bucket = key ? milBuckets.get(key) : null;
     if (bucket && bucket.length > 1) {
       bucket.forEach(b => milConsumed.add(b));
@@ -23556,8 +23558,7 @@ function jrBuildRows() {
   // repeat on each of a job's rows exactly as they do there — the footer
   // counts them once per job, see renderJobsReport. Created mode has no
   // shipments to speak of, and a job with none keeps its single row.
-  if ((isCreatedMode || isReadyMode || isAllMode) && jrByPo()) return jrPoRows(withMilMerge);
-  if (isCreatedMode || isReadyMode || isAllMode) return withMilMerge.filter(r => r.searchHit).filter(jrRowPassesColFilters);   // one row per job
+  if (isCreatedMode || isReadyMode || (isAllMode && !jrByShipment())) return withMilMerge.filter(r => r.searchHit).filter(jrRowPassesColFilters);   // one row per job
   const numQty = (v) => parseFloat(String(v ?? '').replace(/[^0-9.\-]/g, '')) || 0;
   const perShipment = [];
   for (const r of withMilMerge) {
@@ -23633,8 +23634,10 @@ function jrBuildRows() {
         shipmentOfJob: list.length,
       });
     });
+    // All: a job that got ready in the period, its deliveries outside it.
+    if (!shownAny && isAllMode) perShipment.push(r);
   }
-  if (jrByPo()) return jrPoRows(perShipment);
+  if (jrByShipment()) return jrShipmentRows(perShipment);
   // Linked jobs that went out on one invoice are one shipment, so one row -
   // the same rule, and the same code, as the Sale Report. Worked out here
   // rather than when the delivery was recorded, so a delivery entered first
@@ -23644,34 +23647,53 @@ function jrBuildRows() {
 // The PO Qty of several job cards on one PO: when each carries the whole PO's qty (together they printed about that much)
 // it counts once, else their own quantities are added. Used here and in the PO Register.
 function poWholeQty(qtys, made) { return qtys.length > 0 && qtys.every(q => q === qtys[0]) && made <= qtys[0] * 1.3; }
-// Sort by PO (owner, 2026-12-26: "it should show on one row with two jobs mention ... even if that po has 2 or 3 invoice
-// number ... for one product not different"): the rows of one company, product and PO No. as one, all their jobs, dates
-// and invoices on it. Other products of the same PO are rows of their own; rows with no PO No. (or several) stay as they are.
-function jrPoRows(rows) {
+// Sort by Shipment (owner, 2026-12-27: "same po and same invoice gets one row so its easy to track"): the deliveries of one
+// company and product with the same P.O. No. and invoice number as one row, all their jobs on it. The PO's next invoice is
+// the next row, another product a row of its own. A delivery with no invoice number yet, and a job not delivered yet
+// (All), stay as they are. Linked jobs on one invoice are one row, as in the other sorts. In the order they went out.
+function jrShipmentRows(rows) {
   const norm = v => String(v == null ? '' : v).trim().toLowerCase().replace(/\s+/g, ' ');
+  // The delivery's own P.O. No.; null when a row stands for several (a job with no delivery list of its own).
+  const poOf = r => {
+    const own = r.shipmentIndex != null ? (r.shipments || [])[r.shipmentIndex] : (r.shipments || []).length === 1 ? r.shipments[0] : null;
+    if (own) return norm(own.poNo);
+    const pos = [...new Set(String(r.poNo || '').split('|').map(norm).filter(x => x && x !== '—'))];
+    return pos.length > 1 ? null : pos[0] || '';
+  };
   const groups = new Map(), rest = [];
   for (const r of rows) {
-    const pos = [...new Set(String(r.poNo || '').split('|').map(x => x.trim()).filter(x => x && x !== '—').map(norm))];
-    if (pos.length !== 1) { rest.push(r); continue; }
-    const key = [r.client, r.stockGroupName || r.name, pos[0], r.isShadeCard ? 'shade' : ''].map(norm).join('|');
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(r);
+    const po = poOf(r), inv = invoiceMatchKey(r.challan);
+    if (po === null || !inv) { rest.push(r); continue; }
+    const key = [r.client, r.stockGroupName || r.name, po, inv, r.isShadeCard ? 'shade' : ''].map(norm).join('|');
+    if (!groups.has(key)) groups.set(key, { po, rows: [] });
+    groups.get(key).rows.push(r);
   }
   // Every job card of each PO and product, also those not on the rows (outside the dates, still in production).
+  const cardKey = (client, name, po, shade) => [client, name, po, shade ? 'shade' : ''].map(norm).join('|');
   const cards = new Map();
   for (const j of jobs) {
     if (!j || j.deleted_at || j.stock_group_name) continue;
     for (const po of new Set([j.ref, ...(Array.isArray(j.deliveries) ? j.deliveries : []).map(d => d && d.po_no)].map(norm).filter(Boolean))) {
-      const key = [j.client, j.name, po, j.is_shade_card ? 'shade' : ''].map(norm).join('|');
+      const key = cardKey(j.client, j.name, po, j.is_shade_card);
       if (!cards.has(key)) cards.set(key, []);
       cards.get(key).push(j);
     }
   }
+  const list = [], singles = [...rest];
+  for (const { po, rows: g } of groups.values()) {
+    const row = jrPoState(g.length > 1 ? jrMergeShipmentRows(g) : { ...g[0], poNo: po ? g[0].poNo : '' }, (po && cards.get(cardKey(g[0].client, g[0].name, po, g[0].isShadeCard))) || []);
+    (g.length > 1 ? list : singles).push(row);
+  }
   const dir = jobsReportState.sortDir === 'desc' ? -1 : 1;
   const cmp = (a, b) => String(a || '').localeCompare(String(b || ''), undefined, { numeric: true });
-  const list = [...groups].map(([key, g]) => jrPoState(g.length > 1 ? jrMergePoRows(g) : g[0], cards.get(key) || []))
-    .sort((a, b) => dir * cmp(a.poNo, b.poNo) || cmp(a.client, b.client) || cmp(a.name, b.name));
-  return [...list, ...mergeLinkedShipmentRows(rest, JOBS_REPORT_MERGE)].filter(r => r.searchHit).filter(jrRowPassesColFilters);
+  const dayOf = r => Math.max(0, ...[...String(r.deliveredAt || '').matchAll(/(\d{2})\/(\d{2})\/(\d{4})/g)].map(m => +(m[3] + m[2] + m[1])));
+  const out = [...list, ...mergeLinkedShipmentRows(singles, JOBS_REPORT_MERGE)].filter(r => r.searchHit).filter(jrRowPassesColFilters)
+    .map(r => ({ r, day: dayOf(r) }))
+    .sort((a, b) => (!a.day - !b.day) || dir * (a.day - b.day) || dir * cmp(a.r.challan, b.r.challan) || cmp(a.r.poNo, b.r.poNo) || cmp(a.r.name, b.r.name))
+    .map(x => x.r);
+  // One tick box per job, on its first row.
+  const seen = new Set();
+  return out.map(r => { const first = !seen.has(r.id); seen.add(r.id); return { ...r, firstOfJob: first }; });
 }
 // A PO made as several job cards: over / under / partial are the PO's, counted on all of them.
 function jrPoState(r, cards) {
@@ -23686,9 +23708,9 @@ function jrPoState(r, cards) {
   const isPartial = !closed && got > 0 && !(want > 0 && got >= want);
   return { ...r, ...tolState({ client: r.client, qty: String(want) }, got, closed), isPartial };
 }
-// The rows of one PO and product as one row. A delivery's figures (delivered, printed UC, wastage, packets, weight) add up;
+// The rows of one shipment as one row. A delivery's figures (delivered, printed UC, wastage, packets, weight) add up;
 // a job's own (PO Qty, Ready, its whole printed UC) count once per job.
-function jrMergePoRows(g) {
+function jrMergeShipmentRows(g) {
   // In the order the deliveries went, so the dates and the invoices read in the same order.
   const dayOf = r => { const m = String(r.deliveredAt || '').match(/(\d{2})\/(\d{2})\/(\d{4})/); return m ? +(m[3] + m[2] + m[1]) : 0; };
   g = [...g].sort((a, b) => dayOf(a) - dayOf(b) || a.id - b.id);
@@ -23705,7 +23727,10 @@ function jrMergePoRows(g) {
   for (const k of ['deliveredAt', 'poDate', 'readyAt', 'batchNo', 'challan', 'paper', 'paperBatches', 'machine', 'coatings', 'colors', 'plates']) out[k] = list(k);
   for (const k of ['deliveredQty', 'cartonQty', 'wastage', 'packets', 'weightKg']) out[k] = sum(k);
   for (const k of ['searchHit', 'isPartial', 'isLate', 'partialReady']) out[k] = some(k);
-  out.poNo = String(newest.poNo).split('|').map(v => v.trim()).find(v => v && v !== '—');
+  out.poNo = String(newest.poNo).split('|').map(v => v.trim()).find(v => v && v !== '—') || '';
+  if (g.every(r => r.shipmentIndex != null && !((r.shipments || [])[r.shipmentIndex] || {}).poNo)) out.poNo = '';   // no P.O. No. of its own
+  out.challan = [...new Map(g.map(r => [invoiceMatchKey(r.challan), r.challan])).values()].join(' | ');   // one invoice, however it was typed
+  out._ships = g.map(r => `${r.id}-${r.shipmentIndex || 0}`);
   out.idDisplay = jobRows.map(r => 'E-' + r.id).join(' ');
   out.readyConfirmed = jobRows.every(r => r.readyConfirmed);
   out.readyAtMs = jobRows.map(r => r.readyAtMs).filter(v => v != null).sort((a, b) => a - b)[0] ?? null;
@@ -23911,7 +23936,7 @@ const JOBS_REPORT_MERGE = {
 // report and flash it. If the date filter keeps that shipment out of the
 // list, say when and on which invoice it went.
 function jrGoToShipment(jobId, idx) {
-  const tr = document.querySelector(`#jr-content tr[data-jr-ship="${jobId}-${idx}"]`);
+  const tr = document.querySelector(`#jr-content tr[data-jr-ship~="${jobId}-${idx}"]`);
   if (tr) {
     tr.scrollIntoView({ behavior: 'smooth', block: 'center' });
     const prev = tr.style.background;
@@ -24047,8 +24072,8 @@ function renderJobsReport() {
     const rowTitle = (r._merged && r._merged.length > 1)
       ? `Open the newest job (E-${r.id}) — or click a job number to open that one`
       : `Open this job's card`;
-    return `<tr data-jr-row="${r.id}" data-jr-ship="${r.id}-${r.shipmentIndex || 0}" class="cv-summary-row ${isSel?'bulk-row-selected':''}" style="border-bottom:1px solid var(--border);" onclick="openEdit(${r.id})" title="${r.partialReady ? 'Partly ready - still in production. ' : ''}${rowTitle}">
-      <td class="bulk-td">${(r.shipmentIndex && !r.firstOfJob) ? '' : `<input type="checkbox" class="bulk-check" ${isSel?'checked':''} onclick="event.stopPropagation(); toggleJobsReportRow(${r.id}, this.checked)">`}</td>
+    return `<tr data-jr-row="${r.id}" data-jr-ship="${(r._ships || [`${r.id}-${r.shipmentIndex || 0}`]).join(' ')}" class="cv-summary-row ${isSel?'bulk-row-selected':''}" style="border-bottom:1px solid var(--border);" onclick="openEdit(${r.id})" title="${r.partialReady ? 'Partly ready - still in production. ' : ''}${rowTitle}">
+      <td class="bulk-td">${r.firstOfJob === false ? '' : `<input type="checkbox" class="bulk-check" ${isSel?'checked':''} onclick="event.stopPropagation(); toggleJobsReportRow(${r.id}, this.checked)">`}</td>
       <td ${td}>${idCell}</td>
       <td ${td}>${esc(r.name)}${r.isShadeCard ? ' <span style="display:inline-block;background:#fce7f3;color:#9d174d;font-weight:800;font-size:9px;letter-spacing:0.04em;text-transform:uppercase;padding:1px 6px;border-radius:999px;vertical-align:middle;white-space:nowrap;">&#127912; Shade Card</span>' : ''}</td>
       <td ${tdN}>${esc(r.createdAt)}</td>
@@ -24100,10 +24125,10 @@ function renderJobsReport() {
   const shipN = rows.length + oldList.length;
   // "Filters on" chips and the count go up into the toolbar's second row.
   const chipsHtml = reportFilterChipsHtml('jobs');
-  const countHtml = `${jobCount} ${jrModeWord()} job${jobCount===1?'':'s'}${jrByPo() ? ` &middot; ${rows.length} row${rows.length===1?'':'s'}, one per PO` : jobsReportState.mode !== 'delivered' ? '' : ` &middot; ${rows.length} shipment${rows.length===1?'':'s'} (same count as the Sale Report)${oldList.length ? ` + ${oldList.length} old shipment${oldList.length===1?'':'s'}` : ''}`}${jobsReportState.mode === 'ready' ? ` &middot; ${rows.filter(r => r.partialReady).length} partly ready` : ''} in window`;
+  const countHtml = `${jobCount} ${jrModeWord()} job${jobCount===1?'':'s'}${jrByShipment() ? ` &middot; ${rows.length} row${rows.length===1?'':'s'}, one per shipment` : jobsReportState.mode !== 'delivered' ? '' : ` &middot; ${rows.length} shipment${rows.length===1?'':'s'} (same count as the Sale Report)${oldList.length ? ` + ${oldList.length} old shipment${oldList.length===1?'':'s'}` : ''}`}${jobsReportState.mode === 'ready' ? ` &middot; ${rows.filter(r => r.partialReady).length} partly ready` : ''} in window`;
   const chipSlot = document.getElementById('jr-chips-slot'), countSlot = document.getElementById('jr-count');
   if (chipSlot) chipSlot.innerHTML = chipsHtml;
-  if (countSlot) { countSlot.innerHTML = countHtml.replace(' (same count as the Sale Report)', ''); countSlot.title = jobsReportState.mode === 'delivered' && !jrByPo() ? 'Same shipment count as the Sale Report' : ''; }
+  if (countSlot) { countSlot.innerHTML = countHtml.replace(' (same count as the Sale Report)', ''); countSlot.title = jobsReportState.mode === 'delivered' && !jrByShipment() ? 'Same shipment count as the Sale Report' : ''; }
   el.innerHTML = `
     <div id="jr-bulk-bar" class="bulk-actions" style="display:none;"></div>
     ${chipSlot ? '' : chipsHtml}
@@ -24141,7 +24166,7 @@ function renderJobsReport() {
       <tfoot>
         <tr style="background:var(--bg2);font-weight:700;border-top:2px solid var(--border);">
           <td></td>
-          <td style="padding:8px 10px;white-space:nowrap;">${jobCount} job${jobCount===1?'':'s'}${jrByPo() ? ` &middot; ${shipN} row${shipN===1?'':'s'}` : jobsReportState.mode !== 'delivered' ? '' : ` &middot; ${shipN} shipment${shipN===1?'':'s'}`}</td>
+          <td style="padding:8px 10px;white-space:nowrap;">${jobCount} job${jobCount===1?'':'s'}${jrByShipment() ? ` &middot; ${shipN} row${shipN===1?'':'s'}` : jobsReportState.mode !== 'delivered' ? '' : ` &middot; ${shipN} shipment${shipN===1?'':'s'}`}</td>
           <td colspan="7" style="padding:8px 10px;text-align:right;color:var(--text2);">Total</td>
           ${milMode ? `<td style="padding:8px 10px;text-align:right;">${fmt(totals.milQty)}</td>` : ''}
           <td style="padding:8px 10px;text-align:right;">${fmt(totals.poQty + oldQty)}</td>
@@ -24926,7 +24951,7 @@ function jrMilLeave(gName, mode, period, dfrom, dto) {
   const st = jobsReportState;
   const keep = ['mode', 'period', 'dfrom', 'dto', 'q', 'client', 'tab', 'milOnly', 'shadeOnly', 'sortBy'];
   st.milReturn = { prev: Object.fromEntries(keep.map(k => [k, st[k]])), scrollY: window.scrollY };
-  Object.assign(st, { mode, milGroup: gName, q: '', client: '', tab: 'all', milOnly: false, shadeOnly: false, period, dfrom, dto, sortBy: '' });
+  Object.assign(st, { mode, milGroup: gName, q: '', client: '', tab: 'all', milOnly: false, shadeOnly: false, period, dfrom, dto, sortBy: mode === 'delivered' ? 'shipment' : '' });   // a Shipped figure opens one row per shipment (owner, 2026-12-27)
   jobsReportSel.clear();
   setReportsTab('jobs-report');
   window.scrollTo(0, 0);
@@ -25047,7 +25072,7 @@ function jobsReportScope(jobCount, rowCount) {
     s.milOnly ? 'MIL only' : '',
     s.shadeOnly ? 'Shade cards only' : '',
     // Delivered mode: one row per shipment - the same count as the Sale Report.
-    jrByPo() ? `${one(jobCount, 'job')} · ${one(rowCount, 'row')}, one per PO` : s.mode !== 'delivered'
+    jrByShipment() ? `${one(jobCount, 'job')} · ${one(rowCount, 'row')}, one per shipment` : s.mode !== 'delivered'
       ? `${jobCount} job${jobCount === 1 ? '' : 's'}`
       : `${jobCount} job${jobCount === 1 ? '' : 's'} · ${rowCount} shipment${rowCount === 1 ? '' : 's'}`,
   ].filter(Boolean).join(' · ');
