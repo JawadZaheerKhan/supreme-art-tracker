@@ -5855,6 +5855,19 @@ function partialLeftCartons(j) {
   if (isMilJobRow(j) && !isShadeOnly(j)) return milShortPosOf(j).reduce((a, x) => a + x.want - x.got, 0);
   return Math.max(0, (deliveryTargetCartons(j) || 0) - totalDeliveredCartons(j));
 }
+// Partly delivered or Below PO (owner, 2026-12-27) - what a job short of its PO is called, everywhere. Partly delivered:
+// Ready cartons are still here to ship. Below PO: none are, so what went out is less than the PO Qty.
+// A MIL job's PO can be filled from any job card of the product.
+function readyToShip(j) {
+  if (!j || (j.stages && j.stages[7] && j.stages[7].finalized)) return false;
+  const left = x => (earlyReadyTotal(x) || 0) - totalDeliveredCartons(x) > 0;
+  if (isMilJobRow(j) && !isShadeOnly(j)) return milReadyToShip(milGroupNameOf(j));
+  return left(j) || (isReopenedDelivery(j) && !deliveredShortOfPo(j));
+}
+function milReadyToShip(group) {
+  return !!group && jobs.some(x => !isDone(x) && !x.deleted_at && isMilJobRow(x) && milGroupNameOf(x) === group && (earlyReadyTotal(x) || 0) > totalDeliveredCartons(x));
+}
+function isBelowPo(j) { return isPartialCartons(j) && !readyToShip(j); }
 // A MIL job with deliveries whose POs are complete: not partial, its other stock waits for the next PO.
 function isMilStockLeft(j) { return isMilJobRow(j) && !isShadeOnly(j) && !isDone(j) && totalDeliveredCartons(j) > 0 && !isPartialDelivery(j); }
 // Its cartons alone, for the sale figures and Billing.
@@ -6248,6 +6261,7 @@ function partialDeliveredSignHtml(j) {
   const left = j ? partialLeftCartons(j) : 0;
   // "PARTIAL — 53,600uc left in PO" (owner, 2026-11-26).
   const unit = isShadeOnly(j) ? ' copies' : 'uc';
+  if (j && isBelowPo(j)) return `<span class="badge" style="background:#b91c1c;color:#fff;font-weight:800;letter-spacing:0.02em;white-space:nowrap;font-size:10px;padding:2px 8px;" title="Delivered below the PO Qty, and no Ready cartons are left to ship">BELOW PO${left ? ` &mdash; ${left.toLocaleString()}${unit} short` : ''}</span>`;
   return `<span class="badge" style="background:#f59e0b;color:#fff;font-weight:800;letter-spacing:0.02em;white-space:nowrap;font-size:10px;padding:2px 8px;" title="Partly delivered - ${left.toLocaleString()}${unit} still to ship on the PO">PARTIAL${left ? ` &mdash; ${left.toLocaleString()}${unit} left in PO` : ''}</span>`;
 }
 // A stage pill's colour exactly as the Jobs tab paints it (owner, 2026-11-25: the Station's pills the same) - done /
@@ -8524,7 +8538,7 @@ function renderCeoDash() {
       ${tile('pending', 'stock', 'Pending Stock', fmt(f.pendingQueue.length), 'jobs waiting for paper', jobList(f.pendingQueue, j => j.sheets ? fmt(j.sheets) + ' sheets' : '', 'None'))}
       ${tile('v-active', 'prod', 'In progress', fmt(f.stage.active), '', jobList(f.views.active, j => esc(STAGES[j.stage_index || 0] || ''), 'None'))}
       ${tile('v-storage', 'ready', 'Ready to Deliver', fmt(f.stage.storage), '', () => list(f.views.storage.map(j => row(jobMil(j), due(j))), 'None'))}
-      ${tile('partial', 'ship', 'Partly delivered', fmt(f.partial.length), 'left to ship', () => list(f.partial.map(x => row(jobMil(x.j), fmt(x.left) + ' left')), 'None partly delivered'))}
+      ${tile('partial', 'ship', 'Partly delivered', fmt(f.partial.length), 'left to ship', () => list(f.partial.map(x => row(jobMil(x.j), fmt(x.left) + (isBelowPo(x.j) ? ' below PO' : ' left'))), 'None partly delivered'))}
       ${tile('late', 'out', 'Overdue jobs', fmt(f.late.length), '', jobList(f.late, j => dmy(j.deadline), 'None past deadline'))}
       ${tile('blocked', 'block', 'Blocked', fmt(f.blocked.length), '', jobList(f.blocked, j => { const s = (j.stages || {})[j.stage_index || 0] || {}; return esc(STAGES[j.stage_index || 0] || '') + (s.notes ? ' · ' + esc(s.notes) : ''); }, 'Nothing blocked'))}
     </div>
@@ -22885,7 +22899,8 @@ function jrMilPartial(rows) {
     const own = !r.poRow && r.shipmentIndex != null && (r.shipments || [])[r.shipmentIndex];
     if (own && !own.poNo) nos = [];
     else if (!nos.length) nos = [(jobs.find(j => j.id === r.id) || {}).ref];
-    return { ...r, isPartial: nos.some(no => milShortPo({ stock_group_name: r.stockGroupName }, no)) };
+    const short = nos.some(no => milShortPo({ stock_group_name: r.stockGroupName }, no));
+    return { ...r, ...jrShortState({ delivState: '', delivTip: '' }, short, short && milReadyToShip(r.stockGroupName)) };
   });
 }
 function buildJobsReportRows() { return jrMilPartial(jrBuildRows()); }
@@ -23142,7 +23157,6 @@ function jrBuildRows() {
       cartonQty: j.cartonqty || '',
       deliveredQty: j.delqty || '',
       challan: challans,
-      isPartial,
       // Was this job actually late? For a delivered job, checks the
       // Delivered stage's own timestamp against the deadline (so it stays
       // flagged permanently once shipped late); for a still-in-progress
@@ -23173,7 +23187,7 @@ function jrBuildRows() {
       coatings: Array.isArray(j.coatings) ? j.coatings.join(', ') : '',
       colors: String((((j.particulars || {}).no_of_colors) || {}).quantity || '').trim(),
       plates: String((((j.particulars || {}).plates) || {}).quantity || '').trim(),
-      ...(typeof jrDeliveredState === 'function' ? jrDeliveredState(j, SF) : {}),   // over / under the company's tolerance
+      ...jrShortState(jrDeliveredState(j, SF), isPartial, isPartial && readyToShip(j)),   // over / under the company's tolerance, partial
       linkPartner,
       shipments,
       stockGroupName: j.stock_group_name || null,
@@ -23502,7 +23516,7 @@ function jrPoState(r, cards) {
     .filter(d => d && norm(d.po_no || j.ref) === po).reduce((x, d) => x + num(d.cartons), 0), 0);
   const closed = cards.every(j => isDone(j));
   const isPartial = !closed && got > 0 && !(want > 0 && got >= want);
-  return { ...r, ...tolState({ client: r.client, qty: String(want) }, got, closed), isPartial };
+  return { ...r, ...jrShortState(tolState({ client: r.client, qty: String(want) }, got, closed), isPartial, cards.some(readyToShip)) };
 }
 // Colors and Plates share one column on screen (owner, 2026-12-27): "2+1 / 2+1"; a shipment of several jobs, a line for each pair.
 function jrColorPlatesText(r) { return r.colors || r.plates ? `${r.colors || '—'} / ${r.plates || '—'}` : ''; }
@@ -23748,7 +23762,14 @@ function jrJobCardFigures(j, F) {
   return { waste, figures, miss };
 }
 // What the Delivered Qty says beside its number, in words (owner, 2026-12-26: no yellow rows, no coloured numbers).
-const JR_DELIV_NOTES = { over: 'Above tolerance', under: 'Below tolerance' };
+// Short of the PO is one of two (owner, 2026-12-27): Partial while Ready cartons are left to ship, else Below PO.
+const JR_DELIV_NOTES = { over: 'Above tolerance', under: 'Below PO' };
+// short: the PO is still owed cartons; ready: Ready cartons are here to ship; st: the tolerance's say (tolState).
+function jrShortState(st, short, ready) {
+  if (short && ready) return { delivState: st.delivState === 'under' ? '' : st.delivState, delivTip: 'Partly delivered: Ready cartons are left to ship', isPartial: true };
+  if (short && st.delivState !== 'under') return { delivState: 'under', delivTip: 'Below the PO Qty, and no Ready cartons are left to ship', isPartial: false };
+  return { ...st, isPartial: false };
+}
 function jrDelivNotes(r) {
   const out = String(r.delivState || '').split(' ').map(k => JR_DELIV_NOTES[k]).filter(Boolean);
   if (r.isPartial) out.push('Partial');
@@ -27090,6 +27111,7 @@ function buildSaleReportRows(tabOverride) {
     const F = jobShipmentFigures(j);
     const { isMilJob, cartonQtyNum, allDelivered } = F;
     const readyQty = 0;   // never rides in the Wastage column any more
+    const shortJob = isPartialCartons(j), canShip = shortJob && !isMilJob && readyToShip(j);
     const pkMiss = jrJobCardFigures(j, F).miss;   // the job card's packets do not match the UC delivered
     const invItem = j.inventory_item_id ? inventoryAll.find(i => i.id === j.inventory_item_id) : null;
     const paperTypesArr = j.particulars && Array.isArray(j.particulars.paper_types) ? j.particulars.paper_types : [];
@@ -27276,10 +27298,12 @@ function buildSaleReportRows(tabOverride) {
         ups: upsVal, plates: platesVal,
         wastageSheets: rowWastageSheets, wastagePackets: rowWastagePackets, wastageKg: wkAll, wastageKgPct: wkPctAll, issuedKg: issuedAll, packKg, packUnit,
         coatings: coatingsVal,
-        isShadeCard: isShadeOnly(j), isPartial: isMilJobRow(j) ? !!milShortPo(j, (d && d.po_no) || j.ref) : isPartialCartons(j),
-        // Said in red words, as in the Jobs Report (owner, 2026-12-27; a partial delivery was a yellow row). Above / Below
-        // tolerance is about everything delivered, so it sits on the job's last delivery; Late is this delivery's own date.
-        ...(idx === deliveriesList.length - 1 ? jrDeliveredState(j, F) : { delivState: '', delivTip: '' }),
+        isShadeCard: isShadeOnly(j),
+        // Said in red words, as in the Jobs Report (owner, 2026-12-27; a partial delivery was a yellow row). Above tolerance and
+        // Below PO are about everything delivered, so they sit on the job's last delivery (MIL: the PO's); Late is this delivery's own date.
+        ...(isMilJobRow(j) ? jrShortState({ delivState: '', delivTip: '' }, !!milShortPo(j, (d && d.po_no) || j.ref), milReadyToShip(milGroupNameOf(j)))
+          : idx === deliveriesList.length - 1 || canShip ? jrShortState(idx === deliveriesList.length - 1 ? jrDeliveredState(j, F) : { delivState: '', delivTip: '' }, shortJob, canShip)
+          : { delivState: '', delivTip: '', isPartial: false }),
         isLate: !!(d && d.date && j.deadline) && String(d.date).slice(0, 10) > String(j.deadline).slice(0, 10),
         pkMiss,
         rate, taxPct, taxAmt, rateOverride, amountExTax, amountIncTax,
@@ -37702,7 +37726,7 @@ function deliveriesSection(j, opts) {
     : list.length && isMilStockLeft(j)
       ? `<span style="background:#facc15;color:#422006;padding:2px 10px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:0.5px;">DELIVERED &mdash; ${shipped.toLocaleString()}</span>${readyChip}`
     : list.length
-      ? `<span style="background:#f59e0b;color:#fff;padding:2px 10px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:0.5px;">PARTIAL${booked ? ' &mdash; ' + (isMilJobRow(j) && !isShadeCard ? partialLeftCartons(j) : remaining).toLocaleString() + ' ' + countUnit.toUpperCase() + ' LEFT' + (isMilJobRow(j) && !isShadeCard ? ' IN PO' : '') : ''}</span>${readyChip}`
+      ? `<span style="background:${!isShadeCard && isBelowPo(j) ? '#b91c1c' : '#f59e0b'};color:#fff;padding:2px 10px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:0.5px;">${!isShadeCard && isBelowPo(j) ? 'BELOW PO' : 'PARTIAL'}${booked ? ' &mdash; ' + (isMilJobRow(j) && !isShadeCard ? partialLeftCartons(j) : remaining).toLocaleString() + ' ' + countUnit.toUpperCase() + (!isShadeCard && isBelowPo(j) ? ' SHORT' : ' LEFT' + (isMilJobRow(j) && !isShadeCard ? ' IN PO' : '')) : ''}</span>${readyChip}`
       : `<span style="background:#e5e7eb;color:#374151;padding:2px 10px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:0.5px;">NOT YET DELIVERED</span>${readyChip}`;
 
   const summaryLine = booked
@@ -37970,7 +37994,7 @@ function deliveriesSectionFinance(j, opts) {
     : list.length && isMilStockLeft(j)
       ? `<span style="background:#facc15;color:#422006;padding:2px 10px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:0.5px;">DELIVERED &mdash; ${shipped.toLocaleString()}</span>${readyChip}`
     : list.length
-      ? `<span style="background:#f59e0b;color:#fff;padding:2px 10px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:0.5px;">PARTIAL${booked ? ' &mdash; ' + (isMilJobRow(j) && !isShadeCard ? partialLeftCartons(j) : remaining).toLocaleString() + ' ' + countUnit.toUpperCase() + ' LEFT' + (isMilJobRow(j) && !isShadeCard ? ' IN PO' : '') : ''}</span>${readyChip}`
+      ? `<span style="background:${!isShadeCard && isBelowPo(j) ? '#b91c1c' : '#f59e0b'};color:#fff;padding:2px 10px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:0.5px;">${!isShadeCard && isBelowPo(j) ? 'BELOW PO' : 'PARTIAL'}${booked ? ' &mdash; ' + (isMilJobRow(j) && !isShadeCard ? partialLeftCartons(j) : remaining).toLocaleString() + ' ' + countUnit.toUpperCase() + (!isShadeCard && isBelowPo(j) ? ' SHORT' : ' LEFT' + (isMilJobRow(j) && !isShadeCard ? ' IN PO' : '')) : ''}</span>${readyChip}`
       : `<span style="background:#e5e7eb;color:#374151;padding:2px 10px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:0.5px;">NOT YET DELIVERED</span>${readyChip}`;
 
   const summaryLine = booked
@@ -41094,7 +41118,7 @@ function openProductHistoryModal(i) {
     if (isNewJob(j)) return 'New Job';
     if (isCtpQueue(j)) return ctpAwaitingStock(j) ? 'CTP · Pending Stock' : 'CTP';
     if (j.issuance_status === 'pending') return 'Pending Stock';
-    if (isPartialDelivery(j)) return 'Partly delivered';
+    if (isPartialDelivery(j)) return isBelowPo(j) ? 'Below PO' : 'Partly delivered';
     return STAGES[j.stage_index || 0] || '—';
   };
   const jobRows = [...g.jobs].sort((a, b) => b.id - a.id).map(j => {
@@ -54508,7 +54532,7 @@ init();
 <!-- Design Tasks tab (owner, 2026-12-13). Bump ?v= when the file changes: static files are cached for a day. -->
 <script src="/design-tasks.js?v=18"></script>
 <datalist id="po-dl-deliv"></datalist>
-<script src="/po-register.js?v=24"></script>
+<script src="/po-register.js?v=25"></script>
 <script src="/production-planning.js?v=11"></script>
 <script src="/production-report.js?v=1"></script>
 <script src="/fit-screen.js?v=2"></script>

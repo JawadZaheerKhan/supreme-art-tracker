@@ -3,7 +3,7 @@
 // (a short name: "Global Pharmaceuticals" is "Global Pharma"; the PM can rename a tab), plus All. "Make Job Card" opens
 // a new job card filled like Duplicate - from the product's latest job card - with the P.O. No., PO qty and delivery
 // date in; the job card then belongs to that line. Colours: white = no job card yet, blue = job card made, yellow =
-// partly delivered (the app's usual rule), green = delivered; a delivery date that has passed before delivery is red.
+// partly delivered, light red = below PO (poShortLine), green = delivered; a delivery date that has passed before delivery is red.
 // Many lines share one P.O. No. (they show together). One PO line has ONE job card (owner, 2026-12-22 - no splits; a
 // line that got two by mistake says so in red until the extra job card is deleted).
 // A job card made without a PO line shows here by itself; one with no P.O. No. is under "No PO number", where the PM
@@ -26,11 +26,12 @@ const PO_STATUS = {
   open:    { label: 'No job card yet',  fg: '#475569', chip: '#f1f5f9' },
   made:    { label: 'Job card made',    fg: '#1d4ed8', chip: '#dbeafe' },
   partial: { label: 'Partly delivered', fg: '#a16207', chip: '#fef08a' },
+  below:   { label: 'Below PO',         fg: '#b91c1c', chip: '#fee2e2' },
   done:    { label: 'Delivered',        fg: '#15803d', chip: '#bbf7d0' },
 };
 const PO_FILTERS = [
   ['all', 'All'], ['open', 'No job card yet'], ['made', 'Job card made'], ['billing', 'Billing'],
-  ['partial', 'Partly delivered'], ['done', 'Delivered'], ['late', 'Past delivery date'], ['nopo', 'No PO number'],
+  ['partial', 'Partly delivered'], ['below', 'Below PO'], ['done', 'Delivered'], ['late', 'Past delivery date'], ['nopo', 'No PO number'],
 ];
 
 const po = {
@@ -211,7 +212,16 @@ function poLines(rows) {
     mine.forEach((l, i) => { l.lineId = r.id + '-' + i; l.first = i === 0; if (i < mine.length - 1) { l.uc = 0; l.wastage = 0; l.missing = 0; l.missingSheets = 0; l.extra = 0; l.extraSheets = 0; } });
     out.push(...mine);
   }
-  return poJoinLines(out);
+  return poJoinLines(out).map(poShortLine);
+}
+// Short of the PO Qty (owner, 2026-12-27): Partly delivered only while a job card still has Ready cartons to ship; with none
+// left it is Below PO - also a finished PO that went out short by more than the company's tolerance.
+function poShortLine(l) {
+  const qty = poNum(l.qty), given = l.delivered;
+  const short = l.status === 'partial' || (l.status === 'done' && qty > 0 && given > 0 && given < poEnough({ company: l.company, qty }));
+  if (!short) return l;
+  const cards = [...new Set([...l.jobs, ...(l.ship ? poShipJobs(l.ship) : []), ...(l.ships || []).flatMap(poShipJobs)])];
+  return { ...l, status: cards.some(readyToShip) ? 'partial' : 'below' };
 }
 // One line per PO and product (owner, 2026-12-26): every job card, delivery and invoice of one company, product and
 // P.O. No. together, with what is still to go; another product on the same PO is its own line. A line with no P.O. No.
@@ -491,13 +501,13 @@ function poShipTags(ship) {
   // A MIL delivery is partial while its PO is short, whatever its job card still holds.
   const list = (ship.parts || [ship]).map(s => isMilJobRow(s.j) ? { ...s, mil: true, final: !milShortPo(s.j, (s.d && s.d.po_no) || s.j.ref) } : s);
   return list.filter(s => ship.parts || !(s.final && s.count === 1))
-    .map(s => ({ partial: !s.final, txt: (many ? 'E-' + s.j.id : '') + (s.final && s.count === 1 ? '' : ' ' + ordinalOf(s.no)) + (ship.parts ? ' ' + poFmt(s.cartons) : '') + (!s.final ? ' · partial' : s.mil ? '' : ' · final') })).map(t => ({ ...t, txt: t.txt.trim() }));
+    .map(s => ({ ...s, below: !s.final && s.no === s.count && isBelowPo(s.j) })).map(s => ({ partial: !s.final, below: s.below, txt: (many ? 'E-' + s.j.id : '') + (s.final && s.count === 1 ? '' : ' ' + ordinalOf(s.no)) + (ship.parts ? ' ' + poFmt(s.cartons) : '') + (!s.final ? (s.below ? ' · below PO' : ' · partial') : s.mil ? '' : ' · final') })).map(t => ({ ...t, txt: t.txt.trim() }));
 }
-// The same under the quantity: partial yellow, final green. The line for what is still to go says how much went before.
+// The same under the quantity: partial yellow, below PO red, final green. The line for what is still to go says how much went before.
 function poShipsHtml(r) {
-  const tag = (partial, txt) => `<div style="font-size:10.5px;font-weight:700;margin-top:2px;white-space:nowrap;"><span style="display:inline-block;padding:0 6px;border-radius:999px;background:${partial ? '#fef3c7' : '#dcfce7'};color:${partial ? '#92400e' : '#166534'};">${txt}</span></div>`;
+  const tag = (partial, txt, below) => `<div style="font-size:10.5px;font-weight:700;margin-top:2px;white-space:nowrap;"><span style="display:inline-block;padding:0 6px;border-radius:999px;background:${below ? '#fee2e2' : partial ? '#fef3c7' : '#dcfce7'};color:${below ? '#b91c1c' : partial ? '#92400e' : '#166534'};">${txt}</span></div>`;
   if (!r.ship) return r.ships.length ? tag(true, `${poFmt(r.delivered)} delivered before`) : '';
-  return poShipTags(r.ship).map(t => tag(t.partial, t.txt)).join('');
+  return poShipTags(r.ship).map(t => tag(t.partial, t.txt, t.below)).join('');
 }
 // The job cards of a line: a delivery's own (an older one, when the PO line had none), else the line's. The line for
 // what is still to go on a PO line with no job card of its own names the job card(s) its deliveries came from (owner,
@@ -513,9 +523,11 @@ function poLineJobs(r) {
 function poStatusText(r) {
   if (r.waiting.length) return 'Billing';
   const left = r.togo && r.status !== 'done' ? r.jobs.filter(j => !isDone(j)) : [];
-  if (r.ship) return r.status === 'done' ? 'Delivered' : left.length ? [...new Set(left.map(poStageText))].join(' / ') : 'Partly delivered';
-  return r.jobs.length ? [...new Set((left.length ? left : r.jobs).map(poStageText))].join(' / ') : r.status === 'partial' ? 'Partly delivered' : PO_STATUS[r.status].label;
+  if (r.ship) return r.status === 'done' ? 'Delivered' : left.length ? [...new Set(left.map(poStageText))].join(' / ') : PO_STATUS[r.status].label;
+  return r.jobs.length ? [...new Set((left.length ? left : r.jobs).map(poStageText))].join(' / ') : PO_STATUS[r.status].label;
 }
+// Partly delivered / Below PO, written under the stage its job card is in.
+function poShortWord(r) { const w = ['partial', 'below'].includes(r.status) ? PO_STATUS[r.status].label : ''; return w === poStatusText(r) ? '' : w; }
 
 function poRowHtml(r, i, n, showCo, tickCol) {
   const st = PO_STATUS[r.status];
@@ -546,7 +558,7 @@ function poRowHtml(r, i, n, showCo, tickCol) {
     + (r.late ? `<div style="font-size:11px;color:#dc2626;font-weight:700;white-space:nowrap;" title="Past the ${poDueOf(r) ? 'due date' : 'deadline'} and not delivered">${poDaysLate(r.date)} late</div>` : '');
   const billing = r.waiting.length > 0;
   const status = `<span style="display:inline-block;background:${billing ? '#ede9fe' : st.chip};color:${billing ? '#6d28d9' : st.fg};font-weight:700;font-size:11px;padding:2px 8px;border-radius:999px;white-space:nowrap;" title="${esc(billing ? 'Billed - waiting for its delivery to be recorded' : st.label)}">${esc(poStatusText(r))}</span>`
-    + (r.status === 'partial' && poStatusText(r) !== 'Partly delivered' ? `<div style="font-size:10.5px;color:#a16207;font-weight:700;margin-top:2px;">Partly delivered</div>` : '')
+    + (poShortWord(r) ? `<div style="font-size:10.5px;color:${st.fg};font-weight:700;margin-top:2px;">${poShortWord(r)}</div>` : '')
     + poShipDatesHtml(r);
   let actions = '';
   if (po.canEdit) {
@@ -603,7 +615,7 @@ function poPrint() {
         <td style="${tdR}">${f(r.uc)}</td>
         <td style="${tdR}">${f(r.ship ? r.ship.cartons : 0)}${r.ship ? poShipTags(r.ship).map(t => `<div style="font-size:7pt;">${t.txt}</div>`).join('') : r.ships.length ? `<div style="font-size:7pt;">${poFmt(r.delivered)} before</div>` : ''}</td>
         <td style="${tdR}">${f(r.wastage)}${r.missing ? `<div style="font-size:7pt;">Unrecorded ${poFmt(r.missing)}${typeof mqSheetsTxt === 'function' ? mqSheetsTxt(r.missingSheets) : ''}</div>` : ''}${r.extra ? `<div style="font-size:7pt;">Extra ${poFmt(r.extra)}${typeof mqSheetsTxt === 'function' ? mqSheetsTxt(r.extraSheets) : ''}</div>` : ''}</td>
-        <td style="${td}white-space:nowrap;">${esc(poStatusText(r))}${r.status === 'partial' && poStatusText(r) !== 'Partly delivered' ? '<br>Partly delivered' : ''}${poShipDatesHtml(r, true)}</td></tr>`).join('')}
+        <td style="${td}white-space:nowrap;">${esc(poStatusText(r))}${poShortWord(r) ? '<br>' + poShortWord(r) : ''}${poShipDatesHtml(r, true)}</td></tr>`).join('')}
       <tr style="font-weight:bold;background:#f3eee4;"><td style="${td}" colspan="3">${list.length} line${list.length === 1 ? '' : 's'}</td><td style="${tdR}">${f(tot.qty)}</td><td style="${td}"></td><td style="${td}"></td><td style="${tdR}">${f(tot.uc)}</td><td style="${tdR}">${f(tot.del)}</td><td style="${tdR}">${f(tot.w)}${tot.m ? `<div style="font-size:7pt;">Unrecorded ${f(tot.m)}</div>` : ''}${tot.x ? `<div style="font-size:7pt;">Extra ${f(tot.x)}</div>` : ''}</td><td style="${td}"></td></tr>
     </table></div>`;
   const area = document.getElementById('print-area');
