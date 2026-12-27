@@ -23,10 +23,10 @@
 
 const PO_BRAND = '#9b2743';
 const PO_STATUS = {
-  open:    { label: 'No job card yet',  bg: '#ffffff', fg: '#475569', chip: '#f1f5f9' },
-  made:    { label: 'Job card made',    bg: '#eff6ff', fg: '#1d4ed8', chip: '#dbeafe' },
-  partial: { label: 'Partly delivered', bg: '#fefce8', fg: '#a16207', chip: '#fef08a' },
-  done:    { label: 'Delivered',        bg: '#f0fdf4', fg: '#15803d', chip: '#bbf7d0' },
+  open:    { label: 'No job card yet',  fg: '#475569', chip: '#f1f5f9' },
+  made:    { label: 'Job card made',    fg: '#1d4ed8', chip: '#dbeafe' },
+  partial: { label: 'Partly delivered', fg: '#a16207', chip: '#fef08a' },
+  done:    { label: 'Delivered',        fg: '#15803d', chip: '#bbf7d0' },
 };
 const PO_FILTERS = [
   ['all', 'All'], ['open', 'No job card yet'], ['made', 'Job card made'], ['billing', 'Billing'],
@@ -574,7 +574,7 @@ function poRowHtml(r, i, n, showCo, tickCol) {
   // The PO date in blue under the P.O. No. (owner, 2026-12-22).
   if (poPoDateOf(r)) poCell += `<div style="font-size:11px;color:#1d4ed8;font-weight:700;white-space:nowrap;" title="PO date">${fmtDMY(poPoDateOf(r))}</div>`;
   const notes = r.kind === 'entry' && r.e.notes ? `<div style="font-size:11px;color:var(--text2);">${esc(r.e.notes)}</div>` : '';
-  return `<tr style="background:${st.bg};" class="${i === 0 ? 'po-r0' : 'po-r1'}">
+  return `<tr class="${i === 0 ? 'po-r0' : 'po-r1'}">
     ${tick}${td(poCell)}${showCo ? td(`<span title="${esc(r.company)}">${esc(poShort(r.company))}</span>`) : ''}
     ${td(`<b>${esc(r.product || '')}</b>${notes}`)}${td(qtyCell, right)}
     ${td(date)}${td(jobsCell)}${td(r.uc ? poFmt(r.uc) : '', right)}${td(delivered, right)}${td(wasteCell, right)}
@@ -592,7 +592,6 @@ function poPrint() {
   if (!list.length) { notify('Nothing to print - empty filter result.'); return; }
   const td = 'border:1px solid #000;padding:3px 5px;vertical-align:top;';
   const tdR = td + 'text-align:right;white-space:nowrap;';
-  const bg = r => r.status === 'done' ? 'background:#dcfce7;' : r.status === 'partial' ? 'background:#fef3c7;' : '';
   const tot = poTotals(list);
   const f = n => n ? poFmt(n) : '';
   const filter = (PO_FILTERS.find(x => x[0] === po.filter) || [, 'All'])[1];
@@ -602,7 +601,7 @@ function poPrint() {
     <div style="margin-bottom:6px;">${reportPrintHeading({ title: 'PO REGISTER', scope, dateText: `Printed: ${fmtDMYT12(new Date())}` })}</div>
     <table style="width:100%;font-size:8pt;border-collapse:collapse;">
       <tr style="background:#f3eee4;"><th style="${td}">P.O. No.</th><th style="${td}">Company</th><th style="${td}">Product</th><th style="${td}">PO Qty</th><th style="${td}">Due Date</th><th style="${td}">Job Card</th><th style="${td}">Printed UC</th><th style="${td}">Delivered</th><th style="${td}">Wastage (UC)</th><th style="${td}">Status</th></tr>
-      ${list.map(r => `<tr style="${bg(r)}">
+      ${list.map(r => `<tr>
         <td style="${td}white-space:nowrap;"><b>${esc(r.po_no || '')}</b>${poPoDateOf(r) ? `<div style="font-size:7pt;">PO ${fmtDMY(poPoDateOf(r))}</div>` : ''}</td><td style="${td}">${esc(poShort(r.company || ''))}</td><td style="${td}">${esc(r.product || '')}</td>
         <td style="${tdR}">${poNum(r.qty) ? poFmt(poNum(r.qty)) : esc(r.qty || '')}</td>
         <td style="${td}white-space:nowrap;">${poDatesHtml(r, true)}${r.late ? 'late' : ''}</td>
