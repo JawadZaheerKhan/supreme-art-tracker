@@ -119,6 +119,7 @@ function jobsListDraw(el, head, rows, tileAt) {
   jobsPage.n = Math.min(Math.max(1, jobsPage.n), jobsPage.pages);
   const from = (jobsPage.n - 1) * JOBS_PER_PAGE, page = items.slice(from, from + JOBS_PER_PAGE);
   oldJobsLoadFull(page);
+  if (!page.some(j => j._slim)) oldJobsLoadFull(items.slice(from + JOBS_PER_PAGE, from + 2 * JOBS_PER_PAGE), true);   // the next page is ready before it is asked for
   el.innerHTML = head + page.map(tileAt).join('');
   jobsPagerDraw(from, page.length, items.length);
 }
@@ -204,7 +205,7 @@ function oldJobLoadingHtml(j) {
     <div><b>${esc(j.name || '')}</b></div><div class="ui-note">${esc(j.client || '')} · ${_oldFull.failed ? 'not loaded' : 'Loading…'}</div></div>`;
 }
 // Loads what the page is short of: its old jobs, the other old jobs of their MIL groups, and the jobs they are linked to.
-async function oldJobsLoadFull(page) {
+async function oldJobsLoadFull(page, ahead) {
   if (_oldFull.failed || jobsArchive || !oldJobs) return;
   const have = new Set(jobs.map(j => j.id)), need = new Set();
   const groups = new Set(page.map(j => j.stock_group_name).filter(Boolean)), linked = new Set(page.map(j => j.linked_job_id).filter(Boolean));
@@ -215,5 +216,6 @@ async function oldJobsLoadFull(page) {
   ids.forEach(id => _oldFull.ids.add(id));
   try { await oldJobsFetch(ids); } catch (e) { _oldFull.failed = true; console.warn('old jobs:', e && e.message); }
   ids.forEach(id => _oldFull.ids.delete(id));
-  if (mode === 'jobs') renderJobs();
+  if (ahead && _oldFull.failed) _oldFull.failed = false;   // nobody asked for that page yet: opening it tries again
+  else if (mode === 'jobs' && (!ahead || jobsPage.items.slice((jobsPage.n - 1) * JOBS_PER_PAGE, jobsPage.n * JOBS_PER_PAGE).some(j => ids.includes(j.id)))) renderJobs();
 }

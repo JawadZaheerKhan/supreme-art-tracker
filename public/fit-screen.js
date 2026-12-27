@@ -21,7 +21,9 @@ function fitListOf(mode) {
     if (row && table.tHead.rows[1]) table.style.setProperty('--head-1', row.offsetHeight + 'px');
     return table && table.parentElement;
   }
-  return null;
+  // Any other page with one table in its own box: that table fills the screen.
+  const boxes = [...document.querySelectorAll('.main :is(.table-box, .report-scroll-wrap)')].filter(b => fitShown(b) && !b.closest('#station-mode, #dashboard-mode'));
+  return boxes.length === 1 ? boxes[0] : null;
 }
 // Height of whatever comes after the list on the page (the pager, a note).
 function fitBelow(el, root) {
@@ -50,12 +52,14 @@ function fitReports() {
   if (room < 360) return null;
   layout.classList.add('fit-layout');
   fitSet(layout, 'height', Math.floor(room) + 'px');
-  // One table: it scrolls, its filters stay. Several: the report's whole right side scrolls.
+  // One table: it scrolls, its filters stay. Several: the report's whole right side scrolls, with one scroll bar, and
+  // each table's heading stays at the top while its rows pass (.fit-many).
   const wraps = [...content.querySelectorAll('.report-scroll-wrap')].filter(w => fitShown(w) && !w.parentElement.closest('.report-scroll-wrap'));
+  content.classList.toggle('fit-many', wraps.length !== 1);
   if (wraps.length !== 1) { wraps.forEach(fitRelease); return content; }
-  const box = wraps[0], area = content.getBoundingClientRect();
-  const free = Math.floor(area.bottom - (box.getBoundingClientRect().top + content.scrollTop) - fitBelow(box, content) - 6);
-  if (free < FIT_MIN_TABLE) { fitRelease(box); return content; }
+  const box = wraps[0], bottom = content.getBoundingClientRect().bottom - parseFloat(getComputedStyle(content).paddingBottom);
+  const free = Math.floor(bottom - (box.getBoundingClientRect().top + content.scrollTop) - fitBelow(box, content) - 2);
+  if (free < FIT_MIN_TABLE) { fitRelease(box); content.classList.add('fit-many'); return content; }
   box.classList.add('fit-box');
   fitSet(box, 'maxHeight', free + 'px');
   return box;
@@ -73,12 +77,13 @@ function fitNotices() {
 }
 function fitScreen() {
   const mode = document.body.dataset.mode;
+  if (mode === 'store' && typeof storeFrameFit === 'function') storeFrameFit();
   if (mode === 'jobs') fitNotices();
   const list = fitListOf(mode);
   const wide = window.innerWidth >= FIT_MIN_WIDTH;
   let box = null;
   if (!wide || mode !== 'reports') {
-    document.querySelectorAll('.fit-layout').forEach(l => { l.classList.remove('fit-layout'); l.style.height = ''; l.querySelectorAll('.fit-box').forEach(fitRelease); });
+    document.querySelectorAll('.fit-layout').forEach(l => { l.classList.remove('fit-layout'); l.style.height = ''; l.querySelectorAll('.fit-many').forEach(c => c.classList.remove('fit-many')); l.querySelectorAll('.fit-box').forEach(fitRelease); });
   }
   if (wide && mode === 'reports') box = fitReports();
   else if (wide && list) {
@@ -95,6 +100,7 @@ function fitScreen() {
   if (fitBox && fitBox !== box && fitBox !== list) fitRelease(fitBox);
   fitBox = box;
   document.body.classList.toggle('fit-screen', !!box);
+  longTables();   // long-tables.js: only the rows near the screen take part
 }
 let _fitQueued = false;
 function fitSoon() {
@@ -119,10 +125,26 @@ document.addEventListener('wheel', e => {
     if (n.scrollHeight > n.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(n).overflowY)) return;   // it scrolls by itself
   }
   const step = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? fitBox.clientHeight : 1;
-  fitBox.scrollTop += e.deltaY * step;
+  fitGlide(e.deltaY * step);
 }, { passive: true });
+// The list moves smoothly there too, as it does under the mouse, instead of jumping.
+let _glide = null;
+function fitGlide(by) {
+  const box = fitBox, running = _glide && _glide.box === box;
+  const to = Math.max(0, Math.min(box.scrollHeight - box.clientHeight, (running ? _glide.to : box.scrollTop) + by));
+  if (running) { _glide.to = to; return; }
+  const g = _glide = { box, to };
+  const move = () => {
+    if (_glide !== g) return;
+    const left = g.to - box.scrollTop, before = box.scrollTop;
+    box.scrollTop += Math.abs(left) < 4 ? left : left * 0.3;
+    if (Math.abs(g.to - box.scrollTop) < 1 || box.scrollTop === before) _glide = null; else requestAnimationFrame(move);
+  };
+  requestAnimationFrame(move);
+}
 
 window.addEventListener('resize', fitSoon);
+window.addEventListener('afterprint', fitSoon);
 {
   const size = new ResizeObserver(fitSoon), drawn = new MutationObserver(fitSoon);
   document.querySelectorAll('.main:not(#station-mode, #store-mode, #factory-mode)').forEach(m => {

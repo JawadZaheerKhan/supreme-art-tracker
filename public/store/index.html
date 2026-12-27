@@ -510,7 +510,14 @@ td>.reorder-flag{margin-left:0;flex-direction:column;align-items:flex-start;gap:
 /* One look for every table (owner, 2026-12-27): grey lines between the columns; a long list scrolls under its heading. */
 table:has(>thead)>*>tr>:is(th,td):not(:first-child){border-left:1px solid #e8e1d3}
 @media screen and (min-width:761px){
-  .page>.card:has(>table){max-height:calc(100vh - 190px);overflow:auto!important}
+  /* The table takes the screen's height down to the bottom, and it alone scrolls (owner, 2026-12-27). */
+  .main{display:flex;flex-direction:column;padding-bottom:10px}
+  .main>.page.active{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
+  .main>.page.active>*{flex:0 0 auto}
+  .main>.page.active>.card:has(>table),#page-issuance.active>.txn-card,#page-orders.active>.ord-card{flex:0 1 auto;min-height:160px;max-height:none;margin-bottom:0;overflow:auto!important;overscroll-behavior:contain}
+  #page-issuance.active>#movement-output{flex:0 1 auto;min-height:0;display:flex;flex-direction:column}
+  #movement-output>.mv-screen{flex:0 1 auto;min-height:0;max-height:none!important}
+  .main>.page.active>.inv-groups{flex:0 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain}
   .page>.card>table>thead th{position:sticky;top:0;z-index:3;background:#f7f2e9;box-shadow:inset 0 -1px 0 #e3d8c6}
 }
 /* Orders tab */
@@ -1412,6 +1419,7 @@ table:has(>thead)>*>tr>:is(th,td):not(:first-child){border-left:1px solid #e8e1d
 </div>
 
 <script src="/store/movement-report.js"></script>
+<script src="/long-tables.js?v=1"></script>
 <!-- (The spreadsheet library is not loaded here any more: Excel is made by the Job Tracker - owner, 2026-11-24.) -->
 <script>
 let state = {
@@ -3628,6 +3636,14 @@ function inkNotesHtml(t){const n=userText(t.notes),f=userText(t.purpose);if(!n&&
 function storeSpecialOf(partId){const p=(state.parts||[]).find(x=>x.id===partId);if(!p)return null;const c=String(p.category||'').toLowerCase();if(p.cartonTypeId)return'carton';if(p.module==='consumables'&&(c.includes('ctcp')||c.includes('plates')))return'plate';return null;}
 function storeSpecial(action,partId){const k=storeSpecialOf(partId);if(!k||(k==='plate'&&action!=='out')||window.parent===window)return false;const p=(state.parts||[]).find(x=>x.id===partId)||{};window.parent.postMessage({type:'store-special',kind:k,action:action,partId:partId,cartonTypeId:p.cartonTypeId||null},location.origin);return true;}
 window.addEventListener('message',e=>{if(e.origin===location.origin&&e.data&&e.data.type==='store-reload')loadAll();});
+// Long lists stay quick (public/long-tables.js): looked over again when a list is drawn, a page opens or the size changes.
+{
+  let queued=false;
+  const soon=()=>{if(queued)return;queued=true;requestAnimationFrame(()=>{queued=false;longTables(document.querySelector('.page.active'))})};
+  const pages=document.querySelector('.main');
+  new MutationObserver(soon).observe(pages,{childList:true,subtree:true,attributes:true,attributeFilter:['class','style']});
+  new ResizeObserver(soon).observe(pages);
+}
 function userText(v){const s=String(v==null?'':v).trim();return s&&!SYSTEM_TEXT.test(s)?s:'';}
 function txnReason(t){
   const ref=t.ref||'',iss=t.issuedTo||'';

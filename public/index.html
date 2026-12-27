@@ -918,17 +918,8 @@
      action; .cv-summary-row adds the pointer cursor on top for rows
      that actually do something on click (Client View Summary jumps to
      a job tile, Jobs Report opens the job card, Production Report's
-     By Machine/Operator table drills into day-by-day).
-     Anti-flicker: an earlier scale(1.01) caused adjacent rows to fight
-     for the cursor at the shared boundary — the growth was big enough
-     that the cursor at the edge ended up straddling both rows. Fixed
-     by (a) using a smaller scale(1.005) so the growth is under a pixel
-     of vertical shift and can't push the cursor across a row line, and
-     (b) transform-origin: center so the row grows symmetrically instead
-     of nudging the boundary downward. Shadow does the rest of the
-     visual "raised" feel that made the original zoom read clearly. */
-  .row-hover-red { position: relative; transition: background 0.15s, transform 0.15s, box-shadow 0.15s; will-change: transform; }
-  .row-hover-red:hover { background: rgba(163, 45, 45, 0.10); transform: scale(1.005); transform-origin: center; box-shadow: 0 3px 12px rgba(163, 45, 45, 0.18); z-index: 2; }
+     By Machine/Operator table drills into day-by-day). */
+  .row-hover-red:hover { background: rgba(163, 45, 45, 0.10); }   /* no zoom or shadow: they slowed long tables (owner, 2026-12-27) */
   /* Receipt voucher: the boxes you type in are light gray; a box with a list has a green arrow. */
   .plv-paper .plv-fld { box-sizing: border-box; border: none; border-bottom: 1px dotted #444; border-radius: 3px 3px 0 0; background: #eceef1; padding: 4px 6px; font: inherit; color: #000; box-shadow: none; outline: none; }
   .plv-paper .plv-fld:focus { background: #e2e6eb; border-bottom: 1px solid #16a34a; }
@@ -942,8 +933,8 @@
     background-repeat: no-repeat; background-position: right 8px center; background-size: 12px 8px; }
   .plv-paper .plv-pick:disabled { cursor: default; padding-right: 6px; }
   .plv-link { cursor: pointer; color: inherit; text-decoration: underline; text-underline-offset: 2px; }
-  .cv-summary-row { position: relative; cursor: pointer; transition: background 0.15s, transform 0.15s, box-shadow 0.15s; will-change: transform; }
-  .cv-summary-row:hover { background: rgba(163, 45, 45, 0.10); transform: scale(1.005); transform-origin: center; box-shadow: 0 3px 12px rgba(163, 45, 45, 0.18); z-index: 2; }
+  .cv-summary-row { cursor: pointer; }
+  .cv-summary-row:hover { background: rgba(163, 45, 45, 0.10); }
   .cv-tile-jump-flash { animation: cvTileFlash 1.6s ease-out; }
   @keyframes cvTileFlash {
     0%, 40%  { box-shadow: 0 0 0 3px var(--brand); }
@@ -4041,10 +4032,6 @@ body[data-mode="dashboard"] { background: #eef2f7; }
 .topbar.topbar-stacked > .topbar-right { flex: 0 1 auto; order: 1; margin-left: 0; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .topbar.topbar-stacked > .mode-switch { flex: 1 1 100%; order: 2; margin-left: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior-x: contain; }
 .topbar.topbar-stacked > .mode-switch::-webkit-scrollbar { display: none; }
-/* A row inside a report's scroll box keeps its tint and shadow on hover but
-   not the zoom: the 0.5% grow made a table that fits exactly wider than its
-   box, and a sideways scrollbar came and went under the mouse. */
-.report-scroll-wrap :is(.cv-summary-row, .row-hover-red):hover { transform: none; }
 
 /* Jobs Report toolbar: two rows (owner, 2026-12-22), and the Sale Report's the same (owner, 2026-12-27). On a laptop / computer
    each label sits beside its box and every control is the same height, so the
@@ -4135,12 +4122,14 @@ div.row-why { display: block; }
   .reports-content .report-scroll-wrap { width: fit-content; max-width: 100%; }
   .reports-content .report-scroll-wrap > table { width: auto !important; }
 }
+/* One px up: the line between two rows is drawn half outside the heading, and a sliver of a row showed there. */
+:is(.fit-box, .report-scroll-wrap, #po-scroll) thead tr:first-child th { top: -1px !important; }
 .table-box { overflow: auto; max-height: 62vh; }   /* its own scroll bar, only when the table is longer than this */
 /* Fixed screen: only the list or table scrolls (public/fit-screen.js; owner, 2026-12-27). */
 .fit-box { overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; min-height: 0 !important; }
 .fit-box:is(#jobs-list, .inventory-list, #products-grid, #products-sub-panel) { margin-inline: -10px; padding: 3px 10px !important; }
 .fit-box:is(.inventory-list, #jobs-list) > * { flex-shrink: 0; }
-#production-planning-mode thead tr:nth-child(2) th { top: var(--head-1, 28px); }
+:is(#production-planning-mode, #design-tasks-mode) thead tr:nth-child(2) th { top: calc(var(--head-1, 28px) - 2px); }
 body.fit-screen .main { padding-bottom: 0; }
 /* Jobs on a laptop: the notices stand in a column on the left, so they take no height from the list (fitNotices). */
 @media screen and (min-width: 1201px) and (max-width: 1439px) {
@@ -4184,6 +4173,13 @@ body.fit-screen .main { padding-bottom: 0; }
 .reports-layout.fit-layout { min-height: 0 !important; }
 .fit-layout > .reports-sidebar { overflow-y: auto; scrollbar-width: thin; }
 .fit-layout > .reports-content { min-height: 0 !important; overflow: auto; overscroll-behavior: contain; }
+.fit-layout > .reports-content.fit-many { padding-top: 0 !important; }
+.fit-many > .rt-pane { padding-top: 12px; }
+.fit-layout .lc-rep { font-size: 13px; }   /* the Delete button at the end fits the screen too */
+.fit-layout .lc-rep :is(th, td) { padding: 6px; }
+.fit-layout .lc-rep th { font-size: 11px; white-space: normal; }
+.fit-many .report-scroll-wrap { overflow: visible !important; max-height: none !important; min-height: 0 !important; max-width: none; }
+.fit-many :is(.report-scroll-wrap, table) thead th { z-index: 5; }
 @media print {
   .fit-box, .fit-layout, .fit-layout > * { height: auto !important; max-height: none !important; overflow: visible !important; }
 }
@@ -5045,7 +5041,7 @@ body.fit-screen .main { padding-bottom: 0; }
      when a user clicks "Export to Excel". ensureXlsx() (below) lazy-loads it
      on first export click so the initial page load stays light for everyone
      (especially CEO / read-only users who never export). -->
-<script src="/jobs-paging.js?v=2"></script>
+<script src="/jobs-paging.js?v=3"></script>
 <script>
 // ── Lazy-load XLSX ──────────────────────────────────────────
 // The xlsx library is ~1.5 MB and we don't want to ship it to every user on
@@ -52528,8 +52524,9 @@ window.addEventListener('message', async event => {
 // The store page fills the rest of the window (it has its own sidebar and scrolling).
 function storeFrameFit() {
   const f = storeActiveFrame(); if (!f) return;
-  const top = f.getBoundingClientRect().top;
-  f.style.height = Math.max(420, window.innerHeight - Math.max(0, top)) + 'px';
+  const top = f.getBoundingClientRect().top + window.scrollY;   // from the page's top, or a scrolled page grew a second scroll bar
+  const h = Math.max(420, Math.floor(window.innerHeight - top)) + 'px';
+  if (f.style.height !== h) f.style.height = h;
 }
 window.addEventListener('resize', () => { if (typeof mode !== 'undefined' && mode === 'store') storeFrameFit(); });
 try { const s = localStorage.getItem('storeSection'); if (s) storeSection = s; } catch (e) {}
@@ -54511,6 +54508,7 @@ init();
 <script src="/po-register.js?v=24"></script>
 <script src="/production-planning.js?v=11"></script>
 <script src="/production-report.js?v=1"></script>
-<script src="/fit-screen.js?v=2"></script>
+<script src="/long-tables.js?v=1"></script>
+<script src="/fit-screen.js?v=3"></script>
 </body>
 </html>
