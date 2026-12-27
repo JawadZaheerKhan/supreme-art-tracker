@@ -7852,6 +7852,12 @@ function ceoDashRangeText(b) {
   return !b ? 'All time' : (b.from != null && b.to != null && ceoDashIso(b.from) === ceoDashIso(b.to)) ? fmtDMY(ceoDashIso(b.from))
     : `${b.from != null ? fmtDMY(ceoDashIso(b.from)) : '…'} – ${b.to != null ? fmtDMY(ceoDashIso(b.to)) : '…'}`;
 }
+// Several figures load at the same time: they are drawn together, not each on its own.
+let _ceoDashDraw = null;
+function ceoDashSoon() {
+  if (_ceoDashDraw) return;
+  _ceoDashDraw = setTimeout(() => { _ceoDashDraw = null; if (mode === 'dashboard') renderCeoDash(); }, 80);
+}
 function enterCeoDashboard() { renderCeoDash(); loadCeoDash(); loadCeoDashStock(); }
 // Paper issued has its own date filter (owner, 2026-11-03).
 function setCeoDashStockRange(v) { ceoDash.srange = v; if (v !== 'custom') { ceoDash.sdfrom = ''; ceoDash.sdto = ''; } renderCeoDash(); if (v !== 'custom') loadCeoDashStock(); }
@@ -7928,14 +7934,14 @@ async function loadCeoDashStock() {
   if (b && b.from != null) qs.set('from', ceoDashIso(b.from));
   if (b && b.to != null)   qs.set('to', ceoDashIso(b.to));
   ceoDash.txs = null; ceoDash.jobIssued = null; ceoDash.err = ''; ceoDash.bal = null;
-  if (mode === 'dashboard') renderCeoDash();
+  if (mode === 'dashboard') ceoDashSoon();
   // Where the issued paper went (owner, 2026-11-14) - on its own, so a failure leaves the rest.
   const bq = new URLSearchParams();
   if (b && b.from != null) bq.set('from', ceoDashIso(b.from));
   if (b && b.to != null)   bq.set('to', ceoDashIso(b.to));
   api('GET', '/api/reports/paper-trace?' + bq.toString())
-    .then(r => { if (seq === ceoDashStockSeq) { ceoDash.bal = r; if (mode === 'dashboard') renderCeoDash(); } })
-    .catch(e => { if (seq === ceoDashStockSeq) { ceoDash.bal = { error: e.message }; if (mode === 'dashboard') renderCeoDash(); } });
+    .then(r => { if (seq === ceoDashStockSeq) { ceoDash.bal = r; if (mode === 'dashboard') ceoDashSoon(); } })
+    .catch(e => { if (seq === ceoDashStockSeq) { ceoDash.bal = { error: e.message }; if (mode === 'dashboard') ceoDashSoon(); } });
   try {
     const ids = ceoDashUsedJobs(b).used.map(x => x.j.id);
     const [txs, issued] = await Promise.all([
@@ -7953,7 +7959,7 @@ async function loadCeoDashStock() {
     ceoDash.jobIssuedIds = new Set(ids);
   } catch (e) { if (seq !== ceoDashStockSeq) return; ceoDash.err = e.message; ceoDash.txs = []; ceoDash.offTxs = []; ceoDash.jobIssued = new Map(); }
   ceoDash.sLoaded = b;
-  if (mode === 'dashboard') renderCeoDash();
+  if (mode === 'dashboard') ceoDashSoon();
 }
 function setCeoDashRange(v) { ceoDash.range = v; if (v !== 'custom') { ceoDash.dfrom = ''; ceoDash.dto = ''; } renderCeoDash(); if (v !== 'custom') loadCeoDash(false); }
 function setCeoDashCustom() {
@@ -7969,8 +7975,8 @@ function setCeoDashProdCustom() {
 }
 // withProd false = only the main date filter changed (Production keeps its own).
 async function loadCeoDash(withProd) {
-  renderCeoDash();
-  ensureOffDays().then(() => { if (mode === 'dashboard') renderCeoDash(); });
+  ceoDashSoon();
+  ensureOffDays().then(() => { if (mode === 'dashboard') ceoDashSoon(); });
   if (withProd !== false) loadCeoDashProd();
   const [imports, stale, ignored, running] = await Promise.all([
     api('GET', '/api/imports').catch(() => []),
@@ -7982,7 +7988,7 @@ async function loadCeoDash(withProd) {
   ceoDash.ignored = new Map((Array.isArray(ignored) ? ignored : []).map(x => [ceoWarnKey(x.kind, x.job_id, x.delivery_index), x]));
   ceoDash.imports = Array.isArray(imports) ? imports : [];
   ceoDash.stalePaper = Array.isArray(stale) ? stale : [];
-  if (mode === 'dashboard') renderCeoDash();
+  if (mode === 'dashboard') ceoDashSoon();
 }
 // Production = the Production Report's own figures (Daily Production
 // register). "All time" runs from an early start, like that report.
@@ -7992,11 +7998,11 @@ async function loadCeoDashProd() {
   const from = b && b.from != null ? ceoDashIso(b.from) : '2020-01-01';
   const to   = b && b.to   != null ? ceoDashIso(b.to)   : localDateISO();
   ceoDash.prod = null;
-  if (mode === 'dashboard') renderCeoDash();
+  if (mode === 'dashboard') ceoDashSoon();
   const data = await api('GET', `/api/reports/production?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`).catch(e => ({ error: e.message }));
   if (seq !== ceoDashProdSeq) return;
   ceoDash.prod = data;
-  if (mode === 'dashboard') renderCeoDash();
+  if (mode === 'dashboard') ceoDashSoon();
 }
 // The Sale Report's own rows for this period (filters cleared), so the
 // dashboard's sales and wastage are the report's figures exactly.
@@ -9426,7 +9432,30 @@ async function loadProductSpecials() {
 let _pnAliases = new Map(), _pnNames = new Map();
 // A product's key: its name, lower case, extra spaces ignored (owner, 2026-11-26: "fenbro susp 90ml uc" and
 // "fenbro susp  90ml uc" were two tiles) - as the server's productKeyOf.
-function prodKey(s) { return String(s == null ? '' : s).trim().replace(/\s+/g, ' ').toLowerCase(); }
+// The same few thousand names are asked for over and over (every tile, every delivery): each is worked out once.
+const _prodKeys = new Map();
+function prodKey(s) {
+  const t = String(s == null ? '' : s);
+  let k = _prodKeys.get(t);
+  if (k === undefined) {
+    k = t.trim().replace(/\s+/g, ' ').toLowerCase();
+    if (_prodKeys.size > 20000) _prodKeys.clear();
+    _prodKeys.set(t, k);
+  }
+  return k;
+}
+// A list's rows by product key, the first one winning as a search from the top would. Built again when the list is
+// replaced or changes length.
+function byProdKey(list, field) {
+  let c = byProdKey.made.get(list);
+  if (!c || c.n !== list.length) {
+    c = { n: list.length, rows: new Map() };
+    for (const x of list) { const k = prodKey(x[field]); if (!c.rows.has(k)) c.rows.set(k, x); }
+    byProdKey.made.set(list, c);
+  }
+  return c.rows;
+}
+byProdKey.made = new WeakMap();
 async function loadProductNames() {
   try {
     const d = await api('GET', '/api/product-names');
@@ -9589,9 +9618,9 @@ async function loadProductAliases() {
 function productRateFor(productName) {
   const own = prodKey(productName);
   if (!own) return null;
-  const aliasRow = productAliases.find(a => prodKey(a.alias) === own);
+  const aliasRow = byProdKey(productAliases, 'alias').get(own);
   const name = aliasRow ? prodKey(aliasRow.canonical) : own;
-  const row = productRates.find(r => prodKey(r.product) === name);
+  const row = byProdKey(productRates, 'product').get(name);
   return row ? Number(row.rate) : null;
 }
 // What Rate to actually show/use for a job: its own saved rate once set
@@ -38133,7 +38162,7 @@ function detectProductType(name) {
 // under one consistent title rather than its own, possibly-different one).
 function resolveProductKey(jobName) {
   const own = prodKey(jobName);
-  const aliasRow = productAliases.find(a => prodKey(a.alias) === own);
+  const aliasRow = byProdKey(productAliases, 'alias').get(own);
   const r = aliasRow
     ? { key: prodKey(aliasRow.canonical), name: String(aliasRow.canonical || '').trim() }
     : { key: own, name: String(jobName || '').trim() };
@@ -54505,7 +54534,7 @@ init();
 <!-- Design Tasks tab (owner, 2026-12-13). Bump ?v= when the file changes: static files are cached for a day. -->
 <script src="/design-tasks.js?v=18"></script>
 <datalist id="po-dl-deliv"></datalist>
-<script src="/po-register.js?v=24"></script>
+<script src="/po-register.js?v=25"></script>
 <script src="/production-planning.js?v=11"></script>
 <script src="/production-report.js?v=1"></script>
 <script src="/long-tables.js?v=1"></script>

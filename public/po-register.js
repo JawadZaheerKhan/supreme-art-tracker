@@ -274,6 +274,7 @@ async function poLoad() {
   po.loading = true;
   try {
     const d = await api('GET', '/api/po-register');
+    po.sign = JSON.stringify(d);
     po.entries = d.entries || []; po.from = d.from || null; po.shortMap = d.short_names || {};
     po.canEdit = !!d.can_edit; po.loaded = true; po.err = '';
   } catch (e) { po.err = e.message || 'Could not load the PO Register'; }
@@ -281,9 +282,11 @@ async function poLoad() {
 }
 async function enterPoRegister() {
   poRender();
+  const drawn = po.loaded && !po.err && jobsArchive ? po.sign : null, had = jobs;
   try { if (typeof fetchJobsSynced === 'function' && typeof jobsSyncAt !== 'undefined' && jobsSyncAt) await fetchJobsSynced(false); } catch (e) { /* the list on hand is used */ }
   await Promise.all([poLoad(), ensureJobsArchive()]);   // a PO line's job card may be an old one: no line is drawn without them
   if (!jobsArchive) { po.loaded = false; po.err = 'Could not load the older jobs.'; }
+  if (drawn && drawn === po.sign && had === jobs && !po.err) return;   // nothing new came: the list on screen is right
   if (typeof mode === 'undefined' || mode === 'po-register') poRender();
 }
 
