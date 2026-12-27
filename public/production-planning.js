@@ -238,7 +238,7 @@ function ppBoardHtml() {
       <td style="${td}text-align:center;font-weight:800;font-size:14px;">${i + 1}${arrows}</td>
       <td style="${td}">${jobCell}</td>
       <td style="${td}text-align:center;">${esc(po || '')}${qty ? `<div style="font-size:11px;color:var(--text2);line-height:1.2;margin-top:2px;">${esc(qty)}</div>` : ''}</td>
-      <td style="${td}text-align:center;${s.late || s.overdue ? 'color:#b91c1c;font-weight:700;' : ''}">${can ? ppDateInput(r, 'required_date', r.required_date, s.late || s.overdue ? 'color:#b91c1c;font-weight:700;' : '') : fmtDMY(r.required_date)}</td>
+      <td style="${td}text-align:center;">${can ? ppDateInput(r, 'required_date', r.required_date) : fmtDMY(r.required_date)}</td>
       ${PP_REQS.map(([k]) => `<td style="${td}">${ppReqCell(r, k, can)}</td>`).join('')}
       <td style="${td}text-align:center;">${can ? ppDateInput(r, 'to_print_date', r.to_print_date) : fmtDMY(r.to_print_date)}</td>
       <td style="${td}text-align:center;">${revised}</td>

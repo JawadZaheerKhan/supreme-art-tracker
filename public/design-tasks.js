@@ -370,7 +370,7 @@ function dtBoardHtml() {
       <td style="${td}">${esc(t.company)}</td>
       <td style="${td}text-align:center;">${by}</td>
       <td style="${td}text-align:center;white-space:nowrap;">${dtAssignedCell(t)}</td>
-      <td style="${td}text-align:center;white-space:nowrap;${s.red ? 'color:#dc2626;font-weight:700;' : ''}">${fmtDMY(t.target_date)}</td>
+      <td style="${td}text-align:center;white-space:nowrap;">${fmtDMY(t.target_date)}</td>
       <td style="${td}text-align:center;font-size:12px;">${delay}</td>
       <td style="${td}" onclick="event.stopPropagation()">${can
         ? `<textarea rows="${Math.min(4, Math.max(1, Math.ceil(String(t.remarks || '').length / 22)))}" maxlength="500" placeholder="Remarks…" onchange="dtSaveRemarks(${t.id}, this)" style="width:100%;min-height:30px;resize:vertical;border:1px solid transparent;background:transparent;border-radius:6px;padding:4px 6px;font:inherit;font-size:12.5px;" onfocus="this.style.borderColor='var(--border)';this.style.background='#fff';" onblur="this.style.borderColor='transparent';this.style.background='transparent';">${esc(t.remarks)}</textarea>`
