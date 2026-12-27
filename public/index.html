@@ -22667,7 +22667,7 @@ function openJobsReportPage() {
 }
 
 function jrSortKey() { return jrByShipment() ? 'shipment' : (jobsReportState.sortBy !== 'shipment' && jobsReportState.sortBy) || (jobsReportState.mode === 'created' || jobsReportState.mode === 'all' ? 'created' : jobsReportState.mode === 'ready' ? 'ready' : 'delivered'); }
-// Sort by Shipment (owner, 2026-12-27, before: by PO): one row per PO and invoice number - see jrShipmentRows. Ready and
+// Sort by Shipment (owner, 2026-12-27, before: by PO): one row per invoice number - see jrShipmentRows. Ready and
 // Created list jobs, not shipments, so there the sort is that view's own.
 function jrByShipment() { return jobsReportState.sortBy === 'shipment' && ['delivered', 'all'].includes(jobsReportState.mode || 'delivered'); }
 // The jobs on the rows shown: with one row per shipment, every job of each row.
@@ -22819,7 +22819,7 @@ function openJobsReport() {
           <option value="ready"${jrSortKey()==='ready'?' selected':''}>Ready Date</option>
           <option value="client"${jrSortKey()==='client'?' selected':''}>Company</option>
           <option value="deliveredQty"${jrSortKey()==='deliveredQty'?' selected':''}>Delivered Qty</option>
-          ${mode === 'delivered' || mode === 'all' ? `<option value="shipment" title="One row per shipment: the same product, P.O. No. and invoice number together, with all its jobs"${jrSortKey()==='shipment'?' selected':''}>Shipment</option>` : ''}
+          ${mode === 'delivered' || mode === 'all' ? `<option value="shipment" title="One row per shipment: the same product and invoice number together, with all its jobs and P.O. Nos."${jrSortKey()==='shipment'?' selected':''}>Shipment</option>` : ''}
           </select>
           <button class="btn btn-sm" id="jr-sort-dir" onclick="toggleJrSortDir()" title="Toggle ascending/descending">${jobsReportState.sortDir === 'asc' ? '&#8593; Asc' : '&#8595; Desc'}</button>
         </div>
@@ -23647,10 +23647,10 @@ function jrBuildRows() {
 // The PO Qty of several job cards on one PO: when each carries the whole PO's qty (together they printed about that much)
 // it counts once, else their own quantities are added. Used here and in the PO Register.
 function poWholeQty(qtys, made) { return qtys.length > 0 && qtys.every(q => q === qtys[0]) && made <= qtys[0] * 1.3; }
-// Sort by Shipment (owner, 2026-12-27: "same po and same invoice gets one row so its easy to track"): the deliveries of one
-// company and product with the same P.O. No. and invoice number as one row, all their jobs on it. The PO's next invoice is
-// the next row, another product a row of its own. No invoice number yet: the same P.O. No. on the same day is one shipment
-// (owner, 2026-12-27). With neither, and a job not delivered yet (All), they stay as they are. Linked jobs on one invoice are one row, as in the other sorts. In the order they went out.
+// Sort by Shipment (owner, 2026-12-27): the invoice number is the shipment. Same invoice = one row with all its jobs, also
+// when the P.O. Nos. differ; the same PO on another invoice is another row. Another product keeps a row of its own. No
+// invoice number yet: the same P.O. No. on the same day is one shipment. With neither, and a job not delivered yet (All),
+// they stay as they are. Linked jobs on one invoice are one row, as in the other sorts. In the order they went out.
 function jrShipmentRows(rows) {
   const norm = v => String(v == null ? '' : v).trim().toLowerCase().replace(/\s+/g, ' ');
   // The delivery's own P.O. No.; null when a row stands for several (a job with no delivery list of its own).
@@ -23663,10 +23663,10 @@ function jrShipmentRows(rows) {
   const groups = new Map(), rest = [];
   for (const r of rows) {
     const po = poOf(r), inv = invoiceMatchKey(r.challan);
-    if (po === null || (!inv && !(po && r.deliveredAt))) { rest.push(r); continue; }
-    const key = [r.client, r.stockGroupName || r.name, po, inv || 'day ' + r.deliveredAt, r.isShadeCard ? 'shade' : ''].map(norm).join('|');
-    if (!groups.has(key)) groups.set(key, { po, rows: [] });
-    groups.get(key).rows.push(r);
+    if (!inv && !(po && r.deliveredAt)) { rest.push(r); continue; }
+    const key = [r.client, r.stockGroupName || r.name, inv ? 'inv ' + inv : `po ${po} day ${r.deliveredAt}`, r.isShadeCard ? 'shade' : ''].map(norm).join('|');
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push({ ...r, ownPo: po, poNo: po === '' ? '' : r.poNo });
   }
   // Every job card of each PO and product, also those not on the rows (outside the dates, still in production).
   const cardKey = (client, name, po, shade) => [client, name, po, shade ? 'shade' : ''].map(norm).join('|');
@@ -23680,9 +23680,10 @@ function jrShipmentRows(rows) {
     }
   }
   const list = [], singles = [...rest];
-  for (const { po, rows: g } of groups.values()) {
-    const row = jrPoState(g.length > 1 ? jrMergeShipmentRows(g) : { ...g[0], poNo: po ? g[0].poNo : '' }, (po && cards.get(cardKey(g[0].client, g[0].name, po, g[0].isShadeCard))) || []);
-    (g.length > 1 ? list : singles).push(row);
+  for (const g0 of groups.values()) {
+    // Over / under / partial are each P.O. No.'s own, so before the rows join.
+    const g = g0.map(r => r.ownPo ? jrPoState(r, cards.get(cardKey(r.client, r.name, r.ownPo, r.isShadeCard)) || []) : r);
+    (g.length > 1 ? list : singles).push(g.length > 1 ? jrMergeShipmentRows(g) : g[0]);
   }
   const dir = jobsReportState.sortDir === 'desc' ? -1 : 1;
   const cmp = (a, b) => String(a || '').localeCompare(String(b || ''), undefined, { numeric: true });
@@ -23701,9 +23702,10 @@ function jrPoState(r, cards) {
   const num = v => parseFloat(String(v ?? '').replace(/[^0-9.\-]/g, '')) || 0;
   const qtys = cards.map(j => num(j.qty));
   const want = poWholeQty(qtys, cards.reduce((a, j) => a + num(j.cartonqty), 0)) ? qtys[0] : qtys.reduce((a, q) => a + q, 0);
-  const po = String(r.poNo).split('|').map(v => v.trim()).find(v => v && v !== '—').toLowerCase();
+  const norm = v => String(v == null ? '' : v).trim().toLowerCase().replace(/\s+/g, ' ');
+  const po = r.ownPo;
   const got = cards.reduce((a, j) => a + (Array.isArray(j.deliveries) ? j.deliveries : [])
-    .filter(d => d && String(d.po_no || j.ref || '').trim().toLowerCase() === po).reduce((x, d) => x + num(d.cartons), 0), 0);
+    .filter(d => d && norm(d.po_no || j.ref) === po).reduce((x, d) => x + num(d.cartons), 0), 0);
   const closed = cards.every(j => isDone(j));
   const isPartial = !closed && got > 0 && !(want > 0 && got >= want);
   return { ...r, ...tolState({ client: r.client, qty: String(want) }, got, closed), isPartial };
@@ -23729,8 +23731,10 @@ function jrMergeShipmentRows(g) {
   for (const k of ['deliveredAt', 'poDate', 'readyAt', 'batchNo', 'challan', 'paper', 'paperBatches', 'machine', 'coatings', 'colors', 'plates']) out[k] = list(k);
   for (const k of ['deliveredQty', 'cartonQty', 'wastage', 'packets', 'weightKg']) out[k] = sum(k);
   for (const k of ['searchHit', 'isPartial', 'isLate', 'partialReady']) out[k] = some(k);
-  out.poNo = String(newest.poNo).split('|').map(v => v.trim()).find(v => v && v !== '—') || '';
-  if (g.every(r => r.shipmentIndex != null && !((r.shipments || [])[r.shipmentIndex] || {}).poNo)) out.poNo = '';   // no P.O. No. of its own
+  // Every P.O. No. of the shipment, once each however it was typed.
+  out.poNo = [...new Map(g.flatMap(r => String(r.poNo ?? '').split('|')).map(v => v.trim()).filter(v => v && v !== '—').map(v => [v.toLowerCase(), v])).values()].join(' | ');
+  out.delivState = [...new Set(g.map(r => r.delivState).filter(Boolean))].join(' ');
+  out.delivTip = [...new Set(g.map(r => r.delivTip).filter(Boolean))].join(' | ');
   out.challan = [...new Map(g.map(r => [invoiceMatchKey(r.challan), r.challan])).values()].join(' | ');   // one invoice, however it was typed
   out._colorPlates = [...new Set(g.map(jrColorPlatesText))].filter(Boolean);
   out._ships = g.map(r => `${r.id}-${r.shipmentIndex || 0}`);
@@ -23741,9 +23745,13 @@ function jrMergeShipmentRows(g) {
   out.readyNow = out.readyQty = jobRows.reduce((a, r) => a + readyOf(r), 0);   // what is on the shelf now
   out.readyShipped = 0; out.nextShip = null;
   // PO Qty: a MIL product's is what shipped; else the job cards' (poWholeQty).
-  const qtys = jobRows.map(r => num(r.poQty)), whole = !newest.stockGroupName && poWholeQty(qtys, jobRows.reduce((a, r) => a + ucOf(r), 0));
+  const qtys = jobRows.map(r => num(r.poQty));
+  if (!newest.stockGroupName) for (const po of new Set(jobRows.map(r => r.ownPo))) {   // each P.O. No. by itself
+    const at = jobRows.map((r, i) => i).filter(i => jobRows[i].ownPo === po);
+    if (at.length > 1 && poWholeQty(at.map(i => qtys[i]), at.reduce((a, i) => a + ucOf(jobRows[i]), 0))) at.slice(1).forEach(i => { qtys[i] = 0; });
+  }
   if (newest.stockGroupName) out.poQty = out.deliveredQty;
-  else if (jobRows.length > 1) out.poQty = whole ? newest.poQty : qtys.reduce((a, q) => a + q, 0);
+  else if (jobRows.length > 1) out.poQty = qtys.reduce((a, q) => a + q, 0);
   // Packets, or sheets for Labels / Leaflets; each paper's share when a job has a 2nd / 3rd paper.
   const sheets = g.every(r => r.packetsUnit === 'sheets');
   out.packetsUnit = sheets ? 'sheets' : 'packets';
@@ -23766,7 +23774,7 @@ function jrMergeShipmentRows(g) {
   out.shipmentIndex = 0; out.shipmentOfJob = undefined; out.firstOfJob = true;
   if (jobRows.length > 1) {
     out._merged = jobRows.map(r => r.id);
-    out._parts = { poQty: whole ? qtys.map((q, i) => i ? 0 : q) : qtys, readyNow: jobRows.map(readyOf) };
+    out._parts = { poQty: qtys, readyNow: jobRows.map(readyOf) };
   }
   return out;
 }
