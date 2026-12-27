@@ -23727,8 +23727,22 @@ function jrJobLinesHtml(r, cell, print) {
     return `<div style="white-space:nowrap;line-height:${lh}px;height:${lh * n}px;"${print ? '' : ` title="E-${x.id}"`}>${v === '' || v == null ? '—' : v}</div>`;
   }).join('');
 }
-// A quantity: always a line per job. own = the row's own cell when it is one job.
-function jrJobQtyHtml(r, cell, own, print) { return r._jobRows ? jrJobLinesHtml(r, cell, print) : own; }
+// A quantity: always a line per job, then the shipment's total (owner, 2026-12-27). own = the cell when the row is one job.
+function jrJobQtyHtml(r, cell, own, print, total) {
+  return r._jobRows ? jrJobLinesHtml(r, cell, print) + `<div style="border-top:1px solid currentColor;margin-top:2px;font-weight:700;white-space:nowrap;" title="This shipment's total">${total}</div>` : own;
+}
+// Printed UC is the job card's own figure on every shipment of the job, never a part of it (owner, 2026-12-27: E-783 reads
+// 19,750 as its card does, not the 10,200 of one delivery). So a job counts once in the totals.
+function jrPrintedUc(r) {
+  if (r._jobRows) return r._jobRows.reduce((a, x) => a + (+jrPrintedUc(x) || 0), 0);
+  const uc = +r.jobUc || 0, times = !r.poRow && r._merged && new Set(r._merged).size === 1 ? r._merged.length : 1;   // one job twice on an invoice
+  return uc > 0 ? uc / times : r.cartonQty;
+}
+function jrPacketsTotalText(r, fmt) {
+  const sum = f => Math.round(r._jobRows.reduce((a, x) => a + f(x), 0) * 100) / 100;
+  return r._jobRows.every(x => x.packetsUnit === 'sheets') ? fmt(sum(x => (+x.packetsShown || 0) + jrExtraTotalSheets(x))) + ' sheets'
+    : fmt(sum(x => (+x.packets || 0) + jrExtraTotalPackets(x)));
+}
 // A text (date, machine...): once when the jobs agree, else a line per job.
 function jrJobTextHtml(r, get, own, print) {
   const vals = r._jobRows ? r._jobRows.map(x => String(get(x) ?? '').trim()) : [];
@@ -23738,7 +23752,7 @@ const jrReadyNow = r => r.readyNow != null ? r.readyNow : r.readyQty;
 // Delivered: each job's, then the shipment's total.
 function jrDeliveredHtml(r, fmt, print) {
   const own = jrQtyText(r.deliveredQty, fmt) + ((r.isShadeCard && r.deliveredQty !== '') ? ' copies' : '');
-  return r._jobRows ? jrJobLinesHtml(r, x => jrQtyText(x.deliveredQty, fmt), print) + `<div style="border-top:1px solid currentColor;margin-top:2px;font-weight:700;white-space:nowrap;" title="This shipment's total">${own}</div>` : own;
+  return jrJobQtyHtml(r, x => jrQtyText(x.deliveredQty, fmt), own, print, own);
 }
 // The rows of one shipment as one row. A delivery's figures (delivered, printed UC, wastage, packets, weight) add up;
 // a job's own (PO Qty, Ready, its whole printed UC) count once per job.
@@ -24042,6 +24056,7 @@ function renderJobsReport() {
   const totals = rows.reduce((a, r) => {
     const memberIds = r._merged || [r.id];
     const fresh = memberIds.map((id, i) => i).filter(i => !seenJobsForTotals.has(memberIds[i]));
+    const freshIds = new Set(fresh.map(i => memberIds[i]));
     memberIds.forEach(id => seenJobsForTotals.add(id));
     const once = (v, key) => {
       if (!fresh.length) return 0;
@@ -24062,9 +24077,8 @@ function renderJobsReport() {
     return {
       poQty:        a.poQty        + poQtyAdd,
       milQty:       a.milQty       + milQtyAdd,
-      // Unit Carton Qty and Packets are PER SHIPMENT now (the Sale Report's
-      // figures), so every row adds - the same totals as the Sale Report.
-      cartonQty:    a.cartonQty    + numCell(r.cartonQty),
+      // Printed UC is the job card's, once per job. Packets are PER SHIPMENT (the Sale Report's figures), so every row adds.
+      cartonQty:    a.cartonQty    + (r._jobRows ? r._jobRows.filter(x => freshIds.has(x.id)).reduce((t, x) => t + numCell(jrPrintedUc(x)), 0) : fresh.length ? numCell(jrPrintedUc(r)) : 0),
       deliveredQty: a.deliveredQty + (+r.deliveredQty || 0),
       // Wastage sits on one row per job, its last delivery: a plain sum.
       wastage:      a.wastage      + (+r.wastage || 0),
@@ -24086,7 +24100,7 @@ function renderJobsReport() {
   const tbody = rows.map(r => {
     // Wastage = printed UC - total delivered UC, once the job is fully delivered. Plain bold: a tracking number,
     // not a good / bad sign. Ready Qty is its own column, never folded into it.
-    const wastageCell = `<td style="padding:8px 10px;text-align:right;font-weight:600;"${r.wastage == null ? ' title="Shows once the job is fully delivered"' : ''}>${jrJobQtyHtml(r, x => x.wastage == null ? '—' : fmt(x.wastage), r.wastage == null ? '—' : fmt(r.wastage))}</td>`;
+    const wastageCell = `<td style="padding:8px 10px;text-align:right;font-weight:600;"${r.wastage == null ? ' title="Shows once the job is fully delivered"' : ''}>${jrJobQtyHtml(r, x => x.wastage == null ? '—' : fmt(x.wastage), r.wastage == null ? '—' : fmt(r.wastage), false, r.wastage == null ? '—' : fmt(r.wastage))}</td>`;
     // A Ready balance that LATER shipments took out reads "shipped" (all of
     // it) or "X shipped" (part) - also when those shipments fall outside the
     // date filter - and a click jumps to the next shipment of the job.
@@ -24100,7 +24114,7 @@ function renderJobsReport() {
             style="cursor:pointer;font-weight:600;color:${all ? 'var(--text2)' : '#166534'};text-decoration:underline;text-underline-offset:2px;">${fmt(v)}</span>
           <span style="font-size:10px;font-weight:700;color:#166534;background:#dcfce7;padding:1px 6px;border-radius:999px;margin-left:4px;">${all ? 'shipped' : fmt(shipped) + ' shipped'}</span></td>`;
       }
-      return `<td style="padding:8px 10px;text-align:right;font-weight:600;color:${v > 0 ? '#166534' : 'var(--text2)'};">${jrJobQtyHtml(r, x => +jrReadyNow(x) > 0 ? fmt(jrReadyNow(x)) : '<span style="color:var(--text2);">0</span>', fmt(r.readyQty))}</td>`;
+      return `<td style="padding:8px 10px;text-align:right;font-weight:600;color:${v > 0 ? '#166534' : 'var(--text2)'};">${jrJobQtyHtml(r, x => +jrReadyNow(x) > 0 ? fmt(jrReadyNow(x)) : '<span style="color:var(--text2);">0</span>', fmt(r.readyQty), false, fmt(r.readyQty))}</td>`;
     })();
     const milQtyCell = milMode ? `<td ${tdR}>${fmt(r.milQty)}</td>` : '';
     const isSel = jobsReportSel.has(r.id);
@@ -24128,12 +24142,12 @@ function renderJobsReport() {
       <td ${wrapTd(140)}>${esc(r.challan)}</td>
       ${milQtyCell}
       <td style="padding:8px 10px;text-align:right;" title="${r.stockGroupName?'MIL job — PO Qty shown is what this shipment delivered':''}">${r.stockGroupName && Number.isFinite(+r.poQty) && r.poQty !== '' ? fmt(r.poQty) : esc(r.poQty)}</td>
-      <td style="padding:8px 10px;text-align:right;white-space:nowrap;">${jrJobQtyHtml(r, x => fmt(x.cartonQty), jrQtyText(r.cartonQty, fmt))}</td>
+      <td style="padding:8px 10px;text-align:right;white-space:nowrap;">${jrJobQtyHtml(r, x => jrQtyText(jrPrintedUc(x), fmt), jrQtyText(jrPrintedUc(r), fmt), false, r._jobRows ? fmt(jrPrintedUc(r)) : '')}</td>
       <td style="padding:8px 10px;text-align:right;" title="${esc(r.delivTip || (r.isPartial ? 'Partial delivery — still owes cartons' : ''))}">${jrDeliveredHtml(r, fmt)}${jrNotesHtml(jrDelivNotes(r))}</td>
       ${wastageCell}
       ${readyCell}
-      <td ${tdR} style="padding:8px 10px;text-align:right;font-weight:600;">${jrJobQtyHtml(r, x => jrPacketsCellHtml(x, fmt), r._jobRows ? '' : jrPacketsCellHtml(r, fmt))}</td>
-      <td ${tdR} style="padding:8px 10px;text-align:right;white-space:nowrap;"${r.packKg ? ` title="${(+r.packets || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })} packets × ${(+r.packKg).toFixed(3)} kg"` : ''}>${jrJobQtyHtml(r, x => fmtKg(x.weightKg), fmtKg(r.weightKg))}</td>
+      <td ${tdR} style="padding:8px 10px;text-align:right;font-weight:600;">${jrJobQtyHtml(r, x => jrPacketsCellHtml(x, fmt), r._jobRows ? '' : jrPacketsCellHtml(r, fmt), false, r._jobRows ? jrPacketsTotalText(r, fmt) : '')}</td>
+      <td ${tdR} style="padding:8px 10px;text-align:right;white-space:nowrap;"${r.packKg ? ` title="${(+r.packets || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })} packets × ${(+r.packKg).toFixed(3)} kg"` : ''}>${jrJobQtyHtml(r, x => fmtKg(x.weightKg), fmtKg(r.weightKg), false, fmtKg(r.weightKg))}</td>
       <td ${td}>${esc(r.paper)}${(r.extraPapers || []).filter(e => e.paper).map(e => `<div style="font-size:11px;font-weight:600;color:#15803d;">${e.label}: ${esc(e.paper)}</div>`).join('')}</td>
       <td ${td} style="padding:8px 10px;white-space:nowrap;">${jrJobTextHtml(r, x => x.paperBatches, r.paperBatches || '')}</td>
       <td ${td}>${jrJobTextHtml(r, x => x.machine, r.machine)}</td>
@@ -24253,7 +24267,7 @@ async function exportJobsReport() {
       r.challan || '',
       ...(milMode ? [r.milQty ?? ''] : []),
       r.poQty,
-      r.cartonQty,
+      jrPrintedUc(r),
       deliveredCell,
       jrDelivNotes(r).join(', '),
       r.wastage ?? '',
@@ -25141,12 +25155,12 @@ function printJobsReport() {
     <td ${tdL}>${esc(r.challan || '')}</td>
     ${milMode ? `<td ${tdR}>${esc(r.milQty ?? '')}</td>` : ''}
     <td style="border:1px solid #000;padding:4px;text-align:right;">${esc(r.poQty)}</td>
-    <td ${tdR}>${jrJobQtyHtml(r, x => fmt(x.cartonQty), jrQtyText(r.cartonQty, fmt), true)}</td>
+    <td ${tdR}>${jrJobQtyHtml(r, x => jrQtyText(jrPrintedUc(x), fmt), jrQtyText(jrPrintedUc(r), fmt), true, r._jobRows ? fmt(jrPrintedUc(r)) : '')}</td>
     <td style="border:1px solid #000;padding:4px;text-align:right;">${jrDeliveredHtml(r, fmt, true)}${jrNotesHtml(jrDelivNotes(r))}</td>
-    <td ${tdR}>${jrJobQtyHtml(r, x => x.wastage == null ? '—' : fmt(x.wastage), r.wastage == null ? '—' : fmt(r.wastage), true)}</td>
-    <td ${tdR}>${jrJobQtyHtml(r, x => fmt(jrReadyNow(x) || 0), fmt(r.readyQty), true)}${(+r.readyQty > 0 && +r.readyShipped > 0 && !r._merged) ? (+r.readyShipped >= +r.readyQty - 0.5 ? ' (shipped)' : ` (${fmt(r.readyShipped)} shipped)`) : ''}</td>
-    <td ${tdR}>${jrJobQtyHtml(r, packetsText, r._jobRows ? '' : packetsText(r), true)}</td>
-    <td ${tdR}>${jrJobQtyHtml(r, kgText, kgText(r), true)}</td>
+    <td ${tdR}>${jrJobQtyHtml(r, x => x.wastage == null ? '—' : fmt(x.wastage), r.wastage == null ? '—' : fmt(r.wastage), true, r.wastage == null ? '—' : fmt(r.wastage))}</td>
+    <td ${tdR}>${jrJobQtyHtml(r, x => fmt(jrReadyNow(x) || 0), fmt(r.readyQty), true, fmt(r.readyQty))}${(+r.readyQty > 0 && +r.readyShipped > 0 && !r._merged) ? (+r.readyShipped >= +r.readyQty - 0.5 ? ' (shipped)' : ` (${fmt(r.readyShipped)} shipped)`) : ''}</td>
+    <td ${tdR}>${jrJobQtyHtml(r, packetsText, r._jobRows ? '' : packetsText(r), true, r._jobRows ? jrPacketsTotalText(r, fmt) : '')}</td>
+    <td ${tdR}>${jrJobQtyHtml(r, kgText, kgText(r), true, kgText(r))}</td>
     <td ${tdL}>${esc(r.paper)}</td>
     <td ${tdL}>${jrJobTextHtml(r, x => x.paperBatches, r.paperBatches || '', true)}</td>
     <td ${tdL}>${jrJobTextHtml(r, x => x.machine, r.machine, true)}</td>
