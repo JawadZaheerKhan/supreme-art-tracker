@@ -4127,6 +4127,58 @@ body[data-mode="dashboard"] { background: #eef2f7; }
 }
 @media print { #app-date { display: none !important; } }
 
+/* Fixed screen: only the list or table scrolls (public/fit-screen.js; owner, 2026-12-27). */
+.fit-box { overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; min-height: 0 !important; }
+.fit-box:is(#jobs-list, .inventory-list, #products-grid, #products-sub-panel) { margin-inline: -10px; padding: 3px 10px !important; }
+.fit-box:is(.inventory-list, #jobs-list) > * { flex-shrink: 0; }
+:is(#design-tasks-mode, #production-planning-mode) .fit-box thead th { position: sticky; top: 0; z-index: 3; }
+body.fit-screen .main { padding-bottom: 0; }
+/* Jobs on a laptop: the notices stand in a column on the left, so they take no height from the list (fitNotices). */
+@media screen and (min-width: 1201px) and (max-width: 1439px) {
+  body.jobs-side[data-mode="jobs"] #right-notis {
+    position: fixed; left: 12px; top: calc(var(--topbar-h, 68px) + 10px); z-index: 39; width: 200px; margin: 0; padding: 0;
+    flex-flow: column nowrap; align-items: stretch; gap: 8px; max-height: 45vh;
+  }
+  body.jobs-side #right-notis > :is(#ship-noti, #ready-noti) { margin: 0; }
+  body.jobs-side #right-notis > #ship-noti { order: 0; flex: 0 0 auto; }
+  body.jobs-side #right-notis .sn-box { width: 100%; }
+  body.jobs-side #right-notis > #ready-noti { order: 1; flex: 0 1 auto; min-height: 0; }
+  body.jobs-side #warn-noti {
+    position: fixed; left: 12px; top: calc(var(--topbar-h, 68px) + 10px + var(--notis-h, 0px)); z-index: 39; width: 200px;
+    margin: 0; padding: 0; max-height: calc(100vh - var(--topbar-h, 68px) - 20px - var(--notis-h, 0px));
+  }
+  body.jobs-side :is(#ready-noti .rn-list, #warn-noti .wn-list) { flex-flow: column nowrap; max-height: none; flex: 1 1 auto; min-height: 0; }
+  body.jobs-side #jobs-mode { margin-left: max(212px, calc((100vw - 1100px) / 2)); margin-right: 0; }
+}
+/* Jobs on a tablet: the notices keep to one line each, swiped sideways. */
+@media screen and (min-width: 700px) and (max-width: 1200px) {
+  body[data-mode="jobs"] #right-notis { flex-wrap: nowrap; }
+  body:not([data-mode="station"]) #jobs-mode.main { padding-top: 8px; }
+  #right-notis > #ready-noti { flex-basis: 0; }
+  :is(#ready-noti .rn-list, #warn-noti .wn-list) { flex-wrap: nowrap; overflow-x: auto; }
+  :is(#ready-noti .rn-list, #warn-noti .wn-list) > * { flex: 0 0 auto; }
+}
+/* Jobs on a low screen: the filters take two rows instead of three, with less space between the rows. */
+@media screen and (min-width: 1000px) and (max-height: 840px) {
+  #jobs-mode .jobs-hero-row, #jobs-mode .jobs-actions-row { margin-bottom: 6px; }
+  #jobs-mode .toolbar { gap: 6px; margin-bottom: 6px; }
+  #jobs-mode .toolbar > .jobs-filter-row { display: contents; }
+  #jobs-mode .toolbar > .search-wrap { flex: 1 1 200px !important; }
+  #jobs-mode .toolbar .jobs-filter-row > select.filter { flex: 0 1 112px !important; min-width: 0; width: auto !important; order: 1; }
+  #jobs-mode .toolbar #jobs-filter-row-1 > .filter { flex: 1 1 88px !important; min-width: 0; width: auto !important; order: 2; }
+  #jobs-mode .toolbar #date-custom { order: 1; }
+  #jobs-mode .toolbar .jobs-filter-right { order: 3; }
+  #jobs-mode .toolbar::after { content: ""; flex: 0 0 100%; margin-top: -6px; order: 1; }   /* the second row starts here */
+  #tabs-wrap > .tab { white-space: nowrap; padding: 5px clamp(7px, 0.85vw, 14px); font-size: 12.5px; }
+}
+#ceo-dash > .cd-bar { position: sticky; top: var(--topbar-h, 68px); z-index: 20; }
+.reports-layout.fit-layout { min-height: 0 !important; }
+.fit-layout > .reports-sidebar { overflow-y: auto; scrollbar-width: thin; }
+.fit-layout > .reports-content { min-height: 0 !important; overflow: auto; overscroll-behavior: contain; }
+@media print {
+  .fit-box, .fit-layout, .fit-layout > * { height: auto !important; max-height: none !important; overflow: visible !important; }
+}
+
 /* Jobs reports keep their column structure at every screen width. */
 @media screen {
   #reports-mode.main:has(#jobs-group[style*="block"]) { max-width: none; padding-inline: clamp(8px, 1vw, 20px); }
@@ -4987,7 +5039,7 @@ body[data-mode="dashboard"] { background: #eef2f7; }
      when a user clicks "Export to Excel". ensureXlsx() (below) lazy-loads it
      on first export click so the initial page load stays light for everyone
      (especially CEO / read-only users who never export). -->
-<script src="/jobs-paging.js?v=1"></script>
+<script src="/jobs-paging.js?v=2"></script>
 <script>
 // ── Lazy-load XLSX ──────────────────────────────────────────
 // The xlsx library is ~1.5 MB and we don't want to ship it to every user on
@@ -8370,18 +8422,18 @@ function ceoDashRunSearch(v) {
   const n = document.getElementById('cd-run-n'); if (n) n.textContent = ceoRunCountText();
 }
 function ceoDashOpenJob(id) {
-  const pop = ceoDash.open, y = window.scrollY;
+  const pop = ceoDash.open, y = pageScrollY();
   ceoDash.open = '';
   jobsReturn = {
     where: 'jobs', backLabel: 'Dashboard', label: 'E-' + id, tone: 'brand', float: true,
-    reopen: () => { setMode('dashboard'); ceoDash.open = pop; renderCeoDash(); requestAnimationFrame(() => window.scrollTo(0, y)); },
+    reopen: () => { setMode('dashboard'); ceoDash.open = pop; renderCeoDash(); requestAnimationFrame(() => pageScrollTo(y)); },
   };
   view = 'all'; jobsMilFocus = null; jobsJobFocus = id;
   setMode('jobs');
   renderTabs();
   renderJobs();
   renderJobsReturnBar();
-  window.scrollTo(0, 0);
+  pageScrollTo(0);
 }
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && ceoDash.open && mode === 'dashboard') ceoDashCloseMore(); });
 function ceoDashRangeBar(prefix, range, dfrom, dto, onRange, onCustom, reload) {
@@ -11635,7 +11687,8 @@ function searchElsewhereHtml() {
 function goToJobsTab(v) {
   setView(v);
   const list = document.getElementById('jobs-list');
-  if (list && list.scrollIntoView) list.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  if (fitBox) pageScrollTo(0);
+  else if (list && list.scrollIntoView) list.scrollIntoView({ block: 'start', behavior: 'smooth' });
 }
 
 // Parses a stage timestamp written by fmtDMYT ("dd/mm/yyyy HH:MM") into
@@ -14441,7 +14494,7 @@ function invReturnToReport() {
   if (back.reopen) back.reopen();         // a page that rebuilds itself (Imports), or a window (Brands & Suppliers)
   else openReportsGroup(back.group, back.pane);
   // Put the report back where they were reading it, once it has redrawn.
-  requestAnimationFrame(() => window.scrollTo(0, back.scrollY || 0));
+  requestAnimationFrame(() => pageScrollTo(back.scrollY || 0));
 }
 // Open one Current Balance Summary row in the Inventory tab: filter the tab
 // down to that exact paper (type + size + gsm + fresh/offcut, and the brand
@@ -14459,7 +14512,7 @@ function irOpenItem(i) {
     reportLabel: 'Current Balance Summary',
     label: [row.paperType, row.size, row.gsm ? row.gsm + ' gsm' : '',
             row.isOffcut ? 'offcut' : '', byBrand ? row.brand : ''].filter(Boolean).join(' \u00b7 '),
-    scrollY: window.scrollY || 0,
+    scrollY: pageScrollY(),
   };
   // The size / gsm values came off the item itself, so they match the
   // dropdown options exactly. Brand has no filter of its own — the search
@@ -14475,7 +14528,7 @@ function irOpenItem(i) {
   if (box) box.value = invFilterText;
   setMode('inventory');
   renderInvReturnBar();   // setMode's render draws it too; this keeps irOpenItem self-contained
-  window.scrollTo(0, 0);
+  pageScrollTo(0);
 }
 // Open one Imports row's paper in the Inventory tab - the same jump the
 // Current Balance Summary rows have, with the same Back bar out. Yellow
@@ -14499,7 +14552,7 @@ function importOpenItem(id) {
     reportLabel: 'Imports',
     label: [item.paper_type, item.size, item.gsm ? item.gsm + ' gsm' : '', item.brand]
       .filter(Boolean).join(' \u00b7 '),
-    scrollY: window.scrollY || 0,
+    scrollY: pageScrollY(),
   };
   // The values come off the matched item itself, so they line up with the
   // dropdown options exactly. Brand has no filter of its own - the search
@@ -14515,7 +14568,7 @@ function importOpenItem(id) {
   if (box) box.value = invFilterText;
   setMode('inventory');
   renderInvReturnBar();
-  window.scrollTo(0, 0);
+  pageScrollTo(0);
 }
 
 // The reverse hop: the Current Balance Summary's yellow Import pill opens
@@ -14545,7 +14598,7 @@ function impReturnToReport() {
   impClearReturn();                       // filters restored before we leave
   if (!back) return;
   openReportsGroup('stocks-group', back.backPane || 'inventory-report');
-  requestAnimationFrame(() => window.scrollTo(0, back.scrollY || 0));
+  requestAnimationFrame(() => pageScrollTo(back.scrollY || 0));
 }
 // ── Stock Summary cell jumps ─────────────────────────────────
 // A summary cell is a number with a story elsewhere: an IN figure lives in
@@ -14604,8 +14657,8 @@ function ssReturnToSummary() {
     renderSsReturnBars();
     openReportsGroup('stocks-group', 'stock-out');
     const y = back.scrollY || 0;
-    requestAnimationFrame(() => window.scrollTo(0, y));
-    setTimeout(() => window.scrollTo(0, y), 450);   // after Stock Out has re-rendered
+    requestAnimationFrame(() => pageScrollTo(y));
+    setTimeout(() => pageScrollTo(y), 450);   // after Stock Out has re-rendered
     return;
   }
   // Opened from a job's History: back to the tab it was on, History reopened.
@@ -14614,7 +14667,7 @@ function ssReturnToSummary() {
   if (back.historyItemId) { setMode(back.prevMode || 'inventory'); openInvHistory(back.historyItemId); return; }
   if (back.fromActivity) { setMode(back.prevMode || 'users'); return; }
   setReportsTab('summary');
-  requestAnimationFrame(() => window.scrollTo(0, back.scrollY || 0));
+  requestAnimationFrame(() => pageScrollTo(back.scrollY || 0));
 }
 // ── Job History → Stock Out ─────────────────────────────────
 // A stock-issue line in a job's History names the paper and opens that
@@ -14941,7 +14994,7 @@ function jhOpenIssuance(jobId, auditId) {
   Object.assign(st, { period: 'all', from: '', to: '', paperType: '', size: '', gsm: '', challan: '', jobCard: 'e-' + jobId, viewMode: 'list' });
   openReportsGroup('stocks-group', 'stock-out');
   renderSsReturnBars();
-  window.scrollTo(0, 0);
+  pageScrollTo(0);
   let tries = 0;
   const timer = setInterval(() => {
     tries++;
@@ -15007,12 +15060,12 @@ function smOpenOffcut(jobId) {
     restore: { period: st.period, from: st.from, to: st.to, paperType: st.paperType, jobCard: st.jobCard, dir: st.dir || 'out' },
     label: `Job E-${jobId} · offcut issued`,
     rangeText: 'all of this job\'s offcut issuance',
-    scrollY: window.scrollY || 0, backLabel: 'Stock Out', backToStockOut: true, parent,
+    scrollY: pageScrollY(), backLabel: 'Stock Out', backToStockOut: true, parent,
   };
   Object.assign(st, { period: 'all', from: '', to: '', paperType: '', jobCard: 'e-' + jobId, dir: 'out' });
   openReportsGroup('stocks-group', 'offcut-consumption');
   renderSsReturnBars();
-  window.scrollTo(0, 0);
+  pageScrollTo(0);
   let tries = 0;
   const timer = setInterval(() => {
     tries++;
@@ -15043,7 +15096,7 @@ function jhOpenOffcutIssuance(jobId, a) {
   Object.assign(st, { period: 'all', from: '', to: '', paperType: '', jobCard: 'e-' + jobId, dir: 'out' });
   openReportsGroup('stocks-group', 'offcut-consumption');
   renderSsReturnBars();
-  window.scrollTo(0, 0);
+  pageScrollTo(0);
   let tries = 0;
   const timer = setInterval(() => {
     tries++;
@@ -15073,7 +15126,7 @@ function ssJumpMovement(direction, ri, bi) {
     label: [row.item.paper_type, row.item.size, row.item.gsm ? row.item.gsm + ' gsm' : '', row.item.brand]
       .filter(Boolean).join(' \u00b7 '),
     rangeText: `${fmtDMY(from)} to ${fmtDMY(to)}`,
-    scrollY: window.scrollY || 0,
+    scrollY: pageScrollY(),
   };
   Object.assign(st, { period: 'custom', from, to,
     paperType: row.item.paper_type || '', size: row.item.size || '',
@@ -15081,7 +15134,7 @@ function ssJumpMovement(direction, ri, bi) {
     challan: '', jobCard: '', viewMode: 'list' });
   setReportsTab('stock-' + direction);    // rebuilds the pane from state + fetches
   renderSsReturnBars();
-  window.scrollTo(0, 0);
+  pageScrollTo(0);
 }
 function ssJumpBalance(ri, bi) {
   const row = (stockSummaryState._rows || [])[ri];
@@ -15096,7 +15149,7 @@ function ssJumpBalance(ri, bi) {
     label: [row.item.paper_type, row.item.size, row.item.gsm ? row.item.gsm + ' gsm' : '', row.item.brand]
       .filter(Boolean).join(' \u00b7 '),
     rangeText: `${fmtDMY(from)} to ${fmtDMY(to)}`,
-    scrollY: window.scrollY || 0,
+    scrollY: pageScrollY(),
   };
   // Search takes "size gsm" (the CB search is word-wise), the paper-type
   // filter the type - together they isolate exactly this item's rows.
@@ -15108,7 +15161,7 @@ function ssJumpBalance(ri, bi) {
     offcutMode: 'fresh', stockLevel: '' });
   setReportsTab('inventory-report');      // openInventoryReport rebuilds + rewinds balances
   renderSsReturnBars();
-  window.scrollTo(0, 0);
+  pageScrollTo(0);
 }
 
 // Flash the jumped-to import rows once the table has rendered.
@@ -15137,7 +15190,7 @@ function ssOpenImports(ri) {
     backPane: 'summary', backLabel: 'Stock Summary',
     label: [row.item.paper_type, row.item.size, row.item.gsm ? row.item.gsm + ' gsm' : '', row.item.brand]
       .filter(Boolean).join(' \u00b7 '),
-    scrollY: window.scrollY || 0,
+    scrollY: pageScrollY(),
   };
   importsPageState.status = 'pending';
   importsPageState.paperType = row.item.paper_type || '';
@@ -15146,7 +15199,7 @@ function ssOpenImports(ri) {
   openReportsGroup('imports-group');
   renderImportsPage();
   loadImports().then(() => { renderImportsTable(); flashImportRows(ids); });
-  window.scrollTo(0, 0);
+  pageScrollTo(0);
 }
 function irOpenImports(i) {
   const row = (invReportState._rows || [])[i];
@@ -15157,7 +15210,7 @@ function irOpenImports(i) {
     ids: ids.slice(),
     label: [row.paperType, row.size, row.gsm ? row.gsm + ' gsm' : '', row.isOffcut ? 'offcut' : '', row.brand]
       .filter(Boolean).join(' \u00b7 '),
-    scrollY: window.scrollY || 0,
+    scrollY: pageScrollY(),
   };
   // Narrow the page to where those rows live: the actionable statuses and
   // that paper type, date filters off. impClearReturn puts it all back.
@@ -15169,7 +15222,7 @@ function irOpenImports(i) {
   openReportsGroup('imports-group');
   renderImportsPage();
   loadImports().then(() => { renderImportsTable(); flashImportRows(ids); });
-  window.scrollTo(0, 0);
+  pageScrollTo(0);
 }
 
 function setInvFilter(v)      { invFilterText  = v; renderInventory(); }
@@ -16203,7 +16256,7 @@ function invBrandsGoToItem(id) {
     reportLabel: 'Brands & Suppliers',
     label: [item.paper_type, item.size, item.gsm ? item.gsm + ' gsm' : '', item.is_offcut ? 'offcut' : '', item.brand]
       .filter(Boolean).join(' \u00b7 '),
-    scrollY: window.scrollY || 0,
+    scrollY: pageScrollY(),
   };
   invFilterText   = item.brand || '';
   invFilterType   = item.paper_type || '';
@@ -16216,7 +16269,7 @@ function invBrandsGoToItem(id) {
   if (box) box.value = invFilterText;
   setMode('inventory');
   renderInvReturnBar();
-  window.scrollTo(0, 0);
+  pageScrollTo(0);
 }
 function invBrandsToggle(v) {
   invBrandsState.open = invBrandsState.open === v ? '' : v;
@@ -18868,7 +18921,7 @@ function openTxEditInReport(auditId, invItemId) {
   Object.assign(st, { period: 'all', from: '', to: '', paperType: '', size: '', gsm: '', challan: '', jobCard: '', viewMode: 'list' });
   openReportsGroup('stocks-group', `stock-${dir}`);
   renderSsReturnBars();
-  window.scrollTo(0, 0);
+  pageScrollTo(0);
   let tries = 0;
   const timer = setInterval(() => {
     tries++;
@@ -24756,18 +24809,18 @@ async function saveMilGroupField(i, field, value) {
 function jrMilLeave(gName, mode, period, dfrom, dto) {
   const st = jobsReportState;
   const keep = ['mode', 'period', 'dfrom', 'dto', 'q', 'client', 'tab', 'milOnly', 'shadeOnly', 'sortBy', 'view'];
-  st.milReturn = { prev: Object.fromEntries(keep.map(k => [k, st[k]])), scrollY: window.scrollY };
+  st.milReturn = { prev: Object.fromEntries(keep.map(k => [k, st[k]])), scrollY: pageScrollY() };
   Object.assign(st, { mode, milGroup: gName, q: '', client: '', tab: 'all', milOnly: false, shadeOnly: false, period, dfrom, dto, sortBy: '', view: mode === 'delivered' ? 'shipment' : 'job' });   // a Shipped figure opens one row per shipment (owner, 2026-12-27)
   jobsReportSel.clear();
   setReportsTab('jobs-report');
-  window.scrollTo(0, 0);
+  pageScrollTo(0);
 }
 // Row -> that MIL group's tile on the Jobs tab, alone, with a Back bar.
 function jrOpenMilGroup(i) {
   if (_milReadOnly) return;   // at the Station: the report only, no way into the Jobs tab
   const r = jrMilRowsCache[i]; if (!r) return;
   if (typeof tabAllowed === 'function' && !tabAllowed('jobs')) { notify('The Jobs tab is not available for your role.'); return; }
-  const scrollY = window.scrollY || 0;
+  const scrollY = pageScrollY();
   jobsReturn = {
     where: 'jobs',
     backLabel: 'MIL Products report',
@@ -24776,7 +24829,7 @@ function jrOpenMilGroup(i) {
     reopen: () => {
       setMode('reports');
       openReportsGroup('jobs-group', 'mil-products');
-      requestAnimationFrame(() => window.scrollTo(0, scrollY));
+      requestAnimationFrame(() => pageScrollTo(scrollY));
     },
   };
   view = 'all';
@@ -24785,7 +24838,7 @@ function jrOpenMilGroup(i) {
   renderTabs();
   renderJobs();
   renderJobsReturnBar();
-  window.scrollTo(0, 0);
+  pageScrollTo(0);
 }
 function jrOpenMilShipments(i) {
   if (_milReadOnly) return;   // at the Station: the report only
@@ -24805,7 +24858,7 @@ function jrBackToMil() {
   Object.assign(st, r.prev || {}, { milGroup: '', milReturn: null });
   jobsReportSel.clear();
   setReportsTab('mil-products');
-  setTimeout(() => window.scrollTo(0, r.scrollY || 0), 30);
+  setTimeout(() => pageScrollTo(r.scrollY || 0), 30);
 }
 function printJrMil() {
   const rows = jrMilRows();
@@ -25378,7 +25431,7 @@ function plReturnToLedger() {
   plClearReturn();                        // Sale Report filters restored before we leave
   if (!back) return;
   setReportsTab(back.pane || 'party-ledger');
-  Promise.resolve(partyLedgerState._loadP).then(() => requestAnimationFrame(() => window.scrollTo(0, back.scrollY || 0)));
+  Promise.resolve(partyLedgerState._loadP).then(() => requestAnimationFrame(() => pageScrollTo(back.scrollY || 0)));
 }
 // from: '' = the Party Ledger's invoice lines, 'aging' = the Aging Report's.
 function plOpenInvoiceInSaleReport(i, from) {
@@ -25395,7 +25448,7 @@ function plOpenInvoiceInSaleReport(i, from) {
     pane: fromAging ? 'aging-report' : 'party-ledger',
     backLabel: fromAging ? 'Aging Report' : 'Party Ledger',
     fromText: fromAging ? `${company}'s aging` : `${company}'s ledger`,
-    scrollY: window.scrollY || 0,
+    scrollY: pageScrollY(),
   };
   const st = saleReportState;
   Object.assign(st, { q: '', challanSearch: '', client: '', milOnly: false, billOnly: false, dateRange: '', dfrom: '', dto: '', colSearch: {} });
@@ -25408,7 +25461,7 @@ function plOpenInvoiceInSaleReport(i, from) {
   if (l.source !== 'waste' && jobs.some(j => j.client === l.company)) st.client = l.company;
   _persistSr();
   setReportsTab('sale-report');
-  window.scrollTo(0, 0);
+  pageScrollTo(0);
 }
 // ── Receipt entry ──
 // Receipt Voucher (and the other entry types) - one form. A voucher records
@@ -26174,7 +26227,7 @@ function setAgingCompanyIdx(i, bucket) {
   agingState.company = i < 0 ? '' : (agingState.companies[i] || '');
   agingState.bucket = bucket || '';
   renderAgingReport();
-  if (i >= 0) window.scrollTo(0, 0);
+  if (i >= 0) pageScrollTo(0);
 }
 function setAgingAsOf(v) { agingState.asOf = v || localDateISO(); renderAgingReport(); }
 function setAgingBucket(v) { agingState.bucket = v || ''; renderAgingReport(); }
@@ -50795,7 +50848,7 @@ function stationOpenJob(id) {
   // Start at the top so the ‹ Back button is in view (tablet / phone).
   const sm = document.getElementById('station-mode');
   if (sm) sm.scrollTop = 0;
-  window.scrollTo(0, 0);
+  pageScrollTo(0);
 }
 
 function stationUpdateHtml() {
@@ -54456,9 +54509,9 @@ function liveRefreshNow() {
     // The Station's job lists draw from `jobs` but aren't part of render(): draw them again, where they were.
     if (typeof mode !== 'undefined' && mode === 'station' && typeof stationView !== 'undefined'
         && (stationView === 'queue' || stationView === 'manager-queue') && !pollWouldDisrupt()) {
-      const y = window.scrollY;
+      const y = pageScrollY();
       try { stationRender(); } catch (e) { console.warn('station redraw', e); }
-      window.scrollTo(0, y);
+      pageScrollTo(y);
     }
   });
   if (!isOperator()) loadInventory({ fromPoll: true });   // operators can't read inventory (403)
@@ -54497,8 +54550,9 @@ init();
 <!-- Design Tasks tab (owner, 2026-12-13). Bump ?v= when the file changes: static files are cached for a day. -->
 <script src="/design-tasks.js?v=16"></script>
 <datalist id="po-dl-deliv"></datalist>
-<script src="/po-register.js?v=20"></script>
+<script src="/po-register.js?v=21"></script>
 <script src="/production-planning.js?v=9"></script>
 <script src="/production-report.js?v=1"></script>
+<script src="/fit-screen.js?v=1"></script>
 </body>
 </html>

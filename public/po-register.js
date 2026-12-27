@@ -773,7 +773,7 @@ function poKeep(draw) {
 function poFit() {
   const box = document.getElementById('po-scroll');
   if (!box) return;
-  if (window.innerWidth < 1000) { box.style.maxHeight = ''; return; }
+  if (window.innerWidth < 700) { box.style.maxHeight = ''; return; }
   const top = box.getBoundingClientRect().top + (window.scrollY || 0);
   box.style.maxHeight = Math.max(300, window.innerHeight - top - 14) + 'px';
 }

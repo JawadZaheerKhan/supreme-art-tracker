@@ -139,7 +139,8 @@ function jobsGoPage(n) {
   renderJobs();
   const list = document.getElementById('jobs-list');
   const bar = document.querySelector('.topbar');   // it stays at the top, over the list
-  if (list) window.scrollTo(0, list.getBoundingClientRect().top + window.scrollY - (bar ? bar.offsetHeight : 0) - 12);
+  if (fitBox) pageScrollTo(0);   // the list scrolls in its own box (fit-screen.js)
+  else if (list) window.scrollTo(0, list.getBoundingClientRect().top + window.scrollY - (bar ? bar.offsetHeight : 0) - 12);
 }
 // A jump to a job on another page: turn to it.
 function jobsListEnsureTile(jobId) {
