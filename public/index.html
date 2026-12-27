@@ -23712,6 +23712,23 @@ function jrPoState(r, cards) {
 }
 // Colors and Plates share one column on screen (owner, 2026-12-27): "2+1 / 2+1"; a shipment of several jobs, a line for each pair.
 function jrColorPlatesText(r) { return r.colors || r.plates ? `${r.colors || '—'} / ${r.plates || '—'}` : ''; }
+// A shipment of several jobs: each job's own Printed UC and Wastage on this shipment, a line each in job number order
+// (owner, 2026-12-27). wastage null = that job is not fully delivered yet (or its last delivery is another shipment).
+function jrJobFigures(rows) {
+  const by = new Map(), num = v => parseFloat(String(v ?? '').replace(/[^0-9.\-]/g, '')) || 0;
+  for (const r of [...rows].sort((a, b) => a.id - b.id)) {
+    const x = by.get(r.id) || { id: r.id, uc: 0, wastage: null };
+    x.uc += num(r.cartonQty);
+    if (r.wastage != null) x.wastage = (x.wastage || 0) + num(r.wastage);
+    by.set(r.id, x);
+  }
+  return by.size > 1 ? [...by.values()] : null;
+}
+// Its cell: one line per job, else the row's own figure. No job total beside it (owner, 2026-12-27).
+function jrJobLinesHtml(r, key, own, fmt) {
+  const f = v => v == null || v === '' ? '—' : fmt(v);
+  return r._jobFigs ? r._jobFigs.map(x => `<div style="white-space:nowrap;" title="E-${x.id}">${f(x[key])}</div>`).join('') : f(own);
+}
 // The rows of one shipment as one row. A delivery's figures (delivered, printed UC, wastage, packets, weight) add up;
 // a job's own (PO Qty, Ready, its whole printed UC) count once per job.
 function jrMergeShipmentRows(g) {
@@ -23737,6 +23754,7 @@ function jrMergeShipmentRows(g) {
   out.delivTip = [...new Set(g.map(r => r.delivTip).filter(Boolean))].join(' | ');
   out.challan = [...new Map(g.map(r => [invoiceMatchKey(r.challan), r.challan])).values()].join(' | ');   // one invoice, however it was typed
   out._colorPlates = [...new Set(g.map(jrColorPlatesText))].filter(Boolean);
+  out._jobFigs = jrJobFigures(g);
   out._ships = g.map(r => `${r.id}-${r.shipmentIndex || 0}`);
   out.idDisplay = jobRows.map(r => 'E-' + r.id).join(' ');
   out.readyConfirmed = jobRows.every(r => r.readyConfirmed);
@@ -24058,7 +24076,7 @@ function renderJobsReport() {
   const tbody = rows.map(r => {
     // Wastage = printed UC - total delivered UC, once the job is fully delivered. Plain bold: a tracking number,
     // not a good / bad sign. Ready Qty is its own column, never folded into it.
-    const wastageCell = `<td style="padding:8px 10px;text-align:right;font-weight:600;"${r.wastage == null ? ' title="Shows once the job is fully delivered"' : ''}>${r.wastage == null ? '—' : fmt(r.wastage)}</td>`;
+    const wastageCell = `<td style="padding:8px 10px;text-align:right;font-weight:600;"${r.wastage == null ? ' title="Shows once the job is fully delivered"' : ''}>${jrJobLinesHtml(r, 'wastage', r.wastage, fmt)}</td>`;
     // A Ready balance that LATER shipments took out reads "shipped" (all of
     // it) or "X shipped" (part) - also when those shipments fall outside the
     // date filter - and a click jumps to the next shipment of the job.
@@ -24077,7 +24095,7 @@ function renderJobsReport() {
     const milQtyCell = milMode ? `<td ${tdR}>${fmt(r.milQty)}</td>` : '';
     const isSel = jobsReportSel.has(r.id);
     const idCell = (r._merged && r._merged.length > 1)
-      ? r._merged.map(mid => `<span onclick="event.stopPropagation(); openEdit(${mid})" title="Open Job E-${mid}" style="cursor:pointer;color:#1d4ed8;font-weight:600;white-space:nowrap;text-decoration:underline;text-underline-offset:2px;">E-${mid}</span>`).join(' ')
+      ? r._merged.map(mid => `<span onclick="event.stopPropagation(); openEdit(${mid})" title="Open Job E-${mid}" style="cursor:pointer;color:#1d4ed8;font-weight:600;white-space:nowrap;text-decoration:underline;text-underline-offset:2px;">E-${mid}</span>`).join(r._jobFigs ? '<br>' : ' ')
       : (r.readyConfirmed
           ? `<span style="color:#166534;font-weight:800;" title="Checked - the Ready to Delivery Qty is recorded">${esc(r.idDisplay || 'E-' + r.id)}</span>`
           : esc(r.idDisplay || 'E-' + r.id));
@@ -24099,7 +24117,7 @@ function renderJobsReport() {
       <td ${wrapTd(140)}>${esc(r.challan)}</td>
       ${milQtyCell}
       <td style="padding:8px 10px;text-align:right;" title="${r.stockGroupName?'MIL job — PO Qty shown is what this shipment delivered':''}">${r.stockGroupName && Number.isFinite(+r.poQty) && r.poQty !== '' ? fmt(r.poQty) : esc(r.poQty)}</td>
-      <td style="padding:8px 10px;text-align:right;white-space:nowrap;">${ucWithJobTotal(r.cartonQty, r.jobUc, fmt, true)}</td>
+      <td style="padding:8px 10px;text-align:right;white-space:nowrap;">${jrJobLinesHtml(r, 'uc', r.cartonQty, fmt)}</td>
       <td style="padding:8px 10px;text-align:right;" title="${esc(r.delivTip || (r.isPartial ? 'Partial delivery — still owes cartons' : ''))}">${jrQtyText(r.deliveredQty, fmt)}${(r.isShadeCard && r.deliveredQty !== '') ? ' copies' : ''}${jrNotesHtml(jrDelivNotes(r))}</td>
       ${wastageCell}
       ${readyCell}
@@ -25100,7 +25118,7 @@ function printJobsReport() {
   const tableRows = rows.map(r => {
     const readyMode = jobsReportState.mode === 'ready';
     return `<tr>
-    <td ${tdL}>${r.readyConfirmed ? `<b style="color:#166534;">${esc(r.idDisplay || 'E-' + r.id)}</b>` : esc(r.idDisplay || 'E-' + r.id)}</td>
+    <td ${tdL}>${r.readyConfirmed ? `<b style="color:#166534;">${esc(r.idDisplay || 'E-' + r.id)}</b>` : r._jobFigs ? r._jobFigs.map(x => 'E-' + x.id).join('<br>') : esc(r.idDisplay || 'E-' + r.id)}</td>
     <td ${tdL}>${esc(r.name)}${r.isShadeCard ? ' <b>(Shade Card)</b>' : ''}</td>
     <td ${tdL}>${esc(r.createdAt)}</td>
     <td ${tdL}>${esc(jobsReportState.mode === 'created' ? r.poDate || '' : readyMode ? r.readyAt : jobsReportState.mode === 'all' ? jrAllDateText(r) : r.deliveredAt)}${r.partialReady ? jrNotesHtml(['Partly ready']) : ''}${jobsReportState.mode === 'created' || readyMode ? '' : jrLateHtml(r)}</td>
@@ -25110,9 +25128,9 @@ function printJobsReport() {
     <td ${tdL}>${esc(r.challan || '')}</td>
     ${milMode ? `<td ${tdR}>${esc(r.milQty ?? '')}</td>` : ''}
     <td style="border:1px solid #000;padding:4px;text-align:right;">${esc(r.poQty)}</td>
-    <td ${tdR}>${ucWithJobTotal(r.cartonQty, r.jobUc, fmt, false)}</td>
+    <td ${tdR}>${jrJobLinesHtml(r, 'uc', r.cartonQty, fmt)}</td>
     <td style="border:1px solid #000;padding:4px;text-align:right;">${jrQtyText(r.deliveredQty, fmt)}${(r.isShadeCard && r.deliveredQty !== '') ? ' copies' : ''}${jrNotesHtml(jrDelivNotes(r))}</td>
-    <td ${tdR}>${r.wastage == null ? '—' : fmt(r.wastage)}</td>
+    <td ${tdR}>${jrJobLinesHtml(r, 'wastage', r.wastage, fmt)}</td>
     <td ${tdR}>${fmt(r.readyQty)}${(+r.readyQty > 0 && +r.readyShipped > 0 && !r._merged) ? (+r.readyShipped >= +r.readyQty - 0.5 ? ' (shipped)' : ` (${fmt(r.readyShipped)} shipped)`) : ''}</td>
     <td ${tdR}>${(r.paperParts ? jrPacketsCellInner(r, fmt) : r.packetsUnit === 'sheets' ? shipmentPacketsText(r.packets, 'sheets', r.packetsShown, fmt) : fmt(r.packets)) + (r.pkMiss ? jrNotesHtml(['Unmatched']) : '')}</td>
     <td ${tdR}>${r.weightKg ? (+r.weightKg).toLocaleString('en-IN', { maximumFractionDigits: 2 }) + ' kg' : '—'}</td>
@@ -27670,6 +27688,7 @@ function mergeShipmentGroup(rows, conf) {
   if (Array.isArray(byId[0].shipments)) out.shipments = [].concat(...byId.map(r => r.shipments || []));
   out._merged = byId.map(r => r.id);
   out._parts = parts;
+  if (conf === JOBS_REPORT_MERGE) out._jobFigs = jrJobFigures(byId);
   return out;
 }
 
