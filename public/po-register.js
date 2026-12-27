@@ -360,7 +360,7 @@ function poDraw() {
       .po-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; table-layout: fixed; }
       .po-table td, .po-table th { overflow-wrap: anywhere; }
       .po-table td > div, .po-table td > div > span, .po-table td > span { white-space: normal !important; }
-      .po-table thead th { position: sticky; top: 0; z-index: 2; background: #fff; }
+      .po-table thead th { position: sticky; top: 0; z-index: 2; background: var(--bg2); }
       .po-table tfoot td { position: sticky; bottom: 0; z-index: 2; background: #f8f1ea; border-top: 2px solid var(--border); }
       .po-table .po-r0 td { border-top: 2px solid var(--border); } .po-table .po-r1 td { border-top: 1px dashed var(--border); }
       .po-table .jr-missing, .po-table .jr-extra { white-space: normal !important; display: inline-block; }
@@ -368,7 +368,6 @@ function poDraw() {
       @media (max-width: 999px) { .po-table { min-width: 980px; } }
       @media (max-width: 1450px) { .po-table { font-size: 12px; } .po-table .btn-sm { font-size: 10.5px; padding: 3px 6px; } }</style>
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin:4px 0 10px;">
-      <div style="font-size:20px;font-weight:800;color:${PO_BRAND};">&#128209; PO Register <span style="font-size:12px;font-weight:600;color:var(--text2);">with the PM Register</span></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
         <select id="po-type" onchange="poSetType(this.value)" title="Type of product - the same as in the Sale Report" style="${sel}">${JOBS_REPORT_TABS().map(t => `<option value="${t.key}"${po.type === t.key ? ' selected' : ''}>${t.key === 'all' ? 'All types' : esc(t.label)}</option>`).join('')}</select>
         <select onchange="poSetPeriod(this.value)" title="Period: a delivery's date, or the PO's date while it is not delivered" style="${sel}">${typeof reportPeriodOptions === 'function' ? reportPeriodOptions(po.period) : '<option value="all">All</option>'}</select>

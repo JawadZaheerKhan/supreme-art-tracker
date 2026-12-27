@@ -136,8 +136,7 @@ function ppTyping() {
 function ppRender() {
   const el = document.getElementById('production-planning-mode');
   if (!el) return;
-  const head = `<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin:4px 0 12px;">
-      <div style="font-size:20px;font-weight:800;color:${PP_BRAND};">&#128197; Production Planning</div>
+  const head = `<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:flex-end;margin:4px 0 12px;">
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
         <button class="btn" style="font-weight:700;border-color:${PP_BRAND};color:${PP_BRAND};background:#fff;" onclick="ppPrint()" title="Print the plan in the Production Planning form layout">Print Form</button>
         <button class="btn" onclick="ppPrint(true)" title="The blank paper form">Blank Form</button>
@@ -212,12 +211,11 @@ function ppDateInput(r, field, val, extra) {
 function ppBoardHtml() {
   const can = pp.can.edit;
   const rows = pp.rows.slice();
-  const th = 'padding:7px 4px;border:1px solid var(--border);font-size:11.5px;color:' + PP_BRAND + ';background:#fff7f8;text-align:center;overflow-wrap:anywhere;';
+  const th = 'padding:7px 4px;border:1px solid var(--border);font-size:11.5px;color:var(--text);background:var(--bg2);text-align:center;overflow-wrap:anywhere;';
   const td = 'padding:5px;border:1px solid var(--border);font-size:13px;vertical-align:middle;overflow-wrap:anywhere;word-break:break-word;';
   const drag = can && rows.length > 1;
   const body = rows.map((r, i) => {
     const s = ppState(r);
-    const bg = s.printed ? '#dcfce7' : s.overdue ? '#fef2f2' : '#fff';   // printed: green (late is marked on the row)
     const dragAttrs = drag ? ` draggable="true" ondragstart="ppDragStart(event, ${r.id})" ondragover="ppDragOver(event, ${r.id})" ondragend="ppDragEnd()" onmousedown="this.draggable=!event.target.closest('textarea,input,button,select')"` : '';
     const arrows = drag ? `<div style="display:flex;flex-direction:column;align-items:center;margin-top:2px;">
         ${i > 0 ? `<button type="button" title="Move up" onclick="ppMove(${r.id}, -1)" style="border:none;background:none;cursor:pointer;color:var(--text3);font-size:10px;line-height:1;padding:1px;">&#9650;</button>` : ''}
@@ -236,7 +234,7 @@ function ppBoardHtml() {
     const revised = s.revisedAuto
       ? `<div title="Printed after the To Be Printed Date" style="font-weight:800;color:#b91c1c;">${fmtDMY(s.revised)}</div><div style="font-size:10.5px;color:var(--text3);">printed</div>`
       : (can ? ppDateInput(r, 'revised_date', r.revised_date) : fmtDMY(r.revised_date));
-    return `<tr id="pp-row-${r.id}" data-pid="${r.id}"${dragAttrs} style="background:${bg};${drag ? 'cursor:grab;' : ''}">
+    return `<tr id="pp-row-${r.id}" data-pid="${r.id}"${dragAttrs} style="background:#fff;${drag ? 'cursor:grab;' : ''}">
       <td style="${td}text-align:center;font-weight:800;font-size:14px;">${i + 1}${arrows}</td>
       <td style="${td}">${jobCell}</td>
       <td style="${td}text-align:center;">${esc(po || '')}${qty ? `<div style="font-size:11px;color:var(--text2);line-height:1.2;margin-top:2px;">${esc(qty)}</div>` : ''}</td>
@@ -255,7 +253,7 @@ function ppBoardHtml() {
   const enter = `onkeydown="if(event.key==='Enter'){event.preventDefault();ppAddRow();}"`;
   const nv = k => ppQ(pp.newRow[k] || '');
   const nj = ppJobFromText(pp.newRow.jobno);
-  const addRow = can ? `<tr style="background:#f0fdf4;">
+  const addRow = can ? `<tr>
       <td style="${td}text-align:center;font-weight:800;color:#15803d;">+</td>
       <td style="${td}"><input id="pp-n-jobno" list="pp-jobs-dl" placeholder="E-1234" autocomplete="off" value="${nv('jobno')}" oninput="ppNewSet('jobno', this.value); ppJobTyped();" onchange="ppNewSet('jobno', this.value); ppJobTyped();" ${enter} style="${inp}"><div id="pp-n-jobhint" style="font-size:11px;color:${nj ? '#15803d' : 'var(--text2)'};margin-top:2px;">${nj ? '&#10003; ' + esc(nj.name || '') : (pp.newRow.jobno.trim() ? 'Not a job in the app' : '')}</div></td>
       <td style="${td}text-align:center;font-size:12.5px;" id="pp-n-po">${nj ? esc(nj.ref || '—') + (ppPoQty(nj) ? `<div style="font-size:11px;color:var(--text2);line-height:1.2;margin-top:2px;">${esc(ppPoQty(nj))}</div>` : '') : ''}</td>
@@ -270,10 +268,10 @@ function ppBoardHtml() {
   const table = (rows.length || can) ? `<datalist id="pp-jobs-dl">${can ? ppJobOptions() : ''}</datalist><div style="overflow-x:auto;border-radius:10px;"><table style="width:100%;min-width:1100px;table-layout:fixed;border-collapse:collapse;background:#fff;">
       <colgroup>${cols.map(w => `<col${w ? ` style="width:${w}"` : ''}>`).join('')}</colgroup>
       <thead><tr><th style="${th}" rowspan="2">#</th><th style="${th}" rowspan="2">Job No.</th><th style="${th}" rowspan="2">P.O. No.</th><th style="${th}" rowspan="2">Required Date</th>
-        <th style="${th}" colspan="5">Job Requirements — &#10003; when available</th>
+        <th style="${th}" colspan="5">Job Requirements</th>
         <th style="${th}" rowspan="2">To Be Printed Date</th><th style="${th}" rowspan="2">Revised Print Date</th><th style="${th}" rowspan="2">Line Manager Sign</th><th style="${th}" rowspan="2">Remarks</th>${can ? `<th style="${th}" rowspan="2"></th>` : ''}</tr>
         <tr>${PP_REQS.map(x => `<th style="${th}">${x[1]}</th>`).join('')}</tr></thead>
-      <tbody id="pp-body">${body}${addRow}</tbody></table></div>${rows.length ? '' : `<div style="padding:10px;color:var(--text3);font-size:13px;">Nothing on the plan yet. Type a job number in the green row.</div>`}`
+      <tbody id="pp-body">${body}${addRow}</tbody></table></div>${rows.length ? '' : `<div style="padding:10px;color:var(--text3);font-size:13px;">Nothing on the plan yet. Type a job number in the last row.</div>`}`
     : `<div class="empty" style="padding:30px;background:#fff;border:1px solid var(--border);border-radius:10px;">Nothing on the plan yet.</div>`;
   return table;
 }

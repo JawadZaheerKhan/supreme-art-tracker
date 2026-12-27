@@ -11,12 +11,14 @@ const fitShown = el => !!el && el.offsetParent !== null;
 function fitListOf(mode) {
   const all = sel => [...document.querySelectorAll(sel)].find(fitShown) || null;
   if (mode === 'jobs') return all('#jobs-list');
-  if (mode === 'inventory') return all('#inventory-list');
-  if (mode === 'products') return all('#products-grid, #products-sub-panel');
+  if (mode === 'inventory') return all('#inventory-list .carton-tablewrap') || all('#inventory-list');
+  if (mode === 'products') return all('#products-sub-panel .table-box') || all('#products-grid, #products-sub-panel');
   if (mode === 'users') return all('#users-mode .inventory-list');
   if (mode === 'client-view') return all('#client-view-list');
   if (mode === 'design-tasks' || mode === 'production-planning') {
     const table = all(`#${mode}-mode table`);
+    const row = table && table.tHead && table.tHead.rows[0];   // two heading rows: the second stays right under the first
+    if (row && table.tHead.rows[1]) table.style.setProperty('--head-1', row.offsetHeight + 'px');
     return table && table.parentElement;
   }
   return null;
