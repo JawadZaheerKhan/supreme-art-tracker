@@ -139,7 +139,7 @@ function ppRender() {
   const head = `<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin:4px 0 12px;">
       <div style="font-size:20px;font-weight:800;color:${PP_BRAND};">&#128197; Production Planning</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-        <button class="btn" style="font-weight:700;border-color:${PP_BRAND};color:${PP_BRAND};background:#fff;" onclick="ppPrint()" title="Print the plan in the Production Planning form layout">&#128424; Print Form</button>
+        <button class="btn" style="font-weight:700;border-color:${PP_BRAND};color:${PP_BRAND};background:#fff;" onclick="ppPrint()" title="Print the plan in the Production Planning form layout">Print Form</button>
         <button class="btn" onclick="ppPrint(true)" title="The blank paper form">Blank Form</button>
         ${pp.can.edit ? `<button class="btn btn-primary" onclick="ppGoAdd()">+ Add Job</button>` : ''}
       </div>
@@ -232,7 +232,7 @@ function ppBoardHtml() {
     const jobCell = `${r.job_id ? `<a href="#" onclick="event.preventDefault();ppOpenJob(${r.job_id})" style="font-weight:800;color:inherit;">${esc(r.job_no)}</a>` : `<b>${esc(r.job_no)}</b>`}${name ? `<div style="font-size:11.5px;color:var(--text2);line-height:1.25;">${esc(name)}</div>` : ''}${status}`;
     const sign = r.lm_name
       ? `<div style="font-size:12px;font-weight:700;">${esc(r.lm_name)}</div><div style="font-size:10.5px;color:var(--text3);">${r.lm_at ? fmtDMYT12(r.lm_at) : ''}</div>${pp.can.sign || can ? `<button class="btn btn-sm" title="Take the sign off" onclick="ppUnsign(${r.id})" style="padding:0 6px;min-width:0;font-size:11px;margin-top:2px;">&times;</button>` : ''}`
-      : (pp.can.sign ? `<button class="btn btn-sm" onclick="ppSign(${r.id})" style="padding:4px 8px;min-width:0;">&#9998; Sign</button>` : '');
+      : (pp.can.sign ? `<button class="btn btn-sm" onclick="ppSign(${r.id})" style="padding:4px 8px;min-width:0;">Sign</button>` : '');
     const revised = s.revisedAuto
       ? `<div title="Printed after the To Be Printed Date" style="font-weight:800;color:#b91c1c;">${fmtDMY(s.revised)}</div><div style="font-size:10.5px;color:var(--text3);">printed</div>`
       : (can ? ppDateInput(r, 'revised_date', r.revised_date) : fmtDMY(r.revised_date));
@@ -275,8 +275,7 @@ function ppBoardHtml() {
         <tr>${PP_REQS.map(x => `<th style="${th}">${x[1]}</th>`).join('')}</tr></thead>
       <tbody id="pp-body">${body}${addRow}</tbody></table></div>${rows.length ? '' : `<div style="padding:10px;color:var(--text3);font-size:13px;">Nothing on the plan yet. Type a job number in the green row.</div>`}`
     : `<div class="empty" style="padding:30px;background:#fff;border:1px solid var(--border);border-radius:10px;">Nothing on the plan yet.</div>`;
-  return `<div style="font-size:12px;color:var(--text2);margin-bottom:8px;">Type the job number and its <b>P.O. No.</b> comes from the job. <b>Board</b> ticks itself when the paper is in the store or issued; <b>Plates</b> for an old (repeat) job or once CTP is done; tick the rest as they come. A printed job's row turns <b style="color:#15803d;">green</b> (<b style="color:#b91c1c;">LATE</b> when printed after the Required Date). Printed after the To Be Printed Date, that day shows as the <b>Revised Print Date</b>.${drag ? ' Drag a row up or down (or use &#9650;&#9660;) to change the order.' : ''}</div>
-    ${table}`;
+  return table;
 }
 function ppJobOptions() {
   const on = new Set(pp.rows.map(r => r.job_id).filter(Boolean));

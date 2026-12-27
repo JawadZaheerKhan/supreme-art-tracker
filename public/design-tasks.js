@@ -218,7 +218,7 @@ function dtSetView(v) {
 function dtRender() {
   const el = document.getElementById('design-tasks-mode');
   if (!el) return;
-  const sub = [['board', '&#128203; Task Lists'], ['history', '&#128344; History']].map(([k, l]) =>
+  const sub = [['board', 'Task Lists'], ['history', 'History']].map(([k, l]) =>
     `<button type="button" class="tab${dt.view === k ? ' active' : ''}" onclick="dtSetView('${k}')">${l}</button>`).join('');
   const addBtn = dt.can.assign ? `<button class="btn btn-primary" onclick="dtGoAdd()">+ Assign Task</button>`
     : (dtIsDesigner() && !dtNeedPin() ? `<button class="btn btn-primary" onclick="dtGoAdd(true)">+ Add Task</button>` : '');
@@ -230,9 +230,9 @@ function dtRender() {
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
         ${whoChip}
-        <button class="btn" style="font-weight:700;border-color:${DT_BRAND};color:${DT_BRAND};background:#fff;" onclick="${dt.view === 'history' ? 'dtPrintHistory()' : 'dtOpenPrint()'}" title="Print in the Design Task Assignment form layout">&#128424; Print Form</button>
+        <button class="btn" style="font-weight:700;border-color:${DT_BRAND};color:${DT_BRAND};background:#fff;" onclick="${dt.view === 'history' ? 'dtPrintHistory()' : 'dtOpenPrint()'}" title="Print in the Design Task Assignment form layout">Print Form</button>
         <button class="btn" onclick="printDesignForm()" title="The blank paper form">Blank Form</button>
-        ${dt.can.assign ? `<button class="btn" onclick="dtOpenDesigners()" title="Who is on the designers' lists - add a designer">&#128101; Designers (${dt.designers.length})</button>` : ''}
+        ${dt.can.assign ? `<button class="btn" onclick="dtOpenDesigners()" title="Who is on the designers' lists - add a designer">Designers (${dt.designers.length})</button>` : ''}
         ${addBtn}
       </div>
     </div>`;
@@ -408,7 +408,6 @@ function dtBoardHtml() {
   return `<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:10px;">
       <div class="tabs" style="margin:0;">${tabs}</div>${sortSel}${addBtn}</div>
     ${dt.who && !canAdd ? `<div style="font-size:12.5px;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:6px 10px;margin-bottom:8px;">You are looking at ${esc(d.name)}'s list. Only ${esc(d.name)} or the PM can change it.</div>` : ''}
-    <div style="font-size:12px;color:var(--text2);margin-bottom:8px;">Not done today? It stays here tomorrow. <b>Delay</b> = days on the list; <b style="color:#dc2626;">Late</b> = days past the target date. Tick <b>Done</b> and the task moves to History. Click a row to edit it.${dt.sort === 'order' ? ` <b>Sr.</b> = priority: 1 is done first.${drag ? ' Drag a row up or down (or use &#9650;&#9660;) to change the order.' : ''}` : ` Sorted by ${DT_SORTS.find(x => x[0] === dt.sort)[1].toLowerCase()} - pick <b>Priority</b> to see the PM's order${dt.can.assign ? ' and drag rows' : ''}.`}</div>
     ${table}`;
 }
 // The green row's Add: a task on the open designer's list, then the row is empty again for the next one.
