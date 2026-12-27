@@ -15,6 +15,8 @@
 //   po_register_edit       - add / edit / remove PO lines, make their job cards, write a job's P.O. No., rename a tab
 'use strict';
 
+const { loadMilOpenPos } = require('./mil-pos');
+
 module.exports = function registerPoRegisterRoutes(app, deps) {
   const { getDb, dbReady, logAudit, userHasBtn, userHasRole, requireAuth } = deps;
 
@@ -227,6 +229,16 @@ module.exports = function registerPoRegisterRoutes(app, deps) {
       const entries = await sql`SELECT * FROM po_entries WHERE deleted_at IS NULL ORDER BY id`;
       const [f] = await sql`SELECT value FROM schema_meta WHERE key = 'po_register_from'`;
       res.json({ entries, from: (f && f.value) || null, short_names: await shortNames(sql), can_edit: canEdit(req.user) });
+    } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+  });
+
+  // The open POs of MIL products, for "Partial" on MIL jobs in every tab (owner, 2026-12-27) - so for all staff, like the
+  // job list, not only those who may open the PO Register. Clients' own page doesn't ask for it.
+  app.get('/api/mil-open-pos', requireAuth, async (req, res) => {
+    try {
+      if (userHasRole(req.user, 'client')) return res.json([]);
+      await ensureSchema();
+      res.json(await loadMilOpenPos(getDb()));
     } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
   });
 

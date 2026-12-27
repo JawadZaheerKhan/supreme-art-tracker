@@ -153,6 +153,8 @@ function poOneShip(list) {
   return { ...last, parts, cartons: parts.reduce((a, s) => a + s.cartons, 0) };
 }
 function poShipJobs(s) { return [...new Set((s.parts || [s]).map(x => x.j))]; }
+// A MIL product's row: its job cards are stock for many POs, so only the PO's own quantity says partial (owner, 2026-12-27).
+function poIsMil(r) { return r.jobs.some(j => isMilJobRow(j)) || r.ships.some(s => isMilJobRow(s.j)); }
 function poFill(r, pm) {
   const src = r.kind === 'entry'
     ? { company: r.e.company, product: r.e.product, po_no: r.e.po_no, qty: r.e.po_qty, date: r.e.delivery_date || '' }
@@ -164,7 +166,8 @@ function poFill(r, pm) {
   if (!r.jobs.length) {
     const enough = poEnough(r);
     r.status = r.ships.length ? (!enough || r.delivered >= enough ? 'done' : 'partial') : r.waiting.length ? 'made' : 'open';
-  } else if (r.jobs.every(j => isDone(j)) || (qty > 0 && r.delivered >= qty)) r.status = 'done';
+  } else if (r.jobs.every(j => isDone(j)) || (qty > 0 && r.delivered >= (poIsMil(r) ? poEnough(r) : qty))) r.status = 'done';
+  else if (poIsMil(r) && !(qty > 0) && r.delivered > 0) r.status = 'done';   // stock delivered with no PO Qty to be short of
   else if (r.delivered > 0 || (!r.gave && r.jobs.some(j => isPartialDelivery(j) || isDone(j)))) r.status = 'partial';
   else r.status = 'made';
   r.late = r.status !== 'done' && !!r.date && r.date < poToday();
@@ -234,7 +237,7 @@ function poJoinLines(lines) {
     const qty = whole ? poNum(rows[0].qty) : from.reduce((a, x) => a + poNum(x.qty), 0);
     const add = f => g.reduce((a, l) => a + (l[f] || 0), 0);
     const delivered = ship ? ship.cartons : 0;
-    const status = rows.every(x => x.status === 'done') || (qty > 0 && delivered >= qty) ? 'done'
+    const status = rows.every(x => x.status === 'done') || (qty > 0 && delivered >= (rows.some(poIsMil) ? poEnough({ company: base.company, qty }) : qty)) ? 'done'
       : delivered > 0 || rows.some(x => x.status === 'partial' || x.status === 'done') ? 'partial'
       : rows.some(x => x.status === 'made') ? 'made' : 'open';
     const date = poDueOf(base) || rows.map(x => x.date).filter(Boolean).sort().pop() || '';
@@ -491,8 +494,10 @@ function poShipDatesHtml(r, print) {
 // total (owner, 2026-12-26: a job delivered in one go was left out).
 function poShipTags(ship) {
   const many = poShipJobs(ship).length > 1;
-  return (ship.parts || [ship]).filter(s => ship.parts || !(s.final && s.count === 1))
-    .map(s => ({ partial: !s.final, txt: (many ? 'E-' + s.j.id : '') + (s.final && s.count === 1 ? '' : ' ' + ordinalOf(s.no)) + (ship.parts ? ' ' + poFmt(s.cartons) : '') + (s.final ? ' · final' : ' · partial') })).map(t => ({ ...t, txt: t.txt.trim() }));
+  // A MIL delivery is partial while its PO is short, whatever its job card still holds.
+  const list = (ship.parts || [ship]).map(s => isMilJobRow(s.j) ? { ...s, mil: true, final: !milShortPo(s.j, (s.d && s.d.po_no) || s.j.ref) } : s);
+  return list.filter(s => ship.parts || !(s.final && s.count === 1))
+    .map(s => ({ partial: !s.final, txt: (many ? 'E-' + s.j.id : '') + (s.final && s.count === 1 ? '' : ' ' + ordinalOf(s.no)) + (ship.parts ? ' ' + poFmt(s.cartons) : '') + (!s.final ? ' · partial' : s.mil ? '' : ' · final') })).map(t => ({ ...t, txt: t.txt.trim() }));
 }
 // The same under the quantity: partial yellow, final green. The line for what is still to go says how much went before.
 function poShipsHtml(r) {
