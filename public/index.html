@@ -4297,11 +4297,11 @@ body.topbar-stacked:not([data-mode="station"]) #app-date { position: static; jus
   #jobs-group .report-scroll-wrap { max-width: 100%; min-height: 0; }
   #jobs-group .report-scroll-wrap .ss-table { min-width: 0; }
   /* Keep each report's controls and table on the same reading line. */
-  #jobs-group :is(#rt-pm-checked, #rt-mil-products, #rt-job-numbers, #rt-prod-report) { margin-inline: auto; }
+  #jobs-group :is(#rt-pm-checked, #rt-mil-products, #rt-job-numbers) { margin-inline: auto; }
   #jobs-group #rt-pm-checked { max-width: 108rem; }
   #jobs-group #rt-mil-products { max-width: 120rem; }
   #jobs-group #rt-job-numbers { max-width: 132rem; }
-  #jobs-group #rt-prod-report { max-width: 64rem; }
+  #daily-production-group #rt-prod-report { max-width: 64rem; }
   #jobs-group .report-scroll-wrap--fit { width: 100%; }
   #jobs-group #rt-mil-products .ss-table { width: 100% !important; }
   #rt-jobs-report div[style*="margin-left:auto"] { margin-left: 0 !important; }
@@ -4633,11 +4633,11 @@ body.topbar-stacked:not([data-mode="station"]) #app-date { position: static; jus
       <button class="report-card" data-rpt="rpt_line_clearance" onclick="openLineClearancePage()">
         <div class="report-card-title">Line Clearance</div>
       </button>
-      <button class="report-card sm-hide" data-rpt="rpt_jobs_report|rpt_mil_products|rpt_production_report" onclick="openJobsReportPage()">
+      <button class="report-card sm-hide" data-rpt="rpt_jobs_report|rpt_mil_products" onclick="openJobsReportPage()">
         <div class="report-card-title">Jobs Report</div>
       </button>
-      <button class="report-card sm-hide" data-rpt="rpt_daily_production_report" onclick="openReportsGroup('daily-production-group'); openDailyProduction();">
-        <div class="report-card-title">Daily Production</div>
+      <button class="report-card sm-hide" data-rpt="rpt_daily_production_report|rpt_production_report" onclick="openReportsGroup('daily-production-group'); openDailyProduction();">
+        <div class="report-card-title">Production Report</div>
       </button>
       <button class="report-card" id="trash-card-btn" onclick="openTrashPage()" style="display:none;">
         <div class="report-card-title">Archive</div>
@@ -4727,7 +4727,7 @@ body.topbar-stacked:not([data-mode="station"]) #app-date { position: static; jus
     </div>
   </div>
 
-  <!-- Jobs Report group — Delivered Jobs + Production Report panes. -->
+  <!-- Jobs Report group. -->
   <div id="jobs-group" class="reports-group" style="display:none;">
     <div class="reports-layout">
       <aside class="reports-sidebar">
@@ -4740,9 +4740,6 @@ body.topbar-stacked:not([data-mode="station"]) #app-date { position: static; jus
         <button class="rsb-item rsb-item-mil" data-rpt="rpt_mil_products" data-rt="mil-products" onclick="setReportsTab('mil-products')">
           MIL Products
         </button>
-        <button class="rsb-item" data-rpt="rpt_production_report" data-rt="prod-report" onclick="setReportsTab('prod-report')">
-          Production Report
-        </button>
         <button class="rsb-item" data-rpt="rpt_job_number_register" data-rt="job-numbers" onclick="setReportsTab('job-numbers')">
           Job Number Register
         </button>
@@ -4751,7 +4748,6 @@ body.topbar-stacked:not([data-mode="station"]) #app-date { position: static; jus
         <div id="rt-jobs-report" class="rt-pane" style="display:none;"></div>
         <div id="rt-mil-products" class="rt-pane" style="display:none;"></div>
         <div id="rt-pm-checked" class="rt-pane" style="display:none;"></div>
-        <div id="rt-prod-report" class="rt-pane" style="display:none;"></div>
         <div id="rt-job-numbers" class="rt-pane" style="display:none;"></div>
       </main>
     </div>
@@ -4817,111 +4813,56 @@ body.topbar-stacked:not([data-mode="station"]) #app-date { position: static; jus
     </div>
   </div>
 
-  <!-- Daily Production group — per-machine totals for a given day. Starts
-       with the Printing section; other sections (Die, U.V, Pasting…)
-       come next once Printing is settled. -->
+  <!-- Production Report group (Daily Production joined with it, owner 2026-12-27): one day = the register,
+       a longer period = totals. The period row and the sections are in production-report.js. -->
   <div id="daily-production-group" class="reports-group" style="display:none;">
     <div class="reports-layout">
       <aside class="reports-sidebar">
         <button class="rsb-back" onclick="exitReportsGroup()" title="Back to Reports">Back</button>
         <button class="btn btn-danger mgr-dp-only" onclick="stationLogout()">Log Out</button>
-        <div class="rsb-section">Daily Production</div>
-        <button class="rsb-item active" data-rt="dp-printing" onclick="setReportsTab('dp-printing')">
+        <div class="rsb-section">Production</div>
+        <button class="rsb-item" data-rt="prod-report" data-sec="" onclick="prodPickSection('')">
+          All sections
+        </button>
+        <button class="rsb-item active" data-rt="dp-printing" data-sec="printing" onclick="prodPickSection('printing')">
           Printing
         </button>
-        <button class="rsb-item" data-rt="dp-die" onclick="setReportsTab('dp-die')">
+        <button class="rsb-item" data-rt="dp-die" data-sec="die" onclick="prodPickSection('die')">
           Die Cutting
         </button>
-        <button class="rsb-item" data-rt="dp-coatings" onclick="setReportsTab('dp-coatings')">
+        <button class="rsb-item" data-rt="dp-coatings" data-sec="coatings" onclick="prodPickSection('coatings')">
           Coatings
         </button>
-        <button class="rsb-item" data-rt="dp-breaking" onclick="setReportsTab('dp-breaking')">
+        <button class="rsb-item" data-rt="dp-breaking" data-sec="breaking" onclick="prodPickSection('breaking')">
           Breaking
         </button>
-        <button class="rsb-item" data-rt="dp-pasting" onclick="setReportsTab('dp-pasting')">
+        <button class="rsb-item" data-rt="dp-pasting" data-sec="pasting" onclick="prodPickSection('pasting')">
           Pasting
         </button>
-        <button class="rsb-item" data-rt="dp-sorting" onclick="setReportsTab('dp-sorting')">
+        <button class="rsb-item" data-rt="dp-sorting" data-sec="sorting" onclick="prodPickSection('sorting')">
           Sorting
         </button>
       </aside>
       <main class="reports-content">
+        <div id="prd-head"></div>
+        <input type="hidden" id="dp-date"><input type="hidden" id="dp-die-date"><input type="hidden" id="dp-coatings-date"><input type="hidden" id="dp-breaking-date"><input type="hidden" id="dp-pasting-date"><input type="hidden" id="dp-sorting-date">
+        <div id="rt-prod-report" class="rt-pane" style="display:none;"></div>
         <div id="rt-dp-printing" class="rt-pane">
-          <div class="rt-head" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
-            <label style="display:inline-flex;align-items:center;gap:8px;font-size:14px;color:var(--text2);">
-              Date
-              <input type="date" id="dp-date" style="padding:6px 10px;border:1px solid var(--border);border-radius:6px;font-family:var(--font);">
-            </label>
-            <button class="btn btn-sm" onclick="loadDailyProductionForCurrentTab()">Refresh</button>
-            <button class="btn btn-sm" data-acc="rpt_days_off" onclick="openOffDays()" title="Days with no work time (holidays). Sundays are always off.">Days off</button>
-            <button class="btn btn-sm" style="margin-left:auto;" onclick="exportDailyRegister()">Excel</button>
-            <button class="btn btn-primary btn-sm" onclick="printDailyRegister()">Print</button>
-          </div>
           <div id="dp-printing-body"><div class="empty">Pick a date to see the day's production.</div></div>
         </div>
         <div id="rt-dp-die" class="rt-pane" style="display:none;">
-          <div class="rt-head" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
-            <label style="display:inline-flex;align-items:center;gap:8px;font-size:14px;color:var(--text2);">
-              Date
-              <input type="date" id="dp-die-date" style="padding:6px 10px;border:1px solid var(--border);border-radius:6px;font-family:var(--font);">
-            </label>
-            <button class="btn btn-sm" onclick="loadDailyProductionForCurrentTab()">Refresh</button>
-            <button class="btn btn-sm" data-acc="rpt_days_off" onclick="openOffDays()" title="Days with no work time (holidays). Sundays are always off.">Days off</button>
-            <button class="btn btn-sm" style="margin-left:auto;" onclick="exportDailyRegister()">Excel</button>
-            <button class="btn btn-primary btn-sm" onclick="printDailyRegister()">Print</button>
-          </div>
           <div id="dp-die-body"><div class="empty">Pick a date to see the day's die-cutting production.</div></div>
         </div>
         <div id="rt-dp-coatings" class="rt-pane" style="display:none;">
-          <div class="rt-head" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
-            <label style="display:inline-flex;align-items:center;gap:8px;font-size:14px;color:var(--text2);">
-              Date
-              <input type="date" id="dp-coatings-date" style="padding:6px 10px;border:1px solid var(--border);border-radius:6px;font-family:var(--font);">
-            </label>
-            <button class="btn btn-sm" onclick="loadDailyProductionForCurrentTab()">Refresh</button>
-            <button class="btn btn-sm" data-acc="rpt_days_off" onclick="openOffDays()" title="Days with no work time (holidays). Sundays are always off.">Days off</button>
-            <button class="btn btn-sm" style="margin-left:auto;" onclick="exportDailyRegister()">Excel</button>
-            <button class="btn btn-primary btn-sm" onclick="printDailyRegister()">Print</button>
-          </div>
           <div id="dp-coatings-body"><div class="empty">Pick a date to see the day's coatings production.</div></div>
         </div>
         <div id="rt-dp-breaking" class="rt-pane" style="display:none;">
-          <div class="rt-head" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
-            <label style="display:inline-flex;align-items:center;gap:8px;font-size:14px;color:var(--text2);">
-              Date
-              <input type="date" id="dp-breaking-date" style="padding:6px 10px;border:1px solid var(--border);border-radius:6px;font-family:var(--font);">
-            </label>
-            <button class="btn btn-sm" onclick="loadDailyProductionForCurrentTab()">Refresh</button>
-            <button class="btn btn-sm" data-acc="rpt_days_off" onclick="openOffDays()" title="Days with no work time (holidays). Sundays are always off.">Days off</button>
-            <button class="btn btn-sm" style="margin-left:auto;" onclick="exportDailyRegister()">Excel</button>
-            <button class="btn btn-primary btn-sm" onclick="printDailyRegister()">Print</button>
-          </div>
           <div id="dp-breaking-body"><div class="empty">Pick a date to see the day's breaking entries.</div></div>
         </div>
         <div id="rt-dp-pasting" class="rt-pane" style="display:none;">
-          <div class="rt-head" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
-            <label style="display:inline-flex;align-items:center;gap:8px;font-size:14px;color:var(--text2);">
-              Date
-              <input type="date" id="dp-pasting-date" style="padding:6px 10px;border:1px solid var(--border);border-radius:6px;font-family:var(--font);">
-            </label>
-            <button class="btn btn-sm" onclick="loadDailyProductionForCurrentTab()">Refresh</button>
-            <button class="btn btn-sm" data-acc="rpt_days_off" onclick="openOffDays()" title="Days with no work time (holidays). Sundays are always off.">Days off</button>
-            <button class="btn btn-sm" style="margin-left:auto;" onclick="exportDailyRegister()">Excel</button>
-            <button class="btn btn-primary btn-sm" onclick="printDailyRegister()">Print</button>
-          </div>
           <div id="dp-pasting-body"><div class="empty">Pick a date to see the day's pasting production.</div></div>
         </div>
         <div id="rt-dp-sorting" class="rt-pane" style="display:none;">
-          <div class="rt-head" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
-            <label style="display:inline-flex;align-items:center;gap:8px;font-size:14px;color:var(--text2);">
-              Date
-              <input type="date" id="dp-sorting-date" style="padding:6px 10px;border:1px solid var(--border);border-radius:6px;font-family:var(--font);">
-            </label>
-            <button class="btn btn-sm" onclick="loadDailyProductionForCurrentTab()">Refresh</button>
-            <button class="btn btn-sm" data-acc="rpt_days_off" onclick="openOffDays()" title="Days with no work time (holidays). Sundays are always off.">Days off</button>
-            <button class="btn btn-sm" style="margin-left:auto;" onclick="exportDailyRegister()">Excel</button>
-            <button class="btn btn-primary btn-sm" onclick="printDailyRegister()">Print</button>
-          </div>
           <div id="dp-sorting-body"><div class="empty">Pick a date, then use + to add the day's sorting entries.</div></div>
         </div>
       </main>
@@ -22552,7 +22493,7 @@ function printJobNumbers() {
 }
 
 function openJobsReportPage() {
-  if (!rptAllowed('rpt_jobs_report|rpt_mil_products|rpt_production_report')) { notify('Jobs Report is not available for your role.'); return; }
+  if (!rptAllowed('rpt_jobs_report|rpt_mil_products')) { notify('Jobs Report is not available for your role.'); return; }
   openReportsGroup('jobs-group');
 }
 
@@ -28709,29 +28650,10 @@ const prRepeatNote = totalText => jrNotesHtml([`${totalText} with repeat printin
 function openProductionReport() {
   const pane = document.getElementById('rt-prod-report');
   if (!pane) return;
-  // Default window: last 30 days through today on first open. Filters
-  // otherwise persist across navigations.
-  if (!prodReportState.period) prodReportState.period = 'today';
-  if (prodReportState.period !== 'custom') {
-    const r = prodPeriodRange(prodReportState.period);
-    prodReportState.from = r.from; prodReportState.to = r.to;
-  }
   renderProductionReport();
   loadProductionReport();
 }
 
-// The report needs real dates, so "All Time" runs from an early start date to today.
-function prodPeriodRange(p) {
-  if (p === 'all') return { from: '2020-01-01', to: localDateISO() };
-  return periodToDateRange(p);
-}
-function setPrPeriod(v) {
-  prodReportState.period = v;
-  if (v !== 'custom') { const r = prodPeriodRange(v); prodReportState.from = r.from; prodReportState.to = r.to; }
-  renderProductionReport(); loadProductionReport();
-}
-function setPrFrom(v) { prodReportState.from = v; loadProductionReport(); }
-function setPrTo(v)   { prodReportState.to = v;   loadProductionReport(); }
 // Flip between summary-by-machine and summary-by-operator. Switching
 // view clears any in-flight drill-down pick since the picker options
 // differ between the two lists.
@@ -28779,7 +28701,7 @@ async function openProdDayDetail(date, sectionsCsv) {
   const box = document.getElementById('prod-day-detail');
   if (!box) return;   // modal was closed while loading
   if (!found.length) {
-    box.innerHTML = `No Daily Production entry for <b>${esc(name)}</b> on ${esc(fmtDMY(date))}. The register may hold this day under a different machine name — check the Daily Production tab for ${esc(fmtDMY(date))}.`;
+    box.innerHTML = `No Daily Production entry for <b>${esc(name)}</b> on ${esc(fmtDMY(date))}. The register may hold this day under a different machine name — open that day (Period: One day) to check.`;
     return;
   }
   box.style.padding = '0';
@@ -28827,26 +28749,19 @@ function prodDayDetailBlock(sec, row) {
       </table>
     </div>`;
 }
-// Section filter — Printing / Coating / Die Cutting / Pasting, sourced
-// from each machine's (or operator's) roles on the Users → Operators
-// roster (server-tagged onto every row as `sections`). Empty = all
-// sections. Clears any in-flight drill-down since the picked entity may
-// not belong to the newly chosen section.
-function setPrSection(v) {
-  const s = prodReportState;
-  s.section = (s.section === v) ? '' : v;
-  s.pick = '';
-  renderProductionReport();
-}
-
 async function loadProductionReport() {
   const s = prodReportState;
   if (!s.from || !s.to) return;
+  if (s.dayOnly) { s.loading = false; renderProductionReport(); return; }
+  const { from, to } = s, stale = () => s.from !== from || s.to !== to;   // another period was picked meanwhile
   s.loading = true;
   renderProductionReport();
   try {
-    s.data = await api('GET', `/api/reports/production?from=${encodeURIComponent(s.from)}&to=${encodeURIComponent(s.to)}`);
+    const data = await api('GET', `/api/reports/production?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
+    if (stale()) return;
+    s.data = data;
   } catch (e) {
+    if (stale()) return;
     notify('Could not load production report: ' + e.message);
     s.data = { byMachineDaily: [], byOperatorDaily: [] };
   }
@@ -28858,6 +28773,7 @@ function renderProductionReport() {
   const pane = document.getElementById('rt-prod-report');
   if (!pane) return;
   const s = prodReportState;
+  if (s.dayOnly) { pane.innerHTML = `<div class="empty" style="padding:30px;text-align:center;">${esc(s.dayOnly)} is written day by day, so it has no totals for a longer period. Choose <b>One day</b> above to see it.</div>`; return; }
   const data = s.data || { byMachineDaily: [], byOperatorDaily: [] };
   const isMachine = s.view === 'machine';
   const dailyRowsAll = isMachine ? data.byMachineDaily : data.byOperatorDaily;
@@ -28893,7 +28809,7 @@ function renderProductionReport() {
   const buildDailyTable = () => {
     const rows = dailyRows.filter(r => r[nameKey] === s.pick);
     const body = rows.map(r => `
-      <tr class="cv-summary-row" style="border-bottom:1px solid var(--border);" onclick="openProdDayDetail('${esc(r.date)}', '${esc((r.sections || []).join(','))}')" title="Open this day's Daily Production entry — who worked and on which jobs">
+      <tr class="cv-summary-row" style="border-bottom:1px solid var(--border);" onclick="openProdDayDetail('${esc(r.date)}', '${esc((r.sections || []).join(','))}')" title="Open this day's entry — who worked and on which jobs">
         <td ${td}>${fmtDate(r.date)}</td>
         <td ${tdR}>${fmtSheets(r.sheets, r.sheets_mult)}</td>
         <td ${tdR}>${fmt(r.waste)}</td>
@@ -28982,12 +28898,6 @@ function renderProductionReport() {
     const active = s.view === val;
     return `<button class="btn btn-sm${active ? ' btn-primary' : ''}" onclick="setPrView('${val}')">${label}</button>`;
   };
-  // Section filter buttons — click again to clear (act like a toggle
-  // filter, not a fixed picker). Same active-pill styling as View.
-  const sectionBtn = (val, label) => {
-    const active = s.section === val;
-    return `<button class="btn btn-sm${active ? ' btn-primary' : ''}" onclick="setPrSection('${val}')">${label}</button>`;
-  };
   const clearBtn = s.pick
     ? `<button ${backBtnAttrs('production')} onclick="setPrPick('')">Back to summary</button>`
     : '';
@@ -28999,34 +28909,10 @@ function renderProductionReport() {
         <div style="display:flex;gap:6px;">${tabBtn('machine', 'By Machine')}${tabBtn('operator', 'By Operator')}</div>
       </div>
       <div>
-        <div class="dash-flbl">Section</div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;">${sectionBtn('printing', 'Printing')}${sectionBtn('coatings', 'Coating')}${sectionBtn('diecut', 'Die Cutting')}${sectionBtn('pasting', 'Pasting')}</div>
-      </div>
-      <div>
         <div class="dash-flbl">${isMachine ? 'Machine' : 'Operator'}</div>
         <select class="filter" id="pr-pick" onchange="setPrPick(this.value)">${pickOpts}</select>
       </div>
       ${clearBtn}
-      <div style="margin-left:auto;display:flex;gap:8px;">
-        <button class="btn btn-sm" onclick="exportProductionReport()">Excel</button>
-        <button class="btn btn-sm" onclick="printProductionReport()">Print</button>
-      </div>
-    </div>
-    <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end;">
-      <div>
-        <div class="dash-flbl">Period</div>
-        <select class="filter" id="pr-period" onchange="setPrPeriod(this.value)">${reportPeriodOptions(s.period)}</select>
-      </div>
-      <div id="pr-custom-wrap" style="display:${s.period==='custom'?'flex':'none'};gap:14px;">
-        <div>
-          <div class="dash-flbl">From</div>
-          <input class="filter" type="date" id="pr-from" value="${s.from}" onchange="setPrFrom(this.value)">
-        </div>
-        <div>
-          <div class="dash-flbl">To</div>
-          <input class="filter" type="date" id="pr-to" value="${s.to}" onchange="setPrTo(this.value)">
-        </div>
-      </div>
     </div>
     </div>
     ${s.loading ? '<div class="empty" style="padding:30px;text-align:center;color:var(--text2);">Loading…</div>' : (s.pick ? buildDailyTable() : buildSummaryTable())}`;
@@ -29466,25 +29352,6 @@ function openTrashPage() {
 // Auto-aggregates job activity per machine for a given date. Hours +
 // Remarks cells are editable overlays stored separately so admins can
 // add context the auto-totals can't capture.
-function openDailyProduction() {
-  const today = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })();
-  // One date picker per section pane, all kept in sync so flipping
-  // between Printing / Die / Coatings for the same day never makes the
-  // user re-pick. Any picker drives the loader for whichever tab is
-  // currently visible.
-  const ids = ['dp-date', 'dp-die-date', 'dp-coatings-date', 'dp-breaking-date', 'dp-pasting-date', 'dp-sorting-date'];
-  const els = ids.map(id => document.getElementById(id)).filter(Boolean);
-  const seed = (els.find(e => e.value) || {}).value || today;
-  els.forEach(e => { if (!e.value) e.value = seed; });
-  els.forEach(e => {
-    e.onchange = () => {
-      els.forEach(o => { if (o !== e) o.value = e.value; });
-      loadDailyProductionForCurrentTab();
-    };
-  });
-  loadDailyProductionForCurrentTab();
-}
-
 function dailyProductionActiveTab() {
   const visible = (id) => (document.getElementById(id) || {}).style?.display !== 'none';
   if (visible('rt-dp-sorting'))  return 'sorting';
@@ -54766,5 +54633,6 @@ init();
 <datalist id="po-dl-deliv"></datalist>
 <script src="/po-register.js?v=20"></script>
 <script src="/production-planning.js?v=9"></script>
+<script src="/production-report.js?v=1"></script>
 </body>
 </html>
