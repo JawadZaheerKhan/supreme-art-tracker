@@ -48,22 +48,26 @@
      shadow — so the nav shell itself reads as the brand banner instead
      of a plain white bar with a separate banner underneath. */
   .topbar { background: linear-gradient(180deg, var(--brand) 0%, var(--brand-dark) 100%); border-bottom: none; box-shadow: 0 4px 14px rgba(124,31,31,0.20); padding: 0 1.5rem; display: flex; align-items: center; gap: 1rem; height: 68px; position: sticky; top: 0; z-index: 50; }
-  /* Date stamp pinned to the top-right corner just under the topbar, now
-     paired with the Refresh action (moved out of the crowded topbar-right
-     button cluster so the tabs get more room). Both read in the brand red
-     against the cream page background they float over — #app-date sits
-     below the topbar itself, not on the maroon. Hidden for operator role
-     (their topbar is hidden anyway). */
+  /* Date + Refresh, top right under the topbar. It floats, so the page's own
+     first row (tiles, sub tabs, filters) sits beside it instead of under an
+     empty row (owner, 2026-12-27). placeAppDate() moves it: into the red bar when
+     that has two rows (its first row has room), into the open report, or on a
+     wide Jobs page to the top of the Ready notices column.
+     Hidden for operators (their topbar is hidden anyway). */
   #app-date {
-    position: fixed; top: 78px; right: 24px;
+    float: right; position: relative; z-index: 5;
+    margin: 10px 24px 6px 14px;
     display: flex; align-items: center; gap: 10px;
     color: var(--brand);
     font-family: var(--font); font-weight: 700;
-    z-index: 40;
-    pointer-events: none;
   }
+  .reports-content > #app-date { margin: 0 0 6px 14px; }
+  .topbar-right > #app-date { float: none; margin: 0 4px 0 0; color: #fff; }
+  .topbar-right > #app-date #app-date-refresh { border-color: rgba(255,255,255,.75); color: #fff; }
+  .topbar-right > #app-date #app-date-refresh:hover { background: #fff; color: var(--brand); }
+  .topbar.is-measuring #app-date { display: none !important; }
   #app-date-refresh {
-    pointer-events: auto; cursor: pointer;
+    cursor: pointer;
     display: flex; align-items: center; gap: 5px;
     background: none; border: 1px solid var(--brand); color: var(--brand);
     border-radius: 999px; padding: 5px 12px; font-size: 12px; font-weight: 700;
@@ -101,8 +105,10 @@
   .sn-row span { min-width: 0; overflow-wrap: anywhere; }
   body:not([data-mode="jobs"]) #ship-noti, body.role-operator #ship-noti, body.role-client #ship-noti { display: none !important; }
   @media (min-width: 1440px) {
-    #right-notis { display: flex; flex-direction: column; gap: 8px; position: fixed; top: 122px; right: 16px; z-index: 39; width: min(240px, calc((100vw - 1100px) / 2 - 26px)); max-height: calc(100vh - 140px); pointer-events: none; }
+    #right-notis { display: flex; flex-direction: column; gap: 8px; position: fixed; top: calc(var(--topbar-h, 68px) + 10px); right: 16px; z-index: 39; width: min(240px, calc((100vw - 1100px) / 2 - 26px)); max-height: calc(100vh - var(--topbar-h, 68px) - 26px); pointer-events: none; }
     #right-notis > * { pointer-events: auto; }
+    #right-notis > #app-date { float: none; margin: 0; flex: 0 0 auto; justify-content: flex-end; flex-wrap: wrap; gap: 4px 8px; }
+    #right-notis > #app-date #app-date-refresh { padding: 4px 9px; }
     #ship-noti { margin: 0; padding: 0; max-width: none; flex: 0 0 auto; }
     .sn-box { width: 100%; }
     #ready-noti { margin: 0; padding: 6px; min-height: 0; flex: 0 1 auto; max-width: none; background: #f0fdf4; border: 1px solid #86efac; border-radius: 10px; box-shadow: 0 4px 14px rgba(22,101,52,.12); }
@@ -144,7 +150,7 @@
   .wn-item .wn-tag { font-size: 9px; font-weight: 900; color: #e10600; border: 1px solid #fca5a5; border-radius: 4px; padding: 0 4px; letter-spacing: .02em; }
   .wn-item small { display: block; font-size: 10.5px; color: #991b1b; }
   @media (min-width: 1440px) {
-    #warn-noti { position: fixed; top: 122px; left: 16px; z-index: 39; width: min(240px, calc((100vw - 1100px) / 2 - 26px)); margin: 0; padding: 6px; max-height: calc(100vh - 140px); background: #fff7f7; border: 1px solid #fca5a5; border-radius: 10px; box-shadow: 0 4px 14px rgba(185,28,28,.12); }
+    #warn-noti { position: fixed; top: calc(var(--topbar-h, 68px) + 10px); left: 16px; z-index: 39; width: min(240px, calc((100vw - 1100px) / 2 - 26px)); margin: 0; padding: 6px; max-height: calc(100vh - var(--topbar-h, 68px) - 26px); background: #fff7f7; border: 1px solid #fca5a5; border-radius: 10px; box-shadow: 0 4px 14px rgba(185,28,28,.12); }
     #warn-noti .wn-list { flex-direction: column; flex-wrap: nowrap; max-height: none; flex: 1 1 auto; min-height: 0; padding-right: 3px; }
     #warn-noti .wn-item { max-width: none; }
   }
@@ -154,6 +160,14 @@
   .rn-item:hover { background: #bbf7d0; }
   .rn-item small { display: block; font-size: 10.5px; color: #166534; }
   .rn-more { align-self: flex-end; background: none; border: 0; color: #166534; font-weight: 800; font-size: 11.5px; cursor: pointer; text-decoration: underline; font-family: inherit; }
+  /* Narrower screens: the Ready notices and the shippers share one row above the tiles (owner, 2026-12-27). */
+  @media (max-width: 1439px) {
+    body[data-mode="jobs"] #right-notis { display: flex; flex-wrap: wrap-reverse; align-items: flex-end; gap: 4px 10px; max-width: 1100px; margin: 0 auto; padding: 0 16px; box-sizing: border-box; }
+    #right-notis > #ready-noti { flex: 1 1 280px; min-width: 0; margin: 6px 0 0; padding: 0; }
+    #right-notis > #ready-noti .rn-list { justify-content: flex-start; }
+    #right-notis > #ship-noti { order: 1; flex: 0 1 auto; margin: 6px 0 0 auto; padding: 0; }
+    .jobs-hero-row > #app-date { float: none; margin: 0 0 0 auto; }
+  }
   @media (max-width: 1439px) { .rn-item { max-width: 280px; } .rn-head { text-align: left; } }
   .topbar-brand { display: flex; align-items: center; gap: 10px; color: #fff; animation: fadeIn 0.3s ease-out; margin-left: 16px; }   /* room for #calc-launcher */
   /* Same white-on-transparent processed mark used on the hero banner
@@ -499,189 +513,10 @@
     .report-flow-connected > .rsb-item { transition:none !important; animation:none !important; }
   }
 
-  /* Action controls use the same slow liquid hover flow as inactive tabs.
-     Their original button colours remain underneath the moving red tones. */
-  #create-group-btn, #shade-card-toggle, #inv-pending-toggle,
-  #inventory-mode .btn, .inventory-list .btn {
-    --button-flow-1: rgba(127,29,29,.42);
-    --button-flow-2: rgba(163,45,45,.62);
-    --button-flow-3: rgba(220,38,38,.50);
-    --button-flow-4: rgba(251,113,133,.40);
-    position: relative;
-    overflow: hidden;
-    isolation: isolate;
-    transform: translateZ(0);
-    transition-property: transform, box-shadow, background, border-color, color;
-    transition-duration: .16s;
-    transition-timing-function: ease;
-  }
-  #create-group-btn::after, #shade-card-toggle::after,
-  #inv-pending-toggle::after, #inventory-mode .btn::after,
-  .inventory-list .btn::after {
-    content: "";
-    position: absolute;
-    z-index: 0;
-    top: -65%; bottom: -65%; left: -75%; width: 80%;
-    border-radius: 50%;
-    pointer-events: none;
-    opacity: 0;
-    filter: blur(7px);
-    background: linear-gradient(100deg,
-      transparent 5%, var(--button-flow-1) 24%, var(--button-flow-2) 45%,
-      var(--button-flow-3) 64%, var(--button-flow-4) 79%, transparent 95%);
-    animation: colourful-button-flow 3.6s ease-in-out infinite;
-    animation-play-state: paused;
-    transition: opacity .28s ease;
-  }
-  #shade-card-toggle, #create-group-btn {
-    --button-flow-1:rgba(76,29,149,.38); --button-flow-2:rgba(109,40,217,.60);
-    --button-flow-3:rgba(139,92,246,.52); --button-flow-4:rgba(196,181,253,.46);
-  }
-  #inv-pending-toggle {
-    --button-flow-1:rgba(20,83,45,.32); --button-flow-2:rgba(22,101,52,.50);
-    --button-flow-3:rgba(34,197,94,.44); --button-flow-4:rgba(134,239,172,.42);
-  }
-  #inventory-mode .btn.btn-primary, .inventory-list .btn.btn-primary {
-    --button-flow-1:rgba(92,20,20,.50); --button-flow-2:rgba(124,31,31,.62);
-    --button-flow-3:rgba(192,69,69,.54); --button-flow-4:rgba(253,236,236,.42);
-  }
-  #inventory-mode .btn[style*="#1e3a8a"], .inventory-list .btn[style*="#1e3a8a"] {
-    --button-flow-1:rgba(30,58,138,.46); --button-flow-2:rgba(37,99,235,.62);
-    --button-flow-3:rgba(59,130,246,.54); --button-flow-4:rgba(147,197,253,.44);
-  }
-  #inventory-mode .btn[style*="#DC2626"], #inventory-mode .btn[style*="#dc2626"],
-  .inventory-list .btn[style*="#DC2626"], .inventory-list .btn[style*="#dc2626"] {
-    --button-flow-1:rgba(127,29,29,.42); --button-flow-2:rgba(163,45,45,.62);
-    --button-flow-3:rgba(220,38,38,.50); --button-flow-4:rgba(251,113,133,.40);
-  }
-  #inventory-mode .btn[style*="#166534"], .inventory-list .btn[style*="#166534"] {
-    --button-flow-1:rgba(20,83,45,.42); --button-flow-2:rgba(22,101,52,.60);
-    --button-flow-3:rgba(34,197,94,.50); --button-flow-4:rgba(134,239,172,.42);
-  }
-  #create-group-btn:hover::after, #shade-card-toggle:hover::after,
-  #inv-pending-toggle:hover::after, #inventory-mode .btn:hover::after,
-  .inventory-list .btn:hover::after,
-  #create-group-btn:focus-visible::after, #shade-card-toggle:focus-visible::after,
-  #inv-pending-toggle:focus-visible::after, #inventory-mode .btn:focus-visible::after,
-  .inventory-list .btn:focus-visible::after {
-    opacity: .58;
-    animation-play-state: running;
-  }
-  #create-group-btn:active, #shade-card-toggle:active,
-  #inv-pending-toggle:active, #inventory-mode .btn:active,
-  .inventory-list .btn:active {
-    transform: scale(.96);
-  }
-  @media (prefers-reduced-motion: reduce) {
-    #create-group-btn::after, #shade-card-toggle::after,
-    #inv-pending-toggle::after, #inventory-mode .btn::after,
-    .inventory-list .btn::after { animation: none !important; }
-  }
-
-  /* Supreme Art red-tone Lottie flow for the requested navigation/actions:
-     maroon, brand red, coral, and soft rose move across each control. */
-  #mode-switch .mode-btn,
-  #tabs-wrap .tab,
-  #app-date-refresh,
-  #topbar-add-offcut,
-  #topbar-add,
-  .rsb-item {
-    --button-flow-1:rgba(127,29,29,.42);
-    --button-flow-2:rgba(163,45,45,.62);
-    --button-flow-3:rgba(220,38,38,.50);
-    --button-flow-4:rgba(251,113,133,.40);
-    position: relative;
-    overflow: hidden;
-    isolation: isolate;
-    transform: translateZ(0);
-  }
-  #mode-switch .mode-btn::after,
-  #tabs-wrap .tab::after,
-  #app-date-refresh::after,
-  #topbar-add-offcut::after,
-  #topbar-add::after,
-  .rsb-item::after {
-    content: "";
-    position: absolute;
-    z-index: 0;
-    top: -65%; bottom: -65%; left: -75%; width: 80%;
-    border-radius: 50%;
-    pointer-events: none;
-    opacity: .58;
-    filter: blur(7px);
-    background: linear-gradient(100deg,
-      transparent 5%, var(--button-flow-1) 24%, var(--button-flow-2) 45%,
-      var(--button-flow-3) 64%, var(--button-flow-4) 79%, transparent 95%);
-    animation: colourful-button-flow 3.6s ease-in-out infinite;
-    transition:opacity .28s ease;
-  }
-  #app-date-refresh {
-    --button-flow-1:rgba(127,29,29,.32); --button-flow-2:rgba(163,45,45,.46);
-    --button-flow-3:rgba(220,38,38,.38); --button-flow-4:rgba(251,113,133,.30);
-  }
-  #topbar-add-offcut {
-    --button-flow-1:rgba(30,58,138,.46); --button-flow-2:rgba(37,99,235,.62);
-    --button-flow-3:rgba(59,130,246,.54); --button-flow-4:rgba(147,197,253,.44);
-  }
-  /* +New Job is now a white button (was black) — swap its shimmer from
-     black/grey to the same brand-red tones the mode-switch active tab
-     uses, so the glow reads as a red shimmer on white instead of a smudge. */
-  #topbar-add {
-    --button-flow-1:rgba(127,29,29,.32); --button-flow-2:rgba(163,45,45,.46);
-    --button-flow-3:rgba(220,38,38,.38); --button-flow-4:rgba(251,113,133,.30);
-  }
-  #mode-switch .mode-btn:not(.active)::after,
-  #tabs-wrap .tab:not(.active)::after,
-  .rsb-item:not(.active)::after {
-    opacity:0;
-    animation-play-state:paused;
-  }
-  #mode-switch .mode-btn:not(.active):is(:hover, :focus-visible)::after,
-  #tabs-wrap .tab:not(.active):is(:hover, :focus-visible)::after,
-  .rsb-item:not(.active):is(:hover, :focus-visible)::after {
-    opacity:.58;
-    animation-play-state:running;
-  }
-  #mode-switch .mode-btn.active::after,
-  #tabs-wrap .tab.active::after,
-  .rsb-item.active::after { opacity:.34; animation-play-state:running; }
-  @keyframes colourful-button-flow {
-    0%   { transform: translateX(-20%) rotate(4deg); }
-    50%  { transform: translateX(235%) rotate(4deg); }
-    100% { transform: translateX(-20%) rotate(4deg); }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    #mode-switch .mode-btn::after, #tabs-wrap .tab::after,
-    #app-date-refresh::after, #topbar-add-offcut::after, #topbar-add::after,
-    .rsb-item::after { animation: none !important; opacity: .18; }
-  }
-
-  /* Delivery actions use the same continuous flow in their own palettes. */
-  #jobs-mode button[onclick*="openEditWithDelivery"],
-  #jobs-mode button[onclick*="openDeliverGroupModal"],
-  #jobs-mode button[onclick*="openDeliverLinkedModal"] {
-    position:relative; overflow:hidden; isolation:isolate; transform:translateZ(0);
-  }
-  #jobs-mode button[onclick*="openEditWithDelivery"]::after,
-  #jobs-mode button[onclick*="openDeliverGroupModal"]::after,
-  #jobs-mode button[onclick*="openDeliverLinkedModal"]::after {
-    content:""; position:absolute; z-index:0;
-    top:-70%; bottom:-70%; left:-75%; width:82%; border-radius:50%;
-    pointer-events:none; opacity:.72; filter:blur(6px);
-    animation:colourful-button-flow 3.2s ease-in-out infinite;
-  }
-  #jobs-mode button[onclick*="openEditWithDelivery"]::after,
-  #jobs-mode button[onclick*="openDeliverGroupModal"]::after {
-    background:linear-gradient(100deg, transparent 4%, rgba(255,255,255,.62) 28%, rgba(250,204,21,.64) 52%, rgba(245,158,11,.48) 74%, transparent 96%);
-  }
-  #jobs-mode button[onclick*="openDeliverLinkedModal"]::after {
-    background:linear-gradient(100deg, transparent 4%, rgba(221,214,254,.55) 25%, rgba(167,139,250,.70) 50%, rgba(124,58,237,.62) 75%, transparent 96%);
-  }
-  @media (prefers-reduced-motion: reduce) {
-    #jobs-mode button[onclick*="openEditWithDelivery"]::after,
-    #jobs-mode button[onclick*="openDeliverGroupModal"]::after,
-    #jobs-mode button[onclick*="openDeliverLinkedModal"]::after { animation:none !important; opacity:.18; }
-  }
+  /* Plain hover on every button and menu item, no colour sliding across (owner, 2026-12-27). */
+  .rsb-item { position: relative; isolation: isolate; }
+  #create-group-btn:active, #shade-card-toggle:active, #inv-pending-toggle:active,
+  #inventory-mode .btn:active, .inventory-list .btn:active { transform: scale(.96); }
   .rsb-back { background: transparent; border: 1px solid var(--border); padding: 7px 10px; border-radius: 6px; text-align: left; font-family: var(--font); font-size: 12px; color: var(--text2); cursor: pointer; margin-bottom: 6px; transition: all 0.12s; }
   .rsb-back:hover { background: var(--bg2); color: var(--text); border-color: var(--text2); }
   .reports-content { flex: 1; padding: 18px 24px; overflow-x: auto; min-width: 0; }
@@ -4032,7 +3867,6 @@ body[data-mode="dashboard"] { background: #eef2f7; }
 @media (max-width: 1200px) {
   /* The date + Refresh stamp was pinned under a one-line top bar; the
      stacked bar is taller, so it sat on the tabs. Here it is a slim row. */
-  body:not([data-mode="station"]) #app-date { position: static; justify-content: flex-end; padding: 8px 16px 0; }
   /* Top bar: logo and the buttons share the first row, the tabs swipe on
      the second - two rows instead of three. */
   .topbar { row-gap: 6px !important; column-gap: 8px; min-height: 0 !important; }
@@ -4064,13 +3898,14 @@ body[data-mode="dashboard"] { background: #eef2f7; }
   .topbar { padding: 8px 10px !important; }
   .topbar-brand { margin-left: 24px; }
   .topbar-brand-sub, #user-role-pill, #user-name, #user-pic { display: none !important; }
+  /* The date + Refresh sit in the bar on a phone: the logo alone leaves them room (owner, 2026-12-27). */
+  .topbar:has(.topbar-right > #app-date) .topbar-brand-text { display: none; }
   /* The logo alone when the tab has two buttons up here (Inventory), so
      they still fit beside it. */
   .topbar:has(#topbar-add-offcut:not([style*="display:none"]):not([style*="display: none"])) .topbar-brand-text { display: none; }
   #user-chip { margin-left: 0 !important; padding-left: 0 !important; border-left: none !important; }
   .topbar-right .btn { padding: 5px 10px; font-size: 12px; }
   #mode-switch .mode-btn { padding: 6px 8px; font-size: 13px; }
-  body:not([data-mode="station"]) #app-date { padding: 6px 12px 0; }
   body:not([data-mode="station"]) #app-date-refresh { padding: 3px 10px; font-size: 11px; }
   body:not([data-mode="station"]) #app-date .ad-day { font-size: 9px; }
   body:not([data-mode="station"]) #app-date .ad-date { font-size: 11px; }
@@ -4211,7 +4046,6 @@ body[data-mode="dashboard"] { background: #eef2f7; }
 .topbar.topbar-stacked > .topbar-right { flex: 0 1 auto; order: 1; margin-left: 0; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .topbar.topbar-stacked > .mode-switch { flex: 1 1 100%; order: 2; margin-left: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior-x: contain; }
 .topbar.topbar-stacked > .mode-switch::-webkit-scrollbar { display: none; }
-body.topbar-stacked:not([data-mode="station"]) #app-date { position: static; justify-content: flex-end; padding: 8px 16px 0; }
 /* A row inside a report's scroll box keeps its tint and shadow on hover but
    not the zoom: the 0.5% grow made a table that fits exactly wider than its
    box, and a sideways scrollbar came and went under the mouse. */
@@ -4269,12 +4103,15 @@ body.topbar-stacked:not([data-mode="station"]) #app-date { position: static; jus
 
 /* Jobs reports: the report tabs and the date share one row, so no row is left empty (owner, 2026-12-26). */
 @media screen and (min-width: 1201px) {
-  body[data-mode="reports"]:has(#jobs-group[style*="block"]) #app-date { position: absolute; right: 24px; }
-  body.topbar-stacked[data-mode="reports"]:has(#jobs-group[style*="block"]) #app-date { top: auto; right: 0; }
-  #reports-mode.main:has(#jobs-group[style*="block"]) { padding-top: 8px; }
-  #reports-mode #jobs-group .reports-sidebar { padding-right: 130px !important; box-sizing: border-box; }
+  #jobs-group .reports-sidebar > #app-date { float: none; margin: 0 0 0 auto; }
   #reports-mode #jobs-group .reports-content { padding-top: 8px; }
 }
+
+/* Every page starts right under the top bar, beside the date (owner, 2026-12-27). */
+@media screen and (min-width: 1201px) {
+  body:not([data-mode="station"]) .main, #dashboard-mode.main { padding-top: 10px; }
+}
+@media print { #app-date { display: none !important; } }
 
 /* Jobs reports keep their column structure at every screen width. */
 @media screen {
@@ -4289,10 +4126,8 @@ body.topbar-stacked:not([data-mode="station"]) #app-date { position: static; jus
     flex: 0 0 auto; width: auto; margin: 0; padding: 6px 10px; transform: none;
   }
   #reports-mode #jobs-group .reports-content { width: 100%; padding: 12px 0; min-width: 0; }
-  /* The open report's tab (MIL Products too) is the plain red of All / Delivered / Ready / Created - no moving shine
-     over it, which changed its tone (owner, 2026-12-26). */
+  /* The open report's tab (MIL Products too) is the plain red of All / Delivered / Ready / Created (owner, 2026-12-26). */
   #jobs-group .reports-sidebar .rsb-item.active { background: #A32D2D !important; color: #fff; font-weight: 700; box-shadow: 0 2px 7px rgba(0,0,0,.24); }
-  #jobs-group .reports-sidebar .rsb-item.active::after { content: none; }
   #jobs-group .rt-pane { max-width: none; }
   #jobs-group .report-scroll-wrap { max-width: 100%; min-height: 0; }
   #jobs-group .report-scroll-wrap .ss-table { min-width: 0; }
@@ -10176,12 +10011,48 @@ function fitTopbar() {
   if (!bar || !nav) return;
   const was = bar.classList.contains('topbar-stacked');
   bar.classList.remove('topbar-stacked');
+  bar.classList.add('is-measuring');   // the date only sits in here when the bar has two rows
   const tight = window.innerWidth > 1200 && bar.offsetParent !== null
     && (nav.scrollWidth > nav.clientWidth + 1 || bar.scrollWidth > bar.clientWidth + 1);
   bar.classList.toggle('topbar-stacked', tight);
+  bar.classList.remove('is-measuring');
   document.body.classList.toggle('topbar-stacked', tight);
+  placeAppDate();
   if (tight !== was && nav.classList.contains('flow-connected')) requestAnimationFrame(() => syncFlowingTabIndicator(nav));
 }
+// The top bar's real height: the Warnings / Ready columns start right under it.
+function watchTopbarHeight() {
+  const bar = document.querySelector('.topbar');
+  if (!bar || !window.ResizeObserver) return;
+  new ResizeObserver(() => {
+    if (bar.offsetHeight) document.documentElement.style.setProperty('--topbar-h', bar.offsetHeight + 'px');
+  }).observe(bar);
+}
+// Where the date + Refresh sit, so they never hold a row of their own and nothing
+// covers them (owner, 2026-12-27): in the red bar when it has two rows (tablets,
+// phones, many tabs), else beside the first row of the open page.
+function placeAppDate() {
+  const el = document.getElementById('app-date'), notis = document.getElementById('right-notis');
+  if (!el || !notis) return;
+  const wide = window.innerWidth, mode = document.body.dataset.mode;
+  const first = host => { if (host.firstElementChild !== el) host.prepend(el); };
+  if (wide <= 1200 || document.body.classList.contains('topbar-stacked')) return first(document.querySelector('.topbar-right'));
+  if (mode === 'jobs') {
+    if (wide >= 1440) return first(notis);
+    const tiles = document.querySelector('.jobs-hero-row');
+    if (tiles.lastElementChild !== el) tiles.append(el);
+    return;
+  }
+  const open = mode === 'reports'
+    && [...document.querySelectorAll('#reports-mode .reports-group')].find(g => g.style.display === 'block');
+  if (open && open.id === 'jobs-group') {   // its sub tabs run across the top
+    const tabs = open.querySelector('.reports-sidebar');
+    if (tabs.lastElementChild !== el) tabs.append(el);
+  } else if (open) first(open.querySelector('.reports-content'));
+  else if (el.nextElementSibling !== notis) notis.before(el);
+}
+window.addEventListener('resize', placeAppDate);
+document.addEventListener('DOMContentLoaded', watchTopbarHeight);
 function syncFlowingTabIndicator(containerOrId) {
   if (containerOrId === 'mode-switch' || (containerOrId && containerOrId.id === 'mode-switch')) fitTopbar();
   const box = typeof containerOrId === 'string'
@@ -10343,6 +10214,7 @@ function setMode(m) {
   if (m !== 'jobs' && m !== 'station' && m !== 'production-planning') jobsArchiveFor(() => { if (mode === m) setMode(m); });
   // For CSS: the phone / tablet rules leave the Station tab alone.
   document.body.dataset.mode = m;
+  placeAppDate();
   document.querySelectorAll('.mode-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === m));
   requestAnimationFrame(() => syncFlowingTabIndicator('mode-switch'));
   document.getElementById('jobs-mode').style.display      = m === 'jobs' ? 'block' : 'none';
@@ -11821,6 +11693,7 @@ function renderAppDate() {
   }
   if (!currentUser || isOperator()) { el.style.display = 'none'; return; }
   el.style.display = 'flex';
+  placeAppDate();
   const d = new Date();
   const day = d.toLocaleDateString('en-GB', { weekday: 'short' }).toUpperCase();
   const date = d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
@@ -30863,6 +30736,7 @@ function openReportsGroup(groupId, pane) {
   document.querySelectorAll('#reports-mode .reports-group').forEach(g => {
     g.style.display = g.id === groupId ? 'block' : 'none';
   });
+  placeAppDate();
   // Default each group to its first pane on entry so the user sees data
   // immediately rather than an empty sidebar+blank area.
   if (pane)                         setReportsTab(pane);
@@ -30882,6 +30756,7 @@ function exitReportsGroup() {
   document.querySelectorAll('#reports-mode .reports-group').forEach(g => {
     g.style.display = 'none';
   });
+  placeAppDate();
 }
 
 // Switch which pane is visible inside whichever report group is open.
