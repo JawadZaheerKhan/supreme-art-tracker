@@ -11463,7 +11463,7 @@ function webPush() {
   catch (e) { console.error('web-push not available:', e.message); _webPush = false; return null; }
   return _webPush;
 }
-const PUSH_WARN_TITLES = { uc_po: 'Printed UC less than PO', neg_waste: 'Wastage in minus', print_sheets: 'Printed sheets less than job sheets',
+const PUSH_WARN_TITLES = { uc_po: 'Printed UC less than PO', neg_waste: 'Extra over printed UC', print_sheets: 'Printed sheets less than job sheets',
   ready_empty: 'Ready qty empty', ready_uc: 'Ready more than printed UC', no_entry: 'Operator entry missing', deliv_no_ready: 'Delivered, but no Ready qty' };
 const pushRoles = u => normalizeUserRoles(Array.isArray(u && u.roles) && u.roles.length ? u.roles : (u && u.role));
 app.get('/api/push/key', requireAuth, (req, res) => res.json({ key: webPush() ? process.env.VAPID_PUBLIC_KEY : null }));
@@ -11519,7 +11519,7 @@ app.post('/api/push/notify', requireAuth, async (req, res) => {
       } else if (p[0] === 'extra' && p.length === 3) {   // Extra quantity - PM to check (owner, 2026-12-28)
         const j = byId.get(parseInt(p[1], 10)), n = parseInt(p[2], 10);
         if (!j || j.deleted_at || (j.stage_index || 0) < 6 || !(n > 0)) continue;
-        alerts.push({ key, title: 'Extra quantity - PM to check', body: `E-${j.id} · ${j.name || ''} · Extra ${n.toLocaleString('en-US')} UC` });
+        alerts.push({ key, title: 'Extra quantity - PM to check', body: `E-${j.id} · ${j.name || ''} · Extra ${n.toLocaleString('en-US')} UC over paper` });
       } else if (p[0] === 'qa' && p.length >= 4) {
         if (!qa) qa = await qaWaitingList(sql);
         const at = p.slice(3).join(':'), w = qa.find(x => x.machine === p[1] && String(x.job_id) === p[2] && x.at === at);

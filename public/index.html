@@ -7345,10 +7345,11 @@ function jobWarnDetect(j) {
   // 1 - Printed UC below the PO qty (not MIL sub jobs - their PO is the group's)
   if (!mil && po > 0 && uc > 0 && uc < po) out.push({ key: 'uc_po', tag: 'UC<PO', title: 'Printed UC less than PO',
     text: `Printed UC is ${f(uc)}, PO qty is ${f(po)}. That is ${f(po - uc)} short.`, sig: uc + '|' + po });
-  // 2 - wastage in minus
+  // 2 - wastage in minus, said as what it is (owner, 2026-12-28: "the wording should change. its confusing"): Ready /
+  // delivered more than the printed UC - that many UC extra over the printed UC.
   let w = null; try { w = jobShipmentFigures(j).jobWastageAll; } catch (e) { w = null; }
-  if (w !== null && isFinite(w) && w < 0) out.push({ key: 'neg_waste', tag: 'WASTE', title: 'Wastage in minus',
-    text: `Wastage is ${f(w)} (in minus). Ready or delivered is more than printed.`, sig: String(Math.round(w)) });
+  if (w !== null && isFinite(w) && w < 0) out.push({ key: 'neg_waste', tag: 'UC+', title: 'Extra over printed UC',
+    text: `Ready / delivered is ${f(-w)} UC more than the printed UC${uc > 0 ? ' (' + f(uc) + ')' : ''}. Check the Printed UC Qty and the Ready qty.`, sig: String(Math.round(w)) });
   // 3 - printed sheets + printed waste below the job's sheets
   const printed = stageDoneQty(j, 1), pWaste = rowSum((j.particulars || {}).printed_waste_sheets);
   if (si > 1 && printed > 0 && sheets > 0 && printed + pWaste < sheets) out.push({ key: 'print_sheets', tag: 'SHEETS', title: 'Printed sheets less than job sheets',
@@ -7356,8 +7357,8 @@ function jobWarnDetect(j) {
   // 4 - Ready to Delivery Qty empty once the job is at Ready
   if (si >= 6 && !(ready > 0)) out.push({ key: 'ready_empty', tag: 'READY', title: 'Ready qty empty',
     text: 'Ready to Delivery Qty is empty on the job card.', sig: '0' });
-  // 5 - Ready more than printed UC
-  if (ready > 0 && uc > 0 && ready > uc) out.push({ key: 'ready_uc', tag: 'R>UC', title: 'Ready more than printed UC',
+  // 5 - Ready more than printed UC (not again when "Extra over printed UC" above already says it)
+  if (ready > 0 && uc > 0 && ready > uc && !out.some(x => x.key === 'neg_waste')) out.push({ key: 'ready_uc', tag: 'R>UC', title: 'Ready more than printed UC',
     text: `Ready qty is ${f(ready)}, more than printed UC ${f(uc)}.`, sig: ready + '|' + uc });
   // 6 - a stage the job went past with no operator entry. Labels: printed / coated, then straight to Ready - no
   // Die Cutting, Sorting or Pasting. Coatings: one entry for each coating on the job (none planned = nothing to enter).
@@ -7459,9 +7460,10 @@ function missingQtyChipHtml(j) {
   const n = v => Math.round(v).toLocaleString();
   const sh = Math.abs(m.missingSheets);
   const shTxt = (sh >= 10 ? Math.round(sh) : +sh.toFixed(1)).toLocaleString();
+  // Against the paper (owner, 2026-12-28): what the issued sheets can make after the recorded wastage - not the printed UC.
   const txt = m.state === 'miss' ? `Missing ${n(m.missing)} &middot; ~${shTxt} sheets`
-    : m.state === 'extra' ? `Extra ${n(-m.missing)} &middot; ~${shTxt} sheets` : '&#10003; Qty matches';
-  return `<button type="button" class="mq-chip mq-${m.state}" onclick="event.stopPropagation(); openMissingQty(${j.id})" title="Expected ${n(m.expected)} from issued sheets, wastage and ups; Ready / delivered ${n(m.good)}. Click for the working.">${txt}</button>`;
+    : m.state === 'extra' ? `Extra ${n(-m.missing)} over paper &middot; ~${shTxt} sheets` : '&#10003; Qty matches';
+  return `<button type="button" class="mq-chip mq-${m.state}" onclick="event.stopPropagation(); openMissingQty(${j.id})" title="The issued sheets, less the recorded wastage, can make ${n(m.expected)}; Ready / delivered is ${n(m.good)}. Click for the working.">${txt}</button>`;
 }
 function openMissingQty(id) {
   const j = (jobs || []).find(x => x && x.id === id);
@@ -7470,7 +7472,7 @@ function openMissingQty(id) {
   const n = v => (+(+v).toFixed(2)).toLocaleString();
   const row = (a, b, st) => `<tr><td style="padding:3px 8px 3px 0;${st || ''}">${a}</td><td style="padding:3px 0;text-align:right;white-space:nowrap;${st || ''}">${b}</td></tr>`;
   const head = m.state === 'miss' ? ['#991b1b', `${n(m.missing)} missing (about ${n(+m.missingSheets.toFixed(1))} sheets)`]
-    : m.state === 'extra' ? ['#78350f', `${n(-m.missing)} more than expected (about ${n(+(-m.missingSheets).toFixed(1))} sheets) - some wastage may be written too high`]
+    : m.state === 'extra' ? ['#78350f', `${n(-m.missing)} more than the paper can make (about ${n(+(-m.missingSheets).toFixed(1))} sheets) - the printed sheets or some wastage may be written too high`]
     : ['#166534', 'Ready / delivered matches the record (within one sheet)'];
   openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:420px;">
     <div style="font-weight:800;font-size:15px;">Quantity check</div>
@@ -12167,7 +12169,7 @@ function notiCheckJobs() {
   // Extra quantity - for the PM, with the alarm (owner, 2026-12-28). A changed Extra is a new one.
   if (extraNotiForMe()) notiFeed('extra', (jobs || []).map(j => ({ j, m: extraQtyOf(j) })).filter(x => x.m).map(({ j, m }) => ({
     key: extraNotiKey(j, m), title: 'Extra quantity - PM to check',
-    body: `E-${j.id} · ${j.name || ''} · Extra ${Math.round(-m.missing).toLocaleString()} UC`,
+    body: `E-${j.id} · ${j.name || ''} · Extra ${Math.round(-m.missing).toLocaleString()} UC over paper`,
     act: () => extraNotiOpen(j.id) })));
   renderNotiPermChip();
   notiOpenPending();
@@ -12254,7 +12256,7 @@ function jobAlarmCheck(b, after) {
     if (once(key)) {
       keys.push(key);
       const sh = Math.abs(a.missingSheets);
-      say.push(`Extra ${n(-a.missing)} UC: Ready / delivered ${n(a.good)} is more than the issued sheets can make (${n(a.expected)}), about ${sh >= 10 ? n(sh) : +sh.toFixed(1)} sheets. Check this entry and the wastage entries.`);
+      say.push(`Extra ${n(-a.missing)} UC over paper: Ready / delivered ${n(a.good)} is more than the issued sheets can make after the recorded wastage (${n(a.expected)}), about ${sh >= 10 ? n(sh) : +sh.toFixed(1)} sheets. Check this entry, the printed sheets and the wastage entries.`);
     }
   }
   // An operator entry missing (a new stage on the list)
