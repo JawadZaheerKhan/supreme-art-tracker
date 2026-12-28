@@ -797,7 +797,7 @@
      Uses the app's own status colors (green/red/amber) so it reads as
      part of the app rather than an imported document. */
   .acc-reg-legend { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 12px; color: var(--text2); margin-bottom: 18px; }
-  .acc-reg-legend .acc-key-hide { color: #767676; }
+  .acc-reg-legend .acc-key-grey { color: #767676; }
   .acc-tablewrap { overflow-x: auto; border: 1px solid var(--border2); border-radius: var(--radius); }
   .acc-table { border-collapse: collapse; width: 100%; min-width: 980px; font-size: 12.5px; }
   .acc-table thead th { position: sticky; top: 0; background: #efe3d8; color: var(--text); font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.04em; padding: 8px 6px; text-align: center; white-space: nowrap; z-index: 3; }
@@ -814,16 +814,15 @@
   .acc-table td.acc-cell.editable:hover { filter: brightness(0.93); box-shadow: inset 0 0 0 1.5px rgba(0,0,0,0.35); }
   .acc-table td.acc-cell.locked { opacity: 0.55; }
   /* The table fits its box (owner, 2026-11-11): fixed columns - names 190px, the rest share what's left. */
-  .acc-table.acc-table-tg { table-layout: fixed; min-width: 860px; }
+  .acc-table.acc-table-tg { table-layout: fixed; }   /* its least width follows the number of columns: renderAccessRegisterHtml */
   .acc-table.acc-table-tg thead th { padding: 7px 2px; font-size: 9.5px; white-space: normal; }
   .acc-table.acc-table-tg thead th:first-child { width: 190px; padding-left: 10px; }
   .acc-table.acc-table-tg tbody th.acc-rowlabel { max-width: none; padding: 6px 8px; font-size: 12px; }
   .acc-table td.acc-cell.acc-cell-tg { background: transparent; padding: 4px 3px; opacity: 1; min-width: 0; }
   /* Each cell shows only its current word; a click opens the choices (Jawad, 2026-12-28; was a sliding switch).
-     No colour: bold = Edit, plain = View, grey = Hide. */
+     No colour: bold = Edit, the rest plain. */
   .acc-pick { font: 400 13px var(--font); color: var(--text); }
   .acc-pick.is-edit { font-weight: 700; }
-  .acc-pick.is-hide { color: #767676; }
   select.acc-pick {
     appearance: none; -webkit-appearance: none; width: 100%; max-width: 84px; height: 30px; min-height: 0; margin: 0; padding: 0 4px;
     background: transparent; border: 1px solid transparent; text-align: center; text-align-last: center; cursor: pointer;
@@ -2475,7 +2474,7 @@
   .op-kind-opt.is-on { border-color: #155e75; background: #ecfeff; }
   .acc-person-th { background: var(--blue-bg) !important; color: var(--blue-text) !important; }
   .acc-person-reset { font: inherit; font-size: 9px; font-weight: 700; margin-top: 3px; padding: 1px 6px; border: 1px solid #c7d2fe; border-radius: 999px; background: #fff; color: #3730a3; cursor: pointer; text-transform: none; }
-  .acc-op-kind { font: inherit; font-size: 9.5px; font-weight: 800; text-transform: uppercase; color: #1a1a1a; background: #fff; border: 0; border-radius: 5px; padding: 2px 2px; max-width: 100%; cursor: pointer; }
+
   .station-queue { display: flex; flex-direction: column; gap: 10px; }
   /* Station search bar (operator queue + Manager · All Stages). */
   .station-search-bar { position: relative; padding: 10px 16px 8px; }
@@ -53264,7 +53263,7 @@ const ACC_TOGGLE_OPTS = {
   'action-30day': [['yes', 'Edit'], ['30-day', '30d'], ['hidden', 'Hide']],
 };
 const ACC_WORD = { yes: 'Edit', view: 'View', '30-day': '30 days', hidden: 'Hide' };
-const accPickClass = level => 'acc-pick' + (level === 'yes' ? ' is-edit' : level === 'hidden' ? ' is-hide' : '');
+const accPickClass = level => 'acc-pick' + (level === 'yes' ? ' is-edit' : '');
 // One cell: just the current word. Locked = plain text, otherwise a dropdown that looks like text.
 function accPickHtml(key, role, rowType, level, locked) {
   const opts = ACC_TOGGLE_OPTS[rowType] || ACC_TOGGLE_OPTS.button;
@@ -53310,19 +53309,12 @@ async function cycleRolePermission(key, role) {
 // Column order for every row — Super Admin and Client stay locked (Super
 // Admin always has full access; Client is never part of this system at
 // all — see roleHasPermission's hard client block server-side).
-const COLUMN_ROLES = ['super_admin', 'admin', 'ceo', 'production_manager', 'store_manager', 'finance', 'operator', 'procurement', 'design', 'client'];   // no Gate Admin (owner, 2026-11-11)
+const COLUMN_ROLES = ['super_admin', 'admin', 'ceo', 'production_manager', 'store_manager', 'finance', 'operator', 'operator_qc', 'operator_qa', 'procurement', 'design', 'client'];   // no Gate Admin (owner, 2026-11-11)
 // Rows where every role except Super Admin is force-locked to HIDDEN,
 // no matter what's saved in the DB — currently just the Access Register
 // row itself, so no role can ever grant itself (or another role) a way
 // to view or edit the register other than Super Admin.
 const ACC_SUPER_ADMIN_ONLY_ROWS = new Set(['user_accessregister_tab_access']);
-// The Operator column shows Operator, QC or QA (owner, 2026-11-11) - each has its own access.
-let _accOperatorKind = 'operator';
-function setAccOperatorKind(v) {
-  _accOperatorKind = ['operator', 'operator_qc', 'operator_qa'].includes(v) ? v : 'operator';
-  const el = document.getElementById('users-access-register-section');
-  if (el && _roleMatrixData) el.innerHTML = renderAccessRegisterHtml(_roleMatrixData);
-}
 // Per-person columns (owner, 2026-12-22): each employee on a shared login (Users > Employees) has their own column.
 // A cell not set for them follows the login's roles (shown faded); picking a side sets it for that person only.
 const ACC_RANK = { no: 0, hidden: 0, view: 1, '30-day': 1.5, yes: 2 };
@@ -53371,8 +53363,7 @@ function accGroupRow(matrixData, key, rowType) {
   const group = (matrixData.matrix && matrixData.matrix[key]) || {};
   const people = accPeople(matrixData);
   const cols = [...COLUMN_ROLES.slice(0, -1), ...people.map(p => 'person:' + p.id), COLUMN_ROLES[COLUMN_ROLES.length - 1]];
-  const cells = cols.map(colRole => {
-    const role = colRole === 'operator' ? _accOperatorKind : colRole;
+  const cells = cols.map(role => {
     if (role === 'super_admin') return `<td class="acc-cell acc-cell-tg" title="Super Admin always has this">${accPickHtml(key, role, rowType, rowType === 'tab' ? 'view' : 'yes', true)}</td>`;
     if (role === 'client') return `<td class="acc-cell acc-cell-tg" title="Client is not part of this system — see the Client View portal's own separate access">${accPickHtml(key, role, rowType, 'hidden', true)}</td>`;
     if (ACC_SUPER_ADMIN_ONLY_ROWS.has(key)) return `<td class="acc-cell acc-cell-tg" title="Access Register is Super Admin only — this can't be changed">${accPickHtml(key, role, rowType, 'hidden', true)}</td>`;
@@ -53403,7 +53394,7 @@ function renderAccessRegisterHtml(matrixData) {
   const rowDefs = ACC_TAB_ROWS[_accRegTab];
   const body = rowDefs
     ? `<div class="acc-tablewrap">
-        <table class="acc-table acc-table-tg">
+        <table class="acc-table acc-table-tg" style="min-width:${190 + (COLUMN_ROLES.length + accPeople(matrixData).length) * 72}px;">
           <thead>
             <tr>
               <th>Capability</th>
@@ -53413,7 +53404,9 @@ function renderAccessRegisterHtml(matrixData) {
               <th>Production<br>Manager</th>
               <th>Store<br>Manager</th>
               <th>Finance</th>
-              <th><select class="acc-op-kind" onchange="setAccOperatorKind(this.value)" title="Which operators this column is for: machine operators, QC or QA (set each one's Type under Users → Operators)">${[['operator', 'Operator'], ['operator_qc', 'QC'], ['operator_qa', 'QA']].map(([v, l]) => `<option value="${v}" ${_accOperatorKind === v ? 'selected' : ''}>${l}</option>`).join('')}</select></th>
+              <th title="Machine operators (each one's Type is set under Users > Employees)">Operator</th>
+              <th title="Operators of the type QC">QC</th>
+              <th title="Operators of the type QA">QA</th>
               <th>Procure-<br>ment</th>
               <th>Design</th>
               ${accPeople(matrixData).map(p => `<th class="acc-person-th" title="${esc(p.name)} on the ${esc(p.login_name || p.login_email)} login (their own PIN). Faded = same as the login; a side you pick is for ${esc(p.name)} only.">${esc(p.name)}${p.code ? `<br><span style="font-weight:600;opacity:.75;">${esc(p.code)}</span>` : ''}<br><button type="button" class="acc-person-reset" onclick="resetPersonAccess(${p.id})" title="Back to the login's access">reset</button></th>`).join('')}
@@ -53430,7 +53423,8 @@ function renderAccessRegisterHtml(matrixData) {
     <span><b>Edit</b> = can use it</span>
     <span>View = can see, can't change (on a tab's own row: the tab is shown)</span>
     <span>30 days = the last 30 days only</span>
-    <span class="acc-key-hide">Hide = not shown</span>
+    <span>Hide = not shown</span>
+    <span class="acc-key-grey">Grey = fixed, or an employee with the same access as their login</span>
     <span>Click a word to change it.</span>
   </div>
 
