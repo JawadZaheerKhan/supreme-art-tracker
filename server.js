@@ -11608,13 +11608,31 @@ app.post('/api/station/machine-ops/save', requireStationUser, async (req, res) =
       if (k && (!known.has(k) || (!known.get(k).name_ur && p.name_ur))) known.set(k, p);
     }
     const changed = [];
+    const placed = new Map();   // someone newly put on a machine -> the machines he is on now
     for (const m of stationMachines) {
       const want = assign[m.name] || [];
       const have = (Array.isArray(m.persons) ? m.persons : []).map(p => String((p && p.name) || '').trim()).filter(Boolean);
+      const had = new Set(have.map(n => n.toLowerCase()));
+      for (const n of want) if (!had.has(n.toLowerCase())) (placed.get(n.toLowerCase()) || placed.set(n.toLowerCase(), new Set()).get(n.toLowerCase())).add(m.name);
       if (JSON.stringify(want) === JSON.stringify(have)) continue;
       const persons = want.map(n => { const p = known.get(n.toLowerCase()); return p ? { ...p, name: n } : { name: n, name_ur: '' }; });
       await sql`UPDATE operators SET persons = ${JSON.stringify(persons)}::jsonb WHERE name = ${m.name} AND active AND COALESCE(kind, '') = '' AND NOT is_manager`;
       changed.push(m.name);
+    }
+    // On that machine only (owner, 2026-12-28: "when QA sets an operator he gets on both machines, which is wrong"):
+    // someone the QA put on a machine comes off every other one - a Breaking table or Loader too, and the machine an
+    // old screen (one that does not take him off) still lists him on.
+    if (placed.size) {
+      const rows = await sql`SELECT id, name, persons FROM operators WHERE active AND COALESCE(kind, '') = '' AND NOT is_manager AND persons IS NOT NULL`;
+      for (const r of rows) {
+        const list = Array.isArray(r.persons) ? r.persons : [];
+        const keep = list.filter(p => { const s = placed.get(String((p && p.name) || '').trim().toLowerCase()); return !s || s.has(r.name); });
+        if (keep.length === list.length) continue;
+        await sql`UPDATE operators SET persons = ${JSON.stringify(keep)}::jsonb WHERE id = ${r.id}`;
+        if (!changed.includes(r.name)) changed.push(r.name);
+        const left = keep.map(p => String((p && p.name) || '').trim()).filter(Boolean);
+        if (left.length) assign[r.name] = left; else delete assign[r.name];
+      }
     }
     const today = businessDateISO();
     if (changed.length) await logAudit(sql, req, { action: 'station.machine_ops', entityType: 'settings', entityId: null,
