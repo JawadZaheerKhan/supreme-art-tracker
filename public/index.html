@@ -2511,6 +2511,11 @@
   .pset-top { display: flex; justify-content: space-between; align-items: center; gap: 4px 8px; flex-wrap: wrap; }
   .pset-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 5px; }
   .pset-row .pset-size { width: 200px !important; flex: 0 1 auto; }
+  /* The plate size list under a plate size box (sizePickInstall) - big enough rows to tap on a tablet. */
+  .size-pick { position: fixed; z-index: 100000; background: #fff; border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,0.18); overflow-y: auto; padding: 4px; display: flex; flex-direction: column; }
+  .size-pick button { all: unset; box-sizing: border-box; padding: 10px 12px; border-radius: 6px; font-size: 14px; font-weight: 600; color: var(--text); cursor: pointer; white-space: nowrap; }
+  .size-pick button:hover, .size-pick button:active { background: #f3ede4; }
+  .size-pick button.on { background: #fee2e2; color: #991b1b; }
   @supports (field-sizing: content) { .pset-row .pset-size { field-sizing: content; width: auto !important; min-width: 100px; max-width: 100%; } }
   .pset-plates { display: flex; flex-wrap: wrap; gap: 4px; flex: 1 1 260px; min-width: 0; }
   /* A product's tile: each detail only as wide as it needs, its plate sets side by side */
@@ -38695,6 +38700,70 @@ async function loadPtSizeNames() {
   if (dl) dl.innerHTML = ptSizeNames.map(n => `<option value="${esc(n)}">`).join('');
 }
 function ptIn(field, val, ph, extra) { return `<input type="text" class="pt-in" data-f="${field}" value="${esc(val || '')}" placeholder="${esc(ph || '')}" ${extra || ''}>`; }
+// The plate size list, drawn by the app (owner, 2026-12-28: "on the tablet the CTP operator can't see the plate size
+// drop down"): a tablet's browser shows a box's own suggestion list barely or not at all, so a plate size box opens
+// this list under it instead - every size, narrowed down as it is typed; a tap writes it in. Typing a new size still
+// works.
+(function sizePickInstall() {
+  if (typeof window === 'undefined' || window._sizePickOn) return;
+  window._sizePickOn = true;
+  const LISTS = /^(pt|pp)-size-dl$/;
+  let pop = null, cur = null;
+  const close = () => { if (pop) { pop.remove(); pop = null; } cur = null; };
+  const place = () => {
+    if (!pop || !cur) return;
+    if (!cur.isConnected) { close(); return; }
+    const r = cur.getBoundingClientRect();
+    pop.style.minWidth = Math.max(160, r.width) + 'px';
+    pop.style.left = Math.max(4, Math.min(r.left, window.innerWidth - pop.offsetWidth - 4)) + 'px';
+    const below = window.innerHeight - r.bottom, above = r.top;
+    if (below < 180 && above > below) { pop.style.top = ''; pop.style.bottom = (window.innerHeight - r.top + 2) + 'px'; pop.style.maxHeight = Math.min(260, above - 8) + 'px'; }
+    else { pop.style.bottom = ''; pop.style.top = (r.bottom + 2) + 'px'; pop.style.maxHeight = Math.min(260, below - 8) + 'px'; }
+  };
+  const draw = () => {
+    if (!cur) return;
+    const dl = document.getElementById(cur.dataset.sizeList);
+    const all = dl ? [...dl.options].map(o => o.value).filter(Boolean) : [];
+    if (!all.length) { if (pop) { pop.remove(); pop = null; } return; }
+    const q = String(cur.value || '').trim().toLowerCase();
+    let list = q ? all.filter(v => v.toLowerCase().includes(q)) : all;
+    if (!list.length || (list.length === 1 && list[0].toLowerCase() === q)) list = all;   // a size already in: the others to change it
+    if (!pop) {
+      pop = document.createElement('div');
+      pop.className = 'size-pick';
+      pop.addEventListener('mousedown', e => e.preventDefault());   // the box keeps its focus
+      pop.addEventListener('click', e => {
+        const b = e.target.closest('[data-v]'); if (!b || !cur) return;
+        const el = cur;
+        el.value = b.dataset.v;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+        close();
+        el.blur();
+      });
+      document.body.appendChild(pop);
+    }
+    pop.innerHTML = list.map(v => `<button type="button" data-v="${esc(v)}"${v.toLowerCase() === q ? ' class="on"' : ''}>${esc(v)}</button>`).join('');
+    place();
+  };
+  document.addEventListener('focusin', e => {
+    const el = e.target;
+    const id = el && el.tagName === 'INPUT' ? (el.getAttribute('list') || el.dataset.sizeList || '') : '';
+    if (!LISTS.test(id)) { if (cur && el !== cur && !(pop && pop.contains(el))) close(); return; }
+    if (el.hasAttribute('list')) { el.dataset.sizeList = id; el.removeAttribute('list'); }   // not the browser's list as well
+    cur = el;
+    draw();
+  });
+  document.addEventListener('click', e => {   // tapped again while it has the focus (the list was closed)
+    const el = e.target;
+    if (el && el.tagName === 'INPUT' && el.dataset.sizeList && el === document.activeElement && !pop) { cur = el; draw(); }
+  });
+  document.addEventListener('input', e => { if (e.target === cur) draw(); });
+  document.addEventListener('focusout', e => { if (e.target === cur) setTimeout(() => { if (cur && document.activeElement !== cur) close(); }, 200); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && pop) close(); });
+  window.addEventListener('scroll', place, true);
+  window.addEventListener('resize', place);
+})();
 // The plates: each one's letter (C, M, Y, K, Spot 1 ..., Leaflet) and the colour it prints.
 function ptSlotsHtml(slots) {
   if (!slots.length) return '<span style="color:var(--text3);font-size:12px;">Type its No. of Colors - its plates show here.</span>';
