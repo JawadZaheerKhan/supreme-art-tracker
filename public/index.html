@@ -5445,11 +5445,17 @@ function stationMachineCells(j, stIdx) {
   return out;
 }
 function plateNormTxt(s) { return String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9]/g, ''); }
-// What the job card's Machine Name shows: the printing machine(s) once the
-// job is past Printing, else the PM's plan (still editable while printing).
+// What the job card's Machine Name shows: the PM's (or the duplicated job's) machine - an entry never changes it
+// (owner, 2026-12-28). None written: where it was printed.
 function jobCardMachineText(j) {
-  const printed = printedOnMachines(j);
-  return printed.length && (j.stage_index || 0) > 1 ? printed.join(' + ') : (j.machine || '');
+  return String((j && j.machine) || '').trim() || printedOnMachines(j).join(' + ');
+}
+// The printing machines it was printed on other than the planned one - only real printing machines (not a QC / manager
+// PIN or the job card that wrote the sheets).
+function printedOnElsewhere(j) {
+  const planned = plateNormTxt(j && j.machine);
+  const known = (typeof printingMachines !== 'undefined' && Array.isArray(printingMachines) && printingMachines.length ? printingMachines : MACHINES).map(plateNormTxt);
+  return printedOnMachines(j).filter(m => plateNormTxt(m) !== planned && known.includes(plateNormTxt(m)));
 }
 // Every coating gets its own Sheets / Waste rows on the job card (owner, 2026-12-23: "if its uc, spot uv, emboss so
 // all these 3 will have their own rows" - UV and Spot UV shared one row, so a missed Spot UV could not be entered
@@ -6738,7 +6744,7 @@ async function api(method, path, body) {
   _apiInFlight.add(key);
   // A save on a job (any of its buttons - job card, Ready qty, Carton Shipper, Station, delivery): once the screen has
   // the saved job, a new Extra sounds the alarm (owner, 2026-12-28).
-  const jm = String(path).match(/^\/api\/jobs\/(\d+)(\/|$|\?)/), jid = jm ? +jm[1] : 0;
+  const jm = !/\/(warning-raise|warning-ignore|station-seen)$/.test(String(path)) && String(path).match(/^\/api\/jobs\/(\d+)(\/|$|\?)/), jid = jm ? +jm[1] : 0;
   const before = jid && Array.isArray(jobs) ? jobs.find(x => x && x.id === jid) : null;
   let beforeState = null;   // as it was before the save
   try { beforeState = before && typeof jobAlarmState === 'function' ? jobAlarmState(before) : null; } catch (e) { beforeState = null; }
@@ -12214,8 +12220,17 @@ function extraAlarm() {
 //   - an operator entry missing - a stage the job went past with nothing written (a new one);
 //   - the job moved on (a stage, the Bill tick, a delivery) with no Ready to Deliver qty written.
 // Each sounds the alarm with one message here, and tells the PM (push; the PM's open app spots it itself).
-// The warnings that alarm on the PM's screen too (their cards) - the rest only chime.
-const ALARM_WARN_RULES = new Set(['no_entry', 'ready_empty', 'deliv_no_ready']);
+// The warnings that alarm on the PM's screen too (their cards) - every one (owner, 2026-12-28: "sound should play for
+// such warning too").
+const ALARM_WARN_RULES = new Set(['uc_po', 'neg_waste', 'print_sheets', 'ready_empty', 'ready_uc', 'no_entry', 'deliv_no_ready']);
+// The job's warnings by rule -> sig, as its figures show them (Ignored ones left out).
+function jobWarnSigs(j) {
+  const ign = (j && j.warn_ignored && typeof j.warn_ignored === 'object') ? j.warn_ignored : {};
+  const out = {};
+  let list = []; try { list = jobWarnDetect(j); } catch (e) { list = []; }
+  for (const x of list) if (!(ign[x.key] && String(ign[x.key].sig) === String(x.sig))) out[x.key] = { sig: String(x.sig), title: x.title, text: x.text };
+  return out;
+}
 function jobMissedEntries(j) {
   let w = null; try { w = jobWarnDetect(j).find(x => x.key === 'no_entry'); } catch (e) { w = null; }
   return w ? String(w.sig || '').split(',').filter(Boolean) : [];
@@ -12224,7 +12239,7 @@ function jobMissedEntries(j) {
 function jobAlarmState(j) {
   if (!j) return null;
   return { extra: extraQtyOf(j), stage: j.stage_index || 0, pm: typeof isPmChecked === 'function' ? !!isPmChecked(j) : false,
-    dels: Array.isArray(j.deliveries) ? j.deliveries.length : 0, missed: jobMissedEntries(j) };
+    dels: Array.isArray(j.deliveries) ? j.deliveries.length : 0, missed: jobMissedEntries(j), warns: jobWarnSigs(j) };
 }
 const _extraAlarmed = new Set();
 function jobAlarmCheck(b, after) {
@@ -12255,6 +12270,17 @@ function jobAlarmCheck(b, after) {
   if (moved && (after.stage_index || 0) >= 6 && !(readyCartonsTotal(after) > 0) && !isShadeOnly(after) && once('noready:' + after.id + ':' + (after.stage_index || 0) + ':' + (isPmChecked(after) ? 1 : 0))) {
     keys.push('warn:' + after.id + ':' + ((totalDeliveredCartons(after) || 0) > 0 ? 'deliv_no_ready' : 'ready_empty'));
     say.push('Ready to Deliver Qty is empty - the job moved on without it. Write the Ready qty on the job card.');
+  }
+  // Every other warning the save brought (new, or its figures changed): Printed sheets less than job sheets, Wastage
+  // in minus, Ready more than printed UC, Printed UC less than PO ... (owner, 2026-12-28).
+  const wb = (b && b.warns) || {}, wa = jobWarnSigs(after);
+  for (const [rule, x] of Object.entries(wa)) {
+    if (rule === 'no_entry' || keys.some(k => k.endsWith(':' + rule))) continue;   // said above
+    if (wb[rule] && wb[rule].sig === x.sig) continue;   // there before, the same figures
+    if (rule === 'ready_empty' && wb[rule]) continue;
+    if (!once('w:' + after.id + ':' + rule + ':' + x.sig)) continue;
+    keys.push('warn:' + after.id + ':' + rule);
+    say.push(`${x.title}: ${x.text}`);
   }
   if (!say.length) return;
   try { const seen = notiLoadSeen(); keys.forEach(k => { seen[k] = Date.now(); }); notiSaveSeen(); } catch (e) { /* ok */ }   // no second card here
@@ -37485,12 +37511,11 @@ function jobForm(j={}, opts) {
         <td colspan="2">
           <span class="jc-lbl">Machine Name</span>
           ${(() => {
-            // Past Printing: the machine(s) that printed it, read-only; the PM's
-            // plan stays in a hidden f-machine so saving the card keeps it.
-            const printed = printedOnMachines(j);
-            if (printed.length && (j.stage_index || 0) > 1) return `<div class="jc-printed-machine" title="Printed on ${esc(printed.join(' + '))}${j.machine ? ' - planned: ' + esc(j.machine) : ''}">${esc(printed.join(' + '))}</div><input type="hidden" id="f-machine" value="${v(j.machine)}">`;
+            // The Machine Name is the PM's (or the duplicated job's) - an entry never changes it (owner, 2026-12-28:
+            // it showed QC after QC wrote the printed sheets). Printed on another printing machine: a note under it.
+            const printed = printedOnElsewhere(j);
             return `<select id="f-machine"><option value="">—</option>${(printingMachines && printingMachines.length ? printingMachines : MACHINES).map(m=>`<option ${j.machine===m?'selected':''}>${esc(m)}</option>`).join('')}${j.machine && !((printingMachines && printingMachines.length ? printingMachines : MACHINES).includes(j.machine))?`<option selected>${esc(j.machine)}</option>`:''}</select>`
-              + (printed.length ? `<div class="jc-printed-note">Printed so far on ${esc(printed.join(' + '))}</div>` : '');
+              + (printed.length ? `<div class="jc-printed-note">Printed on ${esc(printed.join(' + '))}</div>` : '');
           })()}
         </td>
         <td class="jc-dz" title="Design checks the UPS"><span class="jc-lbl">Ups</span><input type="text" id="f-ups" value="${v(j.ups)}" oninput="jobCartonQtySync()"></td>
