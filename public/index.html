@@ -7517,7 +7517,7 @@ function openJobWarning(id, key) {
     <div style="font-size:14px;line-height:1.45;padding:8px 10px;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;">${esc(x.text)}</div>
     ${x.at ? `<div style="font-size:11.5px;color:var(--text2);margin-top:4px;">Found on ${esc(fmtDMYT12(x.at))}</div>` : ''}
     <div class="modal-actions">
-      ${seeBtn('job_btn_warning_ignore') ? `<button class="btn" data-acc="job_btn_warning_ignore" ${canIgnore ? '' : 'disabled'} onclick="ignoreJobWarning(${j.id}, '${x.key}')" title="Hide this warning on this job - it comes back if the figures change">Ignore</button>` : ''}
+      ${seeBtn('job_btn_warning_ignore') ? `<button class="btn" data-acc="job_btn_warning_ignore" ${canIgnore ? '' : 'disabled'} onclick="ignoreJobWarning(${j.id}, '${x.key}')" title="Hide this warning on this job, with a reason (it goes on the job card's Comments) - it comes back if the figures change">Ignore</button>` : ''}
       <button class="btn" onclick="closeModal(); openEdit(${j.id})">Open job card</button>
       <button class="btn btn-primary" onclick="closeModal()">OK</button>
     </div>
@@ -7527,13 +7527,22 @@ async function ignoreJobWarning(id, key) {
   const j = (jobs || []).find(x => x && x.id === id);
   const x = j && jobWarnings(j).find(w => w.key === key);
   if (!x) { closeModal(); return; }
+  // Only with a reason - it goes on the job card's Comments (owner, 2026-12-28). Empty: asked again; Cancel: not ignored.
+  closeModal();
+  let reason = '', msg = `${x.title}: ${x.text}\n\nWhy is this warning OK on E-${id}? It is added to the job card's Comments.`;
+  for (;;) {
+    const r = await promptDialog({ title: 'Reason to ignore', message: msg, placeholder: 'e.g. Extra cartons from the last run - checked by PM', confirmText: 'Ignore', cancelText: 'Cancel' });
+    if (r === null || r === undefined) return;
+    reason = String(r).replace(/\s+/g, ' ').trim();
+    if (reason.length >= 3) break;
+    msg = `Write the reason - the warning can not be ignored without one.\n\n${x.title}: ${x.text}`;
+  }
   try {
-    const upd = await api('POST', `/api/jobs/${id}/warning-ignore`, { rule: key, sig: x.sig, label: x.title + ': ' + x.text });
+    const upd = await api('POST', `/api/jobs/${id}/warning-ignore`, { rule: key, sig: x.sig, label: x.title + ': ' + x.text, title: x.title, reason });
     const i = jobs.findIndex(y => y && y.id === id);
     if (i >= 0 && upd) jobs[i] = { ...jobs[i], ...upd };
-    notify('Warning ignored');
+    notify('Warning ignored - the reason is on the job card');
   } catch (e) { notify('Error: ' + e.message); return; }
-  closeModal();
   renderJobs();
   try { renderWarnNoti(); } catch (e) { /* the Warnings panel follows */ }
 }
