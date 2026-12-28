@@ -47633,6 +47633,7 @@ function opsVisibleRows() {
 function renderOpsFilterChips() {
   const el = document.getElementById('ops-filter-chips');
   if (!el) return;
+  if (!hasPerm('user_btn_operators', 'view') && !_opsMgrActive) { el.innerHTML = ''; return; }   // no "All (0)" - the list says why
   const rows = opsSubTab === 'people' ? floorPeople : operatorsList;
   const q = opsFilter.q.trim();
   const found = rows.filter(r => !q || searchMatch(opsSubTab === 'people' ? opsPersonHay(r) : opsMachineHay(r), q));
@@ -47656,6 +47657,10 @@ function renderOpsLists() { renderOpsFilterChips(); if (opsSubTab === 'people') 
 function setOpsSearch(v) { opsFilter.q = String(v || ''); renderOpsLists(); }
 function setOpsRole(id) { opsFilter.role = id; renderOpsLists(); }
 function opsNoMatchHtml() { return '<div class="empty">Nobody matches this search or filter.</div>'; }
+function opsNoAccessHtml() {
+  return '<div class="empty">' + (_stationSavedPerms ? 'A Station PIN is signed in on this screen with its own access - sign it out at the Station, then come back.'
+    : 'Your access does not include Employees (Access Register: Operators).') + '</div>';
+}
 function renderOperators() {
   renderOpsFilterChips();
   const el = document.getElementById('operators-list');
@@ -47665,7 +47670,7 @@ function renderOperators() {
   // showing an empty "No operators yet" state to CEO would be misleading
   // (see loadUsersAndAudit()'s wantsOperators, which no longer fetches
   // this for CEO at all).
-  if (!hasPerm('user_btn_operators', 'view') && !_opsMgrActive) { el.innerHTML = ''; return; }
+  if (!hasPerm('user_btn_operators', 'view') && !_opsMgrActive) { el.innerHTML = opsNoAccessHtml(); return; }
   if (!operatorsList.length) {
     el.innerHTML = '<div class="empty">No operators yet. Add one so floor staff can log in at the Station terminal.</div>';
     return;
@@ -47725,7 +47730,8 @@ function renderFloorPeople() {
   if (opsSubTab === 'people') renderOpsFilterChips();
   const el = document.getElementById('floor-people-list');
   if (!el) return;
-  if (!hasPerm('user_btn_operators', 'view') && !_opsMgrActive) { el.innerHTML = ''; return; }
+  // Never a blank list (owner, 2026-12-28): say why.
+  if (!hasPerm('user_btn_operators', 'view') && !_opsMgrActive) { el.innerHTML = opsNoAccessHtml(); return; }
   if (!floorPeople.length) { el.innerHTML = '<div class="empty">No employees yet. Add one with + Add Employee.</div>'; return; }
   const shownPeople = opsVisibleRows();
   if (!shownPeople.length) { el.innerHTML = opsNoMatchHtml(); return; }
@@ -48978,10 +48984,16 @@ function stationStagePickHtml() {
 // ── QC / QA access at the Station (owner, 2026-11-11) ──────────
 // A QC or QA PIN brings its own Operator column from the Access Register (sent with the PIN check);
 // it holds while that PIN is signed in, and the tablet's own access comes back on sign out.
+// The PIN adds to what the signed-in account has, never takes from it (owner, 2026-12-28: a Super Admin who tried a
+// QC PIN found Users > Employees empty - the QC's column had replaced their own access on every tab for 5 minutes).
+// Each row: the higher of the two.
+const PERM_RANK = { no: 0, hidden: 0, view: 1, '30-day': 1.5, yes: 2 };
 function stationApplyKindPerms(machine) {
   if (!machine || !machine.perms) return;
   if (!_stationSavedPerms) _stationSavedPerms = _rolePerms;
-  _rolePerms = { ...machine.perms };
+  const own = _stationSavedPerms || {}, merged = { ...own };
+  for (const [k, v] of Object.entries(machine.perms)) if ((PERM_RANK[v] ?? 0) > (PERM_RANK[own[k]] ?? 0)) merged[k] = v;
+  _rolePerms = merged;
   stationPermsChanged();
 }
 function stationRestorePerms() {
