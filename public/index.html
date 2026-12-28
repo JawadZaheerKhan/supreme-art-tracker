@@ -135,6 +135,9 @@
   .noti-perm-chip { position: fixed; left: 12px; bottom: 12px; z-index: 10040; display: flex; align-items: stretch; background: #eff6ff; border: 1px solid #93c5fd; border-radius: 999px; box-shadow: 0 4px 14px rgba(29,78,216,.18); overflow: hidden; }
   .noti-perm-chip button { font-family: inherit; color: #1e3a8a; background: none; border: 0; cursor: pointer; }
   .noti-perm-chip .npc-go { padding: 8px 12px; font-weight: 800; font-size: 13px; }
+  /* The PM's / Super Admin's "Tap to turn on the alarm sound" (owner, 2026-12-28) - Main family */
+  .alarm-sound-chip { position: fixed; left: 12px; bottom: 56px; z-index: 10041; padding: 9px 14px; border-radius: 999px; font: 800 13px var(--font, inherit);
+    background: var(--bf-main); color: var(--bf-main-text); border: 1px solid var(--bf-main-border); cursor: pointer; box-shadow: 0 4px 14px rgba(163,45,45,.35); }
   .noti-perm-chip .npc-go:hover { background: #dbeafe; }
   .noti-perm-chip .npc-x { padding: 0 10px; font-size: 16px; border-left: 1px solid #bfdbfe; }
   body.role-client .noti-perm-chip { display: none !important; }
@@ -6750,7 +6753,7 @@ async function api(method, path, body) {
   try { beforeState = before && typeof jobAlarmState === 'function' ? jobAlarmState(before) : null; } catch (e) { beforeState = null; }
   try {
     const out = await apiSend(method, path, body);
-    if (beforeState) setTimeout(() => { try { jobAlarmCheck(beforeState, jobs.find(x => x && x.id === jid)); } catch (e) { /* never break a save */ } }, 600);
+    if (beforeState) { try { jobAlarmAfterSave(beforeState, jid, before, out); } catch (e) { /* never break a save */ } }
     return out;
   }
   finally { _apiInFlight.delete(key); }
@@ -12105,6 +12108,7 @@ function notiUnlockSound() {
       s.buffer = b; s.connect(_notiAudio.destination); s.start(0);
     }
     if (_notiAudio.state === 'running') ['pointerdown', 'touchend', 'click', 'keydown'].forEach(t => document.removeEventListener(t, notiUnlockSound, true));
+    setTimeout(() => { try { renderAlarmSoundChip(); } catch (e) { /* ok */ } }, 300);
   } catch (e) { /* next tap */ }
 }
 if (typeof document !== 'undefined') ['pointerdown', 'touchend', 'click', 'keydown'].forEach(t => document.addEventListener(t, notiUnlockSound, true));
@@ -12121,8 +12125,12 @@ function notiShow(n) {   // n: { key, kind: 'ready' | 'warn' | 'qa', title, body
         sys.onclick = () => { try { window.focus(); } catch (e) { /* ok */ } sys.close(); notiAct(n.key); };
       } catch (e) { /* the card below still shows when the app is opened */ }
     }
-  } else if (!(n.kind === 'extra' || n.alarm)) notiChime();
-  if (n.kind === 'extra' || n.alarm) extraAlarm();   // the alarm, even with the app behind another window
+  } else if (!n.alarm) notiChime();
+  if (n.alarm) {   // the alarm, even with the app behind another window
+    extraAlarm();
+    const p = String(n.key).split(':');
+    if (/^(warn|extra)$/.test(p[0])) _alarmHeard.set(p.slice(0, 3).join(':'), Date.now());
+  }
   let box = document.getElementById('app-toasts');
   if (!box) { box = document.createElement('div'); box.id = 'app-toasts'; document.body.appendChild(box); }
   const card = document.createElement('div');
@@ -12132,8 +12140,60 @@ function notiShow(n) {   // n: { key, kind: 'ready' | 'warn' | 'qa', title, body
   card.onclick = ev => { if (ev.target.closest('.app-toast-x')) { card.remove(); return; } card.remove(); notiAct(n.key); };
   box.prepend(card);
   while (box.children.length > 4) box.lastChild.remove();
-  setTimeout(() => { card.classList.add('is-out'); setTimeout(() => card.remove(), 400); }, 9000);
+  setTimeout(() => { card.classList.add('is-out'); setTimeout(() => card.remove(), 400); }, n.alarm ? 60000 : 9000);   // an alarm's card stays a minute
 }
+// ── The PM's and Super Admin's alarms (owner, 2026-12-28) ──
+// Every 8 seconds their app asks the server for alarms a save raised anywhere (the Station, another computer) and
+// sounds each new one with its card - not waiting for the job list to refresh or for a push. A screen that was closed
+// hears what it missed in the last 30 minutes.
+const _alarmHeard = new Map();   // 'warn:ID:rule' / 'extra:ID:n' -> when its alarm sounded here
+let _alarmLast = null, _alarmBusy = false;
+function alarmLastKey() { return 'sa_alarm_last:' + ((currentUser && (currentUser.id || currentUser.email)) || 'x'); }
+async function alarmPoll() {
+  if (_alarmBusy || !alarmForMe()) { renderAlarmSoundChip(); return; }
+  _alarmBusy = true;
+  try {
+    if (_alarmLast === null) { const s = parseInt(localStorage.getItem(alarmLastKey()) || '', 10); _alarmLast = s >= 0 ? s : -1; }
+    const r = await apiSend('GET', '/api/alarms' + (_alarmLast >= 0 ? '?after=' + _alarmLast : ''));
+    if (!r || r.off) return;
+    const seen = notiLoadSeen(), now = Date.now();
+    const fresh = (r.items || []).filter(x => {
+      if (seen['alarm:' + x.key]) return false;   // this screen raised it, or showed it already
+      seen['alarm:' + x.key] = now;
+      const k3 = String(x.key).split(':').slice(0, 3).join(':');
+      if ((_alarmHeard.get(k3) || 0) > now - 120000) return false;   // its card sounded here a moment ago
+      seen[k3] = seen[k3] || now;   // no second card when the job list catches up
+      return true;
+    });
+    notiSaveSeen();
+    _alarmLast = Math.max(r.last || 0, _alarmLast);
+    try { localStorage.setItem(alarmLastKey(), String(_alarmLast)); } catch (e) { /* ok */ }
+    const open = x => () => {
+      if (String(x.key).startsWith('extra:')) return extraNotiOpen(x.job_id);
+      setMode('jobs'); setTimeout(() => goToJobTile(x.job_id), 80);
+    };
+    const by = x => x.by_name ? ' · by ' + x.by_name : '';
+    if (fresh.length > 3) notiShow({ key: 'alarm:many:' + now, kind: 'warn', alarm: true, title: `${fresh.length} alarms - check the jobs`,
+      body: fresh.slice(0, 3).map(x => 'E-' + x.job_id + ' ' + x.title).join(', ') + '...', act: open(fresh[0]) });
+    else fresh.forEach(x => notiShow({ key: 'alarm:' + x.id, kind: 'warn', alarm: true, title: x.title, body: x.body + by(x), act: open(x) }));
+  } catch (e) { /* next look */ }
+  finally { _alarmBusy = false; renderAlarmSoundChip(); }
+}
+// The browser keeps a page silent until it is tapped once (after every reload too): the PM / Super Admin see a
+// "Tap to turn on the alarm sound" button until the sound is on - so an alarm is never silent without them knowing.
+function renderAlarmSoundChip(force) {
+  if (typeof document === 'undefined' || !document.body) return;
+  let chip = document.getElementById('alarm-sound-chip');
+  const on = _notiAudio && _notiAudio.state === 'running';
+  if (!alarmForMe() || (on && !force)) { if (chip) chip.remove(); return; }
+  ['pointerdown', 'touchend', 'click', 'keydown'].forEach(t => document.addEventListener(t, notiUnlockSound, true));   // the next tap turns it on
+  if (chip) return;
+  chip = document.createElement('button'); chip.type = 'button'; chip.id = 'alarm-sound-chip'; chip.className = 'alarm-sound-chip';
+  chip.innerHTML = '&#128276; Tap to turn on the alarm sound';
+  chip.onclick = () => { notiUnlockSound(); setTimeout(() => { if (_notiAudio && _notiAudio.state === 'running') chip.remove(); }, 300); };
+  document.body.appendChild(chip);
+}
+if (typeof window !== 'undefined') { setInterval(alarmPoll, 8000); setTimeout(alarmPoll, 3000); }
 function notiAct(key) { const f = _notiActions.get(key); if (typeof f === 'function') f(); }
 // Only the ones not seen: the first look of this page load marks what is already there as seen, quietly.
 function notiFeed(kind, items) {   // items: [{ key, title, body, act }]
@@ -12162,14 +12222,14 @@ function notiCheckJobs() {
   notiFeed('ready', readyNotiJobs().map(j => ({ key: 'ready:' + j.id, title: 'Ready to deliver - PM to bill',
     body: `E-${j.id} · ${j.name || ''}${j.client ? ' · ' + j.client : ''}`,
     act: () => { if (notiAtStation()) return notiInfo(`E-${j.id} is Ready to deliver`, `${j.name || ''}${j.client ? ' (' + j.client + ')' : ''} reached Ready to Deliver. The PM bills it in the app.`); setMode('jobs'); setTimeout(() => openEdit(j.id), 60); } })));
-  const pmAlarm = extraNotiForMe();
+  const pmAlarm = alarmForMe();
   notiFeed('warn', warnNotiJobs().flatMap(({ j, w }) => w.map(x => ({ key: 'warn:' + j.id + ':' + x.key, title: x.title,
     body: `E-${j.id} · ${j.name || ''}`, alarm: pmAlarm && ALARM_WARN_RULES.has(x.key),
     act: () => { if (notiAtStation()) return notiInfo(`E-${j.id}: ${x.title}`, `${j.name || ''} - ${x.text || ''}`); setMode('jobs'); setTimeout(() => goToJobTile(j.id), 60); } }))));
   // Extra quantity - for the PM, with the alarm (owner, 2026-12-28). A changed Extra is a new one.
   if (extraNotiForMe()) notiFeed('extra', (jobs || []).map(j => ({ j, m: extraQtyOf(j) })).filter(x => x.m).map(({ j, m }) => ({
     key: extraNotiKey(j, m), title: 'Extra quantity - PM to check',
-    body: `E-${j.id} · ${j.name || ''} · Extra ${Math.round(-m.missing).toLocaleString()} UC over paper`,
+    body: `E-${j.id} · ${j.name || ''} · Extra ${Math.round(-m.missing).toLocaleString()} UC over paper`, alarm: pmAlarm,
     act: () => extraNotiOpen(j.id) })));
   renderNotiPermChip();
   notiOpenPending();
@@ -12180,6 +12240,9 @@ function notiCheckJobs() {
 function extraQtyOf(j) { let m = null; try { m = jobMissingQty(j); } catch (e) { m = null; } return m && m.state === 'extra' ? m : null; }
 function extraNotiKey(j, m) { return 'extra:' + j.id + ':' + Math.round(-m.missing); }
 function extraNotiForMe() { return !notiAtStation() && typeof seeBtn === 'function' && seeBtn('job_btn_pm_check'); }
+// Who hears the alarm besides the screen that saved (owner, 2026-12-28): only the PM and the Super Admin - not the
+// Station tablets, not every computer. The others still get the card (with the soft chime).
+function alarmForMe() { return !notiOff() && !notiAtStation() && (isProductionManager() || isSuperAdmin()); }
 function extraNotiOpen(id) {
   if (notiAtStation()) return notiInfo(`E-${id} has Extra quantity`, 'The PM checks it in the app.');
   setMode('jobs');
@@ -12214,7 +12277,13 @@ function extraAlarm() {
         [880, 1109, 1319].forEach((f, k) => tone(f, t0 + s * 0.8 + k * 0.2, 0.16));
     };
     if (ctx.state === 'running') play();
-    else ctx.resume().then(play).catch(() => { /* no sound - the message still shows */ });
+    else {
+      // Sound not on yet (no tap since the page opened): try, but never play it later - it went off minutes after
+      // the alarm, at the next tap (owner, 2026-12-28: "some appear late"). The PM's "Tap to turn on" button shows.
+      let gone = false;
+      ctx.resume().then(() => { if (!gone) { gone = true; play(); } }).catch(() => { /* no sound - the message still shows */ });
+      setTimeout(() => { if (!gone) { gone = true; _extraAlarmUntil = 0; renderAlarmSoundChip(true); } }, 700);
+    }
   } catch (e) { /* no sound - the message still shows */ }
 }
 // After a save on a job (api() calls it for every one), on the screen that saved it (owner, 2026-12-28):
@@ -12244,9 +12313,32 @@ function jobAlarmState(j) {
     dels: Array.isArray(j.deliveries) ? j.deliveries.length : 0, missed: jobMissedEntries(j), warns: jobWarnSigs(j) };
 }
 const _extraAlarmed = new Set();
+// The saved job, as soon as it is known (owner, 2026-12-28: "some get it some not .. some appear late" - it was looked
+// for 0.6 s after the save, in the job list, which some screens fill only later): the save's own answer when it is
+// the job; else the job list, looked at until it has the saved job (up to 10 s).
+function jobAlarmAfterSave(b, jid, before, out) {
+  const go = after => { try { jobAlarmCheck(b, after); } catch (e) { /* never break a save */ } };
+  const row = out && typeof out === 'object' && !Array.isArray(out) && out.id === jid && 'stage_index' in out ? out
+    : (out && out.job && out.job.id === jid && 'stage_index' in out.job ? out.job : null);
+  const cur = () => (Array.isArray(jobs) ? jobs.find(x => x && x.id === jid) : null);
+  if (row) { setTimeout(() => go({ ...(cur() || before || {}), ...row }), 150); return; }
+  const t0 = Date.now();
+  const look = () => {
+    const c = cur();
+    if (c && c !== before) return go(c);
+    if (Date.now() - t0 < 10000) setTimeout(look, 300);
+  };
+  setTimeout(look, 300);
+}
+// Who saved - on the PM's alarm card.
+function alarmByName() {
+  if (notiAtStation() && typeof stationOperator !== 'undefined' && stationOperator) return String(stationOperator.machine || stationOperator.name || 'Station') + ' (Station)';
+  return String((currentUser && (currentUser.name || currentUser.email)) || '');
+}
 function jobAlarmCheck(b, after) {
   if (!after || after.deleted_at || isProofJob(after)) return;
-  const say = [], keys = [];
+  const say = [], keys = [], items = [];
+  const head = `E-${after.id} · ${after.name || ''}`;
   const once = k => { if (_extraAlarmed.has(k)) return false; _extraAlarmed.add(k); return true; };
   const n = v => Math.round(v).toLocaleString();
   // Extra
@@ -12257,6 +12349,7 @@ function jobAlarmCheck(b, after) {
       keys.push(key);
       const sh = Math.abs(a.missingSheets);
       say.push(`Extra ${n(-a.missing)} UC over paper: Ready / delivered ${n(a.good)} is more than the issued sheets can make after the recorded wastage (${n(a.expected)}), about ${sh >= 10 ? n(sh) : +sh.toFixed(1)} sheets. Check this entry, the printed sheets and the wastage entries.`);
+      items.push({ key, title: 'Extra quantity - PM to check', body: `${head} · Extra ${n(-a.missing)} UC over paper (Ready / delivered ${n(a.good)}, the paper can make ${n(a.expected)})` });
     }
   }
   // An operator entry missing (a new stage on the list)
@@ -12265,6 +12358,7 @@ function jobAlarmCheck(b, after) {
   if (newMiss.length && once('miss:' + after.id + ':' + missed.join(','))) {
     keys.push('warn:' + after.id + ':no_entry');
     say.push(`No operator entry for ${newMiss.join(', ')}. The job went past it with nothing written.`);
+    items.push({ key: 'warn:' + after.id + ':no_entry:' + missed.join(','), title: 'Operator entry missing', body: `${head} · No entry for ${newMiss.join(', ')}` });
   }
   // Moved on with no Ready to Deliver qty
   const moved = b && ((after.stage_index || 0) > b.stage || (typeof isPmChecked === 'function' && isPmChecked(after) && !b.pm)
@@ -12272,6 +12366,7 @@ function jobAlarmCheck(b, after) {
   if (moved && (after.stage_index || 0) >= 6 && !(readyCartonsTotal(after) > 0) && !isShadeOnly(after) && once('noready:' + after.id + ':' + (after.stage_index || 0) + ':' + (isPmChecked(after) ? 1 : 0))) {
     keys.push('warn:' + after.id + ':' + ((totalDeliveredCartons(after) || 0) > 0 ? 'deliv_no_ready' : 'ready_empty'));
     say.push('Ready to Deliver Qty is empty - the job moved on without it. Write the Ready qty on the job card.');
+    items.push({ key: 'warn:' + after.id + ':ready_empty:' + (after.stage_index || 0) + (isPmChecked(after) ? ':bill' : ''), title: 'Moved on with no Ready qty', body: `${head} · Ready to Deliver Qty is empty` });
   }
   // Every other warning the save brought (new, or its figures changed): Printed sheets less than job sheets, Wastage
   // in minus, Ready more than printed UC, Printed UC less than PO ... (owner, 2026-12-28).
@@ -12283,9 +12378,15 @@ function jobAlarmCheck(b, after) {
     if (!once('w:' + after.id + ':' + rule + ':' + x.sig)) continue;
     keys.push('warn:' + after.id + ':' + rule);
     say.push(`${x.title}: ${x.text}`);
+    items.push({ key: 'warn:' + after.id + ':' + rule + ':' + x.sig, title: x.title, body: `${head} · ${x.text}` });
   }
   if (!say.length) return;
-  try { const seen = notiLoadSeen(); keys.forEach(k => { seen[k] = Date.now(); }); notiSaveSeen(); } catch (e) { /* ok */ }   // no second card here
+  try {   // no second card here - and this screen's own alarm list skips them
+    const seen = notiLoadSeen(), now = Date.now();
+    keys.forEach(k => { seen[k] = now; }); items.forEach(x => { seen['alarm:' + x.key] = now; }); notiSaveSeen();
+  } catch (e) { /* ok */ }
+  // The PM and Super Admin hear it within seconds (their apps ask for new alarms), the phones get the push.
+  if (items.length) apiSend('POST', '/api/alarms', { items, by: alarmByName() }).catch(() => { /* the push below still goes */ });
   notiReport(keys);
   extraAlarm();
   alertDialog({ kind: 'warn', title: `Check E-${after.id}`, message: say.join('\n\n') + '\n\nThe PM has been told.' });
@@ -12367,7 +12468,7 @@ if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
       const a = d.alert, tag = String(a.tag || ''), seen = notiLoadSeen();
       if (seen[tag]) return;   // this screen showed it already
       seen[tag] = Date.now(); notiSaveSeen();
-      notiShow({ key: tag, alarm: /^warn:\d+:/.test(tag) && ALARM_WARN_RULES.has(tag.split(':')[2]) && extraNotiForMe(),
+      notiShow({ key: tag, alarm: alarmForMe() && (tag.startsWith('extra:') || (/^warn:\d+:/.test(tag) && ALARM_WARN_RULES.has(tag.split(':')[2]))),
         kind: tag.startsWith('ready') ? 'ready' : tag.startsWith('qa') ? 'qa' : tag.startsWith('extra') && extraNotiForMe() ? 'extra' : 'warn', title: a.title || 'Supreme Art', body: a.body || '', act: () => notiOpenTag(tag) });
     }
   });
