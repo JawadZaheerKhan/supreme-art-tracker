@@ -353,7 +353,7 @@ function poDraw() {
     ? `<button class="btn btn-sm" onclick="poRenameTab()" title="Change this tab's short name (${esc([...cur.fulls].join(' / '))})">Rename tab</button>` : '';
   const nSel = typeof pmcState !== 'undefined' ? pmcState.sel.size : 0;
   const dcBtn = poDcCan()
-    ? `<button class="btn btn-sm" onclick="openDeliveryForm()" ${nSel ? '' : 'disabled'} title="One form for the Delivery Incharge with the jobs ticked (jobs in Billing, not delivered yet)" style="font-weight:700;border-color:#1e40af;color:#1e40af;">Transfer/Dispatch Note (${nSel})</button>` : '';
+    ? `<button class="btn btn-sm bf-next" onclick="openDeliveryForm()" ${nSel ? '' : 'disabled'} title="One form for the Delivery Incharge with the jobs ticked (jobs in Billing, not delivered yet)" style="font-weight:700;">Transfer/Dispatch Note (${nSel})</button>` : '';
   const sel = 'padding:6px 8px;border:1px solid var(--border);border-radius:8px;font-family:var(--font);';
   el.innerHTML = `
     <style>#po-register-mode .po-co-tab:not(.active) { background: #fff; border-color: #d6d3d1; color: #1f2937; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
@@ -557,7 +557,7 @@ function poRowHtml(r, i, n, showCo, tickCol) {
   if (po.canEdit) {
     actions = r.kind === 'entry'
       ? `<div class="po-acts">
-          ${r.jobs.length || r.ships.length || r.waiting.length ? '' : `<button class="btn btn-sm" style="background:${PO_BRAND};color:#fff;border-color:${PO_BRAND};white-space:nowrap;" onclick="poMakeJob(${r.e.id})" title="A new job card filled from this product's last job card, with this PO">Make Job Card</button>`}
+          ${r.jobs.length || r.ships.length || r.waiting.length ? '' : `<button class="btn btn-sm btn-primary" style="white-space:nowrap;" onclick="poMakeJob(${r.e.id})" title="A new job card filled from this product's last job card, with this PO">Make Job Card</button>`}
           ${(r.entries && r.entries.length ? r.entries : [r.e]).map((e, k, l) => `<span><button class="btn btn-sm" onclick="poOpenEntry(${e.id})" title="Edit this PO line${l.length > 1 ? ` (${poFmt(poNum(e.po_qty))})` : ''}">Edit</button>
           <button class="btn btn-sm" onclick="poDeleteEntry(${e.id})" title="Remove this PO line${l.length > 1 ? ` (${poFmt(poNum(e.po_qty))})` : ''}">Delete</button></span>`).join('')}
         </div>` : '';
