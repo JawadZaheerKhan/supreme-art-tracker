@@ -40,7 +40,7 @@ A push to one of these branches updates its site by itself in a minute or two. O
 | What loads at start-up | `function startupLoaders` |
 | Shared helpers | `function api`, `esc`, `jsStr`, `notify`, `openModal`, `fmtDMY`, `seeBtn` |
 
-In `server.js`, search for the address, e.g. `'/api/offcut-queue`. In their own files: the Jobs list's pages, search of old jobs and order (`public/jobs-paging.js`), Design Tasks, Production Planning, PO Register (`public/<name>.js` + `<name>-routes.js`), Store (`public/store/`, `store-routes.js`), database connection (`db.js`), live updates and report cache (`live.js`).
+In `server.js`, search for the address, e.g. `'/api/offcut-queue`. In their own files: the Jobs list's pages, search of old jobs and order (`public/jobs-paging.js`), the Products list's pages (`public/products-paging.js`), Design Tasks, Production Planning, PO Register (`public/<name>.js` + `<name>-routes.js`), Store (`public/store/`, `store-routes.js`), database connection (`db.js`), live updates and report cache (`live.js`).
 
 ## How to work
 

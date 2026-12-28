@@ -4300,7 +4300,7 @@ body.fit-screen .main { padding-bottom: 0; }
      here so the very first Print click has the asset already in cache. -->
 <link rel="preload" as="image" href="/logo.png">
 <link rel="preload" as="image" href="/logo-sticker.png">
-<link rel="stylesheet" href="/jobs-paging.css?v=1">
+<link rel="stylesheet" href="/jobs-paging.css?v=2">
 <link rel="stylesheet" href="/layout.css?v=5" media="screen">
 </head>
 <body>
@@ -4572,6 +4572,7 @@ body.fit-screen .main { padding-bottom: 0; }
     <span id="products-count" style="margin-left:auto;font-size:12px;color:var(--text2);align-self:center;"></span>
   </div>
   <div id="products-grid" style="display:grid;grid-template-columns:minmax(0, 1fr);gap:10px;padding:4px 2px;"></div>
+  <nav class="ui-pager" id="products-pager" aria-label="Pages of products" style="display:none;"></nav>
   <div id="products-sub-panel" style="display:none;"></div>
 </div>
 
@@ -5099,7 +5100,8 @@ body.fit-screen .main { padding-bottom: 0; }
      when a user clicks "Export to Excel". ensureXlsx() (below) lazy-loads it
      on first export click so the initial page load stays light for everyone
      (especially CEO / read-only users who never export). -->
-<script src="/jobs-paging.js?v=3"></script>
+<script src="/jobs-paging.js?v=4"></script>
+<script src="/products-paging.js?v=1"></script>
 <script>
 // ── Lazy-load XLSX ──────────────────────────────────────────
 // The xlsx library is ~1.5 MB and we don't want to ship it to every user on
@@ -10408,7 +10410,7 @@ function setMode(m) {
   mode = m;
   // Every top tab but Jobs and the Station may count or list old jobs: bring in the archive, then open it again.
   // Not Production Planning: the server sends each row's job with the plan, so it needs none of them.
-  if (m !== 'jobs' && m !== 'station' && m !== 'production-planning') jobsArchiveFor(() => { if (mode === m) setMode(m); });
+  if (m !== 'jobs' && m !== 'station' && m !== 'production-planning') jobsArchiveFor(() => { if (mode !== m) return; if (m === 'products') productsRedrawSoon(); else setMode(m); });
   // For CSS: the phone / tablet rules leave the Station tab alone.
   document.body.dataset.mode = m;
   placeAppDate();
@@ -38621,6 +38623,7 @@ function renderProductsSubtabs() {
   // The grid keeps its own layout (display: grid - clearing it made every tile a full-width row, 2026-12-04).
   const tb = document.getElementById('products-toolbar'); if (tb) tb.style.display = onProducts ? '' : 'none';
   const gr = document.getElementById('products-grid'); if (gr) gr.style.display = onProducts ? 'grid' : 'none';
+  if (!onProducts) productsPagerHide();   // products-paging.js
   const panel = document.getElementById('products-sub-panel');
   if (panel) panel.style.display = onProducts ? 'none' : '';
 }
@@ -38919,7 +38922,7 @@ function renderProductsTab() {
   if (productsSub === 'products') __productGroupsAll = buildProductGroups();
   else { const dr = productsFilter.dateRange; productsFilter.dateRange = ''; try { __productGroupsAll = buildProductGroups(); } finally { productsFilter.dateRange = dr; } }
   renderProductsSubtabs();
-  if (!diesData) loadDies().then(() => { if (mode === 'products') { if (productsSub === 'products') refilterProductsGrid(); else renderProductsSubPanel(); } });
+  if (!diesData) loadDies().then(() => { if (mode === 'products') { if (productsSub === 'products') productsRedrawSoon(); else renderProductsSubPanel(); } });
   if (productsSub !== 'products') { renderProductsSubPanel(); return; }
   const newBtn = document.getElementById('products-new-btn');
   if (newBtn) newBtn.style.display = seeBtn('products_btn_new') ? '' : 'none';
@@ -38981,9 +38984,11 @@ function refilterProductsGrid() {
   // The lists the tiles' boxes offer (company names, plate sizes) - once for the whole grid.
   if (productTileCanEdit() && !ptSizeNames) loadPtSizeNames();
   const lists = productTileCanEdit() ? `${companyNamesDatalistHtml()}<datalist id="pt-size-dl">${(ptSizeNames || []).map(n => `<option value="${esc(n)}">`).join('')}</datalist>` : '';
+  const from = productsPageFrom(filtered.length), page = filtered.slice(from, from + PRODUCTS_PER_PAGE);   // products-paging.js
   if (grid) grid.innerHTML = lists + (filtered.length
-    ? filtered.map((g, i) => productTileHtml(g, i)).join('')
+    ? page.map((g, i) => productTileHtml(g, from + i)).join('')
     : `<div style="grid-column:1/-1;text-align:center;color:var(--text3);font-style:italic;padding:30px;">No products match.</div>`);
+  productsPagerDraw(from, page.length, filtered.length);
   fillPlateSets();   // each tile's plate sets in hand (owner, 2026-12-23)
   const countEl = document.getElementById('products-count');
   if (countEl) countEl.textContent = filtered.length + (filtered.length !== __productGroupsAll.length ? ' of ' + __productGroupsAll.length : '');
@@ -41034,6 +41039,7 @@ async function saveNewProduct() {
     await loadProductsMaster();
     closeModal();
     renderProductsTab();
+    productsShowTile(row.key);
     notify(row.jobs ? `"${row.name}" saved - it already has ${row.jobs} job${row.jobs === 1 ? '' : 's'}, the details are on its tile` : `Product "${row.name}" added`);
   } catch (e) { notify('Error: ' + e.message); }
   showSaving(false);

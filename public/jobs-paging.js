@@ -126,13 +126,17 @@ function jobsListDraw(el, head, rows, tileAt) {
 function jobsPagerDraw(from, shown, total) {
   const el = document.getElementById('jobs-pager');
   if (!el) return;
-  const { n, pages } = jobsPage;
+  const { pages } = jobsPage;
   el.style.display = pages > 1 ? '' : 'none';
   if (pages < 2) { el.innerHTML = ''; return; }
-  el.innerHTML = `<span class="ui-pager-count">${from + 1}–${from + shown} of ${total.toLocaleString()}</span>
-    <button type="button" class="btn" onclick="jobsGoPage(${n - 1})"${n > 1 ? '' : ' disabled'}>Previous</button>
-    <label>Page <select onchange="jobsGoPage(+this.value)">${Array.from({ length: pages }, (_, i) => `<option${i + 1 === n ? ' selected' : ''}>${i + 1}</option>`).join('')}</select> of ${pages}</label>
-    <button type="button" class="btn" onclick="jobsGoPage(${n + 1})"${n < pages ? '' : ' disabled'}>Next</button>`;
+  el.innerHTML = pagerHtml(jobsPage, from, shown, total, 'jobsGoPage');
+}
+// The Previous / Page / Next line, also under the Products list (products-paging.js). `go`: the function that turns the page.
+function pagerHtml({ n, pages }, from, shown, total, go) {
+  return `<span class="ui-pager-count">${from + 1}–${from + shown} of ${total.toLocaleString()}</span>
+    <button type="button" class="btn" onclick="${go}(${n - 1})"${n > 1 ? '' : ' disabled'}>Previous</button>
+    <label>Page <select onchange="${go}(+this.value)">${Array.from({ length: pages }, (_, i) => `<option${i + 1 === n ? ' selected' : ''}>${i + 1}</option>`).join('')}</select> of ${pages}</label>
+    <button type="button" class="btn" onclick="${go}(${n + 1})"${n < pages ? '' : ' disabled'}>Next</button>`;
 }
 function jobsPagerHide() { jobsPage.items = []; jobsPage.pages = 1; const el = document.getElementById('jobs-pager'); if (el) { el.style.display = 'none'; el.innerHTML = ''; } }
 function jobsGoPage(n) {
