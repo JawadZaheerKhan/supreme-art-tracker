@@ -3612,6 +3612,16 @@ app.get('/api/user-names', requireAuth, async (req, res) => {
     res.json(rows.map(r => ({ email: r.email, name: r.display_name || r.name || '' })).filter(r => r.name));
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
+// Each employee's code by name (owner, 2026-12-28: "operator codes should be written ... everywhere with it so we
+// know who did it") - every screen shows it beside the name.
+app.get('/api/person-codes', requireAuth, async (req, res) => {
+  try {
+    await dbReady;
+    const sql = getDb();
+    const rows = await sql`SELECT name, code FROM floor_people WHERE active AND COALESCE(code, '') <> ''`;
+    res.json(rows.map(r => ({ name: String(r.name || '').trim(), code: String(r.code || '').trim() })).filter(r => r.name && r.code));
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
 // Name a login (Users). Empty = back to its Google name. New entries are signed with it from the next page load.
 app.put('/api/users/:id/display-name', requirePermission('user_btn_change_role'), async (req, res) => {
   try {
@@ -10434,7 +10444,9 @@ app.put('/api/plates/sizes/:id', requirePermission('plate_btn_add'), plateH.size
 // Stock In (plates received) / Stock Out (a damaged blank, wasted at CTP, a test plate, adjustment).
 // Stock In and Use are rows of their own (owner, 2026-11-24); the Station checks the CTP's PIN instead.
 const plateStockGate = (req, res, next) => requirePermission(req.body && req.body.direction === 'out' ? 'plate_btn_use' : 'plate_btn_stock_in')(req, res, next);
+const plateRecentSaves = new Map();   // a plate entry just saved -> when (the second click of a double click)
 app.post('/api/plates/stock', plateStockGate, plateH.stock = async (req, res) => {
+  let dupKeyHeld = null;
   try {
     await dbReady;
     const sql = getDb();
@@ -10472,6 +10484,24 @@ app.post('/api/plates/stock', plateStockGate, plateH.stock = async (req, res) =>
     const plateNames = dir === 'out' && Array.isArray(req.body.plate_names)
       ? (req.body.plate_names.map(x => String(x || '').trim().slice(0, 40)).filter(Boolean).slice(0, 16).join(', ') || null) : null;
     const at = entry.at ? new Date(entry.at).toISOString() : null;
+    // A double click made the same entry twice (owner, 2026-12-28: "a bug that makes double click double entry"): the
+    // same entry by the same person within 90 seconds is the second click (or Save pressed again after a slow reply
+    // that had saved it) - not saved again.
+    const dupKey = [sizeId, change, reason, jobId || jobNo || '', jobName || '', plateNames || '', notes || '', damagedBy || '', challan || '', req.user.email || '', req.user.station_actor || ''].join('|');
+    if (!at) {
+      const t0 = plateRecentSaves.get(dupKey);
+      const dupMsg = 'Already saved - this same entry was made a moment ago (a second click). Check the history; for another one really the same, wait a minute or write a note.';
+      if (t0 && Date.now() - t0 < 90000) return res.status(409).json({ error: dupMsg, duplicate: true });
+      const [same] = await sql`SELECT id FROM plate_stock_tx WHERE size_id = ${sizeId} AND change = ${change} AND reason = ${reason}
+        AND COALESCE(job_id, 0) = ${jobId || 0} AND COALESCE(job_no, '') = ${jobNo || ''} AND COALESCE(plate_names, '') = ${plateNames || ''}
+        AND COALESCE(notes, '') = ${notes || ''} AND COALESCE(user_email, '') = ${req.user.email || ''} AND COALESCE(actor_name, '') = ${req.user.station_actor || ''}
+        AND created_at > NOW() - INTERVAL '90 seconds' LIMIT 1`;
+      if (same) return res.status(409).json({ error: dupMsg, duplicate: true });
+      plateRecentSaves.set(dupKey, Date.now());
+      for (const [k, t] of plateRecentSaves) if (Date.now() - t > 120000) plateRecentSaves.delete(k);
+      dupKeyHeld = dupKey;
+      res.on('finish', () => { if (res.statusCode >= 400 && plateRecentSaves.get(dupKeyHeld)) plateRecentSaves.delete(dupKeyHeld); });   // not saved: a retry may go
+    }
     // Linked to its Store item: the plates go in / out of the Store too (owner, 2026-11-24) - the job, plates and who
     // damaged it stay here, the Store entry says the same in short.
     let storeIds = null;

@@ -393,7 +393,7 @@ function poVisibleGroups(rowsIn) {
   const rows = rowsIn || poLines(poRows());
   const q = poNorm(po.q);
   const list = rows.filter(r => poInTab(r) && poMatches(r, po.filter)
-    && (!q || [r.po_no, r.product, r.company, ...r.jobs.map(j => 'e-' + j.id), ...(r.ship ? poShipJobs(r.ship).map(j => 'e-' + j.id) : [])].some(v => poNorm(v).includes(q))));
+    && (!q || [r.po_no, r.product, r.company, poCodeOf(r), ...r.jobs.map(j => 'e-' + j.id), ...(r.ship ? poShipJobs(r.ship).map(j => 'e-' + j.id) : [])].some(v => poNorm(v).includes(q))));
   const groups = new Map();
   for (const r of list) {
     const k = r.day + (r.ship ? '|s|' : '|o|') + (r.po_no ? 'po:' + poNorm(r.company) + '|' + poNorm(r.po_no) : 'row:' + r.lineId);
@@ -573,7 +573,7 @@ function poRowHtml(r, i, n, showCo, tickCol) {
   const notes = r.kind === 'entry' && r.e.notes ? `<div style="font-size:11px;color:var(--text2);">${esc(r.e.notes)}</div>` : '';
   return `<tr class="${i === 0 ? 'po-r0' : 'po-r1'}">
     ${tick}${td(poCell)}${showCo ? td(`<span title="${esc(r.company)}">${esc(poShort(r.company))}</span>`) : ''}
-    ${td(`<b>${esc(r.product || '')}</b>${notes}`, '', 'po-prod')}${td(qtyCell, right)}
+    ${td(`<b>${esc(r.product || '')}</b>${poCodeOf(r) ? `<div style="font-size:11px;color:var(--text2);white-space:nowrap;" title="Item Code">Code ${esc(poCodeOf(r))}</div>` : ''}${notes}`, '', 'po-prod')}${td(qtyCell, right)}
     ${td(date)}${td(jobsCell)}${td(r.uc ? poFmt(r.uc) : '', right)}${td(delivered, right)}${td(wasteCell, right)}
     ${td(status)}${po.canEdit ? td(actions, 'text-align:right;') : ''}
   </tr>`;
@@ -628,6 +628,52 @@ function poProductOptions() {
   const list = poKnownPairs().filter(p => !c || poNorm(p.company) === c).map(p => p.product);
   const dl = document.getElementById('po-dl-product');
   if (dl) dl.innerHTML = [...new Set(list)].sort((a, b) => a.localeCompare(b)).map(p => `<option value="${esc(p)}"></option>`).join('');
+  const dc = document.getElementById('po-dl-code');
+  if (dc) dc.innerHTML = poCodePairs().filter(p => !c || poNorm(p.company) === c).map(p => `<option value="${esc(p.code)}">${esc(p.product)}</option>`).join('');
+}
+// Item Code (owner, 2026-12-28): the Code on the product's job cards, latest first - one per company + product.
+function poCodePairs() {
+  const out = new Map();
+  for (const j of poJobsAll().slice().sort((a, b) => b.id - a.id)) {
+    const code = String(j.jobcode || '').trim();
+    if (!code || !j.client || !j.name) continue;
+    const k = poNorm(j.client) + '|' + poNorm(j.name);
+    if (!out.has(k)) out.set(k, { company: String(j.client).trim(), product: String(j.name).trim(), code });
+  }
+  return [...out.values()];
+}
+function poCodeOf(r) {
+  const own = r.kind === 'entry' && r.e && r.e.item_code;
+  if (own) return own;
+  const j = (r.jobs || []).find(x => x && String(x.jobcode || '').trim());
+  if (j) return String(j.jobcode).trim();
+  const p = poCodePairs().find(x => poNorm(x.company) === poNorm(r.company) && poNorm(x.product) === poNorm(r.product));
+  return p ? p.code : '';
+}
+// Picking the product fills its code (unless one was typed for another product).
+function poCodeFromProduct() {
+  const c = poNorm((document.getElementById('po-f-company') || {}).value), pr = poNorm((document.getElementById('po-f-product') || {}).value);
+  const el = document.getElementById('po-f-code');
+  if (!el || !pr) return;
+  const p = poCodePairs().find(x => poNorm(x.product) === pr && (!c || poNorm(x.company) === c));
+  if (p && (!el.value.trim() || el.dataset.auto === '1')) { el.value = p.code; el.dataset.auto = '1'; }
+  else if (!p && el.dataset.auto === '1') { el.value = ''; }
+}
+// Typing a code picks its product (and the company, if none yet).
+function poProductFromCode() {
+  const el = document.getElementById('po-f-code');
+  if (!el) return;
+  el.dataset.auto = '';
+  const code = poNorm(el.value);
+  if (!code) return;
+  const co = document.getElementById('po-f-company'), pr = document.getElementById('po-f-product');
+  const c = poNorm(co && co.value);
+  const hits = poCodePairs().filter(x => poNorm(x.code) === code);
+  const p = hits.find(x => !c || poNorm(x.company) === c) || (!c ? hits[0] : null);
+  if (!p) return;
+  el.value = p.code;   // written as the product has it
+  if (co && !co.value.trim()) { co.value = p.company; poProductOptions(); }
+  if (pr && poNorm(pr.value) !== poNorm(p.product)) { pr.value = p.product; newProductCheck('po-f-product', 'po-f-product-new', true); }
 }
 function poOpenEntry(id, keep) {
   const e = id ? po.entries.find(x => x.id === id) : (keep || {});
@@ -641,10 +687,12 @@ function poOpenEntry(id, keep) {
     <h2>${id ? 'Edit PO line' : 'Add PO'}</h2>
     ${lbl('Company *')}<input id="po-f-company" list="po-dl-company" style="${inp}" value="${id || keep ? v('company') : (curTab ? esc(curTab.company) : '')}" oninput="poProductOptions()" placeholder="Pick or type the company">
     <datalist id="po-dl-company">${companies.map(c => `<option value="${esc(c)}"></option>`).join('')}</datalist>
-    ${lbl('Product (job name) *')}<input id="po-f-product" list="po-dl-product" style="${inp}" value="${v('product')}" placeholder="Pick the product - or type a new one" oninput="newProductCheck('po-f-product', 'po-f-product-new')" onchange="newProductCheck('po-f-product', 'po-f-product-new', true)">
+    ${lbl('Product (job name) *')}<input id="po-f-product" list="po-dl-product" style="${inp}" value="${v('product')}" placeholder="Pick the product - or type a new one" oninput="newProductCheck('po-f-product', 'po-f-product-new')" onchange="newProductCheck('po-f-product', 'po-f-product-new', true); poCodeFromProduct()">
     <div id="po-f-product-new"></div>
     <datalist id="po-dl-product"></datalist>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+    <datalist id="po-dl-code"></datalist>
+    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;">
+      <div>${lbl('Item Code')}<input id="po-f-code" list="po-dl-code" style="${inp}" value="${v('item_code')}" placeholder="From the product" onchange="poProductFromCode()" title="The product's Item Code (the Code on its job card) - picking the product fills it; typing a code picks its product"></div>
       <div>${lbl('P.O. No.')}<input id="po-f-po" style="${inp}" value="${v('po_no')}"></div>
       <div>${lbl('PO Qty')}<input id="po-f-qty" style="${inp}" value="${v('po_qty')}" inputmode="numeric"></div>
     </div>
@@ -666,7 +714,7 @@ function poOpenEntry(id, keep) {
 async function poSaveEntry(id, another) {
   const g = k => (document.getElementById(k) || {}).value || '';
   const body = { company: g('po-f-company').trim(), product: g('po-f-product').trim(), po_no: g('po-f-po').trim(),
-    po_qty: g('po-f-qty').trim(), delivery_date: g('po-f-date'), notes: g('po-f-notes').trim(), po_date: g('po-f-podate') };
+    po_qty: g('po-f-qty').trim(), delivery_date: g('po-f-date'), notes: g('po-f-notes').trim(), po_date: g('po-f-podate'), item_code: g('po-f-code').trim() };
   if (!body.company || !body.product) { notify('Pick the company and the product.'); return; }
   showSaving(true);
   try {
@@ -714,6 +762,7 @@ async function poMakeJob(entryId) {
   poSetVal('f-ref', e.po_no);
   poSetVal('f-qty', e.po_qty);
   poSetVal('f-deadline', e.delivery_date || '');
+  if (e.item_code) poSetVal('f-jobcode', e.item_code);   // the PO line's Item Code goes onto the new job card
   window._poPendingEntryId = e.id;   // saveAdd gives the new job card to this line
   if (!src) notify('New product - no earlier job card to copy from. Fill in the rest.');
 }
