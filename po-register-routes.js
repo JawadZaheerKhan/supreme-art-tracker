@@ -56,6 +56,8 @@ module.exports = function registerPoRegisterRoutes(app, deps) {
       // this has none - the day it was written stands for it.
       await sql`ALTER TABLE po_entries ADD COLUMN IF NOT EXISTS po_date TEXT`;
       await sql`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS po_date TEXT`;
+      // The product's Item Code on the PO line (owner, 2026-12-28: "so we know which item it is").
+      await sql`ALTER TABLE po_entries ADD COLUMN IF NOT EXISTS item_code TEXT NOT NULL DEFAULT ''`;
       // From when the register runs: a job delivered before this is not in it (set once, the first time).
       await sql`INSERT INTO schema_meta (key, value) VALUES ('po_register_from', ${new Date().toISOString()}) ON CONFLICT (key) DO NOTHING`;
     })().catch(e => { schemaReady = null; throw e; });
@@ -68,7 +70,7 @@ module.exports = function registerPoRegisterRoutes(app, deps) {
   const fields = (b) => ({
     company: txt(b.company), product: txt(b.product), po_no: txt(b.po_no, 80),
     po_qty: txt(b.po_qty, 40), delivery_date: isoDate(b.delivery_date) || null, notes: txt(b.notes, 500),
-    po_date: isoDate(b.po_date) || null,
+    po_date: isoDate(b.po_date) || null, item_code: txt(b.item_code, 60),
   });
   // The PO line's dates on its job card (owner, 2026-12-22): the client's delivery date as the "Due date" (green, under
   // the job's own Deadline - the date we planned) and the PO date (blue, under the job card's Date). A job belongs to
@@ -215,7 +217,7 @@ module.exports = function registerPoRegisterRoutes(app, deps) {
     }
     await sql`INSERT INTO schema_meta (key, value) VALUES ('po_from_jobs_v2', NOW()::TEXT) ON CONFLICT (key) DO NOTHING`;
   }
-  const say = e =>`PO ${e.po_no || '(no number)'}${e.po_date ? ' of ' + e.po_date : ''} · ${e.product} · ${e.company}${e.po_qty ? ' · qty ' + e.po_qty : ''}${e.delivery_date ? ' · delivery ' + e.delivery_date : ''}`;
+  const say = e =>`PO ${e.po_no || '(no number)'}${e.po_date ? ' of ' + e.po_date : ''} · ${e.product}${e.item_code ? ' (' + e.item_code + ')' : ''} · ${e.company}${e.po_qty ? ' · qty ' + e.po_qty : ''}${e.delivery_date ? ' · delivery ' + e.delivery_date : ''}`;
 
   app.get('/api/po-register', requireAuth, async (req, res) => {
     try {
@@ -249,9 +251,9 @@ module.exports = function registerPoRegisterRoutes(app, deps) {
       const sql = getDb();
       const f = fields(req.body || {});
       if (!f.company || !f.product) return res.status(400).json({ error: 'Pick the company and the product.' });
-      const [e] = await sql`INSERT INTO po_entries (company, product, po_no, po_qty, delivery_date, notes, created_by, po_date)
+      const [e] = await sql`INSERT INTO po_entries (company, product, po_no, po_qty, delivery_date, notes, created_by, po_date, item_code)
         VALUES (${f.company}, ${f.product}, ${f.po_no}, ${f.po_qty}, ${f.delivery_date}, ${f.notes}, ${actor(req)},
-          COALESCE(${f.po_date}, to_char(NOW() AT TIME ZONE 'Asia/Karachi', 'YYYY-MM-DD'))) RETURNING *`;
+          COALESCE(${f.po_date}, to_char(NOW() AT TIME ZONE 'Asia/Karachi', 'YYYY-MM-DD')), ${f.item_code}) RETURNING *`;
       await logAudit(sql, req, { action: 'po.create', entityType: 'po_entry', entityId: e.id, summary: `PO Register: added ${say(e)}` });
       try { await syncPoDue(sql); } catch (er) { console.error('po due sync:', er.message); }
       res.json(e);
@@ -283,7 +285,7 @@ module.exports = function registerPoRegisterRoutes(app, deps) {
         }
       }
       const [e] = await sql`UPDATE po_entries SET company = ${f.company}, product = ${f.product}, po_no = ${f.po_no}, po_qty = ${f.po_qty},
-          delivery_date = ${f.delivery_date}, notes = ${f.notes}, po_date = COALESCE(${f.po_date}, po_date), updated_at = NOW() WHERE id = ${id} RETURNING *`;
+          delivery_date = ${f.delivery_date}, notes = ${f.notes}, po_date = COALESCE(${f.po_date}, po_date), item_code = ${f.item_code}, updated_at = NOW() WHERE id = ${id} RETURNING *`;
       // A new P.O. No. goes onto its job cards too (one that still had the old number, or none).
       let jobs = [];
       if (f.po_no !== was.po_no) {

@@ -1251,6 +1251,10 @@
     #stats-row.sbar, .jobs-hero-row #stats-row.sbar { grid-template-columns: 1fr; }
     .sbar-sec + .sbar-sec { border-left: 0; border-top: 1px solid var(--border); }
   }
+  /* An employee's code beside the name (owner, 2026-12-28). */
+  .person-code { display: inline-block; margin-left: 5px; padding: 0 5px; border-radius: 6px; background: rgba(0,0,0,0.07); color: var(--text2); font-size: 0.78em; font-weight: 700; letter-spacing: 0.02em; line-height: 1.5; vertical-align: middle; white-space: nowrap; }
+  .lc-ops-chip.is-on .person-code { background: rgba(255,255,255,0.25); color: #fff; }
+  .lc-ops-chip.is-absent .person-code { background: rgba(0,0,0,0.07); color: var(--text2); }
   .jobs-hero-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .jobs-actions-row { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: 0.9rem; }
   .jobs-actions-left { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -2364,8 +2368,9 @@
   .lc-ops-chip.is-absent .lc-ops-name { text-decoration: line-through; }
   .lc-ops-absent-tag { font-size: 10px; font-weight: 800; text-transform: uppercase; color: #b91c1c; letter-spacing: .03em; }
   .lc-ops-ghost { position: fixed; z-index: 99999; pointer-events: none; box-shadow: 0 6px 16px rgba(0,0,0,.25); opacity: .95; }
-  .lc-ops-del { width: 24px; height: 24px; border-radius: 50%; border: 0; background: #dc2626; color: #fff; font-size: 12px; line-height: 24px; padding: 0; cursor: pointer; }
-  .lc-ops-del:hover { background: #b91c1c; }
+  /* Remove on a name: a small pill that fits the word (it was squeezed into a 24px circle). Delete family colours. */
+  .lc-ops-del { height: 22px; padding: 0 8px; border-radius: 999px; font-size: 11px; font-weight: 700; line-height: 20px; white-space: nowrap; cursor: pointer; flex: 0 0 auto; }
+  .lc-ops-del:hover { filter: brightness(0.92); }
   .lc-ops-add { padding: 5px 8px; border-radius: 16px; border: 1.5px dashed var(--border2); background: #fff; font-size: 13px; color: var(--text2); }
   .lc-sec-tag { display: inline-block; margin-left: 4px; padding: 0 7px; border-radius: 8px; background: #155e75; color: #fff; font-size: 10.5px; font-weight: 800; line-height: 17px; vertical-align: 1px; }
   .lc-pts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
@@ -10788,7 +10793,7 @@ function renderCartonLogList(kind) {
               : `<td>${esc(corr ? '—' : t.issued_to || '—')}</td><td>${esc(cartonForText(t) || '—')}</td>`}
             <td>${esc(t.challan_no || '—')}</td>
             <td style="max-width:220px;">${esc(corr ? '' : t.notes || '')}</td>
-            <td style="white-space:nowrap;"><span title="${esc(txByTitle(t))}">${esc(t.actor_name || userLabel(t.user_email) || '—')}</span></td>
+            <td style="white-space:nowrap;"><span title="${esc(txByTitle(t))}">${esc(withPersonCode(t.actor_name) || userLabel(t.user_email) || '—')}</span></td>
             <td style="white-space:nowrap;">${rev ? `<span class="carton-tag">REVERSED</span>` : canReverseCartonTx(t) ? `<button class="btn btn-sm btn-danger" onclick="reverseCartonTx(${t.id})">Reverse</button>` : ''}${isSuperAdmin() ? ` <button class="btn btn-sm" style="${CARTON_DELETE_STYLE}" title="Delete this entry - its quantity comes off the stock" onclick="deleteCartonTx(${t.id})">Delete</button>` : ''}</td>
           </tr>`;
         }).join('')}</tbody>
@@ -11100,7 +11105,7 @@ function openCartonHistory(typeId) {
       <td>${esc(t.kind === 'in' ? '' : cartonForText(t) || '—')}</td>
       <td>${esc(t.challan_no || '—')}</td>
       <td style="max-width:200px;">${esc(t.kind === 'correction' ? '' : t.notes || '')}</td>
-      <td style="white-space:nowrap;"><span title="${esc(txByTitle(t))}">${esc(t.actor_name || userLabel(t.user_email) || '—')}</span></td>
+      <td style="white-space:nowrap;"><span title="${esc(txByTitle(t))}">${esc(withPersonCode(t.actor_name) || userLabel(t.user_email) || '—')}</span></td>
     </tr>`).join('');
   const last = rows.length ? rows[0].after : 0;
   const off = rows.length && last !== (Number(ty.current_balance) || 0);
@@ -18694,7 +18699,7 @@ async function renderInvHistory(id) {
       // Emails are the widest thing in the table — show the part before
       // the @ and keep the full address on hover. A Station entry shows the
       // operator's name instead (they all share one login).
-      const by = t.actor_name ? `<span title="${esc(txByTitle(t))}">${esc(t.actor_name)}</span>` : t.user_email ? `<span title="${esc(t.user_email)}">${esc(userLabel(t.user_email))}</span>` : '—';
+      const by = t.actor_name ? `<span title="${esc(txByTitle(t))}">${esc(withPersonCode(t.actor_name))}</span>` : t.user_email ? `<span title="${esc(t.user_email)}">${esc(userLabel(t.user_email))}</span>` : '—';
       // Faded look for the original row that has been undone, so the eye
       // immediately reads "this didn't actually count".
       const rowStyle = hasBeenReversed
@@ -33965,7 +33970,7 @@ function renderOffcutConsumption() {
         // Issue"), which is a note, not a job; it stays in Notes.
         const jobTxt = isIn ? (t.job_id ? 'E-' + t.job_id : '—') : String(offcutRowJobText(t) || '—');
         // The part before the @ (full address on hover), as the History window does; a Station entry: its operator.
-        const byShort = t.actor_name || (t.user_email ? userLabel(t.user_email) : (txByName(t) || '—'));
+        const byShort = withPersonCode(t.actor_name) || (t.user_email ? userLabel(t.user_email) : (txByName(t) || '—'));
         const acts = hasActions ? [offcutRowReverseBtn(t), editPaperBtnHtml(t, [t.id], t.item_id), canDelete ? `<button class="btn btn-sm btn-danger" onclick="event.stopPropagation(); deleteOffcutConsumptionRows([${t.id}])">Delete</button>` : ''].filter(Boolean).join('') : '';
         return `<tr data-oc-row="${t.id}" class="row-hover-red${t.item_id ? ' cv-summary-row' : ''}"${rowClick}>
           ${canDelete ? `<td class="oc-fit" style="text-align:center;"><input type="checkbox" ${offcutConsumptionState.selected.has(t.id)?'checked':''} onclick="event.stopPropagation()" onchange="toggleOffcutConsumptionRow(${t.id}, this.checked)"></td>` : ''}
@@ -40235,7 +40240,17 @@ function plateUseJobNo() {
   if (j) noEl.value = String(j.id);
   plateUsePlatesSync();
 }
+// One save at a time (owner, 2026-12-28: a double click made the entry twice) - the second click does nothing.
+let _plateStockSaving = false;
 async function plateStockSave(id, dir) {
+  if (_plateStockSaving) return;
+  _plateStockSaving = true;
+  const btns = [...document.querySelectorAll('.modal .modal-actions button')];
+  btns.forEach(b => { b.disabled = true; });
+  try { await plateStockSaveNow(id, dir); }
+  finally { _plateStockSaving = false; btns.forEach(b => { b.disabled = false; }); }
+}
+async function plateStockSaveNow(id, dir) {
   const g = x => String((document.getElementById(x) || {}).value || '').trim();
   const qty = parseInt(g('pl-qty'), 10);
   if (!(qty > 0)) { await alertDialog({ title: 'Enter how many plates', kind: 'warn' }); return; }
@@ -40289,7 +40304,7 @@ async function plateStockHistory(id) {
         <td style="padding:5px 8px;">${esc(t.damaged_by || '') || '&mdash;'}</td>
         <td style="padding:5px 8px;">${esc(t.challan_no || '') || '&mdash;'}</td>
         <td style="padding:5px 8px;">${esc(t.notes || '')}</td>
-        <td style="padding:5px 8px;">${esc(t.actor_name || userLabel(t.user_email) || '')}</td>${del ? `<td style="padding:5px 8px;">${plateTxDelBtn(t, 'history')}</td>` : ''}</tr>`).join('') || '<tr><td colspan="9" style="padding:12px;text-align:center;color:var(--text3);">Nothing yet.</td></tr>'}</tbody>
+        <td style="padding:5px 8px;">${esc(withPersonCode(t.actor_name) || userLabel(t.user_email) || '')}</td>${del ? `<td style="padding:5px 8px;">${plateTxDelBtn(t, 'history')}</td>` : ''}</tr>`).join('') || '<tr><td colspan="9" style="padding:12px;text-align:center;color:var(--text3);">Nothing yet.</td></tr>'}</tbody>
     </table></div>`;
 }
 // A product's plates from its No. of Colors (owner, 2026-11-24): every product in the app was printed, so it has its
@@ -40560,7 +40575,7 @@ function renderPlateRegister() {
   const th = l => `<th style="text-align:left;padding:6px 4px;vertical-align:bottom;">${l}</th>`;
   const td = (v, x) => `<td style="padding:5px 4px;vertical-align:top;${x || ''}">${v}</td>`;
   const dash = '<span style="color:var(--text3)">&mdash;</span>';
-  const by = t => esc(t.actor_name || userLabel(t.user_email) || '');
+  const by = t => esc(withPersonCode(t.actor_name) || userLabel(t.user_email) || '');
   const date = t => {
     const s = String(fmtDMYT12(t.created_at) || ''), k = s.indexOf(' ');
     return `<div style="white-space:nowrap;">${esc(k > 0 ? s.slice(0, k) : s)}</div><div style="white-space:nowrap;font-size:11px;color:var(--text2);">${esc(k > 0 ? s.slice(k + 1) : '')}</div>`
@@ -40662,7 +40677,7 @@ async function openProductPlates(i) {
     ${d.events.length ? `<div style="font-weight:800;margin:12px 0 6px;">CTP Station</div>
     <div class="report-scroll-wrap" style="min-height:0;"><table class="ss-table" style="width:100%;border-collapse:collapse;font-size:12.5px;">
       <thead><tr>${th('When')}${th('Job')}${th('Plate')}${th('Size')}${th('What')}${th('Reason')}${th('By')}</tr></thead>
-      <tbody>${d.events.map(e => `<tr>${td(esc(fmtDMYT12(e.created_at)))}${td(e.job_id ? 'E-' + e.job_id : dash)}${td('<b>' + esc(e.color_name || '') + '</b>')}${td(esc(e.size_name || ''))}${td(act(e.action))}${td(esc(PLATE_REASON_TXT[e.reason] || e.reason || '') || dash)}${td(esc(e.by_name || ''))}</tr>`).join('')}</tbody>
+      <tbody>${d.events.map(e => `<tr>${td(esc(fmtDMYT12(e.created_at)))}${td(e.job_id ? 'E-' + e.job_id : dash)}${td('<b>' + esc(e.color_name || '') + '</b>')}${td(esc(e.size_name || ''))}${td(act(e.action))}${td(esc(PLATE_REASON_TXT[e.reason] || e.reason || '') || dash)}${td(esc(withPersonCode(e.by_name || '')))}</tr>`).join('')}</tbody>
     </table></div>` : ''}`;
 }
 // The plate cards: the letter (C, M, Y, K, Spot 1 ..., Leaflet) and under it the colour it prints.
@@ -45291,7 +45306,7 @@ async function openHistory(id) {
         <span class="h-stage">${esc(l.stage)}</span>
         <span style="margin:0 5px;color:#c0bdb4">&bull;</span>
         <span style="color:${l.status==='done'?'#27500A':l.status==='blocked'?'#791F1F':l.status==='moved'?'#633806':'#0C447C'};font-weight:600">${l.status==='done'?'Completed':l.status==='blocked'?'Blocked':l.status==='moved'?'Stage Changed':'In Progress'}</span>
-        ${l.by?`<span style="margin:0 5px;color:#c0bdb4">&bull;</span><span style="color:#6b6960">${esc(l.by)}</span>`:''}
+        ${l.by?`<span style="margin:0 5px;color:#c0bdb4">&bull;</span><span style="color:#6b6960">${esc(withPersonCode(l.by))}</span>`:''}
         ${l.notes?`<div class="h-note">${esc(l.notes)}</div>`:''}
       </div>
       <div class="h-time">${esc(fmtStageTime12(l.time))}</div>
@@ -45309,7 +45324,7 @@ async function openHistory(id) {
     if (!el) return;
     el.innerHTML = notes.length ? notes.map(n => `
       <div class="hist-floor-note">
-        <div class="sn-from">${n.kind === 'voice' ? 'Voice' : 'Message'} &middot; ${esc(STAGES[n.stage_index] || 'Stage ' + n.stage_index)} → ${esc(STAGES[n.stage_index + 1] || 'next')} · ${esc(n.operator_name || '')} · ${fmtDMYT12(n.created_at)}${n.heard_at ? ' · ✓ heard' : ''}</div>
+        <div class="sn-from">${n.kind === 'voice' ? 'Voice' : 'Message'} &middot; ${esc(STAGES[n.stage_index] || 'Stage ' + n.stage_index)} → ${esc(STAGES[n.stage_index + 1] || 'next')} · ${esc(withPersonCode(n.operator_name || ''))} · ${fmtDMYT12(n.created_at)}${n.heard_at ? ' · ✓ heard' : ''}</div>
       ${n.body ? `<div class="sn-body">${esc(n.body)}</div>` : ''}
         ${n.kind === 'voice' ? (n.audio ? `<audio controls preload="metadata" src="${n.audio}"></audio>` : '<div style="font-style:italic;font-size:12px;">(voice note expired — audio kept 30 days)</div>') : ''}
       </div>`).join('') : '<div class="empty">No notes between stations on this job.</div>';
@@ -47708,7 +47723,7 @@ function opsMachineCardHtml(o) {
   {   // (the card as it was drawn inline before)
     const persons = Array.isArray(o.persons) ? o.persons : [];
     const peopleStr = persons.length
-      ? persons.map(p => esc(p.name || '')).join(', ')
+      ? persons.map(p => esc(withPersonCode(p.name || ''))).join(', ')
       : '<span style="color:var(--text3);">No operators yet</span>';
     return `
     <div class="inv-card${o.active===false?' is-done':''}">
@@ -47755,6 +47770,8 @@ function renderFloorPeople() {
   // Never a blank list (owner, 2026-12-28): say why.
   if (!hasPerm('user_btn_operators', 'view') && !_opsMgrActive) { el.innerHTML = opsNoAccessHtml(); return; }
   if (!floorPeople.length) { el.innerHTML = '<div class="empty">No employees yet. Add one with + Add Employee.</div>'; return; }
+  // A code just added or changed here shows beside the name everywhere at once.
+  personCodesByName = new Map(floorPeople.filter(x => x && x.name && x.code).map(x => [String(x.name).trim().toLowerCase(), String(x.code).trim()]));
   const shownPeople = opsVisibleRows();
   if (!shownPeople.length) { el.innerHTML = opsNoMatchHtml(); return; }
   const badge = (txt, bg, fg) => ` <span class="inv-badge" style="background:${bg};color:${fg};">${esc(txt)}</span>`;
@@ -48875,7 +48892,7 @@ function stationPersonPickHtml() {
     <button class="station-job" onclick="stationPickPerson(${i})" style="text-align:left;">
       <div class="sj-id">${i + 1}</div>
       <div class="sj-main">
-        <div class="sj-name">${esc(p.name || '')}${p.name_ur ? ` <span class="urdu" dir="rtl" lang="ur" style="margin-left:8px;font-weight:600;">${esc(p.name_ur)}</span>` : ''}</div>
+        <div class="sj-name">${esc(p.name || '')}${personCodeTag(p.name)}${p.name_ur ? ` <span class="urdu" dir="rtl" lang="ur" style="margin-left:8px;font-weight:600;">${esc(p.name_ur)}</span>` : ''}</div>
       </div>
     </button>`).join('');
   return `<div class="station-shell">
@@ -48898,7 +48915,7 @@ function stationCustomPersonPickHtml() {
         <button class="station-job" onclick="stationPickCustomPerson(${i})" style="text-align:left;">
           <div class="sj-id">${i + 1}</div>
           <div class="sj-main">
-            <div class="sj-name">${esc(p.name || '')}${p.name_ur ? ` <span class="urdu" dir="rtl" lang="ur" style="margin-left:8px;font-weight:600;">${esc(p.name_ur)}</span>` : ''}</div>
+            <div class="sj-name">${esc(p.name || '')}${personCodeTag(p.name)}${p.name_ur ? ` <span class="urdu" dir="rtl" lang="ur" style="margin-left:8px;font-weight:600;">${esc(p.name_ur)}</span>` : ''}</div>
             <div class="sj-sub">usually at ${esc(p.machine || '—')}</div>
           </div>
         </button>`).join('')
@@ -48993,7 +49010,7 @@ function stationStagePickHtml() {
     </button>` : '');
   return `<div class="station-shell">
     <div class="station-topbar">
-      <div class="station-who">Hi, <b>${esc((stationPerson && stationPerson.name) || stationOperator.name)}</b>${stationPerson && stationPerson.name_ur ? ` <span class="urdu station-who-ur" dir="rtl" lang="ur">${esc(stationPerson.name_ur)}</span>` : ''}${stationOperator.machine ? ` <span class="station-mach">${esc(stationOperator.machine)}</span>` : ''}</div>
+      <div class="station-who">Hi, <b>${esc((stationPerson && stationPerson.name) || stationOperator.name)}</b>${personCodeTag(stationPerson && stationPerson.name)}${stationPerson && stationPerson.name_ur ? ` <span class="urdu station-who-ur" dir="rtl" lang="ur">${esc(stationPerson.name_ur)}</span>` : ''}${stationOperator.machine ? ` <span class="station-mach">${esc(stationOperator.machine)}</span>` : ''}</div>
       <button class="btn btn-sm" onclick="stationLogout()">Sign out</button>
     </div>
     <div style="padding:18px;">
@@ -49156,7 +49173,7 @@ function stationQaWaitingHtml() {
     <div class="lc-wait-list">${list.map((w, i) => `<button type="button" class="lc-wait" onclick="stationQaFromWaiting(${i})">
       <span class="lc-wait-top"><span class="lc-wait-job"><b>E-${w.job_id}</b> ${esc(w.job_name)}</span><span class="lc-wait-m"><b>${esc(w.machine)}</b>${w.machine_code ? `<span class="lc-wait-code">${esc(w.machine_code)}</span>` : ''}</span></span>
       ${w.company ? `<small>${esc(w.company)}</small>` : ''}
-      <small class="lc-wait-who">${esc(w.operator)} &middot; done ${esc(hm(w.at))}</small>
+      <small class="lc-wait-who">${esc(withPersonCode(w.operator))} &middot; done ${esc(hm(w.at))}</small>
       ${canIgn ? `<span role="button" class="lc-wait-ign" data-acc="qa_btn_waiting_ignore" onclick="event.stopPropagation(); stationQaIgnoreWaiting(${i})" title="Take this job off the list without a line clearance entry">Ignore</span>` : ''}
     </button>`).join('')}</div></div>`;
 }
@@ -49334,9 +49351,9 @@ function stationQaOpsHtml() {
     const M = esc(JSON.stringify(m.name));
     return `<div class="lc-ops-row${on.length ? '' : ' is-empty'}" data-machine="${esc(m.name)}">
       <div class="lc-ops-m">${m.code ? `<span class="lc-ops-code">${esc(m.code)}</span>` : ''}<b>${esc(m.name)}</b></div>
-      <div class="lc-ops-p">${on.map(p => `<span class="lc-ops-chip is-on${opsIsAbsent(m.name, p) ? ' is-absent' : ''}" onpointerdown="opsChipDown(event, ${M}, ${esc(JSON.stringify(p))})" title="${opsIsAbsent(m.name, p) ? 'Absent today - tap to mark present' : mv ? 'Tap = absent today (no credit) · drag onto another machine to move' : 'Tap = absent today (no credit)'}"><span class="lc-ops-name">${esc(p)}</span>${opsIsAbsent(m.name, p) ? '<span class="lc-ops-absent-tag">absent</span>' : ''}${mv ? `<button type="button" class="lc-ops-del bf-delete" title="Take off this machine" onclick="stationQaOpsRemove(${M}, ${esc(JSON.stringify(p))})">Remove</button>` : ''}</span>`).join('')}
+      <div class="lc-ops-p">${on.map(p => `<span class="lc-ops-chip is-on${opsIsAbsent(m.name, p) ? ' is-absent' : ''}" onpointerdown="opsChipDown(event, ${M}, ${esc(JSON.stringify(p))})" title="${opsIsAbsent(m.name, p) ? 'Absent today - tap to mark present' : mv ? 'Tap = absent today (no credit) · drag onto another machine to move' : 'Tap = absent today (no credit)'}"><span class="lc-ops-name">${esc(p)}${personCodeTag(p)}</span>${opsIsAbsent(m.name, p) ? '<span class="lc-ops-absent-tag">absent</span>' : ''}${mv ? `<button type="button" class="lc-ops-del bf-delete" title="Take off this machine" onclick="stationQaOpsRemove(${M}, ${esc(JSON.stringify(p))})">Remove</button>` : ''}</span>`).join('')}
         ${on.length ? '' : '<span class="lc-ops-none">nobody</span>'}
-        ${mv && others.length ? `<select class="lc-ops-add" onchange="stationQaOpsAdd(${M}, this)"><option value="">+ someone else</option>${others.map(p => `<option value="${esc(p)}">${esc(p)}</option>`).join('')}</select>` : ''}</div>
+        ${mv && others.length ? `<select class="lc-ops-add" onchange="stationQaOpsAdd(${M}, this)"><option value="">+ someone else</option>${others.map(p => `<option value="${esc(p)}">${esc(withPersonCode(p))}</option>`).join('')}</select>` : ''}</div>
     </div>`;
   }).join('');
   return head + `<div class="lc-wrap">${note}<div class="lc-card lc-ops">${rows}</div></div>`;
@@ -49759,7 +49776,7 @@ function stationPapercutHtml() {
   const tabBtn = (id, label) => `<button class="btn${stationPapercutTab === id ? ' btn-primary' : ''}" style="padding:9px 16px;font-size:14px;${stationPapercutTab === id ? 'background:#0891b2;border-color:#0e7490;color:#fff;' : ''}" onclick="stationSetPapercutTab('${id}')">${label}</button>`;
   return `
     <div class="station-head">
-      <div><div class="station-who">${who}${whoUr}</div><div class="station-where">Paper Cutting${stationOperator.machine ? ' &middot; ' + esc(stationOperator.machine) : ''}</div></div>
+      <div><div class="station-who">${who}${personCodeTag(stationPerson && stationPerson.name)}${whoUr}</div><div class="station-where">Paper Cutting${stationOperator.machine ? ' &middot; ' + esc(stationOperator.machine) : ''}</div></div>
       <button class="btn station-logout" onclick="stationLogout()">Sign out</button>
     </div>
     <div style="display:flex;flex-wrap:wrap;gap:8px;padding:10px 16px 0;">
@@ -50156,7 +50173,7 @@ function stationMilReportHtml(tabbed) {
   // As a tab (owner, 2026-11-25): the station's own head and the tabs, no Back.
   const head = tabbed
     ? `<div class="station-head">
-      <div><div class="station-who">${who}${stationPerson && stationPerson.name_ur ? ` <span class="urdu station-who-ur" dir="rtl" lang="ur">${esc(stationPerson.name_ur)}</span>` : ''}${stationOperator.machine ? ` <span class="station-mach">${esc(stationOperator.machine)}</span>` : ''}</div><div class="station-where">${esc(stationNameOf(stationOperator.stage_index))}</div></div>
+      <div><div class="station-who">${who}${personCodeTag(stationPerson && stationPerson.name)}${stationPerson && stationPerson.name_ur ? ` <span class="urdu station-who-ur" dir="rtl" lang="ur">${esc(stationPerson.name_ur)}</span>` : ''}${stationOperator.machine ? ` <span class="station-mach">${esc(stationOperator.machine)}</span>` : ''}</div><div class="station-where">${esc(stationNameOf(stationOperator.stage_index))}</div></div>
       <button class="btn station-logout" onclick="stationLogout()">Sign out</button>
     </div>
     ${stationReadyTabsHtml('mil')}`
@@ -50201,7 +50218,7 @@ function stationReadyListHtml() {
   }).join('') : `<div class="empty">${writes ? 'Nothing to check - every Ready job is checked.' : 'No new Ready jobs.'}</div>`;
   return `
     <div class="station-head">
-      <div><div class="station-who">${esc((stationPerson && stationPerson.name) || stationOperator.name)}${stationPerson && stationPerson.name_ur ? ` <span class="urdu station-who-ur" dir="rtl" lang="ur">${esc(stationPerson.name_ur)}</span>` : ''}${stationOperator.machine ? ` <span class="station-mach">${esc(stationOperator.machine)}</span>` : ''}</div><div class="station-where">${esc(stationNameOf(stIdx))}</div></div>
+      <div><div class="station-who">${esc((stationPerson && stationPerson.name) || stationOperator.name)}${personCodeTag(stationPerson && stationPerson.name)}${stationPerson && stationPerson.name_ur ? ` <span class="urdu station-who-ur" dir="rtl" lang="ur">${esc(stationPerson.name_ur)}</span>` : ''}${stationOperator.machine ? ` <span class="station-mach">${esc(stationOperator.machine)}</span>` : ''}</div><div class="station-where">${esc(stationNameOf(stIdx))}</div></div>
       <button class="btn station-logout" onclick="stationLogout()">Sign out</button>
     </div>
     ${stationReadyTabsHtml('ready')}
@@ -50374,7 +50391,7 @@ function stationQueueHtml() {
   const searchBox = stationSearchBarHtml('station-queue-search-input', stationQueueSearch, '\u{1F50D} Search job no., name or item code\u2026', 'stationQueueSearchInput(this.value)', 'stationQueueClearSearch()');
   return `
     <div class="station-head">
-      <div><div class="station-who">${esc((stationPerson && stationPerson.name) || stationOperator.name)}${stationPerson && stationPerson.name_ur ? ` <span class="urdu station-who-ur" dir="rtl" lang="ur">${esc(stationPerson.name_ur)}</span>` : ''}${stationOperator.machine ? ` <span class="station-mach">${esc(stationOperator.machine)}</span>` : ''}</div><div class="station-where">${esc(stageName)}</div></div>
+      <div><div class="station-who">${esc((stationPerson && stationPerson.name) || stationOperator.name)}${personCodeTag(stationPerson && stationPerson.name)}${stationPerson && stationPerson.name_ur ? ` <span class="urdu station-who-ur" dir="rtl" lang="ur">${esc(stationPerson.name_ur)}</span>` : ''}${stationOperator.machine ? ` <span class="station-mach">${esc(stationOperator.machine)}</span>` : ''}</div><div class="station-where">${esc(stageName)}</div></div>
       <button class="btn station-logout" onclick="stationLogout()">Sign out</button>
     </div>
     ${stIdx === 0 ? stationCtpTabsHtml('jobs') : ''}
@@ -50444,7 +50461,7 @@ function stationPlateStoreHtml() {
   const who = esc((stationPerson && stationPerson.name) || stationOperator.name);
   const sub = (id, label) => `<button class="btn ${plateStoreTab === id ? 'btn-primary' : ''}" onclick="stationOpenPlateStore('${id}')">${label}</button>`;
   return `<div class="station-head">
-      <div><div class="station-who">${who}${stationPerson && stationPerson.name_ur ? ` <span class="urdu station-who-ur" dir="rtl" lang="ur">${esc(stationPerson.name_ur)}</span>` : ''}${stationOperator.machine ? ` <span class="station-mach">${esc(stationOperator.machine)}</span>` : ''}</div><div class="station-where">${esc(STAGES[0] || 'CTP')}</div></div>
+      <div><div class="station-who">${who}${personCodeTag(stationPerson && stationPerson.name)}${stationPerson && stationPerson.name_ur ? ` <span class="urdu station-who-ur" dir="rtl" lang="ur">${esc(stationPerson.name_ur)}</span>` : ''}${stationOperator.machine ? ` <span class="station-mach">${esc(stationOperator.machine)}</span>` : ''}</div><div class="station-where">${esc(STAGES[0] || 'CTP')}</div></div>
       <button class="btn station-logout" onclick="stationLogout()">Sign out</button>
     </div>
     ${stationCtpTabsHtml(plateStoreTab === 'register' ? 'register' : 'store')}
@@ -50461,7 +50478,7 @@ function stationPlatesHead(title, back) {
   const who = esc((stationPerson && stationPerson.name) || stationOperator.name);
   const active = stationView === 'plates-process' ? 'process' : stationView === 'plates-inventory' ? 'inventory' : stationView === 'plate-store' ? (plateStoreTab === 'register' ? 'register' : 'store') : 'plates';
   return `<div class="station-head">
-      <div><div class="station-who">${who}${stationPerson && stationPerson.name_ur ? ` <span class="urdu station-who-ur" dir="rtl" lang="ur">${esc(stationPerson.name_ur)}</span>` : ''}${stationOperator.machine ? ` <span class="station-mach">${esc(stationOperator.machine)}</span>` : ''}</div><div class="station-where">${esc(STAGES[0] || 'CTP')}</div></div>
+      <div><div class="station-who">${who}${personCodeTag(stationPerson && stationPerson.name)}${stationPerson && stationPerson.name_ur ? ` <span class="urdu station-who-ur" dir="rtl" lang="ur">${esc(stationPerson.name_ur)}</span>` : ''}${stationOperator.machine ? ` <span class="station-mach">${esc(stationOperator.machine)}</span>` : ''}</div><div class="station-where">${esc(STAGES[0] || 'CTP')}</div></div>
       <button class="btn station-logout" onclick="stationLogout()">Sign out</button>
     </div>
     ${stationCtpTabsHtml(active)}
@@ -50992,7 +51009,7 @@ function stationManagerQueueHtml() {
   }
   return `
     <div class="station-head">
-      <div><div class="station-who">${esc((stationPerson && stationPerson.name) || stationOperator.name)}${stationPerson && stationPerson.name_ur ? ` <span class="urdu station-who-ur" dir="rtl" lang="ur">${esc(stationPerson.name_ur)}</span>` : ''}</div><div class="station-where">Manager &middot; All Stages</div></div>
+      <div><div class="station-who">${esc((stationPerson && stationPerson.name) || stationOperator.name)}${personCodeTag(stationPerson && stationPerson.name)}${stationPerson && stationPerson.name_ur ? ` <span class="urdu station-who-ur" dir="rtl" lang="ur">${esc(stationPerson.name_ur)}</span>` : ''}</div><div class="station-where">Manager &middot; All Stages</div></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;"><button class="btn" onclick="stationOpenQaOps()" style="font-weight:700;">Today's operators</button>${stationLcButton()}<button class="btn station-logout" onclick="stationLogout()">Sign out</button></div>
     </div>
     <div style="display:flex;flex-wrap:wrap;gap:6px;padding:10px 16px 0;">${tabs}</div>
@@ -51292,7 +51309,7 @@ function stationUpdateHtml() {
   const finishTopHtml = isCoatingsStage && stationOperator.viaJobCard
     ? (finish ? `<div class="station-hint" style="margin:10px 0;">Coating: <b>${esc(finish)}</b></div>` : '')
     : isCoatingsStage ? (() => {
-    const doneBadges = coatState.done.map(d => `<span class="sa-pill sa-pill--done">✓ ${esc(d.kind)}${d.operator_name ? ' · ' + esc(d.operator_name) : ''}${d.machine ? ' · ' + esc(d.machine) : ''}${d.waste_sheets ? ' · ' + esc(d.waste_sheets) + ' waste' : ''}</span>`).join(' ');
+    const doneBadges = coatState.done.map(d => `<span class="sa-pill sa-pill--done">✓ ${esc(d.kind)}${d.operator_name ? ' · ' + esc(withPersonCode(d.operator_name)) : ''}${d.machine ? ' · ' + esc(d.machine) : ''}${d.waste_sheets ? ' · ' + esc(d.waste_sheets) + ' waste' : ''}</span>`).join(' ');
     if (!coatState.planned.length) {
       return `<div class="station-hint" style="margin:10px 0;">This job has no coatings planned. Hit Done to move it forward.</div>`;
     }
@@ -51364,7 +51381,7 @@ function stationUpdateHtml() {
         const srcStage = STAGES[n.stage_index] || 'Earlier stage';
         return `
         <div class="sn-card">
-          <div class="sn-from">${n.kind === 'voice' ? 'Voice' : 'Message'} from ${esc(srcStage)} &middot; ${esc(n.operator_name || '')} &middot; ${esc(fmtDMYT12(n.created_at))}</div>
+          <div class="sn-from">${n.kind === 'voice' ? 'Voice' : 'Message'} from ${esc(srcStage)} &middot; ${esc(withPersonCode(n.operator_name || ''))} &middot; ${esc(fmtDMYT12(n.created_at))}</div>
           ${n.body ? `<div class="sn-body">${esc(n.body)}</div>` : ''}
           ${n.kind === 'voice' && n.audio
             ? `<audio controls preload="metadata" src="${n.audio}" onplay="stationNoteHeard(${n.id})"></audio>`
@@ -54517,7 +54534,29 @@ async function loadUserNames() {
     const list = await api('GET', '/api/user-names');
     userNamesByEmail = new Map((list || []).map(x => [String(x.email || '').toLowerCase(), x.name]));
   } catch (e) { /* the part before the @ then */ }
+  loadPersonCodes();
 }
+// Employee codes (owner, 2026-12-28: "operator codes should be written here and everywhere with it so we know who did
+// it - except on the job card"): Users -> Employees' Code, shown beside the name.
+let personCodesByName = new Map();
+async function loadPersonCodes() {
+  try {
+    const list = await api('GET', '/api/person-codes');
+    personCodesByName = new Map((list || []).map(x => [String(x.name || '').trim().toLowerCase(), String(x.code || '').trim()]));
+  } catch (e) { /* names without codes then */ }
+}
+function personCodeOf(name) { return personCodesByName.get(String(name || '').trim().toLowerCase()) || ''; }
+// "Name (CODE)" - also for "Name · Machine (Stage)" / "A / B": each person's name gets its code.
+function withPersonCode(s) {
+  const t = String(s == null ? '' : s);
+  if (!t || !personCodesByName.size) return t;
+  const one = n => { const c = personCodeOf(n); return c && !n.includes('(' + c + ')') ? `${n} (${c})` : n; };
+  const cut = t.indexOf(' · ');
+  const head = cut >= 0 ? t.slice(0, cut) : t, rest = cut >= 0 ? t.slice(cut) : '';
+  return head.split(' / ').map(x => { const lead = x.match(/^\s*/)[0], tail = x.match(/\s*$/)[0]; return lead + one(x.trim()) + tail; }).join(' / ') + rest;
+}
+// The code as a small grey tag after a name (HTML).
+function personCodeTag(name) { const c = personCodeOf(name); return c ? ` <span class="person-code" title="Employee code">${esc(c)}</span>` : ''; }
 function userLabel(email) {
   const em = String(email || '').trim();
   if (!em) return '';
@@ -54725,7 +54764,7 @@ init();
 <!-- Design Tasks tab (owner, 2026-12-13). Bump ?v= when the file changes: static files are cached for a day. -->
 <script src="/design-tasks.js?v=18"></script>
 <datalist id="po-dl-deliv"></datalist>
-<script src="/po-register.js?v=25"></script>
+<script src="/po-register.js?v=26"></script>
 <script src="/production-planning.js?v=11"></script>
 <script src="/production-report.js?v=1"></script>
 <script src="/long-tables.js?v=1"></script>
