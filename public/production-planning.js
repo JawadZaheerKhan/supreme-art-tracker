@@ -138,7 +138,7 @@ function ppRender() {
   if (!el) return;
   const head = `<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:flex-end;margin:4px 0 12px;">
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-        <button class="btn" style="font-weight:700;border-color:${PP_BRAND};color:${PP_BRAND};background:#fff;" onclick="ppPrint()" title="Print the plan in the Production Planning form layout">Print Form</button>
+        <button class="btn" style="font-weight:700;" onclick="ppPrint()" title="Print the plan in the Production Planning form layout">Print Form</button>
         <button class="btn" onclick="ppPrint(true)" title="The blank paper form">Blank Form</button>
         ${pp.can.edit ? `<button class="btn btn-primary" onclick="ppGoAdd()">+ Add Job</button>` : ''}
       </div>
@@ -246,7 +246,7 @@ function ppBoardHtml() {
       <td style="${td}">${can
         ? `<textarea rows="${Math.min(4, Math.max(1, Math.ceil(String(r.remarks || '').length / 20)))}" maxlength="500" placeholder="Remarks…" onchange="ppSetField(${r.id}, 'remarks', this)" style="width:100%;min-height:30px;resize:vertical;border:1px solid transparent;background:transparent;border-radius:6px;padding:4px 6px;font:inherit;font-size:12.5px;" onfocus="this.style.borderColor='var(--border)';this.style.background='#fff';" onblur="this.style.borderColor='transparent';this.style.background='transparent';">${esc(r.remarks)}</textarea>`
         : `<span style="font-size:12.5px;white-space:pre-wrap;">${esc(r.remarks)}</span>`}</td>
-      ${can ? `<td style="${td}text-align:center;"><button class="btn btn-sm" title="Take it off the plan" onclick="ppRemove(${r.id})" style="color:#b91c1c;padding:2px 7px;min-width:0;">&times;</button></td>` : ''}
+      ${can ? `<td style="${td}text-align:center;"><button class="btn btn-sm bf-delete" title="Take it off the plan" onclick="ppRemove(${r.id})" style="padding:2px 7px;min-width:0;">&times;</button></td>` : ''}
     </tr>`;
   }).join('');
   const inp = 'width:100%;min-width:0;padding:6px 5px;border:1px solid var(--border);border-radius:6px;font:inherit;font-size:13px;background:#fff;';

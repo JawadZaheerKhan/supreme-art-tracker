@@ -227,7 +227,7 @@ function dtRender() {
       <div class="tabs" style="margin:0;">${sub}</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
         ${whoChip}
-        <button class="btn" style="font-weight:700;border-color:${DT_BRAND};color:${DT_BRAND};background:#fff;" onclick="${dt.view === 'history' ? 'dtPrintHistory()' : 'dtOpenPrint()'}" title="Print in the Design Task Assignment form layout">Print Form</button>
+        <button class="btn" style="font-weight:700;" onclick="${dt.view === 'history' ? 'dtPrintHistory()' : 'dtOpenPrint()'}" title="Print in the Design Task Assignment form layout">Print Form</button>
         <button class="btn" onclick="printDesignForm()" title="The blank paper form">Blank Form</button>
         ${dt.can.assign ? `<button class="btn" onclick="dtOpenDesigners()" title="Who is on the designers' lists - add a designer">Designers (${dt.designers.length})</button>` : ''}
         ${addBtn}
@@ -459,7 +459,7 @@ function dtOpenDesigners(focusAdd) {
         ${can ? `<input type="text" value="${esc(d.name)}" maxlength="60" onchange="dtRenameDesigner(${d.id}, this)" style="flex:1;padding:6px 8px;border:1px solid var(--border);border-radius:6px;font-weight:700;">
           ${d.employee ? `<span style="font-size:11px;color:var(--text2);white-space:nowrap;" title="Their PIN, code and app login are in Users > Employees">Employee</span>`
             : `<input type="text" inputmode="numeric" maxlength="3" placeholder="PIN" title="3-digit PIN (an older designer, not in Users > Employees)"  value="${esc(d.pin || '')}" onchange="dtSetPin(${d.id}, this)" style="width:62px;padding:6px 8px;border:1px solid var(--border);border-radius:6px;text-align:center;letter-spacing:2px;">`}
-          <button class="btn btn-sm" title="Take off the list" style="color:#b91c1c;" onclick="dtRemoveDesigner(${d.id})">&times;</button>` : `<b>${esc(d.name)}</b>`}</div>`).join('') : '<div style="color:var(--text3);font-size:13px;">No designers yet.</div>'}
+          <button class="btn btn-sm bf-delete" title="Take off the list" onclick="dtRemoveDesigner(${d.id})">&times;</button>` : `<b>${esc(d.name)}</b>`}</div>`).join('') : '<div style="color:var(--text3);font-size:13px;">No designers yet.</div>'}
     ${can ? `<div style="display:flex;gap:6px;margin-top:12px;"><input type="text" id="dt-new-designer" maxlength="60" placeholder="Designer's name" onkeydown="if(event.key==='Enter'){event.preventDefault();dtSaveDesigner();}" style="flex:1;padding:8px 10px;border:1px solid var(--border);border-radius:6px;"><button class="btn btn-primary" onclick="dtSaveDesigner()">+ Add</button></div>` : ''}
     <div class="modal-actions"><button class="btn" onclick="closeModal()">Close</button></div>
   </div>`);
@@ -606,7 +606,7 @@ function dtOpenTask(id) {
     ${dtFormHtml(t, { isNew: false, canFields })}
     ${can ? `<label style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px;margin:4px 0 6px;cursor:pointer;"><input type="checkbox" id="dt-f-done"${done ? ' checked' : ''} style="width:18px;height:18px;accent-color:#16a34a;"> Done${done ? ` <span style="font-weight:400;color:var(--text2);font-size:12.5px;">(${fmtDMY(t.completed_date)} - untick to put it back on the list)</span>` : ''}</label>` : ''}
     <div class="modal-actions" style="flex-wrap:wrap;">
-      ${canFields ? `<button class="btn" style="color:#b91c1c;margin-right:auto;" onclick="dtDeleteTask(${t.id})">Remove</button>` : ''}
+      ${canFields ? `<button class="btn bf-delete" style="margin-right:auto;" onclick="dtDeleteTask(${t.id})">Remove</button>` : ''}
       <button class="btn" onclick="closeModal()">${can ? 'Cancel' : 'Close'}</button>
       ${can ? `<button class="btn btn-primary" onclick="dtSaveEdit(${t.id})">Save</button>` : ''}
     </div>

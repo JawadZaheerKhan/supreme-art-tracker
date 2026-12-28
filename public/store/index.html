@@ -233,10 +233,12 @@ input:focus,select:focus{outline:none;border-color:#8C2326;box-shadow:0 0 0 3px 
 .ig-qty small{font-size:11px;color:#777;margin-left:3px}
 .ig-btns{display:flex;gap:5px;flex-wrap:nowrap}
 .ig-b{border:1px solid;border-radius:6px;padding:3px 10px;font-size:11.5px;font-weight:700;cursor:pointer;font-family:inherit;white-space:nowrap;line-height:1.5}
-.ig-b.in{background:#2d6a10;color:#fff;border-color:#2d6a10}
-.ig-b.out{background:#d93a1d;color:#fff;border-color:#d93a1d}
-.ig-b.edit,.ig-b.ghost{background:#fff;color:#111;border-color:#d9c4c0}
-.ig-b.del{background:#111;color:#fff;border-color:#111}
+/* Button families (owner, 2026-12-28): + Stock = Stock In, - Stock = Stock Out, Batch / Edit = Normal, Delete = Delete */
+.ig-b.in{background:var(--bf-stockin);color:var(--bf-stockin-text);border-color:var(--bf-stockin-border)}
+.ig-b.out{background:var(--bf-stockout);color:var(--bf-stockout-text);border-color:var(--bf-stockout-border)}
+.ig-b.edit,.ig-b.ghost{background:var(--bf-normal);color:var(--bf-normal-text);border-color:var(--bf-normal-border)}
+.ig-b.del{background:var(--bf-delete);color:var(--bf-delete-text);border-color:var(--bf-delete-border)}
+.ig-b:hover{filter:brightness(0.92)}
 .ig-thumb{width:34px;height:34px;font-size:15px;border-radius:7px}
 .ig-mach{margin-top:2px}.ig-mach .machine-chip{font-size:10.5px;padding:1px 7px}
 .ig-side-sku{font-size:10.5px;font-weight:800;color:#555;font-family:monospace;margin-bottom:-3px}
@@ -3521,7 +3523,7 @@ async function bulkDeleteTxns(kind,historyOnly,idsOverride){
 function isStoreSA(){return !!(state.user&&state.user.superAdmin);}
 function txEditBtn(t){
   if(!isStoreSA()||t.reversesId)return '';
-  return `<button class="btn btn-sm" title="Super Admin: edit this entry - item, quantity, date, batch, everything" onclick="openTxEdit(${t.id})">Edit</button> `;
+  return `<button class="btn btn-sm bf-delete-strong" title="Super Admin: edit this entry - item, quantity, date, batch, everything" onclick="openTxEdit(${t.id})">Edit</button> `;
 }
 function openTxEdit(id){
   const t=state.transactions.find(x=>x.id===id);
@@ -4424,7 +4426,7 @@ function renderOrders(){
       acts.push('<button class="btn btn-sm write-only bf-stockin" title="Part of it has arrived - stock in what came" onclick="openReceiveOrder('+o.id+',\'part\')">Partial</button>');
     }
     if(!o.cancelledAt&&s.key!=='received')acts.push('<button class="btn btn-sm write-only" title="Change this order" onclick="openOrderForm(null,'+o.id+')">Edit</button>');
-    if(s.key!=='received')acts.push('<button class="btn btn-sm write-only" style="color:#A32D2D" title="'+(o.cancelledAt?'Open this order again':'Call this order off (what came in stays)')+'" onclick="cancelOrder('+o.id+','+(o.cancelledAt?'false':'true')+')">'+(o.cancelledAt?'Re-open':'Cancel')+'</button>');
+    if(s.key!=='received')acts.push('<button class="btn btn-sm write-only'+(o.cancelledAt?'':' bf-delete')+'" title="'+(o.cancelledAt?'Open this order again':'Call this order off (what came in stays)')+'" onclick="cancelOrder('+o.id+','+(o.cancelledAt?'false':'true')+')">'+(o.cancelledAt?'Re-open':'Cancel')+'</button>');
     if(!(o.receivedQty>0))acts.push('<button class="btn btn-sm write-only bf-delete" title="Delete this order" onclick="deleteOrder('+o.id+')">Delete</button>');
     const tag=p?'<span class="ord-tag in">IN STORE</span>':'<span class="ord-tag new">NEW ITEM</span>';
     return '<tr class="ord-row ord-'+s.cls+' '+(p?'ord-instore':'ord-new')+'">'
@@ -5200,7 +5202,7 @@ function renderMachines(){
   if(!state.machines.length){tb.innerHTML='<tr><td colspan="3"><div class="empty"><i class="ti ti-building-factory-2"></i>No machines added yet</div></td></tr>';return;}
   if(!list.length){tb.innerHTML='<tr><td colspan="3"><div class="empty"><i class="ti ti-search"></i>No matching machines</div></td></tr>';return;}
   tb.innerHTML=list.map(({m,count})=>{
-    return`<tr><td style="font-weight:600">${m}</td><td><span class="badge badge-ok">${count} part${count!==1?'s':''}</span></td><td class="write-only"><button class="btn btn-sm" style="color:#A32D2D" title="Delete this machine" onclick="deleteMachine('${m.replace(/'/g,"\\'")}')">Delete</button></td></tr>`;
+    return`<tr><td style="font-weight:600">${m}</td><td><span class="badge badge-ok">${count} part${count!==1?'s':''}</span></td><td class="write-only"><button class="btn btn-sm bf-delete" title="Delete this machine" onclick="deleteMachine('${m.replace(/'/g,"\\'")}')">Delete</button></td></tr>`;
   }).join('');
 }
 
