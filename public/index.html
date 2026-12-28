@@ -4321,7 +4321,7 @@ body.fit-screen .main { padding-bottom: 0; }
 <link rel="preload" as="image" href="/logo.png">
 <link rel="preload" as="image" href="/logo-sticker.png">
 <link rel="stylesheet" href="/jobs-paging.css?v=1">
-<link rel="stylesheet" href="/layout.css?v=2" media="screen">
+<link rel="stylesheet" href="/layout.css?v=3" media="screen">
 </head>
 <body>
 
@@ -15566,6 +15566,18 @@ function renderInventoryFilters() {
   document.getElementById('inv-size-filter').innerHTML = `<option value="">All sizes</option>` + sizes.map(s => `<option value="${esc(s)}" ${invFilterSize===s?'selected':''}>${esc(s)}</option>`).join('');
   document.getElementById('inv-gsm-filter').innerHTML  = `<option value="">All GSM</option>` + gsms.map(g => `<option value="${esc(g)}" ${invFilterGsm===g?'selected':''}>${esc(g)} gsm</option>`).join('');
 }
+// The rarely used buttons of a paper or a brand of it: Batches, Edit and, last, Delete (public/row-menu.js).
+function invMoreMenuHtml(it, what) {
+  const batches = seeBtn('inv_btn_batches') && !it.is_offcut, del = seeBtn('inv_btn_delete');
+  return `<details class="row-menu${batches || del ? '' : ' ceo-hide'}">
+          <summary class="btn btn-sm" title="More" aria-label="More actions">&#8943;</summary>
+          <div class="row-menu-list">
+            ${batches ? `<button data-acc="inv_btn_batches" data-acc-need="view" onclick="openInvBatches(${it.id})" title="Batches of this ${what} and their stickers">Batches</button>` : ''}
+            <button class="ceo-hide" onclick="openInvEdit(${it.id})">Edit</button>
+            ${del ? `<button class="is-danger" onclick="deleteInvItem(${it.id})" title="Admin only: removes this item and its full stock history">Delete</button>` : ''}
+          </div>
+        </details>`;
+}
 // Single-row card body for one inventory item. Pulled out as a helper so
 // the grouped multi-brand card (renderInvBrandRow) can reuse the same
 // pill / spec / brand-line logic for each brand row inside the group.
@@ -15619,9 +15631,7 @@ function renderInvCardHtml(it) {
         <button class="btn btn-sm ceo-hide bf-stockin" onclick="openInvAddStock(${it.id})">+ Stock</button>
         <button class="btn btn-sm ceo-hide bf-stockout" onclick="openInvRemoveStock(${it.id})">&minus; Stock</button>
         <button class="btn btn-sm" onclick="openInvHistory(${it.id})">History${hasRecentCorrection(it) ? correctionDot(0, 'Balance was corrected today — a manual edit or a Reverse.', it.id) : ''}</button>
-        ${seeBtn('inv_btn_batches') && !it.is_offcut ? `<button class="btn btn-sm" data-acc="inv_btn_batches" data-acc-need="view" onclick="openInvBatches(${it.id})" title="Batches of this paper and their stickers">Batches</button>` : ''}
-        <button class="btn btn-sm ceo-hide" onclick="openInvEdit(${it.id})">Edit</button>
-        ${seeBtn('inv_btn_delete')?`<button class="btn btn-sm btn-danger" onclick="deleteInvItem(${it.id})" title="Admin only — removes this item and its full stock history">Delete</button>`:''}
+        ${invMoreMenuHtml(it, 'paper')}
       </div>
     </div>`;
 }
@@ -15653,9 +15663,7 @@ function renderInvBrandRow(it, offcutRow) {
       <div class="ibr-actions">
         <button class="btn btn-sm ceo-hide bf-stockin" onclick="openInvAddStock(${it.id})">+ Stock</button>
         <button class="btn btn-sm ceo-hide bf-stockout" onclick="openInvRemoveStock(${it.id})">&minus; Stock</button>
-        ${seeBtn('inv_btn_batches') && !it.is_offcut ? `<button class="btn btn-sm" data-acc="inv_btn_batches" data-acc-need="view" onclick="openInvBatches(${it.id})" title="Batches of this brand and their stickers">Batches</button>` : ''}
-        <button class="btn btn-sm ceo-hide" onclick="openInvEdit(${it.id})">Edit</button>
-        ${seeBtn('inv_btn_delete')?`<button class="btn btn-sm btn-danger" onclick="deleteInvItem(${it.id})" title="Admin only">Delete</button>`:''}
+        ${invMoreMenuHtml(it, 'brand')}
       </div>
     </div>`;
 }
@@ -54888,5 +54896,6 @@ init();
 <script src="/production-report.js?v=1"></script>
 <script src="/long-tables.js?v=1"></script>
 <script src="/fit-screen.js?v=3"></script>
+<script src="/row-menu.js?v=1"></script>
 </body>
 </html>
