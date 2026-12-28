@@ -1799,6 +1799,9 @@ async function initDb() {
       id SERIAL PRIMARY KEY, endpoint TEXT UNIQUE NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL,
       user_id INTEGER, roles TEXT[], ua TEXT, created_at TIMESTAMPTZ DEFAULT NOW(), last_ok TIMESTAMPTZ)`;
     await sql`CREATE TABLE IF NOT EXISTS push_sent (key TEXT PRIMARY KEY, sent_at TIMESTAMPTZ DEFAULT NOW())`;
+    // The alarms a save raised, for the PM's and Super Admin's open apps to sound within seconds (owner, 2026-12-28).
+    await sql`CREATE TABLE IF NOT EXISTS alarm_events (id SERIAL PRIMARY KEY, key TEXT UNIQUE NOT NULL, job_id INTEGER,
+      title TEXT NOT NULL DEFAULT '', body TEXT NOT NULL DEFAULT '', by_name TEXT NOT NULL DEFAULT '', at TIMESTAMPTZ DEFAULT NOW())`;
     // Waste QA counts for the previous job (owner, 2026-11-11); empty when not counted.
     await sql`ALTER TABLE line_clearance ADD COLUMN IF NOT EXISTS waste NUMERIC`;
     // The two jobs' companies as QA saved them (filled from the job card, or typed for a special job).
@@ -11273,7 +11276,7 @@ app.get('/api/station/job-company', requireStationUser, async (req, res) => {
     const sql = getDb();
     const id = lcJobId(req.query.job);
     if (!id) return res.json({ found: false });
-    const j = (await sql`SELECT id, client, log FROM jobs WHERE id = ${id} AND deleted_at IS NULL`)[0];
+    const j = (await sql`SELECT id, client, log, particulars FROM jobs WHERE id = ${id} AND deleted_at IS NULL`)[0];
     if (!j) return res.json({ found: false });
     // With ?machine=: the stage of the job's latest entry on that machine (owner, 2026-11-16) - the QA screen picks
     // Die Cutting or Embellishment from it for a machine that does both.
@@ -11283,7 +11286,18 @@ app.get('/api/station/job-company', requireStationUser, async (req, res) => {
       const m = /^(.+?)\s*·\s*([^()]+?)\s*\((.+?)\)$/.exec(String((e && e.by) || ''));
       if (m && m[2].trim().toLowerCase() === mach) stage = m[3].trim();   // the log runs oldest first: the latest wins
     }
-    res.json({ found: true, client: j.client || '', stage });
+    // Did that machine's operator write anything on the job (owner, 2026-12-28)? QA's screen sounds the alarm if not.
+    let entry;
+    if (mach) {
+      const same = v => String(v || '').trim().toLowerCase() === mach;
+      const has = v => String(v == null ? '' : v).trim() !== '';
+      entry = Object.values((j.particulars && typeof j.particulars === 'object') ? j.particulars : {}).some(r => {
+        if (!r || typeof r !== 'object') return false;
+        if (Array.isArray(r.entries) && r.entries.length) return r.entries.some(e => e && same(e.machine) && has(e.qty));
+        return same(r.name) && has(r.quantity);
+      });
+    }
+    res.json({ found: true, client: j.client || '', stage, ...(mach ? { entry } : {}) });
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
 // Every company on a job card - QA picks a manual job's (4...) company from it.
@@ -11452,7 +11466,7 @@ function webPush() {
   catch (e) { console.error('web-push not available:', e.message); _webPush = false; return null; }
   return _webPush;
 }
-const PUSH_WARN_TITLES = { uc_po: 'Printed UC less than PO', neg_waste: 'Wastage in minus', print_sheets: 'Printed sheets less than job sheets',
+const PUSH_WARN_TITLES = { uc_po: 'Printed UC less than PO', neg_waste: 'Extra over printed UC', print_sheets: 'Printed sheets less than job sheets',
   ready_empty: 'Ready qty empty', ready_uc: 'Ready more than printed UC', no_entry: 'Operator entry missing', deliv_no_ready: 'Delivered, but no Ready qty' };
 const pushRoles = u => normalizeUserRoles(Array.isArray(u && u.roles) && u.roles.length ? u.roles : (u && u.role));
 app.get('/api/push/key', requireAuth, (req, res) => res.json({ key: webPush() ? process.env.VAPID_PUBLIC_KEY : null }));
@@ -11508,7 +11522,7 @@ app.post('/api/push/notify', requireAuth, async (req, res) => {
       } else if (p[0] === 'extra' && p.length === 3) {   // Extra quantity - PM to check (owner, 2026-12-28)
         const j = byId.get(parseInt(p[1], 10)), n = parseInt(p[2], 10);
         if (!j || j.deleted_at || (j.stage_index || 0) < 6 || !(n > 0)) continue;
-        alerts.push({ key, title: 'Extra quantity - PM to check', body: `E-${j.id} · ${j.name || ''} · Extra ${n.toLocaleString('en-US')} UC` });
+        alerts.push({ key, title: 'Extra quantity - PM to check', body: `E-${j.id} · ${j.name || ''} · Extra ${n.toLocaleString('en-US')} UC over paper` });
       } else if (p[0] === 'qa' && p.length >= 4) {
         if (!qa) qa = await qaWaitingList(sql);
         const at = p.slice(3).join(':'), w = qa.find(x => x.machine === p[1] && String(x.job_id) === p[2] && x.at === at);
@@ -11542,6 +11556,56 @@ app.post('/api/push/notify', requireAuth, async (req, res) => {
     }));
     if (gone.length) await sql`DELETE FROM push_subs WHERE id = ANY(${gone})`;
     res.json({ sent, alerts: out.length });
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+// ── The alarm (owner, 2026-12-28: "only which person does entry his pc or laptop should get the alarm sound and also
+// the pm and super admin one") ──
+// The screen that saved raises it (it sounds there at once) and records it here; the PM's and the Super Admin's open
+// apps ask every few seconds for new ones - not the job list's refresh, and not the push, which some devices never get.
+const ALARM_ROLES = ['production_manager', 'super_admin'];
+app.post('/api/alarms', requireAuth, async (req, res) => {
+  try {
+    if (pushRoles(req.user).includes('client')) return res.json({ added: 0 });
+    const items = (Array.isArray(req.body && req.body.items) ? req.body.items : []).slice(0, 10)
+      .map(x => ({ key: String((x && x.key) || ''), title: String((x && x.title) || '').slice(0, 120), body: String((x && x.body) || '').slice(0, 1500) }))
+      .filter(x => /^(extra|warn):\d+:\S.*$/.test(x.key) && x.key.length < 200 && x.title);
+    if (!items.length) return res.json({ added: 0 });
+    await dbReady;
+    const sql = getDb();
+    const ids = [...new Set(items.map(x => parseInt(x.key.split(':')[1], 10)))];
+    const live = new Set((await sql`SELECT id FROM jobs WHERE id = ANY(${ids}) AND deleted_at IS NULL`).map(r => r.id));
+    const by = String((req.body && req.body.by) || '').trim().slice(0, 80) || actorName(req);
+    let added = 0;
+    for (const x of items) {
+      const jid = parseInt(x.key.split(':')[1], 10);
+      if (!live.has(jid)) continue;
+      // The same alarm again (the same job, rule and figures) stays one; after a day it may sound again.
+      const r = await sql`INSERT INTO alarm_events (key, job_id, title, body, by_name) VALUES (${x.key}, ${jid}, ${x.title}, ${x.body}, ${by})
+        ON CONFLICT (key) DO UPDATE SET at = NOW(), title = EXCLUDED.title, body = EXCLUDED.body, by_name = EXCLUDED.by_name,
+          id = nextval(pg_get_serial_sequence('alarm_events', 'id'))
+        WHERE alarm_events.at < NOW() - INTERVAL '1 day' RETURNING id`;
+      added += r.length;
+    }
+    if (Math.random() < 0.05) await sql`DELETE FROM alarm_events WHERE at < NOW() - INTERVAL '30 days'`;
+    res.json({ added });
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+// New alarms since ?after=ID - only for the PM and Super Admin. No ?after: just the newest id (the app starts there).
+// A screen that was closed hears what it missed in the last 30 minutes, not older.
+app.get('/api/alarms', requireAuth, async (req, res) => {
+  try {
+    if (!pushRoles(req.user).some(r => ALARM_ROLES.includes(r))) return res.json({ last: 0, items: [], off: true });
+    await dbReady;
+    const sql = getDb();
+    const after = parseInt(req.query.after, 10);
+    if (!(after >= 0)) {
+      const m = await sql`SELECT COALESCE(MAX(id), 0)::int AS id FROM alarm_events`;
+      return res.json({ last: m[0].id, items: [] });
+    }
+    const items = await sql`SELECT id, key, job_id, title, body, by_name, at FROM alarm_events
+      WHERE id > ${after} AND at > NOW() - INTERVAL '30 minutes' ORDER BY id LIMIT 30`;
+    const m = await sql`SELECT COALESCE(MAX(id), 0)::int AS id FROM alarm_events`;
+    res.json({ last: Math.max(m[0].id, after), items });
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
 // Jobs finished on a printing / die cutting / embellishment machine today with no QA line clearance yet.
