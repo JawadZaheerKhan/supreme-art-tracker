@@ -6736,7 +6736,16 @@ async function api(method, path, body) {
     throw err;
   }
   _apiInFlight.add(key);
-  try { return await apiSend(method, path, body); }
+  // A save on a job (any of its buttons - job card, Ready qty, Carton Shipper, Station, delivery): once the screen has
+  // the saved job, a new Extra sounds the alarm (owner, 2026-12-28).
+  const jm = String(path).match(/^\/api\/jobs\/(\d+)(\/|$|\?)/), jid = jm ? +jm[1] : 0;
+  const before = jid && Array.isArray(jobs) ? jobs.find(x => x && x.id === jid) : null;
+  const beforeExtra = before && typeof extraQtyOf === 'function' ? extraQtyOf(before) : null;   // as it was before the save
+  try {
+    const out = await apiSend(method, path, body);
+    if (before) setTimeout(() => { try { extraAlarmCheck(beforeExtra, jobs.find(x => x && x.id === jid)); } catch (e) { /* never break a save */ } }, 600);
+    return out;
+  }
   finally { _apiInFlight.delete(key); }
 }
 async function apiSend(method, path, body) {
@@ -12184,13 +12193,16 @@ function extraAlarm() {
     o.connect(g).connect(ctx.destination); o.start(t0); o.stop(t0 + len + 0.05);
   } catch (e) { /* no sound - the message still shows */ }
 }
-// After an entry is saved: a new (or changed) Extra sounds the alarm here, says so, and tells the PM.
-function extraAlarmCheck(before, after) {
+// After an entry is saved (api() calls it for every save on a job): a new (or changed) Extra sounds the alarm here,
+// says so, and tells the PM. b = the job's Extra before the save (extraQtyOf), or null.
+const _extraAlarmed = new Set();
+function extraAlarmCheck(b, after) {
   const a = extraQtyOf(after);
   if (!a) return;
-  const b = extraQtyOf(before);
   if (b && Math.round(b.missing) === Math.round(a.missing)) return;   // the same Extra as before - nothing new
   const key = extraNotiKey(after, a);
+  if (_extraAlarmed.has(key)) return;   // two saves of one entry (e.g. Printing + Lacquer): one alarm
+  _extraAlarmed.add(key);
   try { const seen = notiLoadSeen(); seen[key] = Date.now(); notiSaveSeen(); } catch (e) { /* ok */ }   // no second card here
   notiReport([key]);   // the PM's phone (push); the PM's open app spots it itself
   extraAlarm();
@@ -45150,7 +45162,6 @@ async function saveEdit(id) {
     jobs = jobs.map(j => j.id===id ? {...j,...updated} : j);
     await loadInventory();
     closeModal(); notify('Saved!'); render();
-    try { extraAlarmCheck(prior, jobs.find(j => j.id === id)); } catch (e) { /* the alarm - never break a save */ }
     const plan = (_oqPlan && _oqPlan.jobId === id) ? _oqPlan : null;
     _oqPlan = null;
     if (plan) await oqRunPlan(plan);
@@ -52496,7 +52507,6 @@ async function stationSubmit(advance, skipTo) {
       } catch (e) { bothMsg += ` · ${bothX.label} NOT entered (${e.message}) - enter it on its own`; }
     }
     stationExtraOn = stIdx === 1 && stationLacquerMachine();   // Printing + Inline Lacquer: ticked again for the next pass
-    try { extraAlarmCheck(j, jobs.find(x => x.id === j.id)); } catch (e) { /* the alarm - never break an entry */ }
     const sent = (pendingText ? 1 : 0) + pendingClips.length;
     const sentTxt = (sent ? ` · ${sent} note${sent === 1 ? '' : 's'} sent` : '') + stationCartonNote(updated) + bothMsg;
     if (advance) {
