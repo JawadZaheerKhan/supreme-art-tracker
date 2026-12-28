@@ -2511,6 +2511,11 @@
   .pset-top { display: flex; justify-content: space-between; align-items: center; gap: 4px 8px; flex-wrap: wrap; }
   .pset-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 5px; }
   .pset-row .pset-size { width: 200px !important; flex: 0 1 auto; }
+  /* The plate size list under a plate size box (sizePickInstall) - big enough rows to tap on a tablet. */
+  .size-pick { position: fixed; z-index: 100000; background: #fff; border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,0.18); overflow-y: auto; padding: 4px; display: flex; flex-direction: column; }
+  .size-pick button { all: unset; box-sizing: border-box; padding: 10px 12px; border-radius: 6px; font-size: 14px; font-weight: 600; color: var(--text); cursor: pointer; white-space: nowrap; }
+  .size-pick button:hover, .size-pick button:active { background: #f3ede4; }
+  .size-pick button.on { background: #fee2e2; color: #991b1b; }
   @supports (field-sizing: content) { .pset-row .pset-size { field-sizing: content; width: auto !important; min-width: 100px; max-width: 100%; } }
   .pset-plates { display: flex; flex-wrap: wrap; gap: 4px; flex: 1 1 260px; min-width: 0; }
   /* A product's tile: each detail only as wide as it needs, its plate sets side by side */
@@ -3234,6 +3239,9 @@ td.jc-details-cell > input[type="text"] { padding-right: 20px; }
 .jc-ctp-lbl-txt { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.3px; color: #555; line-height: 1.2; }
 .jc-ctp-check-only { display: flex; justify-content: center; align-items: center; padding: 4px 0; cursor: pointer; }
 .jc-ctp-check-only input[type="checkbox"] { width: 18px; height: 18px; margin: 0; accent-color: #166534; cursor: pointer; }
+/* Two ticks in one box (owner, 2026-12-28): Shade Card Yes / No, Leaflet Inside / E-Leaflet. */
+.jc-ctp-pair { display: flex; align-items: center; gap: 5px; padding: 2px 0; font-size: 11.5px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.jc-ctp-pair input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: #166534; cursor: pointer; flex: 0 0 auto; }
 .jc-ctp-input { width: 100%; border: none; outline: none; background: transparent; font-family: inherit; font-size: 12px; color: var(--text); padding: 1px 0; }
 .jc-ctp-input:focus { background: #fff7d6; }
 /* Name is read-only — populated by Station when the CTP operator saves.
@@ -9467,7 +9475,7 @@ async function loadProductNames() {
 // Products added without a job card, and every product's details (owner, 2026-11-23): company, item code, No. of
 // Colors, UPS - by the product key. Read by everyone who makes job cards: a new job with the name fills them in.
 let productsMaster = [];
-let productChecks = new Map();   // key -> { amma, shade } (see productChecksOf)
+let productChecks = new Map();   // key -> { amma, shade, no_shade, eleaflet } (see productChecksOf)
 async function loadProductsMaster() {
   const [pm, pc] = await Promise.all([api('GET', '/api/products').catch(() => []), api('GET', '/api/product-checks').catch(() => [])]);
   productsMaster = Array.isArray(pm) ? pm : [];
@@ -9479,31 +9487,49 @@ async function loadProductsMaster() {
 function productChecksOf(key) {
   if (!key) return null;
   const r = productChecks.get(prodKey(key));
-  if (r) return { amma: !!r.amma, shade: !!r.shade };
+  if (r) return { amma: !!r.amma, shade: !!r.shade, no_shade: !!r.no_shade, eleaflet: !!r.eleaflet };
   const j = (jobs || []).filter(x => x && x.job_type !== 'design_change' && productOfName(x.name).key === key).sort((a, b) => b.id - a.id)[0];
   if (!j) return null;
   const p = j.particulars || {};
   const yes = k => String(((p[k] || {}).quantity) || '').trim().toLowerCase() === 'yes';
-  return { amma: yes('artworks_matter_approval'), shade: yes('shade_card') };
+  return { amma: yes('artworks_matter_approval'), shade: yes('shade_card'), no_shade: yes('no_shade_card'), eleaflet: yes('e_leaflet') };
 }
+// The job card's boxes for them: [product tick, particulars row, box id]. No Shade Card and E-Leaflet (owner,
+// 2026-12-28) follow the product like the first two. Design's checks go off on an Artwork changed card; E-Leaflet is
+// the product's specification and stays.
+const JOB_CHECK_BOXES = [['amma', 'artworks_matter_approval', 'p-ctp-amma', true], ['shade', 'shade_card', 'p-ctp-shade', true],
+  ['no_shade', 'no_shade_card', 'p-ctp-noshade', true], ['eleaflet', 'e_leaflet', 'p-ctp-eleaflet', false]];
 // Fresh from the server when a new card opens - another job card may have changed them since the page loaded.
 function refreshProductChecks() {
   return api('GET', '/api/product-checks').then(pc => { if (Array.isArray(pc)) productChecks = new Map(pc.map(r => [prodKey(r.key), r])); }).catch(() => {});
 }
+// Shade Card and No Shade Card are one or the other (owner, 2026-12-28) - on the job card, at the CTP station and in
+// the Design window: ticking one takes the other off.
+const CHECK_PAIRS = [['p-ctp-shade', 'p-ctp-noshade'], ['sf-shade_card-p0', 'sf-no_shade_card-p0'], ['dz-shade', 'dz-noshade']];
+function checkPairsTidy() {
+  for (const [a, b] of CHECK_PAIRS) { const x = document.getElementById(a), y = document.getElementById(b); if (x && y && x.checked && y.checked) y.checked = false; }
+}
+if (typeof document !== 'undefined') document.addEventListener('change', e => {
+  const t = e.target; if (!t || t.type !== 'checkbox' || !t.checked || !t.id) return;
+  for (const pr of CHECK_PAIRS) {
+    const i = pr.indexOf(t.id); if (i < 0) continue;
+    const other = document.getElementById(pr[1 - i]);
+    if (other && other.checked) { other.checked = false; other.dispatchEvent(new Event('change', { bubbles: true })); }
+  }
+});
 function jobChecksOntoParticulars(p, c) {
   if (!p || !c) return;
-  p.artworks_matter_approval = { ...(p.artworks_matter_approval || {}), quantity: c.amma ? 'Yes' : '' };
-  p.shade_card = { ...(p.shade_card || {}), quantity: c.shade ? 'Yes' : '' };
+  for (const [k, row] of JOB_CHECK_BOXES) p[row] = { ...(p[row] || {}), quantity: c[k] ? 'Yes' : '' };
 }
 // The job card's two boxes follow its type (owner, 2026-12-25): Artwork changed ticked - both off, Design verifies
 // the new artwork and ticks them; Artwork changed taken off a new card - the product's ticks again.
 function jobChecksFollowType() {
-  const a = document.getElementById('p-ctp-amma'), s = document.getElementById('p-ctp-shade');
-  if (!a || !s) return;
-  if (jobTypeFromForm() === 'design_change') { a.checked = false; s.checked = false; return; }
+  if (!document.getElementById('p-ctp-amma')) return;
+  const box = id => document.getElementById(id) || {};
+  if (jobTypeFromForm() === 'design_change') { for (const [, , id, design] of JOB_CHECK_BOXES) if (design) box(id).checked = false; return; }
   if (String((document.getElementById('f-editing-id') || {}).value || '')) return;   // an existing job keeps its own
   const c = productChecksOf(productOfName((document.getElementById('f-name') || {}).value || '').key);
-  if (c) { a.checked = c.amma; s.checked = c.shade; }
+  if (c) for (const [k, , id, design] of JOB_CHECK_BOXES) if (design) box(id).checked = !!c[k];
 }
 // Owner, 2026-12-21: these three scanned productsMaster / productRates /
 // diesData.links on every lookup, and the Products tab calls them once per
@@ -36362,6 +36388,10 @@ function ctpSetupRow(p, j) {
   const ammaOn   = String(amma.quantity  || '').trim().toLowerCase() === 'yes';
   const scOn     = String(shade.quantity || '').trim().toLowerCase() === 'yes';
   const leafletOn = String((p.inside_leaflet || {}).quantity || '').trim().toLowerCase() === 'yes';   // owner, 2026-10-30
+  // No Shade Card and E-Leaflet (owner, 2026-12-28) - in the same boxes as Shade Card and Inside Leaflet.
+  const noScOn  = String((p.no_shade_card || {}).quantity || '').trim().toLowerCase() === 'yes';
+  const eLeafOn = String((p.e_leaflet || {}).quantity || '').trim().toLowerCase() === 'yes';
+  const pair = (id, on, label) => `<label class="jc-ctp-pair" for="${id}"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}> ${label}</label>`;
   const platesQty = esc(plates.quantity   || '');
   const colorsQty = esc(noColors.quantity || '');
   const ctpName   = ctpPersonName(p);
@@ -36382,15 +36412,13 @@ function ctpSetupRow(p, j) {
         </td>
         <td class="jc-dz" title="Design checks it">
           <div class="jc-ctp-lbl">Shade Card</div>
-          <label class="jc-ctp-check-only" for="p-ctp-shade">
-            <input type="checkbox" id="p-ctp-shade" ${scOn ? 'checked' : ''}>
-          </label>
+          ${pair('p-ctp-shade', scOn, 'Yes')}
+          ${pair('p-ctp-noshade', noScOn, 'No')}
         </td>
         <td class="jc-dz" title="Design checks it">
-          <div class="jc-ctp-lbl">Inside Leaflet</div>
-          <label class="jc-ctp-check-only" for="p-ctp-leaflet">
-            <input type="checkbox" id="p-ctp-leaflet" ${leafletOn ? 'checked' : ''}>
-          </label>
+          <div class="jc-ctp-lbl">Leaflet</div>
+          ${pair('p-ctp-leaflet', leafletOn, 'Inside')}
+          ${pair('p-ctp-eleaflet', eLeafOn, 'E-Leaflet')}
         </td>
         <td class="jc-dz" title="Design checks it">
           <div class="jc-ctp-lbl">Plates</div>
@@ -38695,6 +38723,70 @@ async function loadPtSizeNames() {
   if (dl) dl.innerHTML = ptSizeNames.map(n => `<option value="${esc(n)}">`).join('');
 }
 function ptIn(field, val, ph, extra) { return `<input type="text" class="pt-in" data-f="${field}" value="${esc(val || '')}" placeholder="${esc(ph || '')}" ${extra || ''}>`; }
+// The plate size list, drawn by the app (owner, 2026-12-28: "on the tablet the CTP operator can't see the plate size
+// drop down"): a tablet's browser shows a box's own suggestion list barely or not at all, so a plate size box opens
+// this list under it instead - every size, narrowed down as it is typed; a tap writes it in. Typing a new size still
+// works.
+(function sizePickInstall() {
+  if (typeof window === 'undefined' || window._sizePickOn) return;
+  window._sizePickOn = true;
+  const LISTS = /^(pt|pp)-size-dl$/;
+  let pop = null, cur = null;
+  const close = () => { if (pop) { pop.remove(); pop = null; } cur = null; };
+  const place = () => {
+    if (!pop || !cur) return;
+    if (!cur.isConnected) { close(); return; }
+    const r = cur.getBoundingClientRect();
+    pop.style.minWidth = Math.max(160, r.width) + 'px';
+    pop.style.left = Math.max(4, Math.min(r.left, window.innerWidth - pop.offsetWidth - 4)) + 'px';
+    const below = window.innerHeight - r.bottom, above = r.top;
+    if (below < 180 && above > below) { pop.style.top = ''; pop.style.bottom = (window.innerHeight - r.top + 2) + 'px'; pop.style.maxHeight = Math.min(260, above - 8) + 'px'; }
+    else { pop.style.bottom = ''; pop.style.top = (r.bottom + 2) + 'px'; pop.style.maxHeight = Math.min(260, below - 8) + 'px'; }
+  };
+  const draw = () => {
+    if (!cur) return;
+    const dl = document.getElementById(cur.dataset.sizeList);
+    const all = dl ? [...dl.options].map(o => o.value).filter(Boolean) : [];
+    if (!all.length) { if (pop) { pop.remove(); pop = null; } return; }
+    const q = String(cur.value || '').trim().toLowerCase();
+    let list = q ? all.filter(v => v.toLowerCase().includes(q)) : all;
+    if (!list.length || (list.length === 1 && list[0].toLowerCase() === q)) list = all;   // a size already in: the others to change it
+    if (!pop) {
+      pop = document.createElement('div');
+      pop.className = 'size-pick';
+      pop.addEventListener('mousedown', e => e.preventDefault());   // the box keeps its focus
+      pop.addEventListener('click', e => {
+        const b = e.target.closest('[data-v]'); if (!b || !cur) return;
+        const el = cur;
+        el.value = b.dataset.v;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+        close();
+        el.blur();
+      });
+      document.body.appendChild(pop);
+    }
+    pop.innerHTML = list.map(v => `<button type="button" data-v="${esc(v)}"${v.toLowerCase() === q ? ' class="on"' : ''}>${esc(v)}</button>`).join('');
+    place();
+  };
+  document.addEventListener('focusin', e => {
+    const el = e.target;
+    const id = el && el.tagName === 'INPUT' ? (el.getAttribute('list') || el.dataset.sizeList || '') : '';
+    if (!LISTS.test(id)) { if (cur && el !== cur && !(pop && pop.contains(el))) close(); return; }
+    if (el.hasAttribute('list')) { el.dataset.sizeList = id; el.removeAttribute('list'); }   // not the browser's list as well
+    cur = el;
+    draw();
+  });
+  document.addEventListener('click', e => {   // tapped again while it has the focus (the list was closed)
+    const el = e.target;
+    if (el && el.tagName === 'INPUT' && el.dataset.sizeList && el === document.activeElement && !pop) { cur = el; draw(); }
+  });
+  document.addEventListener('input', e => { if (e.target === cur) draw(); });
+  document.addEventListener('focusout', e => { if (e.target === cur) setTimeout(() => { if (cur && document.activeElement !== cur) close(); }, 200); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && pop) close(); });
+  window.addEventListener('scroll', place, true);
+  window.addEventListener('resize', place);
+})();
 // The plates: each one's letter (C, M, Y, K, Spot 1 ..., Leaflet) and the colour it prints.
 function ptSlotsHtml(slots) {
   if (!slots.length) return '<span style="color:var(--text3);font-size:12px;">Type its No. of Colors - its plates show here.</span>';
@@ -38789,6 +38881,9 @@ async function saveProductTile(i) {
     await api('PUT', `/api/products/${encodeURIComponent(g.key)}`, { name: g.name, company: f('company'), code: f('code'), colors: f('colors'), ups: f('ups'), leaflet, design: f('design') });
     await api('PUT', `/api/products/${encodeURIComponent(g.key)}/plate-colors`, { name: g.name, colors: plate, count: f('colors') });
     if (rev !== productRevisionOf(g.key)) await api('PUT', `/api/products/${encodeURIComponent(g.key)}/revision`, { name: g.name, revision: rev, snapshot, job_id: nextJob, reason });
+    // E-Leaflet (owner, 2026-12-28): with the product's ticks.
+    const eLeafEl = el.querySelector('[data-f="eleaflet"]');
+    if (eLeafEl && eLeafEl.checked !== !!(productChecksOf(g.key) || {}).eleaflet) await api('PUT', `/api/product-checks/${encodeURIComponent(g.key)}`, { eleaflet: eLeafEl.checked });
     await loadProductsMaster();
     await loadPlatesAll(true);   // its newest set took the plate size and names too
     _productPlatesCache.delete(g.key);
@@ -38905,6 +39000,7 @@ function productTileHtml(g, i) {
           <button type="button" onclick="ptRevStep(${i}, 1)" title="One more" style="width:22px;height:22px;padding:0;border:1px solid var(--border);border-radius:6px;background:#fff;font-weight:500;color:var(--text2);cursor:pointer;">+</button></div>`)}
         ${cell('Colors', ptIn('colors', v.colors, 'e.g. 4+1', `title="No. of Colors, e.g. 4 or 4+1" oninput="ptRedrawSlots(${i})"`), 'flex:0 0 64px;')}
         ${cell('Inside Leaflet', `<label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" data-f="leaflet" ${v.leaflet ? 'checked' : ''} onchange="ptRedrawSlots(${i})" style="width:16px;height:16px;"> Yes</label>`)}
+        ${cell('E-Leaflet', `<label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;" title="The product has an e-leaflet - no plate"><input type="checkbox" data-f="eleaflet" ${(productChecksOf(g.key) || {}).eleaflet ? 'checked' : ''} onchange="ptDirty(${i})" style="width:16px;height:16px;"> Yes</label>`)}
         ${cell('UPS', ptIn('ups', v.ups, 'ups'), 'flex:0 0 52px;')}
         ${cell('Die', dieVal)}
         ${cell('Coatings', coatVal)}
@@ -39895,7 +39991,7 @@ function plateApi(method, path, body) {
   if (method === 'GET') return api('GET', path.replace('/api/plates/', '/api/station/plates/'));
   return api(method, path.replace('/api/plates/', '/api/station/plates/'), { ...(body || {}), ...who });
 }
-// A plate's name in the Plates table (owner, 2026-12-24): "CTCP Plate" plain and grey, the machine - "SM-74" - bold,
+// A plate's name in the Plates table (owner, 2026-12-24): "CTCP Plate" plain and grey, the machine - "SM-74" - bold red,
 // on one line (on the tablet it broke over three); its size under it, plain and grey - "745 x 605". The size is the
 // one in the name, else the Store's.
 // extra: put after the size on its line (the Usage register: the brand - "745 x 605 · Huafeng").
@@ -39906,7 +40002,8 @@ function plateSizeCellHtml(z, extra) {
   const size = m ? m[0].replace(/\s*[x×*]\s*/i, ' x ') : String((z && z.store_size) || '').trim();
   const p = head.match(/^(.*\bplates?\b)\s+(.+)$/i);   // "CTCP Plate" + "SM-74"
   const grey = 'font-weight:500;color:#6b7280;';
-  return `<div style="white-space:nowrap;">${p ? `<span style="${grey}">${esc(p[1])}</span> <b style="font-weight:800;color:var(--text);">${esc(p[2])}</b>` : `<b style="font-weight:800;color:var(--text);">${esc(head)}</b>`}</div>`
+  // The machine in red (owner, 2026-12-28).
+  return `<div style="white-space:nowrap;">${p ? `<span style="${grey}">${esc(p[1])}</span> <b style="font-weight:800;color:#b91c1c;">${esc(p[2])}</b>` : `<b style="font-weight:800;color:var(--text);">${esc(head)}</b>`}</div>`
     + (size || extra ? `<div style="white-space:nowrap;font-size:12px;${grey}">${esc([size, extra].filter(Boolean).join(' · '))}</div>` : '');
 }
 async function renderPlateStore() {
@@ -40945,12 +41042,15 @@ function productAutofillJob() {
 // A new card's Artworks & Matter Approval and Shade Card from its product (owner, 2026-12-25) - ticked where the product
 // has them, a tick already there stays; never on an Artwork changed card (Design verifies) or an existing job.
 function productChecksAutofill(key) {
-  if (!key || String((document.getElementById('f-editing-id') || {}).value || '') || jobTypeFromForm() === 'design_change') return;
+  if (!key || String((document.getElementById('f-editing-id') || {}).value || '')) return;
   const c = productChecksOf(key);
   if (!c) return;
-  const a = document.getElementById('p-ctp-amma'), s = document.getElementById('p-ctp-shade');
-  if (a && c.amma) a.checked = true;
-  if (s && c.shade) s.checked = true;
+  const artwork = jobTypeFromForm() === 'design_change';   // Design's checks wait for Design; E-Leaflet still comes
+  for (const [k, , id, design] of JOB_CHECK_BOXES) {
+    const el = document.getElementById(id);
+    if (el && c[k] && !(design && artwork)) el.checked = true;
+  }
+  checkPairsTidy();
 }
 async function saveProductRateInline(i, valueStr) {
   const g = __productGroupsCache[i];
@@ -43081,16 +43181,22 @@ function collectParticulars() {
   const ammaOn    = !!(document.getElementById('p-ctp-amma')  ||{}).checked;
   const scOn      = !!(document.getElementById('p-ctp-shade') ||{}).checked;
   const leafletOn = !!(document.getElementById('p-ctp-leaflet')||{}).checked;
+  const noScOn    = !!(document.getElementById('p-ctp-noshade')||{}).checked;
+  const eLeafOn   = !!(document.getElementById('p-ctp-eleaflet')||{}).checked;
   const platesQty = (document.getElementById('p-ctp-plates')||{}).value?.trim() || '';
   const colorsQty = (document.getElementById('p-ctp-colors')||{}).value?.trim() || '';
   const ammaMerged   = mergeField('artworks_matter_approval', { quantity: ammaOn ? 'Yes' : '' });
   const shadeMerged  = mergeField('shade_card',               { quantity: scOn   ? 'Yes' : '' });
   const leafletMerged = mergeField('inside_leaflet',          { quantity: leafletOn ? 'Yes' : '' });
+  const noScMerged   = mergeField('no_shade_card',            { quantity: noScOn ? 'Yes' : '' });
+  const eLeafMerged  = mergeField('e_leaflet',                { quantity: eLeafOn ? 'Yes' : '' });
   const platesMerged = mergeField('plates',                   { quantity: platesQty });
   const colorsMerged = mergeField('no_of_colors',             { quantity: colorsQty });
   if (Object.values(ammaMerged  ).some(v => v !== '' && v != null)) out.artworks_matter_approval = ammaMerged;
   if (Object.values(shadeMerged ).some(v => v !== '' && v != null)) out.shade_card               = shadeMerged;
   if (Object.values(leafletMerged).some(v => v !== '' && v != null)) out.inside_leaflet          = leafletMerged;
+  if (Object.values(noScMerged  ).some(v => v !== '' && v != null)) out.no_shade_card            = noScMerged;
+  if (Object.values(eLeafMerged ).some(v => v !== '' && v != null)) out.e_leaflet                = eLeafMerged;
   if (Object.values(platesMerged).some(v => v !== '' && v != null)) out.plates                   = platesMerged;
   if (Object.values(colorsMerged).some(v => v !== '' && v != null)) out.no_of_colors             = colorsMerged;
   out.cutting_size_gsm = normalizeCuttingSize((document.getElementById('f-cutting-size')||{}).value) || '';
@@ -44570,7 +44676,7 @@ function jobTemplateFrom(source, asIs, pKey) {
   // like Printed Sheets, all the waste columns, Delivered Cartons Qty, and
   // free-text Comments) starts blank on the new job — those are filled in
   // afresh when the actual run happens.
-  const KEEP_PARTICULARS = ['cutting_size_gsm', 'quantity_of_packets', 'sheet_cut', 'paper_types', 'brand', 'artworks_matter_approval', 'shade_card', 'inside_leaflet', 'plates', 'no_of_colors'];
+  const KEEP_PARTICULARS = ['cutting_size_gsm', 'quantity_of_packets', 'sheet_cut', 'paper_types', 'brand', 'artworks_matter_approval', 'shade_card', 'no_shade_card', 'inside_leaflet', 'e_leaflet', 'plates', 'no_of_colors'];
   const sp = source.particulars || {};
   const newParticulars = {};
   for (const k of KEEP_PARTICULARS) {
@@ -45481,6 +45587,8 @@ function designChecksHtml(j, can, platesAbove) {
     <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
       ${tick('dz-amma', yes('artworks_matter_approval'), 'Artworks &amp; Matter Approval')}
       ${tick('dz-shade', yes('shade_card'), 'Shade Card')}
+      ${tick('dz-noshade', yes('no_shade_card'), 'No Shade Card')}
+      ${tick('dz-eleaflet', yes('e_leaflet'), 'E-Leaflet')}
       ${platesAbove ? '' : `<label style="display:flex;align-items:center;gap:6px;font-weight:600;font-size:13px;">Plates <input type="text" id="dz-plates-qty" value="${esc(((p.plates || {}).quantity) || '')}" placeholder="count" ${dis} style="width:70px;padding:5px 7px;border:1px solid var(--border);border-radius:6px;"></label>`}
     </div>
     <div class="dash-flbl" style="margin-bottom:4px;">Coatings</div>
@@ -45579,6 +45687,8 @@ async function designArtworkSave(job0) {
   if (art.dataset.can === '1') {
     out.amma = !!(document.getElementById('dz-amma') || {}).checked;
     out.shade = !!(document.getElementById('dz-shade') || {}).checked;
+    out.noshade = !!(document.getElementById('dz-noshade') || {}).checked;
+    out.eleaflet = !!(document.getElementById('dz-eleaflet') || {}).checked;
     out.plates_qty = g('dz-plates-qty') || g('pp-count');   // left empty: as many as the colours
     out.coatings = [...document.querySelectorAll('#dz-coats input[type=checkbox]:checked')].map(c => c.value);
   }
@@ -46579,6 +46689,8 @@ function buildPrintCard(j) {
   const ammaOn  = String(p_amma.quantity || '').trim().toLowerCase() === 'yes';
   const scOn    = String(p_sc.quantity   || '').trim().toLowerCase() === 'yes';
   const leafletOn = String((p.inside_leaflet || {}).quantity || '').trim().toLowerCase() === 'yes';   // owner, 2026-10-30
+  const noScOn  = String((p.no_shade_card || {}).quantity || '').trim().toLowerCase() === 'yes';   // owner, 2026-12-28
+  const eLeafOn = String((p.e_leaflet || {}).quantity || '').trim().toLowerCase() === 'yes';
   const platesVal = p_plt.quantity || p_plt.details || '';
   const colorsVal = p_col.quantity || p_col.details || '';
   // Prefer the station-stamped name from any of the CTP fields; artworks
@@ -46605,8 +46717,8 @@ function buildPrintCard(j) {
   const ctpRow = designRow + `
     <tr class="pc-ctp-row">
       <td colspan="2"><div class="pc-label"><span style="display:inline-flex;align-items:center;gap:6px;">${tickBox(ammaOn)}Artworks &amp; Matter Approval</span></div></td>
-      <td colspan="1"><div class="pc-label">Shade Card</div><div class="pc-value" style="text-align:center;">${tickBox(scOn)}</div></td>
-      <td colspan="1"><div class="pc-label" style="font-size:8pt;">Inside Leaflet</div><div class="pc-value" style="text-align:center;">${tickBox(leafletOn)}</div></td>
+      <td colspan="1"><div class="pc-label">Shade Card</div><div class="pc-value" style="font-size:8.5pt;line-height:1.5;white-space:nowrap;">${tickBox(scOn)} Yes &nbsp;${tickBox(noScOn)} No</div></td>
+      <td colspan="1"><div class="pc-label">Leaflet</div><div class="pc-value" style="font-size:8.5pt;line-height:1.5;">${tickBox(leafletOn)} Inside<br>${tickBox(eLeafOn)} E-Leaflet</div></td>
       <td colspan="1"><div class="pc-label">Plates</div><div class="pc-value">${v(platesVal)}</div></td>
       <td colspan="1"><div class="pc-label">Colors</div><div class="pc-value">${v(colorsVal)}</div></td>
       <td colspan="1"><div class="pc-label">Name</div><div class="pc-value" style="font-size:11pt;overflow-wrap:anywhere;text-transform:uppercase;">${v(ctpName) || '&nbsp;'}</div></td>
@@ -48037,7 +48149,9 @@ const STATION_STAGE_FIELDS = {
   // straight from particulars, same as any other stage.
   0: [
     { key: 'shade_card',   label: 'Shade Card', type: 'checkbox' },
+    { key: 'no_shade_card', label: 'No Shade Card', type: 'checkbox' },   // owner, 2026-12-28
     { key: 'inside_leaflet', label: 'Inside Leaflet', type: 'checkbox' },
+    { key: 'e_leaflet',    label: 'E-Leaflet', type: 'checkbox' },        // owner, 2026-12-28 - no plate
     { key: 'no_of_colors', label: 'No. of Colors' },
     { key: 'plates',       label: 'Plates' },
   ],
