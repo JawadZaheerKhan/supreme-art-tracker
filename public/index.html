@@ -1231,6 +1231,26 @@
   .jobs-hero-row #stats-row .stat-value { font-size: 20px; line-height: 1.05; text-align: right; }
   .jobs-hero-row #stats-row .stat-sub { font-size: 15px !important; line-height: 1.15; margin-top: 0 !important; }
   .jobs-hero-row #stats-row .pm-chk-toggle { font-size: 13px; line-height: 1.2; margin-top: 1px; padding: 0 8px; }
+  /* The Jobs summary as one plain bar (owner, 2026-12-28): no colours, every figure a clickable row with a > . */
+  #stats-row.sbar, .jobs-hero-row #stats-row.sbar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; padding: 4px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 1px 3px rgba(0,0,0,0.04); }
+  .sbar-sec { display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 2px 6px; min-width: 0; }
+  .sbar-sec + .sbar-sec { border-left: 1px solid var(--border); }
+  .sbar-row { display: flex; align-items: center; gap: 8px; width: 100%; padding: 4px 6px 4px 10px; border: 1px solid transparent; border-radius: 8px; background: none; font: inherit; color: var(--text); cursor: pointer; text-align: left; transition: background 0.12s, border-color 0.12s; }
+  .sbar-row:hover { background: #faf1ef; border-color: rgba(121,31,31,0.28); }
+  .sbar-l { flex: 1 1 auto; min-width: 0; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sbar-v { flex: 0 0 auto; font-size: 18px; font-weight: 700; line-height: 1.15; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .sbar-row.is-sub { padding-top: 2px; padding-bottom: 2px; }
+  .sbar-row.is-sub .sbar-l { padding-left: 12px; font-size: 11px; }
+  .sbar-row.is-sub .sbar-v { font-size: 14px; }
+  .sbar-go { flex: 0 0 auto; width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; background: rgba(121,31,31,0.08); color: #7a1f1f; font-size: 16px; font-weight: 700; line-height: 1; transition: transform 0.12s, background 0.12s; }
+  .sbar-row:hover .sbar-go { transform: translateX(2px); background: rgba(121,31,31,0.16); }
+  .sbar-row.is-on { background: var(--bf-main); border-color: var(--bf-main); color: var(--bf-main-text, #fff); }
+  .sbar-row.is-on .sbar-l { color: rgba(255,255,255,0.85); }
+  .sbar-row.is-on .sbar-go { background: rgba(255,255,255,0.22); color: #fff; transform: none; }
+  @media (max-width: 760px) {
+    #stats-row.sbar, .jobs-hero-row #stats-row.sbar { grid-template-columns: 1fr; }
+    .sbar-sec + .sbar-sec { border-left: 0; border-top: 1px solid var(--border); }
+  }
   .jobs-hero-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .jobs-actions-row { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: 0.9rem; }
   .jobs-actions-left { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -1481,7 +1501,7 @@
      so it's visually distinct from New (amber), Pending (green), and
      In Progress (blue). Sits between New Jobs and Pending Stock in the
      tab flow. */
-  .badge-ctp { background: #2563eb; color: #fff; }
+  .badge-ctp { background: var(--bf-next); color: var(--bf-next-text); }   /* the Process to ... blue (owner, 2026-12-28) */
   /* Pending stock issuance — the stock family, yellow (owner, 2026-12-28). */
   .badge-pending { background: var(--bf-stockin); color: var(--bf-stockin-text); border: 1px solid #eab308; }
   /* On-hand = 0: nothing to issue yet. Red, same visual weight as Blocked. */
@@ -12256,23 +12276,25 @@ function renderStats() {
     done: jobs.filter(j => isDone(j) && !isShadePending(j)).length,
     blocked: jobs.filter(isBlocked).length
   };
-  // Text-only stat cards — earlier icon chips on the right read as too
-  // busy. Numbers and labels speak for themselves; warn colouring still
-  // flags the rows that need attention.
-  const stat = (label, value, valueCls = '') =>
-    `<div class="stat"><div class="stat-label">${label}</div><div class="stat-value ${valueCls}">${value}</div></div>`;
-  // Daily Cartons (Printing started today) reuses the same number the
-  // inventory dashboard computes — share dailyStats so we don't fetch twice.
-  // Partly delivered (owner, 2026-11-25): normal and MIL apart, with the cartons still to ship.
+  // One plain bar (owner, 2026-12-28: "remove coloring from it and make it better and not separated ... a person
+  // knows i can click on it"): three parts side by side, every figure a row with a > that filters the jobs below
+  // (click again = everything). Partly delivered: normal and MIL apart, with the cartons still to ship (2026-11-25).
   const partialLeft = partialLeftCartons;
   const pd = jobs.filter(j => isPartialDelivery(j) && !isMilJobRow(j) && !isPmChecked(j)), pdMil = jobs.filter(j => isPartialDelivery(j) && isMilJobRow(j) && !isPmChecked(j));
-  // A figure on a card is a filter (owner, 2026-11-25) - like ✓ Checked; click again for everything.
-  const pick = (k, html, title, color) => `<button type="button" class="stat-pick${filterStatCard === k ? ' is-on' : ''}" style="--pick-c:${color || '#7a1f1f'};" onclick="toggleStatCard('${k}')" title="${filterStatCard === k ? 'Showing only these - click to show everything' : esc(title) + ' - click to show only them'}">${html}</button>`;
-  document.getElementById('stats-row').innerHTML = [
-    // Pending Stock with In Progress under it (owner, 2026-11-25).
-    stat('Pending Stock', `${pick('pending', s.pending, 'Jobs waiting for their stock', s.pending > 0 ? '#b45309' : '#7a1f1f')}<div class="stat-sub" style="font-size:12px;font-weight:700;margin-top:3px;white-space:nowrap;color:var(--text2);">In Progress ${pick('active', s.active, 'Jobs in production', '#1d4ed8')}</div>`, s.pending>0?'stock-warn':''),
-    stat('Partial Delivered', `${pick('partial', `${pd.length} · ${pd.reduce((a, j) => a + partialLeft(j), 0).toLocaleString()}`, 'Partly delivered jobs (cartons still to ship)', '#c2410c')}${pdMil.length ? `<div class="stat-sub" style="font-size:12px;font-weight:700;margin-top:3px;white-space:nowrap;">${pick('partial-mil', `MIL ${pdMil.length} · ${[...new Set(pdMil.flatMap(milShortPosOf))].reduce((a, x) => a + x.want - x.got, 0).toLocaleString()}`, 'Partly delivered MIL jobs', '#7c3aed')}</div>` : ''}`),
-    stat('Ready to Deliver',        `${pick('ready', `${s.storage} · ${s.storageQty.toLocaleString()}`, 'Jobs ready to deliver (not MIL, not in Billing)')}${s.milStorage ? `<div class="stat-sub" style="font-size:12px;font-weight:700;margin-top:2px;white-space:nowrap;">${pick('ready-mil', `MIL ${s.milStorage} · ${s.milStorageQty.toLocaleString()}`, 'MIL jobs ready to deliver (not in Billing)', '#7c3aed')}</div>` : ''}<div><button type="button" class="pm-chk-toggle${filterPmChecked ? ' is-on' : ''}" onclick="togglePmCheckedFilter()" title="${filterPmChecked ? 'Showing only the jobs in Billing - click to show all' : 'Jobs in Billing (cartons to deliver) - click to show only them'}">Billing ${s.checked} · ${s.checkedQty.toLocaleString()}</button></div>`),
+  const row = (on, click, label, value, title, sub) => `<button type="button" class="sbar-row${sub ? ' is-sub' : ''}${on ? ' is-on' : ''}" onclick="${click}" title="${on ? 'Showing only these - click to show everything' : esc(title) + ' - click to show only them'}"><span class="sbar-l">${label}</span><span class="sbar-v">${value}</span><span class="sbar-go" aria-hidden="true">${on ? '&times;' : '&#8250;'}</span></button>`;
+  const pick = (k, label, value, title, sub) => row(filterStatCard === k, `toggleStatCard('${k}')`, label, value, title, sub);
+  const two = (n, qty) => `${n} · ${qty.toLocaleString()}`;
+  const sec = rows => `<div class="sbar-sec">${rows.filter(Boolean).join('')}</div>`;
+  const el = document.getElementById('stats-row');
+  el.classList.add('sbar');
+  el.innerHTML = [
+    sec([pick('pending', 'Pending Stock', s.pending, 'Jobs waiting for their stock'),
+         pick('active', 'In Progress', s.active, 'Jobs in production')]),
+    sec([pick('partial', 'Partial Delivered', two(pd.length, pd.reduce((t, j) => t + partialLeft(j), 0)), 'Partly delivered jobs (cartons still to ship)'),
+         pdMil.length ? pick('partial-mil', 'MIL', two(pdMil.length, [...new Set(pdMil.flatMap(milShortPosOf))].reduce((t, x) => t + x.want - x.got, 0)), 'Partly delivered MIL jobs', true) : '']),
+    sec([pick('ready', 'Ready to Deliver', two(s.storage, s.storageQty), 'Jobs ready to deliver (not MIL, not in Billing)'),
+         s.milStorage ? pick('ready-mil', 'MIL', two(s.milStorage, s.milStorageQty), 'MIL jobs ready to deliver (not in Billing)', true) : '',
+         row(filterPmChecked, 'togglePmCheckedFilter()', 'Billing', two(s.checked, s.checkedQty), 'Jobs in Billing (cartons to deliver)', true)]),
   ].join('');   // no Daily Printed UC Qty card (owner, 2026-11-30)
 }
 
