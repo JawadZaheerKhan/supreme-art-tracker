@@ -433,14 +433,14 @@ function poDrawBody(rowsIn) {
   const th = (s, right, title, cls) => `<th${cls ? ` class="${cls}"` : ''} style="text-align:${right ? 'right' : 'left'};padding:8px 7px;font-size:11px;text-transform:uppercase;letter-spacing:.02em;color:var(--text2);border-bottom:2px solid var(--border);"${title ? ` title="${esc(title)}"` : ''}>${s}</th>`;
   const tickAll = tickCol ? `<th style="padding:8px 6px;border-bottom:2px solid var(--border);width:28px;"><input type="checkbox" title="Tick every job in Billing (shown here)" ${waitingShown.length && waitingShown.every(id => pmcState.sel.has(id)) ? 'checked' : ''} onchange="poTickAll(this.checked)" style="width:16px;height:16px;cursor:pointer;"></th>` : '';
   const tot = poTotals(flat);
-  const nCols = (tickCol ? 1 : 0) + (showCo ? 1 : 0) + 9 + (po.canEdit ? 1 : 0);   // PO, Product, Qty, Due, Job, UC, Delivered, Wastage, Status
+  const nCols = (tickCol ? 1 : 0) + (showCo ? 1 : 0) + 10 + (po.canEdit ? 1 : 0);   // PO, Product, Item Code, Qty, Due, Job, UC, Delivered, Wastage, Status
   // Each column as wide as its text (owner, 2026-12-27: too much white space), the table always full width (2026-12-28).
   let html = `<div id="po-scroll">
     <table class="po-table${showCo ? '' : ' po-one-co'}">
-      <thead><tr>${tickAll}${th('P.O. No.', 0, 'With the PO date')}${showCo ? th('Company') : ''}${th('Product', 0, '', 'po-prod-h')}${th('PO Qty', 1)}${th('Due Date', 0, "The Deadline (the date we planned) and the client's due date")}${th('Job Card')}${th('Printed UC', 1)}${th('Delivered', 1)}${th('Wastage', 1, 'What the operators recorded; under it the Unrecorded - printed UC less delivered less recorded wastage')}${th('Status', 0, 'The stage the job is in, and the date it was delivered: green on time, red late')}${po.canEdit ? th('') : ''}</tr></thead><tbody>`;
+      <thead><tr>${tickAll}${th('P.O. No.', 0, 'With the PO date')}${showCo ? th('Company') : ''}${th('Product', 0, '', 'po-prod-h')}${th('Item Code', 0, "The product's Item Code - the PO line's, else the Code on its job card")}${th('PO Qty', 1)}${th('Due Date', 0, "The Deadline (the date we planned) and the client's due date")}${th('Job Card')}${th('Printed UC', 1)}${th('Delivered', 1)}${th('Wastage', 1, 'What the operators recorded; under it the Unrecorded - printed UC less delivered less recorded wastage')}${th('Status', 0, 'The stage the job is in, and the date it was delivered: green on time, red late')}${po.canEdit ? th('') : ''}</tr></thead><tbody>`;
   for (const g of sorted) g.forEach((r, i) => { html += poRowHtml(r, i, new Set(g.map(x => poNorm(x.product))).size, showCo, tickCol); });
   const tdT = 'padding:8px 7px;text-align:right;white-space:nowrap;';
-  const lead = (tickCol ? 1 : 0) + (showCo ? 1 : 0) + 2;
+  const lead = (tickCol ? 1 : 0) + (showCo ? 1 : 0) + 3;
   html += `</tbody><tfoot><tr style="font-weight:700;background:var(--bg2);border-top:2px solid var(--border);">
       <td colspan="${lead}" style="padding:8px 10px;">${flat.length} line${flat.length === 1 ? '' : 's'}</td>
       <td style="${tdT}">${tot.qty ? poFmt(tot.qty) : ''}</td><td></td><td></td>
@@ -575,7 +575,7 @@ function poRowHtml(r, i, n, showCo, tickCol) {
   const notes = r.kind === 'entry' && r.e.notes ? `<div style="font-size:11px;color:var(--text2);">${esc(r.e.notes)}</div>` : '';
   return `<tr class="${i === 0 ? 'po-r0' : 'po-r1'}">
     ${tick}${td(poCell)}${showCo ? td(`<span title="${esc(r.company)}">${esc(poShort(r.company))}</span>`) : ''}
-    ${td(`<b>${esc(r.product || '')}</b>${poCodeOf(r) ? `<div style="font-size:11px;color:var(--text2);white-space:nowrap;" title="Item Code">Code ${esc(poCodeOf(r))}</div>` : ''}${notes}`, '', 'po-prod')}${td(qtyCell, right)}
+    ${td(`<b>${esc(r.product || '')}</b>${notes}`, '', 'po-prod')}${td(poCodeOf(r) ? esc(poCodeOf(r)) : '<span style="color:var(--text3);">—</span>', 'white-space:nowrap;')}${td(qtyCell, right)}
     ${td(date)}${td(jobsCell)}${td(r.uc ? poFmt(r.uc) : '', right)}${td(delivered, right)}${td(wasteCell, right)}
     ${td(status)}${po.canEdit ? td(actions, 'text-align:right;') : ''}
   </tr>`;
@@ -599,9 +599,9 @@ function poPrint() {
   const html = `<div style="${REPORT_PRINT_WRAP}">
     <div style="margin-bottom:6px;">${reportPrintHeading({ title: 'PO REGISTER', scope, dateText: `Printed: ${fmtDMYT12(new Date())}` })}</div>
     <table style="width:100%;font-size:8pt;border-collapse:collapse;">
-      <tr style="background:#f3eee4;"><th style="${td}">P.O. No.</th><th style="${td}">Company</th><th style="${td}">Product</th><th style="${td}">PO Qty</th><th style="${td}">Due Date</th><th style="${td}">Job Card</th><th style="${td}">Printed UC</th><th style="${td}">Delivered</th><th style="${td}">Wastage (UC)</th><th style="${td}">Status</th></tr>
+      <tr style="background:#f3eee4;"><th style="${td}">P.O. No.</th><th style="${td}">Company</th><th style="${td}">Product</th><th style="${td}">Item Code</th><th style="${td}">PO Qty</th><th style="${td}">Due Date</th><th style="${td}">Job Card</th><th style="${td}">Printed UC</th><th style="${td}">Delivered</th><th style="${td}">Wastage (UC)</th><th style="${td}">Status</th></tr>
       ${list.map(r => `<tr>
-        <td style="${td}white-space:nowrap;"><b>${esc(r.po_no || '')}</b>${poPoDateOf(r) ? `<div style="font-size:7pt;">PO ${fmtDMY(poPoDateOf(r))}</div>` : ''}</td><td style="${td}">${esc(poShort(r.company || ''))}</td><td style="${td}">${esc(r.product || '')}</td>
+        <td style="${td}white-space:nowrap;"><b>${esc(r.po_no || '')}</b>${poPoDateOf(r) ? `<div style="font-size:7pt;">PO ${fmtDMY(poPoDateOf(r))}</div>` : ''}</td><td style="${td}">${esc(poShort(r.company || ''))}</td><td style="${td}">${esc(r.product || '')}</td><td style="${td}white-space:nowrap;">${esc(poCodeOf(r) || '')}</td>
         <td style="${tdR}">${poNum(r.qty) ? poFmt(poNum(r.qty)) : esc(r.qty || '')}</td>
         <td style="${td}white-space:nowrap;">${poDatesHtml(r, true)}${r.late ? 'late' : ''}</td>
         <td style="${td}white-space:nowrap;">${poLineJobs(r).map(j => 'E-' + j.id + (poMadeOf(j) ? `<div style="font-size:7pt;">${fmtDMY(poMadeOf(j))}</div>` : '')).join('')}</td>
@@ -609,7 +609,7 @@ function poPrint() {
         <td style="${tdR}">${f(r.ship ? r.ship.cartons : 0)}${r.ship ? poShipTags(r.ship).map(t => `<div style="font-size:7pt;">${t.txt}</div>`).join('') : r.ships.length ? `<div style="font-size:7pt;">${poFmt(r.delivered)} before</div>` : ''}</td>
         <td style="${tdR}">${f(r.wastage)}${r.missing ? `<div style="font-size:7pt;">Unrecorded ${poFmt(r.missing)}${typeof mqSheetsTxt === 'function' ? mqSheetsTxt(r.missingSheets) : ''}</div>` : ''}${r.extra ? `<div style="font-size:7pt;">Extra ${poFmt(r.extra)}${typeof mqSheetsTxt === 'function' ? mqSheetsTxt(r.extraSheets) : ''}</div>` : ''}</td>
         <td style="${td}white-space:nowrap;">${esc(poStatusText(r))}${r.status === 'partial' && poStatusText(r) !== 'Partly delivered' ? '<br>Partly delivered' : ''}${poShipDatesHtml(r, true)}</td></tr>`).join('')}
-      <tr style="font-weight:bold;background:#f3eee4;"><td style="${td}" colspan="3">${list.length} line${list.length === 1 ? '' : 's'}</td><td style="${tdR}">${f(tot.qty)}</td><td style="${td}"></td><td style="${td}"></td><td style="${tdR}">${f(tot.uc)}</td><td style="${tdR}">${f(tot.del)}</td><td style="${tdR}">${f(tot.w)}${tot.m ? `<div style="font-size:7pt;">Unrecorded ${f(tot.m)}</div>` : ''}${tot.x ? `<div style="font-size:7pt;">Extra ${f(tot.x)}</div>` : ''}</td><td style="${td}"></td></tr>
+      <tr style="font-weight:bold;background:#f3eee4;"><td style="${td}" colspan="4">${list.length} line${list.length === 1 ? '' : 's'}</td><td style="${tdR}">${f(tot.qty)}</td><td style="${td}"></td><td style="${td}"></td><td style="${tdR}">${f(tot.uc)}</td><td style="${tdR}">${f(tot.del)}</td><td style="${tdR}">${f(tot.w)}${tot.m ? `<div style="font-size:7pt;">Unrecorded ${f(tot.m)}</div>` : ''}${tot.x ? `<div style="font-size:7pt;">Extra ${f(tot.x)}</div>` : ''}</td><td style="${td}"></td></tr>
     </table></div>`;
   const area = document.getElementById('print-area');
   area.innerHTML = `<style>@media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }</style>${html}`;
