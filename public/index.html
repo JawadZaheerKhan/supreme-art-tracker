@@ -12175,22 +12175,36 @@ function extraNotiOpen(id) {
   setMode('jobs');
   setTimeout(() => { goToJobTile(id); setTimeout(() => openMissingQty(id), 300); }, 80);
 }
-// A siren - high / low, 8 times in 4 seconds (no sound file).
+// The alarm (owner, 2026-12-28: "a little more better", 3 seconds): a clear "beep-beep-beep" - rising, four times in 3
+// seconds - soft-edged tones (no clicks), a sine with a quieter octave so it carries on a tablet speaker.
+// Waits for the sound to be on (a sleeping AudioContext) so its start is never cut off. No sound file.
 let _extraAlarmUntil = 0;
 function extraAlarm() {
   try {
     if (Date.now() < _extraAlarmUntil) return;   // one alarm at a time
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
     _notiAudio = _notiAudio || new AC();
-    if (_notiAudio.state === 'suspended') _notiAudio.resume();
-    const ctx = _notiAudio, t0 = ctx.currentTime + 0.05, len = 4;
+    const ctx = _notiAudio, len = 3;
     _extraAlarmUntil = Date.now() + len * 1000;
-    const o = ctx.createOscillator(), g = ctx.createGain();
-    o.type = 'square';
-    for (let i = 0; i < 8; i++) o.frequency.setValueAtTime(i % 2 ? 700 : 1050, t0 + i * len / 8);
-    g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.3, t0 + 0.05);
-    g.gain.setValueAtTime(0.3, t0 + len - 0.1); g.gain.exponentialRampToValueAtTime(0.0001, t0 + len);
-    o.connect(g).connect(ctx.destination); o.start(t0); o.stop(t0 + len + 0.05);
+    const play = () => {
+      const t0 = ctx.currentTime + 0.05;
+      const out = ctx.createGain(); out.gain.value = 0.9; out.connect(ctx.destination);
+      const tone = (f, at, dur) => {
+        [[f, 0.42, 'sine'], [f * 2, 0.1, 'triangle']].forEach(([fr, vol, type]) => {
+          const o = ctx.createOscillator(), g = ctx.createGain();
+          o.type = type; o.frequency.value = fr;
+          g.gain.setValueAtTime(0.0001, at);
+          g.gain.exponentialRampToValueAtTime(vol, at + 0.015);
+          g.gain.setValueAtTime(vol, at + dur - 0.04);
+          g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+          o.connect(g).connect(out); o.start(at); o.stop(at + dur + 0.02);
+        });
+      };
+      for (let s = 0; s < 4; s++)   // four times, 0.8 s apart: three rising beeps - 3 seconds in all
+        [880, 1109, 1319].forEach((f, k) => tone(f, t0 + s * 0.8 + k * 0.2, 0.16));
+    };
+    if (ctx.state === 'running') play();
+    else ctx.resume().then(play).catch(() => { /* no sound - the message still shows */ });
   } catch (e) { /* no sound - the message still shows */ }
 }
 // After an entry is saved (api() calls it for every save on a job): a new (or changed) Extra sounds the alarm here,
