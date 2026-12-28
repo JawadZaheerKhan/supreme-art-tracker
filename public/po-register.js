@@ -359,9 +359,11 @@ function poDraw() {
     <style>#po-register-mode .po-co-tab:not(.active) { background: #fff; border-color: #d6d3d1; color: #1f2937; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
       #po-register-mode .po-co-tab:not(.active):hover { border-color: ${PO_BRAND}; }
       #po-register-mode .tabs .tab { padding: 4px 11px; font-size: 13px; }
-      #po-scroll { overflow: auto; width: fit-content; max-width: 100%; background: #fff; border: 1px solid var(--border); border-radius: 10px; }
-      .po-table { border-collapse: separate; border-spacing: 0; font-size: 13px; }
-      .po-table td.po-prod { max-width: 280px; }
+      #po-scroll { overflow: auto; width: 100%; box-sizing: border-box; background: #fff; border: 1px solid var(--border); border-radius: 10px; }
+      /* Always the full width, whatever the company (owner, 2026-12-28: "each company table is different than other one"). */
+      .po-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
+      .po-table thead th { white-space: nowrap; }
+      .po-table td.po-prod { min-width: 180px; }
       .po-table thead th { position: sticky; top: 0; z-index: 2; background: var(--bg2); }
       .po-table tfoot td { position: sticky; bottom: -1px; z-index: 2; background: #f8f1ea; box-shadow: 0 6px 0 #f8f1ea; border-top: 2px solid var(--border); }
       .po-table .po-r0 td { border-top: 2px solid var(--border); } .po-table .po-r1 td { border-top: 1px dashed var(--border); }
@@ -428,14 +430,14 @@ function poDrawBody(rowsIn) {
   const showCo = po.tab === 'all';
   const tickCol = poDcCan() && flat.some(r => r.waiting.length);
   const waitingShown = flat.flatMap(r => r.waiting.map(x => x.j.id));
-  const th = (s, right, title) => `<th style="text-align:${right ? 'right' : 'left'};padding:8px 7px;font-size:11px;text-transform:uppercase;letter-spacing:.02em;color:var(--text2);border-bottom:2px solid var(--border);"${title ? ` title="${esc(title)}"` : ''}>${s}</th>`;
+  const th = (s, right, title, cls) => `<th${cls ? ` class="${cls}"` : ''} style="text-align:${right ? 'right' : 'left'};padding:8px 7px;font-size:11px;text-transform:uppercase;letter-spacing:.02em;color:var(--text2);border-bottom:2px solid var(--border);"${title ? ` title="${esc(title)}"` : ''}>${s}</th>`;
   const tickAll = tickCol ? `<th style="padding:8px 6px;border-bottom:2px solid var(--border);width:28px;"><input type="checkbox" title="Tick every job in Billing (shown here)" ${waitingShown.length && waitingShown.every(id => pmcState.sel.has(id)) ? 'checked' : ''} onchange="poTickAll(this.checked)" style="width:16px;height:16px;cursor:pointer;"></th>` : '';
   const tot = poTotals(flat);
   const nCols = (tickCol ? 1 : 0) + (showCo ? 1 : 0) + 9 + (po.canEdit ? 1 : 0);   // PO, Product, Qty, Due, Job, UC, Delivered, Wastage, Status
-  // Each column is as wide as its text (owner, 2026-12-27: too much white space); a long product name wraps.
+  // Each column as wide as its text (owner, 2026-12-27: too much white space), the table always full width (2026-12-28).
   let html = `<div id="po-scroll">
     <table class="po-table${showCo ? '' : ' po-one-co'}">
-      <thead><tr>${tickAll}${th('P.O. No.', 0, 'With the PO date')}${showCo ? th('Company') : ''}${th('Product')}${th('PO Qty', 1)}${th('Due Date', 0, "The Deadline (the date we planned) and the client's due date")}${th('Job Card')}${th('Printed UC', 1)}${th('Delivered', 1)}${th('Wastage', 1, 'What the operators recorded; under it the Unrecorded - printed UC less delivered less recorded wastage')}${th('Status', 0, 'The stage the job is in, and the date it was delivered: green on time, red late')}${po.canEdit ? th('') : ''}</tr></thead><tbody>`;
+      <thead><tr>${tickAll}${th('P.O. No.', 0, 'With the PO date')}${showCo ? th('Company') : ''}${th('Product', 0, '', 'po-prod-h')}${th('PO Qty', 1)}${th('Due Date', 0, "The Deadline (the date we planned) and the client's due date")}${th('Job Card')}${th('Printed UC', 1)}${th('Delivered', 1)}${th('Wastage', 1, 'What the operators recorded; under it the Unrecorded - printed UC less delivered less recorded wastage')}${th('Status', 0, 'The stage the job is in, and the date it was delivered: green on time, red late')}${po.canEdit ? th('') : ''}</tr></thead><tbody>`;
   for (const g of sorted) g.forEach((r, i) => { html += poRowHtml(r, i, new Set(g.map(x => poNorm(x.product))).size, showCo, tickCol); });
   const tdT = 'padding:8px 7px;text-align:right;white-space:nowrap;';
   const lead = (tickCol ? 1 : 0) + (showCo ? 1 : 0) + 2;
