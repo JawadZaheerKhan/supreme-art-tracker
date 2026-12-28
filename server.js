@@ -227,6 +227,9 @@ const ROLES = [
   { id: 'print',     label: 'Printing',         stage_index: 1 },
   { id: 'coatings',  label: 'Coatings',         stage_index: 2 },
   { id: 'embellish', label: 'Embellishments',   stage_index: 2 },
+  // A printing machine with an inline coater (owner, 2026-12-28): it lacquers while it prints - Lacquer only. Its
+  // Printing entry carries a "Coating too" tick that writes the Lacquer as the job's coating entry in the same Save.
+  { id: 'lacquer',   label: 'Inline Lacquer',   stage_index: 2 },
   { id: 'diecut',    label: 'Die Cutting',      stage_index: 3 },
   { id: 'break',     label: 'Sorting',          stage_index: 4 },
   { id: 'paste',     label: 'Pasting',          stage_index: 5 },
@@ -268,8 +271,9 @@ const infoOnlyRoles = roles => Array.isArray(roles) && roles.length > 0 && roles
 const ROLE_FINISHES = {
   coatings:  ['UV','Spot UV','Varnish','Lacquer','Water Base','Lamination','Dripup','Color Seal'],
   embellish: ['Emboss','Cylinder Emboss','Hot Foiling'],
+  lacquer:   ['Lacquer'],   // Inline Lacquer: a printing machine's coater
 };
-const ALL_FINISHES = [...ROLE_FINISHES.coatings, ...ROLE_FINISHES.embellish];
+const ALL_FINISHES = [...new Set([...ROLE_FINISHES.coatings, ...ROLE_FINISHES.embellish, ...ROLE_FINISHES.lacquer])];
 const ROLE_IDS = new Set(ROLES.map(r => r.id));
 // Every role id, in order — a Manager PIN gets all of them so they're
 // treated as qualified for every stage/finish without a special-cased
@@ -4984,16 +4988,18 @@ async function aggregateDailyProduction(sql, { date, sectionRole, stageLabel, sh
     // The coating half of a die + coating run (with_die, owner 2026-12-12): its sheets are the die cutting's own, so
     // they are not counted again - the Remarks say the coating was done in the same run. Its waste still counts.
     const sameRunMcs = new Set();
-    if (stageLabel === 'Die Cutting') {
-      const embSheetsField = part.embellish_sheets_qty;
-      const embWasteField  = part.embellish_waste_sheets;
+    // Printing too (owner, 2026-12-28): the Lacquer of a print + lacquer run (with_print) - its sheets are the printing's.
+    const sameRunFlag = stageLabel === 'Die Cutting' ? 'with_die' : 'with_print';
+    if (stageLabel === 'Die Cutting' || stageLabel === 'Printing') {
+      const embSheetsField = stageLabel === 'Die Cutting' ? part.embellish_sheets_qty : null;
+      const embWasteField  = stageLabel === 'Die Cutting' ? part.embellish_waste_sheets : null;
       const embSheetEntries = embSheetsField && Array.isArray(embSheetsField.entries) && embSheetsField.entries.length ? embSheetsField.entries : null;
       const embWasteEntries = embWasteField && Array.isArray(embWasteField.entries) && embWasteField.entries.length ? embWasteField.entries : null;
       // A die + wet-coating machine's coating half: the same - waste here, sheets not again.
       for (const [k, side] of [['coating_sheets_qty', 'sheets'], ['uv_waste_sheets', 'waste']]) {
         const f = part[k];
         for (const e of (f && Array.isArray(f.entries) ? f.entries : [])) {
-          if (!e || !e.with_die || e.date !== date) continue;
+          if (!e || !e[sameRunFlag] || e.date !== date) continue;
           const mc = String(e.machine || '').trim();
           if (!mc) continue;
           sameRunMcs.add(mc);
@@ -5330,6 +5336,9 @@ liveApi.cachedGet('/api/reports/daily-production/printing/:date', managerPinOr(r
         // [{qty:'1200x3', job_id:152}, {qty:'800', job_id:153}] — powers
         // the green breakdown-dot next to Sheets on the Printing tab.
         print_breakdown: isCustom ? [] : (row ? row.printBreakdown : []),
+        // A print + lacquer run (owner, 2026-12-28): "E-1234 Lacquer also done at the same time" - its sheets counted once.
+        embellish_note: (!isCustom && row && row.sameRunJobs) ? [...row.sameRunJobs.entries()]
+          .map(([jobId, finishes]) => `E-${jobId} ${[...finishes].join('+')} also done at the same time`).join(', ') : '',
       };
     });
     await attachMachineHours(sql, date, out);   // Hours from QA's line clearance (owner, 2026-11-11)
@@ -5470,10 +5479,10 @@ liveApi.cachedGet('/api/reports/daily-production/coatings/:date', managerPinOr(r
       const wastePassesByMc = new Map();
       // The coating half of a die + coating run shows under Die Cutting only (owner, 2026-12-12).
       const withDieMcs = new Set([...(qtyEntries || []), ...(wasteEntries || [])]
-        .filter(e => e && e.with_die && e.date === date).map(e => String(e.machine || '').trim()).filter(Boolean));
+        .filter(e => e && (e.with_die || e.with_print) && e.date === date).map(e => String(e.machine || '').trim()).filter(Boolean));
       const creditEntries = (entries, field, sideCounter) => {
         for (const e of entries) {
-          if (!e || e.date !== date || e.with_die) continue;
+          if (!e || e.date !== date || e.with_die || e.with_print) continue;
           const mc = String(e.machine || '').trim();
           if (!mc) continue;
           const v = parseInt(String(e.qty || '').replace(/[^0-9-]/g, ''), 10);
@@ -5902,7 +5911,7 @@ async function aggregateProductionRange(sql, { from, to }) {
     const creditCoatingEntries = (entries, field) => {
       for (const e of entries) {
         if (!e || !e.date || e.date < from || e.date > to) continue;
-        if (e.with_die && field === 'sheets') continue;   // a die + coating run: sheets counted once, as die cutting
+        if ((e.with_die || e.with_print) && field === 'sheets') continue;   // a die + coating / print + lacquer run: sheets counted once
         const mc = String(e.machine || '').trim();
         const op = String(e.operator || '').trim();
         const v = parseInt(String(e.qty || '').replace(/[^0-9-]/g, ''), 10);
@@ -19619,7 +19628,11 @@ app.post('/api/jobs/:id/station-update', requireStationUser, async (req, res) =>
     // job still at Coating, while another machine's coating is pending).
     const workStage = parseInt(req.body.work_stage, 10);
     const bothMachine = opStages.includes(2) && opStages.includes(3);
-    let backEntry = false;
+    // A printing machine with Inline Lacquer (owner, 2026-12-28): the Lacquer of a run is its own Coating entry. While
+    // the job is still at Printing (Save numbers, stay here) it is numbers only; on Done it goes in after the job
+    // reached Coating and records the Lacquer there.
+    const printLacquer = !viaJobCard && opStages.includes(1) && rolesOf(machine).includes('lacquer');
+    let backEntry = false, aheadLacquer = false;
     if (viaJobCard) {
       // The dot edits ONE stage's numbers wherever the job now sits — a
       // printed qty stays editable after the job moved on to Pasting.
@@ -19629,6 +19642,8 @@ app.post('/api/jobs/:id/station-update', requireStationUser, async (req, res) =>
       curStage = workStage; backEntry = true;
     } else if (bothMachine && workStage === 3 && dbStage === 2) {
       curStage = 3;
+    } else if (printLacquer && workStage === 2 && dbStage === 1) {
+      curStage = 2; aheadLacquer = true;
     } else if (!opStages.includes(dbStage)) {
       const peekCandidates = opStages
         .filter(s => s > dbStage && stageDoneQtyServer(job, s - 1) > 0)
@@ -19640,11 +19655,14 @@ app.post('/api/jobs/:id/station-update', requireStationUser, async (req, res) =>
       }
     }
     if (backEntry) advance = false;   // a late entry for a stage the job is past: numbers (and its coating) only
+    if (aheadLacquer) { advance = false; delete req.body.finish_kind; }   // the job is still at Printing: numbers only
     // The coating half of a die + coating run (owner, 2026-12-12): its new entries are marked with_die, so the
     // production reports count those sheets once - under Die Cutting - and say the coating was done in the same run.
     const withDie = !viaJobCard && bothMachine && req.body.with_die === true;
     const WITH_DIE_KEYS = new Set(['embellish_sheets_qty', 'embellish_waste_sheets', 'coating_sheets_qty', 'uv_waste_sheets']);
-    const withDieMark = (key) => (withDie && WITH_DIE_KEYS.has(key) ? { with_die: true } : {});
+    // The Lacquer half of a print + lacquer run: marked with_print - its sheets are the printing's, counted once.
+    const withPrint = printLacquer && req.body.with_print === true;
+    const withDieMark = (key) => (!WITH_DIE_KEYS.has(key) ? {} : withDie ? { with_die: true } : withPrint ? { with_print: true } : {});
     // Which coating a new sheets / waste entry is (owner, 2026-12-23: every coating gets its own row on the job card).
     // UV and Spot UV are saved on the same row, so each entry carries its own.
     const entryFinish = curStage === 2
@@ -19732,6 +19750,7 @@ app.post('/api/jobs/:id/station-update', requireStationUser, async (req, res) =>
               ...(old.time_fixed ? { time_fixed: true } : {}),
               ...(old.set_by ? { set_by: old.set_by, set_at: old.set_at } : {}),
               ...(old.with_die ? { with_die: true } : {}),
+              ...(old.with_print ? { with_print: true } : {}),
               ...(old.finish ? { finish: old.finish } : {}),
             };
           }
