@@ -11505,6 +11505,10 @@ app.post('/api/push/notify', requireAuth, async (req, res) => {
         const j = byId.get(parseInt(p[1], 10));
         if (!j || j.deleted_at) continue;
         alerts.push({ key, title: PUSH_WARN_TITLES[p[2]], body: `E-${j.id} · ${j.name || ''}` });
+      } else if (p[0] === 'extra' && p.length === 3) {   // Extra quantity - PM to check (owner, 2026-12-28)
+        const j = byId.get(parseInt(p[1], 10)), n = parseInt(p[2], 10);
+        if (!j || j.deleted_at || (j.stage_index || 0) < 6 || !(n > 0)) continue;
+        alerts.push({ key, title: 'Extra quantity - PM to check', body: `E-${j.id} · ${j.name || ''} · Extra ${n.toLocaleString('en-US')} UC` });
       } else if (p[0] === 'qa' && p.length >= 4) {
         if (!qa) qa = await qaWaitingList(sql);
         const at = p.slice(3).join(':'), w = qa.find(x => x.machine === p[1] && String(x.job_id) === p[2] && x.at === at);

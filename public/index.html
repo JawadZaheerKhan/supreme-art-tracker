@@ -121,6 +121,8 @@
   .app-toast.is-out { opacity: 0; transform: translateX(110%); }
   .app-toast-warn { border-left-color: #d97706; }
   .app-toast-qa { border-left-color: #7c3aed; }
+  .app-toast-extra { border-left-color: #dc2626; background: #fef2f2; }
+  .app-toast-extra .app-toast-ico { background: #dc2626; }
   .app-toast-ico { flex: 0 0 auto; width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 15px; color: #fff; background: #16a34a; }
   .app-toast-warn .app-toast-ico { background: #d97706; }
   .app-toast-qa .app-toast-ico { background: #7c3aed; }
@@ -12098,7 +12100,8 @@ function notiShow(n) {   // n: { key, kind: 'ready' | 'warn' | 'qa', title, body
         sys.onclick = () => { try { window.focus(); } catch (e) { /* ok */ } sys.close(); notiAct(n.key); };
       } catch (e) { /* the card below still shows when the app is opened */ }
     }
-  } else notiChime();
+  } else if (n.kind !== 'extra') notiChime();
+  if (n.kind === 'extra') extraAlarm();   // the 4-second alarm, even with the app behind another window
   let box = document.getElementById('app-toasts');
   if (!box) { box = document.createElement('div'); box.id = 'app-toasts'; document.body.appendChild(box); }
   const card = document.createElement('div');
@@ -12122,7 +12125,7 @@ function notiFeed(kind, items) {   // items: [{ key, title, body, act }]
   if (first || !fresh.length) return;
   notiReport(fresh.map(x => x.key));   // the server pushes it to the phones / tablets (once, whoever tells first)
   if (fresh.length > 3) {   // many at once: one card
-    const t = { ready: 'jobs Ready - PM to bill', warn: 'new warnings', qa: 'jobs waiting for QA line clearance' }[kind];
+    const t = { ready: 'jobs Ready - PM to bill', warn: 'new warnings', qa: 'jobs waiting for QA line clearance', extra: 'jobs with Extra quantity - PM to check' }[kind];
     notiShow({ key: kind + ':many:' + now, kind, title: `${fresh.length} ${t}`, body: fresh.slice(0, 3).map(x => x.body.split(' · ')[0]).join(', ') + '...', act: fresh[0].act });
   } else fresh.forEach(x => notiShow({ ...x, kind }));
   renderNotiPermChip();
@@ -12141,8 +12144,56 @@ function notiCheckJobs() {
   notiFeed('warn', warnNotiJobs().flatMap(({ j, w }) => w.map(x => ({ key: 'warn:' + j.id + ':' + x.key, title: x.title,
     body: `E-${j.id} · ${j.name || ''}`,
     act: () => { if (notiAtStation()) return notiInfo(`E-${j.id}: ${x.title}`, `${j.name || ''} - ${x.text || ''}`); setMode('jobs'); setTimeout(() => goToJobTile(j.id), 60); } }))));
+  // Extra quantity - for the PM, with the alarm (owner, 2026-12-28). A changed Extra is a new one.
+  if (extraNotiForMe()) notiFeed('extra', (jobs || []).map(j => ({ j, m: extraQtyOf(j) })).filter(x => x.m).map(({ j, m }) => ({
+    key: extraNotiKey(j, m), title: 'Extra quantity - PM to check',
+    body: `E-${j.id} · ${j.name || ''} · Extra ${Math.round(-m.missing).toLocaleString()} UC`,
+    act: () => extraNotiOpen(j.id) })));
   renderNotiPermChip();
   notiOpenPending();
+}
+// ── Extra quantity alarm (owner, 2026-12-28) ──
+// An entry - Pasting / Ready at the Station, or the job card - that leaves the job with more Ready / delivered than its
+// issued sheets can make (the "Extra" chip) sounds a 4-second alarm there, and the PM's app sounds the same with a card.
+function extraQtyOf(j) { let m = null; try { m = jobMissingQty(j); } catch (e) { m = null; } return m && m.state === 'extra' ? m : null; }
+function extraNotiKey(j, m) { return 'extra:' + j.id + ':' + Math.round(-m.missing); }
+function extraNotiForMe() { return !notiAtStation() && typeof seeBtn === 'function' && seeBtn('job_btn_pm_check'); }
+function extraNotiOpen(id) {
+  if (notiAtStation()) return notiInfo(`E-${id} has Extra quantity`, 'The PM checks it in the app.');
+  setMode('jobs');
+  setTimeout(() => { goToJobTile(id); setTimeout(() => openMissingQty(id), 300); }, 80);
+}
+// A siren - high / low, 8 times in 4 seconds (no sound file).
+let _extraAlarmUntil = 0;
+function extraAlarm() {
+  try {
+    if (Date.now() < _extraAlarmUntil) return;   // one alarm at a time
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+    _notiAudio = _notiAudio || new AC();
+    if (_notiAudio.state === 'suspended') _notiAudio.resume();
+    const ctx = _notiAudio, t0 = ctx.currentTime + 0.05, len = 4;
+    _extraAlarmUntil = Date.now() + len * 1000;
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = 'square';
+    for (let i = 0; i < 8; i++) o.frequency.setValueAtTime(i % 2 ? 700 : 1050, t0 + i * len / 8);
+    g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.3, t0 + 0.05);
+    g.gain.setValueAtTime(0.3, t0 + len - 0.1); g.gain.exponentialRampToValueAtTime(0.0001, t0 + len);
+    o.connect(g).connect(ctx.destination); o.start(t0); o.stop(t0 + len + 0.05);
+  } catch (e) { /* no sound - the message still shows */ }
+}
+// After an entry is saved: a new (or changed) Extra sounds the alarm here, says so, and tells the PM.
+function extraAlarmCheck(before, after) {
+  const a = extraQtyOf(after);
+  if (!a) return;
+  const b = extraQtyOf(before);
+  if (b && Math.round(b.missing) === Math.round(a.missing)) return;   // the same Extra as before - nothing new
+  const key = extraNotiKey(after, a);
+  try { const seen = notiLoadSeen(); seen[key] = Date.now(); notiSaveSeen(); } catch (e) { /* ok */ }   // no second card here
+  notiReport([key]);   // the PM's phone (push); the PM's open app spots it itself
+  extraAlarm();
+  const n = v => Math.round(v).toLocaleString(), sh = Math.abs(a.missingSheets);
+  alertDialog({ kind: 'warn', title: `Extra ${n(-a.missing)} UC on E-${after.id}`,
+    message: `Ready / delivered ${n(a.good)} is ${n(-a.missing)} UC (about ${sh >= 10 ? n(sh) : +sh.toFixed(1)} sheets) more than the issued sheets can make (${n(a.expected)}).\n\nCheck this entry and the wastage entries. The PM has been told.` });
 }
 async function notiCheckQa() {
   if (notiOff()) return;
@@ -12204,6 +12255,7 @@ function notiOpenTag(tag) {
     if (notiAtStation() && typeof stationHasQa === 'function' && stationHasQa()) return stationOpenPending();
     return notiInfo(`E-${id} is waiting for QA`, `Finished on ${p[1]}. QA clears the line at the Station with the QA PIN.`);
   }
+  if (p[0] === 'extra' && Number.isFinite(id)) return extraNotiOpen(id);
   // A design task given / sent back (owner, 2026-12-13): open it on the Design Tasks tab.
   if (p[0] === 'dtask' && Number.isFinite(id) && typeof dtOpenTask === 'function') { setMode('design-tasks'); setTimeout(() => dtOpenTask(id), 300); return; }
   if (!Number.isFinite(id)) { if (!notiAtStation()) setMode('jobs'); return; }
@@ -12220,7 +12272,7 @@ if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
       const a = d.alert, tag = String(a.tag || ''), seen = notiLoadSeen();
       if (seen[tag]) return;   // this screen showed it already
       seen[tag] = Date.now(); notiSaveSeen();
-      notiShow({ key: tag, kind: tag.startsWith('ready') ? 'ready' : tag.startsWith('qa') ? 'qa' : 'warn', title: a.title || 'Supreme Art', body: a.body || '', act: () => notiOpenTag(tag) });
+      notiShow({ key: tag, kind: tag.startsWith('ready') ? 'ready' : tag.startsWith('qa') ? 'qa' : tag.startsWith('extra') && extraNotiForMe() ? 'extra' : 'warn', title: a.title || 'Supreme Art', body: a.body || '', act: () => notiOpenTag(tag) });
     }
   });
 }
@@ -45095,6 +45147,7 @@ async function saveEdit(id) {
     jobs = jobs.map(j => j.id===id ? {...j,...updated} : j);
     await loadInventory();
     closeModal(); notify('Saved!'); render();
+    try { extraAlarmCheck(prior, jobs.find(j => j.id === id)); } catch (e) { /* the alarm - never break a save */ }
     const plan = (_oqPlan && _oqPlan.jobId === id) ? _oqPlan : null;
     _oqPlan = null;
     if (plan) await oqRunPlan(plan);
@@ -52440,6 +52493,7 @@ async function stationSubmit(advance, skipTo) {
       } catch (e) { bothMsg += ` · ${bothX.label} NOT entered (${e.message}) - enter it on its own`; }
     }
     stationExtraOn = stIdx === 1 && stationLacquerMachine();   // Printing + Inline Lacquer: ticked again for the next pass
+    try { extraAlarmCheck(j, jobs.find(x => x.id === j.id)); } catch (e) { /* the alarm - never break an entry */ }
     const sent = (pendingText ? 1 : 0) + pendingClips.length;
     const sentTxt = (sent ? ` · ${sent} note${sent === 1 ? '' : 's'} sent` : '') + stationCartonNote(updated) + bothMsg;
     if (advance) {
