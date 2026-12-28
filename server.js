@@ -2207,6 +2207,13 @@ async function initDb() {
     }
     // (No Access Register row is ever removed or changed here - the owner sets who has what, 2026-11-24. New rows only
     // get their defaults above.)
+    // Changes the owner asked for, made once each (one_time_steps remembers) - the Access Register decides after.
+    await sql`CREATE TABLE IF NOT EXISTS one_time_steps (key TEXT PRIMARY KEY, at TIMESTAMPTZ DEFAULT NOW())`;
+    // The PM may Ignore a job warning - with a reason (owner, 2026-12-28).
+    if ((await sql`INSERT INTO one_time_steps (key) VALUES ('pm_warning_ignore_2026_12_28') ON CONFLICT (key) DO NOTHING RETURNING key`).length) {
+      await sql`INSERT INTO role_permissions (permission_key, role, level, updated_by) VALUES ('job_btn_warning_ignore', 'production_manager', 'yes', 'owner 2026-12-28: PM ignores warnings with a reason')
+                ON CONFLICT (permission_key, role) DO UPDATE SET level = 'yes', updated_by = EXCLUDED.updated_by, updated_at = NOW()`;
+    }
     // QC and QA (owner, 2026-11-11) - their own Operator columns, starting with what Operator has.
     for (const r of Object.values(OPERATOR_KIND_ROLE)) {
       await sql`
@@ -20413,15 +20420,27 @@ app.post('/api/jobs/:id/warning-ignore', requireAnyBtn(['job_btn_warning_ignore'
     if (!userHasBtn(req.user, rule === 'low_issue' ? 'job_btn_low_issue_ignore' : 'job_btn_warning_ignore', 'yes')) return res.status(403).json({ error: 'Not allowed' });
     const sig = String((req.body && req.body.sig) ?? '').slice(0, 200);
     const label = String((req.body && req.body.label) || rule).slice(0, 200);
+    // A red warning is ignored only with a reason, which goes on the job card's Comments (owner, 2026-12-28: "if no
+    // reason entered so he cant ignore it ... his reasons adds to job card comments").
+    const reason = String((req.body && req.body.reason) || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+    if (rule !== 'low_issue' && reason.length < 3) return res.status(400).json({ error: 'Write the reason - a warning can not be ignored without one.' });
     const rows = await sql`SELECT * FROM jobs WHERE id = ${id} AND deleted_at IS NULL`;
     if (!rows.length) return res.status(404).json({ error: 'Job not found' });
     const ign = (rows[0].warn_ignored && typeof rows[0].warn_ignored === 'object') ? { ...rows[0].warn_ignored } : {};
-    ign[rule] = { sig, at: new Date().toISOString(), by: req.user.name || 'App user' };
+    const by = req.user.name || 'App user';
+    ign[rule] = { sig, at: new Date().toISOString(), by, ...(reason ? { reason } : {}) };
     const raised = (rows[0].warn_raised && typeof rows[0].warn_raised === 'object') ? { ...rows[0].warn_raised } : {};
     delete raised[rule];
-    const updated = await sql`UPDATE jobs SET warn_ignored = ${JSON.stringify(ign)}, warn_raised = ${JSON.stringify(raised)} WHERE id = ${id} RETURNING *`;
-    await logAudit(sql, req, { action: 'job.warning_ignored', entityType: 'job', entityId: id, summary: `Job E-${id}: warning ignored - ${label}`,
-      metadata: { rule, sig, ignored_at: ign[rule].at } });   // for its History Reverse (owner, 2026-11-26)
+    const p = (rows[0].particulars && typeof rows[0].particulars === 'object') ? { ...rows[0].particulars } : {};
+    if (reason) {
+      const title = String((req.body && req.body.title) || PUSH_WARN_TITLES[rule] || label.split(':')[0] || rule).slice(0, 80);
+      const day = businessDateISO().split('-').reverse().join('/');
+      const line = `Warning ignored (${title}): ${reason} - ${by}, ${day}`;
+      p.comments = (String(p.comments || '').trim() ? String(p.comments).trim() + '\n' : '') + line;
+    }
+    const updated = await sql`UPDATE jobs SET warn_ignored = ${JSON.stringify(ign)}, warn_raised = ${JSON.stringify(raised)}, particulars = ${JSON.stringify(p)} WHERE id = ${id} RETURNING *`;
+    await logAudit(sql, req, { action: 'job.warning_ignored', entityType: 'job', entityId: id, summary: `Job E-${id}: warning ignored - ${label}${reason ? ' - reason: ' + reason : ''}`,
+      metadata: { rule, sig, ignored_at: ign[rule].at, reason } });   // for its History Reverse (owner, 2026-11-26)
     res.json(updated[0]);
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
