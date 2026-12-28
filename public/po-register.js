@@ -437,7 +437,7 @@ function poDrawBody(rowsIn) {
   // Each column as wide as its text (owner, 2026-12-27: too much white space), the table always full width (2026-12-28).
   let html = `<div id="po-scroll">
     <table class="po-table${showCo ? '' : ' po-one-co'}">
-      <thead><tr>${tickAll}${th('P.O. No.', 0, 'With the PO date')}${showCo ? th('Company') : ''}${th('Product', 0, '', 'po-prod-h')}${th('Item Code', 0, "The product's Item Code - the PO line's, else the Code on its job card")}${th('PO Qty', 1)}${th('Due Date', 0, "The Deadline (the date we planned) and the client's due date")}${th('Job Card')}${th('Printed UC', 1)}${th('Delivered', 1)}${th('Wastage', 1, 'What the operators recorded; under it the Unrecorded - printed UC less delivered less recorded wastage')}${th('Status', 0, 'The stage the job is in, and the date it was delivered: green on time, red late')}${po.canEdit ? th('') : ''}</tr></thead><tbody>`;
+      <thead><tr>${tickAll}${th('P.O. No.', 0, 'With the PO date')}${showCo ? th('Company') : ''}${th('Product', 0, '', 'po-prod-h')}${th('Item Code', 0, "The product's Item Code - the PO line's, else the Code on its job card")}${th('PO Qty', 1)}${th('Due Date', 0, "The Deadline (the date we planned) and the client's due date")}${th('Job Card')}${th('Printed UC', 1)}${th('Delivered', 1)}${th('Wastage', 1, 'What the operators recorded; under it the Missing (printed UC less delivered less recorded wastage) or the Extra')}${th('Status', 0, 'The stage the job is in, and the date it was delivered: green on time, red late')}${po.canEdit ? th('') : ''}</tr></thead><tbody>`;
   for (const g of sorted) g.forEach((r, i) => { html += poRowHtml(r, i, new Set(g.map(x => poNorm(x.product))).size, showCo, tickCol); });
   const tdT = 'padding:8px 7px;text-align:right;white-space:nowrap;';
   const lead = (tickCol ? 1 : 0) + (showCo ? 1 : 0) + 3;
@@ -445,7 +445,7 @@ function poDrawBody(rowsIn) {
       <td colspan="${lead}" style="padding:8px 10px;">${flat.length} line${flat.length === 1 ? '' : 's'}</td>
       <td style="${tdT}">${tot.qty ? poFmt(tot.qty) : ''}</td><td></td><td></td>
       <td style="${tdT}">${tot.uc ? poFmt(tot.uc) : ''}</td><td style="${tdT}">${tot.del ? poFmt(tot.del) : ''}</td>
-      <td style="${tdT}">${tot.w ? poFmt(tot.w) + ' UC' : ''}${tot.m ? `<div style="margin-top:3px;"><span class="jr-missing">Unrecorded ${poFmt(tot.m)} UC${typeof mqSheetsTxt === 'function' ? mqSheetsTxt(tot.ms) : ''}</span></div>` : ''}${tot.x ? `<div style="margin-top:3px;"><span class="jr-extra">Extra ${poFmt(tot.x)} UC${typeof mqSheetsTxt === 'function' ? mqSheetsTxt(tot.xs) : ''}</span></div>` : ''}</td>
+      <td style="${tdT}">${tot.w ? poFmt(tot.w) + ' UC' : ''}${tot.m ? `<div style="margin-top:3px;"><span class="jr-missing">Missing ${poFmt(tot.m)} UC${typeof mqSheetsTxt === 'function' ? mqSheetsTxt(tot.ms) : ''}</span></div>` : ''}${tot.x ? `<div style="margin-top:3px;"><span class="jr-extra">Extra ${poFmt(tot.x)} UC${typeof mqSheetsTxt === 'function' ? mqSheetsTxt(tot.xs) : ''}</span></div>` : ''}</td>
       <td colspan="${nCols - lead - 6}"></td></tr></tfoot></table></div>`;
   body.innerHTML = html;
 }
@@ -567,7 +567,7 @@ function poRowHtml(r, i, n, showCo, tickCol) {
   // Wastage (what the operators recorded) and, under it, the Unrecorded - both in UC (owner, 2026-12-22: printed UC
   // less delivered = all the waste; the operators' share is Wastage, the rest is Unrecorded, also in sheets).
   const wasteCell = (r.wastage ? `${poFmt(r.wastage)} <span style="font-size:10.5px;color:var(--text2);">UC</span>` : '')
-    + (r.missing ? `<div style="margin-top:3px;"><span class="jr-missing" style="cursor:pointer;white-space:nowrap;" onclick="openMissingQty(${r.pm.find(x => x.missing).j.id})" title="Unrecorded: printed UC less delivered, less the wastage the operators wrote. Click for the working.">Unrecorded ${poFmt(r.missing)} UC${typeof mqSheetsTxt === 'function' ? mqSheetsTxt(r.missingSheets) : ''}</span></div>` : '')
+    + (r.missing ? `<div style="margin-top:3px;"><span class="jr-missing" style="cursor:pointer;white-space:nowrap;" onclick="openMissingQty(${r.pm.find(x => x.missing).j.id})" title="Missing: printed UC less delivered, less the wastage the operators wrote. Click for the working.">Missing ${poFmt(r.missing)} UC${typeof mqSheetsTxt === 'function' ? mqSheetsTxt(r.missingSheets) : ''}</span></div>` : '')
     + (r.extra ? `<div style="margin-top:3px;"><span class="jr-extra" style="cursor:pointer;white-space:nowrap;" onclick="openMissingQty(${r.extraJob})" title="Extra: more Ready / delivered than the issued sheets, recorded wastage and ups say - some wastage may be written too high. Click for the working.">Extra ${poFmt(r.extra)} UC${typeof mqSheetsTxt === 'function' ? mqSheetsTxt(r.extraSheets) : ''}</span></div>` : '');
   const qtyCell = qty ? poFmt(qty) : esc(r.qty || '—');
   // The PO date under the P.O. No.; plain, no colour (owner, 2026-12-27).
@@ -607,9 +607,9 @@ function poPrint() {
         <td style="${td}white-space:nowrap;">${poLineJobs(r).map(j => 'E-' + j.id + (poMadeOf(j) ? `<div style="font-size:7pt;">${fmtDMY(poMadeOf(j))}</div>` : '')).join('')}</td>
         <td style="${tdR}">${f(r.uc)}</td>
         <td style="${tdR}">${f(r.ship ? r.ship.cartons : 0)}${r.ship ? poShipTags(r.ship).map(t => `<div style="font-size:7pt;">${t.txt}</div>`).join('') : r.ships.length ? `<div style="font-size:7pt;">${poFmt(r.delivered)} before</div>` : ''}</td>
-        <td style="${tdR}">${f(r.wastage)}${r.missing ? `<div style="font-size:7pt;">Unrecorded ${poFmt(r.missing)}${typeof mqSheetsTxt === 'function' ? mqSheetsTxt(r.missingSheets) : ''}</div>` : ''}${r.extra ? `<div style="font-size:7pt;">Extra ${poFmt(r.extra)}${typeof mqSheetsTxt === 'function' ? mqSheetsTxt(r.extraSheets) : ''}</div>` : ''}</td>
+        <td style="${tdR}">${f(r.wastage)}${r.missing ? `<div style="font-size:7pt;">Missing ${poFmt(r.missing)}${typeof mqSheetsTxt === 'function' ? mqSheetsTxt(r.missingSheets) : ''}</div>` : ''}${r.extra ? `<div style="font-size:7pt;">Extra ${poFmt(r.extra)}${typeof mqSheetsTxt === 'function' ? mqSheetsTxt(r.extraSheets) : ''}</div>` : ''}</td>
         <td style="${td}white-space:nowrap;">${esc(poStatusText(r))}${r.status === 'partial' && poStatusText(r) !== 'Partly delivered' ? '<br>Partly delivered' : ''}${poShipDatesHtml(r, true)}</td></tr>`).join('')}
-      <tr style="font-weight:bold;background:#f3eee4;"><td style="${td}" colspan="4">${list.length} line${list.length === 1 ? '' : 's'}</td><td style="${tdR}">${f(tot.qty)}</td><td style="${td}"></td><td style="${td}"></td><td style="${tdR}">${f(tot.uc)}</td><td style="${tdR}">${f(tot.del)}</td><td style="${tdR}">${f(tot.w)}${tot.m ? `<div style="font-size:7pt;">Unrecorded ${f(tot.m)}</div>` : ''}${tot.x ? `<div style="font-size:7pt;">Extra ${f(tot.x)}</div>` : ''}</td><td style="${td}"></td></tr>
+      <tr style="font-weight:bold;background:#f3eee4;"><td style="${td}" colspan="4">${list.length} line${list.length === 1 ? '' : 's'}</td><td style="${tdR}">${f(tot.qty)}</td><td style="${td}"></td><td style="${td}"></td><td style="${tdR}">${f(tot.uc)}</td><td style="${tdR}">${f(tot.del)}</td><td style="${tdR}">${f(tot.w)}${tot.m ? `<div style="font-size:7pt;">Missing ${f(tot.m)}</div>` : ''}${tot.x ? `<div style="font-size:7pt;">Extra ${f(tot.x)}</div>` : ''}</td><td style="${td}"></td></tr>
     </table></div>`;
   const area = document.getElementById('print-area');
   area.innerHTML = `<style>@media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }</style>${html}`;
