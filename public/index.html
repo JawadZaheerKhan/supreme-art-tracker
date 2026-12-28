@@ -6740,10 +6740,11 @@ async function api(method, path, body) {
   // the saved job, a new Extra sounds the alarm (owner, 2026-12-28).
   const jm = String(path).match(/^\/api\/jobs\/(\d+)(\/|$|\?)/), jid = jm ? +jm[1] : 0;
   const before = jid && Array.isArray(jobs) ? jobs.find(x => x && x.id === jid) : null;
-  const beforeExtra = before && typeof extraQtyOf === 'function' ? extraQtyOf(before) : null;   // as it was before the save
+  let beforeState = null;   // as it was before the save
+  try { beforeState = before && typeof jobAlarmState === 'function' ? jobAlarmState(before) : null; } catch (e) { beforeState = null; }
   try {
     const out = await apiSend(method, path, body);
-    if (before) setTimeout(() => { try { extraAlarmCheck(beforeExtra, jobs.find(x => x && x.id === jid)); } catch (e) { /* never break a save */ } }, 600);
+    if (beforeState) setTimeout(() => { try { jobAlarmCheck(beforeState, jobs.find(x => x && x.id === jid)); } catch (e) { /* never break a save */ } }, 600);
     return out;
   }
   finally { _apiInFlight.delete(key); }
@@ -12112,12 +12113,12 @@ function notiShow(n) {   // n: { key, kind: 'ready' | 'warn' | 'qa', title, body
         sys.onclick = () => { try { window.focus(); } catch (e) { /* ok */ } sys.close(); notiAct(n.key); };
       } catch (e) { /* the card below still shows when the app is opened */ }
     }
-  } else if (n.kind !== 'extra') notiChime();
-  if (n.kind === 'extra') extraAlarm();   // the 4-second alarm, even with the app behind another window
+  } else if (!(n.kind === 'extra' || n.alarm)) notiChime();
+  if (n.kind === 'extra' || n.alarm) extraAlarm();   // the alarm, even with the app behind another window
   let box = document.getElementById('app-toasts');
   if (!box) { box = document.createElement('div'); box.id = 'app-toasts'; document.body.appendChild(box); }
   const card = document.createElement('div');
-  card.className = 'app-toast app-toast-' + n.kind;
+  card.className = 'app-toast app-toast-' + (n.alarm ? 'extra' : n.kind);
   card.innerHTML = `<div class="app-toast-ico">${n.kind === 'ready' ? '&#10004;' : n.kind === 'qa' ? '&#9203;' : '&#9888;'}</div>
     <div class="app-toast-txt"><b>${esc(n.title)}</b><span>${esc(n.body)}</span></div><button type="button" class="app-toast-x" title="Close">&times;</button>`;
   card.onclick = ev => { if (ev.target.closest('.app-toast-x')) { card.remove(); return; } card.remove(); notiAct(n.key); };
@@ -12138,7 +12139,7 @@ function notiFeed(kind, items) {   // items: [{ key, title, body, act }]
   notiReport(fresh.map(x => x.key));   // the server pushes it to the phones / tablets (once, whoever tells first)
   if (fresh.length > 3) {   // many at once: one card
     const t = { ready: 'jobs Ready - PM to bill', warn: 'new warnings', qa: 'jobs waiting for QA line clearance', extra: 'jobs with Extra quantity - PM to check' }[kind];
-    notiShow({ key: kind + ':many:' + now, kind, title: `${fresh.length} ${t}`, body: fresh.slice(0, 3).map(x => x.body.split(' · ')[0]).join(', ') + '...', act: fresh[0].act });
+    notiShow({ key: kind + ':many:' + now, kind, title: `${fresh.length} ${t}`, body: fresh.slice(0, 3).map(x => x.body.split(' · ')[0]).join(', ') + '...', act: fresh[0].act, alarm: fresh.some(x => x.alarm) });
   } else fresh.forEach(x => notiShow({ ...x, kind }));
   renderNotiPermChip();
 }
@@ -12153,8 +12154,9 @@ function notiCheckJobs() {
   notiFeed('ready', readyNotiJobs().map(j => ({ key: 'ready:' + j.id, title: 'Ready to deliver - PM to bill',
     body: `E-${j.id} · ${j.name || ''}${j.client ? ' · ' + j.client : ''}`,
     act: () => { if (notiAtStation()) return notiInfo(`E-${j.id} is Ready to deliver`, `${j.name || ''}${j.client ? ' (' + j.client + ')' : ''} reached Ready to Deliver. The PM bills it in the app.`); setMode('jobs'); setTimeout(() => openEdit(j.id), 60); } })));
+  const pmAlarm = extraNotiForMe();
   notiFeed('warn', warnNotiJobs().flatMap(({ j, w }) => w.map(x => ({ key: 'warn:' + j.id + ':' + x.key, title: x.title,
-    body: `E-${j.id} · ${j.name || ''}`,
+    body: `E-${j.id} · ${j.name || ''}`, alarm: pmAlarm && ALARM_WARN_RULES.has(x.key),
     act: () => { if (notiAtStation()) return notiInfo(`E-${j.id}: ${x.title}`, `${j.name || ''} - ${x.text || ''}`); setMode('jobs'); setTimeout(() => goToJobTile(j.id), 60); } }))));
   // Extra quantity - for the PM, with the alarm (owner, 2026-12-28). A changed Extra is a new one.
   if (extraNotiForMe()) notiFeed('extra', (jobs || []).map(j => ({ j, m: extraQtyOf(j) })).filter(x => x.m).map(({ j, m }) => ({
@@ -12207,22 +12209,58 @@ function extraAlarm() {
     else ctx.resume().then(play).catch(() => { /* no sound - the message still shows */ });
   } catch (e) { /* no sound - the message still shows */ }
 }
-// After an entry is saved (api() calls it for every save on a job): a new (or changed) Extra sounds the alarm here,
-// says so, and tells the PM. b = the job's Extra before the save (extraQtyOf), or null.
+// After a save on a job (api() calls it for every one), on the screen that saved it (owner, 2026-12-28):
+//   - Extra quantity - new, or changed;
+//   - an operator entry missing - a stage the job went past with nothing written (a new one);
+//   - the job moved on (a stage, the Bill tick, a delivery) with no Ready to Deliver qty written.
+// Each sounds the alarm with one message here, and tells the PM (push; the PM's open app spots it itself).
+// The warnings that alarm on the PM's screen too (their cards) - the rest only chime.
+const ALARM_WARN_RULES = new Set(['no_entry', 'ready_empty', 'deliv_no_ready']);
+function jobMissedEntries(j) {
+  let w = null; try { w = jobWarnDetect(j).find(x => x.key === 'no_entry'); } catch (e) { w = null; }
+  return w ? String(w.sig || '').split(',').filter(Boolean) : [];
+}
+// What a save is compared with - taken before it.
+function jobAlarmState(j) {
+  if (!j) return null;
+  return { extra: extraQtyOf(j), stage: j.stage_index || 0, pm: typeof isPmChecked === 'function' ? !!isPmChecked(j) : false,
+    dels: Array.isArray(j.deliveries) ? j.deliveries.length : 0, missed: jobMissedEntries(j) };
+}
 const _extraAlarmed = new Set();
-function extraAlarmCheck(b, after) {
-  const a = extraQtyOf(after);
-  if (!a) return;
-  if (b && Math.round(b.missing) === Math.round(a.missing)) return;   // the same Extra as before - nothing new
-  const key = extraNotiKey(after, a);
-  if (_extraAlarmed.has(key)) return;   // two saves of one entry (e.g. Printing + Lacquer): one alarm
-  _extraAlarmed.add(key);
-  try { const seen = notiLoadSeen(); seen[key] = Date.now(); notiSaveSeen(); } catch (e) { /* ok */ }   // no second card here
-  notiReport([key]);   // the PM's phone (push); the PM's open app spots it itself
+function jobAlarmCheck(b, after) {
+  if (!after || after.deleted_at || isProofJob(after)) return;
+  const say = [], keys = [];
+  const once = k => { if (_extraAlarmed.has(k)) return false; _extraAlarmed.add(k); return true; };
+  const n = v => Math.round(v).toLocaleString();
+  // Extra
+  const a = extraQtyOf(after), be = b && b.extra;
+  if (a && !(be && Math.round(be.missing) === Math.round(a.missing))) {
+    const key = extraNotiKey(after, a);
+    if (once(key)) {
+      keys.push(key);
+      const sh = Math.abs(a.missingSheets);
+      say.push(`Extra ${n(-a.missing)} UC: Ready / delivered ${n(a.good)} is more than the issued sheets can make (${n(a.expected)}), about ${sh >= 10 ? n(sh) : +sh.toFixed(1)} sheets. Check this entry and the wastage entries.`);
+    }
+  }
+  // An operator entry missing (a new stage on the list)
+  const missed = jobMissedEntries(after), was = new Set((b && b.missed) || []);
+  const newMiss = missed.filter(x => !was.has(x));
+  if (newMiss.length && once('miss:' + after.id + ':' + missed.join(','))) {
+    keys.push('warn:' + after.id + ':no_entry');
+    say.push(`No operator entry for ${newMiss.join(', ')}. The job went past it with nothing written.`);
+  }
+  // Moved on with no Ready to Deliver qty
+  const moved = b && ((after.stage_index || 0) > b.stage || (typeof isPmChecked === 'function' && isPmChecked(after) && !b.pm)
+    || (Array.isArray(after.deliveries) ? after.deliveries.length : 0) > b.dels);
+  if (moved && (after.stage_index || 0) >= 6 && !(readyCartonsTotal(after) > 0) && !isShadeOnly(after) && once('noready:' + after.id + ':' + (after.stage_index || 0) + ':' + (isPmChecked(after) ? 1 : 0))) {
+    keys.push('warn:' + after.id + ':' + ((totalDeliveredCartons(after) || 0) > 0 ? 'deliv_no_ready' : 'ready_empty'));
+    say.push('Ready to Deliver Qty is empty - the job moved on without it. Write the Ready qty on the job card.');
+  }
+  if (!say.length) return;
+  try { const seen = notiLoadSeen(); keys.forEach(k => { seen[k] = Date.now(); }); notiSaveSeen(); } catch (e) { /* ok */ }   // no second card here
+  notiReport(keys);
   extraAlarm();
-  const n = v => Math.round(v).toLocaleString(), sh = Math.abs(a.missingSheets);
-  alertDialog({ kind: 'warn', title: `Extra ${n(-a.missing)} UC on E-${after.id}`,
-    message: `Ready / delivered ${n(a.good)} is ${n(-a.missing)} UC (about ${sh >= 10 ? n(sh) : +sh.toFixed(1)} sheets) more than the issued sheets can make (${n(a.expected)}).\n\nCheck this entry and the wastage entries. The PM has been told.` });
+  alertDialog({ kind: 'warn', title: `Check E-${after.id}`, message: say.join('\n\n') + '\n\nThe PM has been told.' });
 }
 async function notiCheckQa() {
   if (notiOff()) return;
@@ -12301,7 +12339,8 @@ if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
       const a = d.alert, tag = String(a.tag || ''), seen = notiLoadSeen();
       if (seen[tag]) return;   // this screen showed it already
       seen[tag] = Date.now(); notiSaveSeen();
-      notiShow({ key: tag, kind: tag.startsWith('ready') ? 'ready' : tag.startsWith('qa') ? 'qa' : tag.startsWith('extra') && extraNotiForMe() ? 'extra' : 'warn', title: a.title || 'Supreme Art', body: a.body || '', act: () => notiOpenTag(tag) });
+      notiShow({ key: tag, alarm: /^warn:\d+:/.test(tag) && ALARM_WARN_RULES.has(tag.split(':')[2]) && extraNotiForMe(),
+        kind: tag.startsWith('ready') ? 'ready' : tag.startsWith('qa') ? 'qa' : tag.startsWith('extra') && extraNotiForMe() ? 'extra' : 'warn', title: a.title || 'Supreme Art', body: a.body || '', act: () => notiOpenTag(tag) });
     }
   });
 }
@@ -45983,6 +46022,17 @@ async function saveDesign(id, send) {
   if (send && dSel && +dSel.dataset.n > 0 && !designerId) { await alertDialog({ title: 'Pick the designer', message: 'Who is signing? The name prints in Designer - sign on the job card.', kind: 'warn' }); return; }
   if (send && !verify && !changes) { await alertDialog({ title: 'Write the artwork changes', message: 'They print on the job card before the CTP details.', kind: 'warn' }); return; }
   if (send && verify && !verified) { await alertDialog({ title: 'Tick that it is verified', message: 'A new product is checked by Design before CTP - tick "I have checked the artwork - verified".', kind: 'warn' }); return; }
+  // Design sends to CTP only with the artwork details written (owner, 2026-12-28) - else the alarm and it stays.
+  if (send) {
+    const val = id => { const el = document.getElementById(id); return el ? (el.type === 'checkbox' ? el.checked : String(el.value || '').trim() !== '') : null; };
+    const gaps = [['pp-count', 'Colors'], ['dz-plates-qty', 'Plates'], ['dz-ups', 'UPS'], ['pp-size', 'Plate size'], ['dz-amma', 'Artworks & Matter Approval']]
+      .filter(([el]) => val(el) === false).map(([, label]) => label);
+    if (gaps.length) {
+      extraAlarm();
+      await alertDialog({ kind: 'warn', title: 'Fill the artwork details first', message: `Not written yet:\n\n• ${gaps.join('\n• ')}\n\nThe job goes to CTP only once these are filled.` });
+      return;
+    }
+  }
   // The product's revision, typed by hand (owner, 2026-12-04).
   const pKey = productOfName(job0.name).key;
   const revEl = document.getElementById('dz-rev');
@@ -48322,6 +48372,7 @@ const STATION_STAGE_FIELDS = {
   0: [
     { key: 'shade_card',   label: 'Shade Card', type: 'checkbox' },
     { key: 'no_shade_card', label: 'No Shade Card', type: 'checkbox' },   // owner, 2026-12-28
+    { key: 'artworks_matter_approval', label: 'Artworks & Matter Approval', type: 'checkbox' },   // owner, 2026-12-28 - as the Shade Card
     { key: 'inside_leaflet', label: 'Inside Leaflet', type: 'checkbox' },
     { key: 'e_leaflet',    label: 'E-Leaflet', type: 'checkbox' },        // owner, 2026-12-28 - no plate
     { key: 'no_of_colors', label: 'No. of Colors' },
@@ -49468,8 +49519,21 @@ function stationQaJob(which, value) {
       if (r && r.found) { stationQa[which + '_company'] = r.client; if (el) el.innerHTML = lcCompanyOptions(r.client); if (hint) hint.textContent = ''; }
       else if (hint) hint.textContent = 'not in the app - pick the company';
       if (which === 'prev' && r && r.found) stationQaSectionFromStage(r.stage);
+      if (which === 'prev' && r && r.found && r.entry === false) stationQaNoEntryAlarm(value);
     } catch (e) { /* offline: QA types it */ }
   }, 450);
+}
+// The finished (previous) job has no entry from this machine's operator (owner, 2026-12-28): the alarm, and QA is told.
+const _qaNoEntryAlarmed = new Set();
+function stationQaNoEntryAlarm(job) {
+  const q = stationQa;
+  if (!q || !q.machine) return;
+  const k = String(job).trim() + '|' + q.machine;
+  if (_qaNoEntryAlarmed.has(k)) return;
+  _qaNoEntryAlarmed.add(k);
+  extraAlarm();
+  alertDialog({ kind: 'warn', title: `No entry on ${lcJobNo(job)} from ${q.machine}`,
+    message: `The operator of ${q.machine} has not written his figures for ${lcJobNo(job)}. Ask him to make his entry at the Station.` });
 }
 // Picking the machine ticks its sections (from its roles); they can still be changed.
 // The machine picker (owner, 2026-11-13): code · machine name in red · what it does. A list of its own,
@@ -49501,8 +49565,9 @@ function stationQaMachine(name) {
   q.extra = null; q.extraPoints = {};
   q.section_note = '';
   stationRender();
-  // A previous job already typed: a die + embellishment machine takes the section from what it did there.
-  if (q.prev_job && !lcIsSpecialJob(q.prev_job) && stationQaSecOptions(m).length > 1) stationQaJob('prev', q.prev_job);
+  // A previous job already typed: a die + embellishment machine takes the section from what it did there, and any
+  // machine checks the operator's entry on it.
+  if (q.prev_job && !lcIsSpecialJob(q.prev_job)) stationQaJob('prev', q.prev_job);
 }
 // A machine that does work of both forms (Die Cutting and Embellishment / Coating): its choices [form, section].
 function stationQaSecOptions(m) {
@@ -52273,6 +52338,21 @@ async function stationSkipTo(target) {
   await stationSubmit(true, target);
 }
 
+// The boxes of this stage still empty on the screen (owner, 2026-12-28). CTP: Shade Card or No Shade Card, Artworks &
+// Matter Approval, No. of Colors and Plates (the leaflets are not needed). Other stages: every number box but the Loose
+// Carton Shipper (a job may have none).
+function stationEmptyFields(fields, stIdx) {
+  const filled = key => [...document.querySelectorAll(`[id^="sf-${key}-p"]`)].some(el => el.type === 'checkbox' ? el.checked : String(el.value || '').trim() !== '');
+  if (stIdx === 0) {
+    const gaps = [];
+    if (!filled('shade_card') && !filled('no_shade_card')) gaps.push('Shade Card or No Shade Card');
+    if (!filled('artworks_matter_approval')) gaps.push('Artworks & Matter Approval');
+    if (!filled('no_of_colors')) gaps.push('No. of Colors');
+    if (!filled('plates')) gaps.push('Plates');
+    return gaps;
+  }
+  return (fields || []).filter(f => f.type !== 'checkbox' && f.key !== 'loose_shipper_qty' && document.querySelector(`[id^="sf-${f.key}-p"]`) && !filled(f.key)).map(f => f.label);
+}
 async function stationSubmit(advance, skipTo) {
   const j = jobs.find(x => x.id === stationJobId);
   if (!j || !stationOperator) return;
@@ -52450,6 +52530,22 @@ async function stationSubmit(advance, skipTo) {
     if (bar) bar.scrollIntoView({ block: 'center', behavior: 'smooth' });
     await alertDialog({ title: 'The product changed', message: 'Press Save (put it on the product) or Cancel (leave the product as it was) on the product block first.', kind: 'warn' });
     return;
+  }
+  // CTP forwards only with its details written (owner, 2026-12-28: all but the leaflets) - else the alarm and it stays.
+  // Another stage: a box left empty sounds the alarm and asks before the job moves on.
+  if (advance && !stationOperator.viaJobCard) {
+    const gaps = stationEmptyFields(fields, stIdx);
+    if (gaps.length && stIdx === 0) {
+      extraAlarm();
+      await alertDialog({ kind: 'warn', title: 'Fill the CTP details first', message: `Not written yet:\n\n• ${gaps.join('\n• ')}\n\nThe job moves on to Printing only once these are filled.` });
+      return;
+    }
+    if (gaps.length) {
+      extraAlarm();
+      if (!(await confirmDialog({ title: `Empty: ${gaps.join(', ')}`, danger: true,
+        message: `Nothing is written in ${gaps.join(', ')} for E-${j.id}.\n\nGo back and write it (0 if there was none), or forward the job as it is.`,
+        confirmText: 'Forward anyway', cancelText: 'Go back and fill it' }))) return;
+    }
   }
   // Leaving CTP with other details than its product (owner, 2026-12-23): shown, and asked.
   if (stIdx === 0 && advance && !(await ctpForwardDiffsOk(j, stationCtpNow()))) return;

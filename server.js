@@ -11273,7 +11273,7 @@ app.get('/api/station/job-company', requireStationUser, async (req, res) => {
     const sql = getDb();
     const id = lcJobId(req.query.job);
     if (!id) return res.json({ found: false });
-    const j = (await sql`SELECT id, client, log FROM jobs WHERE id = ${id} AND deleted_at IS NULL`)[0];
+    const j = (await sql`SELECT id, client, log, particulars FROM jobs WHERE id = ${id} AND deleted_at IS NULL`)[0];
     if (!j) return res.json({ found: false });
     // With ?machine=: the stage of the job's latest entry on that machine (owner, 2026-11-16) - the QA screen picks
     // Die Cutting or Embellishment from it for a machine that does both.
@@ -11283,7 +11283,18 @@ app.get('/api/station/job-company', requireStationUser, async (req, res) => {
       const m = /^(.+?)\s*·\s*([^()]+?)\s*\((.+?)\)$/.exec(String((e && e.by) || ''));
       if (m && m[2].trim().toLowerCase() === mach) stage = m[3].trim();   // the log runs oldest first: the latest wins
     }
-    res.json({ found: true, client: j.client || '', stage });
+    // Did that machine's operator write anything on the job (owner, 2026-12-28)? QA's screen sounds the alarm if not.
+    let entry;
+    if (mach) {
+      const same = v => String(v || '').trim().toLowerCase() === mach;
+      const has = v => String(v == null ? '' : v).trim() !== '';
+      entry = Object.values((j.particulars && typeof j.particulars === 'object') ? j.particulars : {}).some(r => {
+        if (!r || typeof r !== 'object') return false;
+        if (Array.isArray(r.entries) && r.entries.length) return r.entries.some(e => e && same(e.machine) && has(e.qty));
+        return same(r.name) && has(r.quantity);
+      });
+    }
+    res.json({ found: true, client: j.client || '', stage, ...(mach ? { entry } : {}) });
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
 // Every company on a job card - QA picks a manual job's (4...) company from it.
