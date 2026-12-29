@@ -694,6 +694,7 @@ const ROLE_PERMISSION_DEFAULTS = {
   // upgrade; tighten it from the Access Register if it should be narrower.
   rpt_pm_checked:                  { label: 'PM Checked report — every job the PM checked at Ready, green once delivered', levels: { admin: 'view', ceo: 'view', production_manager: 'view' } },
   rpt_job_number_register:         { label:'Job Number Register — every job card number and what became of it', levels: { admin: 'view', ceo: 'view', production_manager: 'view', finance: 'view' } },
+  rpt_dispatch_register:           { label: 'Transfer/Dispatch Note Register — every TN# made, its jobs, and which are delivered (Print a note again)', levels: { admin: 'view', ceo: 'view', production_manager: 'view', finance: 'view' } },
   // Reuse is a job-CREATION power (the next card takes the spent number),
   // so it needs this row AND the New Job row — either alone is not enough.
   rpt_job_number_reuse:            { label: 'Job Number Register — Reuse button (create the next job card on a spent, never-used number; also needs New Job)', levels: { admin: 'yes', production_manager: 'yes' } },
@@ -20399,7 +20400,32 @@ app.post('/api/delivery-forms', requirePermission('job_btn_pm_check'), async (re
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
 // A Delivery Form again (to print it again), as it was made.
-app.get('/api/delivery-forms/:id', requireAnyBtn(['job_btn_pm_check', 'rpt_pm_checked'], 'view'), async (req, res) => {
+// The Transfer/Dispatch Note Register (owner, 2026-12-29: "a register for the dispatch note ... in the reports"): every
+// note as it was made, newest first, and for each of its jobs whether that delivery has been recorded since - the job's
+// delivery count reached the delivery it was on the note for (ship_no) - with that delivery's date.
+app.get('/api/reports/dispatch-notes', requirePermission('rpt_dispatch_register', 'view'), async (req, res) => {
+  try {
+    await dbReady;
+    const sql = getDb();
+    const forms = await sql`SELECT id, data, created_at FROM delivery_forms ORDER BY id DESC`;
+    const ids = [...new Set(forms.flatMap(f => (Array.isArray(f.data && f.data.items) ? f.data.items : []).map(it => parseInt(it && it.id, 10)).filter(x => x > 0)))];
+    const jobs = ids.length ? await sql`SELECT id, deleted_at, deliveries FROM jobs WHERE id = ANY(${ids})` : [];
+    const byId = new Map(jobs.map(j => [j.id, j]));
+    const rows = forms.map(f => {
+      const d = f.data || {};
+      const items = (Array.isArray(d.items) ? d.items : []).map(it => {
+        const j = byId.get(parseInt(it.id, 10));
+        const dels = j && Array.isArray(j.deliveries) ? j.deliveries : [];
+        const n = parseInt(it.ship_no, 10) || 1;
+        const got = dels.length >= n ? dels[n - 1] : null;
+        return { ...it, gone: !j || !!j.deleted_at, delivered: !!got, delivered_on: got ? String(got.date || got.at || '').slice(0, 10) : '' };
+      });
+      return { id: f.id, at: d.at || f.created_at, by: d.by || '', by_date: d.by_date || '', by_time: d.by_time || '', vehicle: d.vehicle || '', driver: d.driver || '', notes: d.notes || '', items };
+    });
+    res.json({ rows });
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+app.get('/api/delivery-forms/:id', requireAnyBtn(['job_btn_pm_check', 'rpt_pm_checked', 'rpt_dispatch_register'], 'view'), async (req, res) => {
   try {
     await dbReady;
     const sql = getDb();
