@@ -170,15 +170,18 @@ module.exports = function registerPoRegisterRoutes(app, deps) {
   // product (spaces, case and dashes aside) or the same Item Code. Several fit: the same name first, then the oldest PO.
   // The job takes the line's Item Code when it has none.
   const loose = s => String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9]/g, '');
+  // The same name: the same words in any order (owner, 2026-12-29: "FLOSURE 0.4MG CAP HARMONIZED" is "FLOSURE CAP
+  // 0.4MG HARMONIZED") - every word, so "50s" and "50" stay two products.
+  const words = s => String(s == null ? '' : s).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).sort().join(' ');
+  const sameName = (a, b) => !!loose(a) && (loose(a) === loose(b) || words(a) === words(b));
   function poLineFits(e, j) {
     if (!loose(e.company) || loose(e.company) !== loose(j.client)) return false;
     if (!loose(e.po_no) || loose(e.po_no) !== loose(j.ref)) return false;
-    const sameName = !!loose(e.product) && loose(e.product) === loose(j.name);
     const sameCode = !!loose(e.item_code) && loose(e.item_code) === loose(j.jobcode);
-    return sameName || sameCode;
+    return sameName(e.product, j.name) || sameCode;
   }
   const fitOrder = j => (a, b) => {
-    const k = e => loose(e.product) === loose(j.name) ? 0 : 1;
+    const k = e => sameName(e.product, j.name) ? 0 : 1;
     if (k(a) !== k(b)) return k(a) - k(b);
     const da = String(a.po_date || '') || new Date(a.created_at).toISOString().slice(0, 10), db = String(b.po_date || '') || new Date(b.created_at).toISOString().slice(0, 10);
     return da < db ? -1 : da > db ? 1 : a.id - b.id;
@@ -207,7 +210,7 @@ module.exports = function registerPoRegisterRoutes(app, deps) {
   // The other way (owner, 2026-12-29: "thats why i added item code so that if name doesnt match item code shall match
   // it .. but po must match first"): a PO line added or edited - its P.O. No. or Item Code written - takes the job card
   // made for it already: the same company and P.O. No., and the same name or Item Code, with no PO line of its own.
-  // A name is never matched loosely beyond spaces, case and dashes ("50s" and "50" are two products).
+  // A name is never matched loosely beyond spaces, case, dashes and word order ("50s" and "50" are two products).
   async function linkOpenPoToJob(sql, req, e, how) {
     if (!e || e.deleted_at || (Array.isArray(e.job_ids) && e.job_ids.length) || !loose(e.po_no)) return e;
     const cands = (await sql`SELECT id, name, client, ref, jobcode, is_shade_card, deleted_at FROM jobs j
@@ -215,7 +218,7 @@ module.exports = function registerPoRegisterRoutes(app, deps) {
           AND lower(regexp_replace(COALESCE(ref, ''), '[^a-zA-Z0-9]', '', 'g')) = ${loose(e.po_no)}
           AND NOT EXISTS (SELECT 1 FROM po_entries x WHERE x.deleted_at IS NULL AND x.job_ids @> to_jsonb(j.id))
         ORDER BY id`).filter(j => poLineFits(e, j));
-    const j = cands.find(x => loose(x.name) === loose(e.product)) || cands[0];
+    const j = cands.find(x => sameName(e.product, x.name)) || cands[0];
     if (!j) return e;
     const open = await sql`SELECT * FROM po_entries WHERE deleted_at IS NULL AND job_ids = '[]'::jsonb ORDER BY id`;
     const best = open.filter(x => poLineFits(x, j)).sort(fitOrder(j))[0];   // the job is this line's, not another open one's
@@ -226,10 +229,10 @@ module.exports = function registerPoRegisterRoutes(app, deps) {
   // and for one saved (its P.O. No. written later).
   if (app.locals) app.locals.linkJobToPo = async (sql, req, job, how) => { await ensureSchema(); return linkJobToOpenPo(sql, req, job, how || 'made with Create Job / Duplicate'); };
 
-  // Once (2026-12-29), for the job cards made so: an open line takes the first job card made since it was written
-  // (from two days before - a PO written a little after its job card) that fits it and has no line.
+  // Once (2026-12-29; again with names in any word order - v3c), for the job cards made so: an open line takes the
+  // first job card that fits it (its P.O. No. first of all) and has no line.
   async function reconcileOnceV3(sql, req) {
-    const [done] = await sql`SELECT 1 FROM schema_meta WHERE key = 'po_from_jobs_v3b'`;
+    const [done] = await sql`SELECT 1 FROM schema_meta WHERE key = 'po_from_jobs_v3c'`;
     if (done) return;
     const open = await sql`SELECT * FROM po_entries WHERE deleted_at IS NULL AND job_ids = '[]'::jsonb ORDER BY COALESCE(po_date, to_char(created_at, 'YYYY-MM-DD')), id`;
     if (open.length) {
@@ -239,8 +242,8 @@ module.exports = function registerPoRegisterRoutes(app, deps) {
         ORDER BY id`;
       const used = new Set();
       for (const e of open) {
-        const from = new Date(e.created_at).getTime() - 2 * 864e5;
-        const j = free.find(j => !used.has(j.id) && new Date(j.created_at).getTime() >= from && poLineFits(e, j));   // the first one made
+        const fits = free.filter(j => !used.has(j.id) && poLineFits(e, j));
+        const j = fits.find(x => sameName(e.product, x.name)) || fits[0];   // the same name first, then the first one made
         if (!j) continue;
         // Only when this line is the job's best fit among the open lines (else the job is another line's).
         const best = open.filter(x => !x._taken && poLineFits(x, j)).sort(fitOrder(j))[0];
@@ -248,7 +251,7 @@ module.exports = function registerPoRegisterRoutes(app, deps) {
         if (await linkJobToOpenPo(sql, req, j, 'made with Create Job / Duplicate, found later')) { used.add(j.id); e._taken = true; }
       }
     }
-    await sql`INSERT INTO schema_meta (key, value) VALUES ('po_from_jobs_v3b', NOW()::TEXT) ON CONFLICT (key) DO NOTHING`;
+    await sql`INSERT INTO schema_meta (key, value) VALUES ('po_from_jobs_v3c', NOW()::TEXT) ON CONFLICT (key) DO NOTHING`;
   }
 
   // Once, for what was changed before this: a line's job card that is now another product or company comes off it
