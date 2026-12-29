@@ -4259,6 +4259,8 @@ body.fit-screen .main { padding-bottom: 0; }
      bf-delete       Delete, Remove, Reverse, x               bf-next      Process / Send to the next step
      bf-delete-strong  the final "Yes, delete"                bf-delivery  Record / Finalize Delivery, Patti
      bf-mil          MIL
+     bf-yes / bf-no  a Yes / No question's two answers: accept green, cancel red (owner, 2026-12-29 - the app's own
+                     delivery green and Stock Out red)
    (.btn-primary = main, .btn-danger = delete, .btn-danger.btn-dark-maroon = delete-strong, .btn-success = stockin.) */
 :root {
   --bf-main: #A32D2D;          --bf-main-text: #ffffff;          --bf-main-border: #A32D2D;
@@ -4271,6 +4273,8 @@ body.fit-screen .main { padding-bottom: 0; }
   --bf-delivery: #16A34A;      --bf-delivery-text: #ffffff;      --bf-delivery-border: #16A34A;  /* owner, 2026-12-28: deliveries are green */
   --bf-delivered: #166534;     --bf-delivered-text: #ffffff;     /* the DELIVERED chip: deeper green than READY */
   --bf-mil: #7C3AED;           --bf-mil-text: #ffffff;           --bf-mil-border: #7C3AED;
+  --bf-yes: var(--bf-delivery); --bf-yes-text: #ffffff;          --bf-yes-border: var(--bf-delivery);
+  --bf-no: var(--bf-stockout);  --bf-no-text: #ffffff;           --bf-no-border: var(--bf-stockout);
 }
 .bf-main.bf-main, .btn-primary.btn-primary { background: var(--bf-main); color: var(--bf-main-text); border-color: var(--bf-main-border); }
 .bf-normal.bf-normal { background: var(--bf-normal); color: var(--bf-normal-text); border-color: var(--bf-normal-border); }
@@ -4281,8 +4285,12 @@ body.fit-screen .main { padding-bottom: 0; }
 .bf-next.bf-next { background: var(--bf-next); color: var(--bf-next-text); border-color: var(--bf-next-border); }
 .bf-delivery.bf-delivery { background: var(--bf-delivery); color: var(--bf-delivery-text); border-color: var(--bf-delivery-border); }
 .bf-mil.bf-mil { background: var(--bf-mil); color: var(--bf-mil-text); border-color: var(--bf-mil-border); }
+.bf-yes.bf-yes { background: var(--bf-yes); color: var(--bf-yes-text); border-color: var(--bf-yes-border); }
+.bf-no.bf-no { background: var(--bf-no); color: var(--bf-no-text); border-color: var(--bf-no-border); }
 /* Hover: a filled one goes a little darker, a white one takes the page's cream - the same for every family. */
-:is(.bf-main, .btn-primary, .bf-delete-strong, .btn-dark-maroon, .bf-stockin, .btn-success, .bf-stockout, .bf-next, .bf-delivery, .bf-mil):hover:not(:disabled) { filter: brightness(0.88); }
+:is(.bf-main, .btn-primary, .bf-delete-strong, .btn-dark-maroon, .bf-stockin, .btn-success, .bf-stockout, .bf-next, .bf-delivery, .bf-mil, .bf-yes, .bf-no):hover:not(:disabled) { filter: brightness(0.88); }
+.bf-yes.bf-yes:hover { background: var(--bf-yes); }
+.bf-no.bf-no:hover { background: var(--bf-no); }
 .bf-main.bf-main:hover, .btn-primary.btn-primary:hover { background: var(--bf-main); }
 .bf-delete-strong.bf-delete-strong:hover, .btn-danger.btn-dark-maroon.btn-dark-maroon:hover { background: var(--bf-delete-strong); border-color: var(--bf-delete-strong-border); }
 .bf-stockin.bf-stockin:hover, .btn-success.btn-success:hover { background: var(--bf-stockin); }
@@ -12343,7 +12351,8 @@ function jobAlarmCheck(b, after) {
   }
   // An operator entry missing (a new stage on the list)
   const missed = jobMissedEntries(after), was = new Set((b && b.missed) || []);
-  const newMiss = missed.filter(x => !was.has(x));
+  // Sorting left empty never sounds (owner, 2026-12-29) - its warning still shows on the job.
+  const newMiss = missed.filter(x => !was.has(x) && x !== STAGES[4]);
   if (newMiss.length && once('miss:' + after.id + ':' + missed.join(','))) {
     keys.push('warn:' + after.id + ':no_entry');
     say.push(`No operator entry for ${newMiss.join(', ')}. The job went past it with nothing written.`);
@@ -35689,11 +35698,11 @@ function confirmDialog({ title = 'Are you sure?', message = '', danger = false, 
   const icon     = danger ? '&#9888;' : '&#10067;';   // ⚠ for danger, ❓ for question
   const iconBg   = danger ? '#fee2e2' : '#fef3c7';
   const iconColor= danger ? '#991b1b' : '#92400e';
-  const btnClass = danger ? 'bf-delete-strong' : 'btn-primary';   // the final "Yes, delete" (button family)
+  // Accept green, cancel red (owner, 2026-12-29). A warning ("danger") starts on Cancel, so Enter doesn't go ahead.
   const buttons = `
-    <button class="btn" onclick="dlgClose(false)">${esc(cancelText)}</button>
-    <button class="btn ${btnClass}" onclick="dlgClose(true)">${esc(confirmText)}</button>`;
-  return _showDialog(_dialogTpl({ kind: danger ? 'danger' : 'confirm', icon, iconBg, iconColor, title, message, buttons }), 'confirm');
+    <button class="btn bf-no" onclick="dlgClose(false)">${esc(cancelText)}</button>
+    <button class="btn bf-yes" onclick="dlgClose(true)">${esc(confirmText)}</button>`;
+  return _showDialog(_dialogTpl({ kind: danger ? 'danger' : 'confirm', icon, iconBg, iconColor, title, message, buttons }), 'confirm', danger ? '.dlg-actions .bf-no' : '.dlg-actions .bf-yes');
 }
 function alertDialog({ title = 'Notice', message = '', kind = 'info', okText = 'OK' } = {}) {
   const map = {
@@ -35709,8 +35718,8 @@ function alertDialog({ title = 'Notice', message = '', kind = 'info', okText = '
 function promptDialog({ title = 'Input', message = '', defaultValue = '', placeholder = '', confirmText = 'OK', cancelText = 'Cancel' } = {}) {
   const body = `<input id="dlg-input" class="dlg-input" type="text" value="${esc(defaultValue)}" placeholder="${esc(placeholder)}" onkeydown="if(event.key==='Enter'){event.preventDefault();dlgClose(document.getElementById('dlg-input').value);}else if(event.key==='Escape'){dlgClose(null);}">`;
   const buttons = `
-    <button class="btn" onclick="dlgClose(null)">${esc(cancelText)}</button>
-    <button class="btn btn-primary" onclick="dlgClose(document.getElementById('dlg-input').value)">${esc(confirmText)}</button>`;
+    <button class="btn bf-no" onclick="dlgClose(null)">${esc(cancelText)}</button>
+    <button class="btn bf-yes" onclick="dlgClose(document.getElementById('dlg-input').value)">${esc(confirmText)}</button>`;
   return _showDialog(_dialogTpl({ kind: 'prompt', icon: '&#9998;', iconBg: '#dbeafe', iconColor: '#1e40af', title, message, body, buttons }), 'prompt', '#dlg-input');
 }
 // Global Escape closes the topmost dialog like the native one would.
@@ -52671,7 +52680,7 @@ async function stationSubmit(advance, skipTo) {
       return;
     }
     if (gaps.length) {
-      extraAlarm();
+      if (stIdx !== 4) extraAlarm();   // Sorting: asked, but no alarm (owner, 2026-12-29)
       if (!(await confirmDialog({ title: `Empty: ${gaps.join(', ')}`, danger: true,
         message: `Nothing is written in ${gaps.join(', ')} for E-${j.id}.\n\nGo back and write it (0 if there was none), or forward the job as it is.`,
         confirmText: 'Forward anyway', cancelText: 'Go back and fill it' }))) return;
