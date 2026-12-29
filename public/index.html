@@ -51680,6 +51680,7 @@ function stationUpdateHtml() {
     const canDeleteThisPass = savedPass && (canDeleteEntry || opMatchesMachine);
     let realIdxForPass = null;
     let keysJsonForPass = '';
+    let placesForPass = null;
     if (savedPass) {
       const firstFieldWithEntry = fields.find(f => {
         const vis = visibleIdxsOf(f);
@@ -51694,6 +51695,7 @@ function stationUpdateHtml() {
           if (vis && vis[passIdx] !== undefined) places[f.key] = vis[passIdx];
         });
         keysJsonForPass = esc(JSON.stringify(places));
+        placesForPass = places;
       }
     }
     const localMinusOnLast = isLast && !savedPass && stationPassCount > 1;
@@ -51804,6 +51806,7 @@ function stationUpdateHtml() {
       <div class="station-pass">
         ${label ? `<div class="station-pass-label">${label}</div>` : ''}
         ${stationOperator && stationOperator.viaJobCard && stIdx !== 0 ? stationWhenBoxHtml(passIdx, m, j, stIdx) : ''}
+        ${stationOperator && stationOperator.viaJobCard && stIdx === 2 && placesForPass ? stationSameRunHtml(j, fields, placesForPass) : ''}
         <div class="station-field-grid station-field-grid--3up">
           ${inputs}${multHtml}${shipperHtml}
           ${isLast && allowMultiPass ? `<button type="button" class="station-pass-add" onclick="stationAddPass()" title="Add another day's entry">+</button>` : ''}
@@ -52253,6 +52256,74 @@ function stationSetPrintMult(passIdx, mult, current) {
 // then posts field keys + the real entries[] index; the server rebuilds
 // derived quantity strings and refreshes the job. placesJson is a JSON
 // string { field key: entries[] index } for this pass (usually 1-2 keys).
+// A coating entry of a Die + coating (or Print + Lacquer) run, opened from the job card's dot (owner, 2026-12-29: "i
+// have to fix this die+emboss entry to remove die from it"): the entry says so, and "Not with Die Cutting" takes the
+// mark off - its sheets count under the coating again - and offers to delete that run's Die Cutting entry too.
+function stationSameRunEntry(j, fields, places) {
+  const k = fields[0] && fields[0].key;
+  const row = k && j.particulars && j.particulars[k];
+  const e = row && Array.isArray(row.entries) ? row.entries[places[k]] : null;
+  if (!e || !(e.with_die || e.with_print)) return null;
+  return { e, stage: e.with_die ? 'Die Cutting' : 'Printing' };
+}
+// The Die Cutting entry saved in the same run: same machine, same day, same sheets (the nearest in time if more).
+function stationSameRunDieIdx(j, e) {
+  const ent = j.particulars && j.particulars.die_cutting_sheets && Array.isArray(j.particulars.die_cutting_sheets.entries) ? j.particulars.die_cutting_sheets.entries : [];
+  const mc = String(e.machine || '').trim().toLowerCase(), q = parseFloat(String(e.qty || '').replace(/,/g, ''));
+  const at = e.at ? Date.parse(e.at) : NaN;
+  let best = -1, bestGap = Infinity;
+  ent.forEach((d, i) => {
+    if (!d || String(d.machine || '').trim().toLowerCase() !== mc || (d.date || '') !== (e.date || '')) return;
+    if (parseFloat(String(d.qty || '').replace(/,/g, '')) !== q) return;
+    const gap = isFinite(at) && d.at ? Math.abs(Date.parse(d.at) - at) : 1e12;
+    if (gap < bestGap) { best = i; bestGap = gap; }
+  });
+  return best;
+}
+function stationSameRunHtml(j, fields, places) {
+  const r = stationSameRunEntry(j, fields, places);
+  if (!r || !(isAdmin() || isProductionManager())) return '';
+  return `<div class="ceo-hide" style="margin:8px 0;padding:10px 12px;border:2px solid #7c3aed;border-radius:10px;background:#f5f3ff;color:#2e1065;display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
+      <div style="flex:1 1 280px;"><b>Done in the same run as ${r.stage}</b><div style="font-size:12.5px;">Its sheets count under ${r.stage} in the reports.</div></div>
+      <button type="button" class="btn bf-no" onclick="stationSameRunOff(${j.id}, '${esc(JSON.stringify(places))}')">Not with ${r.stage} - take it off</button>
+    </div>`;
+}
+async function stationSameRunOff(jobId, placesJson) {
+  const j = jobs.find(x => x.id === jobId);
+  let places; try { places = JSON.parse(placesJson); } catch { places = {}; }
+  const fields = Object.keys(places).map(key => ({ key }));
+  const r = j ? stationSameRunEntry(j, fields, places) : null;
+  if (!r) return;
+  const what = (stationOperator && stationOperator.finish) || 'coating';
+  const day = r.e.date ? fmtDMY(r.e.date) : '';
+  if (!(await confirmDialog({ title: `Take ${r.stage} off this ${what} entry?`,
+    message: `The ${what} entry (${r.e.qty} sheets${day ? ', ' + day : ''}) stays. It will no longer be marked as done with ${r.stage}, so its sheets count under ${what} in the reports.`,
+    confirmText: `Take ${r.stage} off`, cancelText: 'Cancel' }))) return;
+  // The Die Cutting entry of that run: asked separately (a Print + Lacquer run's printing is real - never offered).
+  let dieIdx = r.stage === 'Die Cutting' ? stationSameRunDieIdx(j, r.e) : -1;
+  if (dieIdx >= 0) {
+    const d = j.particulars.die_cutting_sheets.entries[dieIdx];
+    if (!(await confirmDialog({ title: 'Delete its Die Cutting entry too?', danger: true,
+      message: `Saved in the same run:\n\nDie Cutting · ${d.qty} sheets · ${d.machine || ''}${d.date ? ' · ' + fmtDMY(d.date) : ''}${d.operator ? ' · ' + d.operator : ''}\n\nDelete it if die cutting was not done in that run. Keep it if it was done.`,
+      confirmText: 'Delete it too', cancelText: 'Keep it' }))) dieIdx = -1;
+  }
+  showSaving(true);
+  try {
+    let updated = await api('POST', `/api/jobs/${jobId}/particulars/same-run-off`, { places });
+    let msg = `${r.stage} taken off`;
+    if (dieIdx >= 0) {
+      try {
+        updated = await api('POST', `/api/jobs/${jobId}/particulars/delete-entry`, { idx: dieIdx, keys: ['die_cutting_sheets', 'die_cutting_waste'] });
+        msg += ' · its Die Cutting entry deleted';
+      } catch (e) { msg += ` · the Die Cutting entry was NOT deleted (${e.message}) - delete it from its own row`; }
+    }
+    if (updated && updated.id) { const i = jobs.findIndex(x => x.id === updated.id); if (i !== -1) jobs[i] = { ...jobs[i], ...updated }; }
+    stationDraftValues = {}; stationShipperOverride = {}; stationPassCount = 1; stationJobPassKey = null; stationPrintMult = {};
+    stationRender();
+    notify(msg);
+  } catch (e) { notify('Error: ' + (e.message || String(e))); }
+  showSaving(false);
+}
 async function stationDeleteEntry(jobId, placesJson) {
   const isPrivileged = isAdmin() || isProductionManager();
   const stationPin   = stationOperator && stationOperator.pin;
