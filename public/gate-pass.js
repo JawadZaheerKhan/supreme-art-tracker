@@ -45,13 +45,21 @@ async function openGatePassForm(id) {
   if (!gp.loaded) await gpLoad();
   const p = id ? gp.rows.find(r => r.id === id) : null;
   if (id && !p) { notify('That gate pass is not there - refresh.'); return; }
-  // Names used before - picked again quickly: companies from the jobs, and earlier passes.
+  if ((!Array.isArray(companySettings) || !companySettings.length) && typeof loadCompanySettings === 'function') await loadCompanySettings();
+  // Issued To: a company from the app (Company Settings + the jobs' companies), or "Someone else" - any name typed.
+  // Names typed before are offered again in that box; drivers and vehicles used before too.
   const uniq = arr => [...new Set(arr.map(s => String(s || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   const dl = (dlId, vals) => `<datalist id="${dlId}">${vals.map(v => `<option value="${esc(v)}">`).join('')}</datalist>`;
-  const issued = uniq([...(jobs || []).map(j => j && j.client), ...gp.rows.map(r => r.issued_to)]);
-  const inp = (fid, label, val, extra) => `<div class="form-group" style="flex:1 1 170px;min-width:0;margin:0;"><label class="form-label">${label}</label><input id="${fid}" value="${esc(val || '')}" ${extra || ''} style="width:100%;box-sizing:border-box;"></div>`;
+  const companies = uniq([...(companySettings || []).map(c => c && c.company), ...(jobs || []).map(j => j && j.client)]);
+  const cLow = new Set(companies.map(c => c.toLowerCase()));
+  const others = uniq(gp.rows.map(r => r.issued_to).filter(n => n && !cLow.has(String(n).trim().toLowerCase())));
+  const cur = p ? String(p.issued_to || '').trim() : '';
+  const curCo = cur ? companies.find(c => c.toLowerCase() === cur.toLowerCase()) : '';
+  const isOther = !!cur && !curCo;
+  const fld = (label, html, span, wrapId, hidden) => `<div class="form-group"${wrapId ? ` id="${wrapId}"` : ''} style="grid-column:span ${span || 1};margin:0;min-width:0;${hidden ? 'display:none;' : ''}"><label class="form-label">${label}</label>${html}</div>`;
+  const inp = (fid, val, extra) => `<input class="gp-in" id="${fid}" value="${esc(val || '')}" ${extra || 'type="text"'}>`;
   const items = (p && Array.isArray(p.items)) ? p.items : [];
-  const cell = (cls, i, val, ph, align) => `<input class="${cls}" data-i="${i}" value="${esc(val || '')}" placeholder="${ph}" style="width:100%;box-sizing:border-box;padding:5px 7px;border:1px solid var(--border);border-radius:5px;${align ? 'text-align:' + align + ';' : ''}">`;
+  const cell = (cls, i, val, ph, align) => `<input type="text" class="gp-cell ${cls}" data-i="${i}" value="${esc(val || '')}" placeholder="${ph}"${align ? ` style="text-align:${align};"` : ''}>`;
   const th = 'padding:6px 8px;text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.03em;background:var(--bg2);white-space:nowrap;';
   const td = 'padding:3px 5px;border-bottom:1px solid var(--border);';
   const rows = Array.from({ length: GP_LINES }, (_, i) => { const it = items[i] || {}; return `<tr>
@@ -62,31 +70,39 @@ async function openGatePassForm(id) {
       <td style="${td}width:200px;">${cell('gp-rem', i, it.remarks, 'Remarks')}</td></tr>`; }).join('');
   const cat = p ? p.category : '';
   const ret = p ? !!p.returnable : null;
-  openModal(`<div class="modal modal-wide" onclick="event.stopPropagation()" style="max-width:1000px !important;">
-    <h2 style="margin:0 0 10px;">Outward Gate Pass${p ? ' &middot; ' + esc(p.no) : ''}</h2>
-    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
-      <div class="form-group" style="flex:0 0 150px;margin:0;"><label class="form-label">Outward No.</label><input value="${esc(p ? p.no : 'Given on save')}" readonly style="width:100%;box-sizing:border-box;background:var(--bg2);color:var(--text2);"></div>
-      ${inp('gp-date', 'Date *', p ? p.pass_date : localDateISO(), 'type="date"')}
-      ${inp('gp-time', 'Time', p ? p.pass_time : gpNowHM(), 'type="time"')}
+  const pick = (name, val, on, label, fn) => `<label class="gp-pick"><input type="radio" name="${name}" value="${esc(val)}" ${on ? 'checked' : ''} onchange="${fn}()" autocomplete="off">${esc(label)}</label>`;
+  openModal(`<div class="modal modal-wide" id="gp-form" onclick="event.stopPropagation()" style="max-width:1000px !important;">
+    <style>
+      #gp-form .gp-grid { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:12px 14px; margin-bottom:14px; }
+      #gp-form .gp-in, #gp-form .gp-cell { width:100%; box-sizing:border-box; padding:8px 11px; font-size:13px; border:1px solid var(--border2); border-radius:var(--radius-sm); background:var(--bg); color:var(--text); font-family:var(--font); height:36px; }
+      #gp-form select.gp-in { padding:6px 8px; }
+      #gp-form .gp-in[readonly] { background:var(--bg2); color:var(--text2); font-weight:700; }
+      #gp-form .gp-cell { height:32px; padding:5px 8px; border-color:var(--border); }
+      #gp-form .gp-picks { display:flex; gap:6px 18px; flex-wrap:wrap; align-items:center; min-height:36px; }
+      #gp-form .gp-pick { cursor:pointer; display:flex; gap:6px; align-items:center; font-size:13.5px; white-space:nowrap; }
+      #gp-form .gp-pick input { width:17px; height:17px; margin:0; accent-color:var(--accent, #b91c1c); }
+      #gp-form .gp-sec { font-size:11px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--text2); border-bottom:1px solid var(--border); padding-bottom:4px; margin:0 0 10px; }
+      @media (max-width: 760px) { #gp-form .gp-grid { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
+    </style>
+    <h2 style="margin:0 0 12px;">Outward Gate Pass${p ? ' &middot; ' + esc(p.no) : ''}</h2>
+    <div class="gp-grid">
+      ${fld('Outward No.', `<input class="gp-in" type="text" value="${esc(p ? p.no : 'Given on save')}" readonly tabindex="-1">`)}
+      ${fld('Date *', inp('gp-date', p ? p.pass_date : localDateISO(), 'type="date"'))}
+      ${fld('Time', inp('gp-time', p ? p.pass_time : gpNowHM(), 'type="time"'))}
+      ${fld('Returnable *', `<div class="gp-picks">${pick('gp-ret', 'yes', ret === true, 'Yes', 'gpRetToggle')}${pick('gp-ret', 'no', ret === false, 'No', 'gpRetToggle')}</div>`)}
+      ${fld('Issued To (Receiver / Client) *', `<select class="gp-in" id="gp-to-pick" onchange="gpToToggle()">
+          <option value="">Pick a company...</option>
+          ${companies.map(c => `<option value="${esc(c)}"${curCo === c ? ' selected' : ''}>${esc(c)}</option>`).join('')}
+          <option value="__other"${isOther ? ' selected' : ''}>Someone else (type the name)</option>
+        </select>`, 2)}
+      ${fld('Name', inp('gp-to-other', isOther ? cur : '', 'type="text" list="gp-to-list" autocomplete="off" placeholder="Receiver name"') + dl('gp-to-list', others), 1, 'gp-to-other-wrap', !isOther)}
+      ${fld('Expected back by', inp('gp-back', p && p.expected_back, 'type="date"'), 1, 'gp-back-wrap', !ret)}
+      ${fld('Driver / Carrier', inp('gp-driver', p && p.driver, 'type="text" list="gp-driver-list" autocomplete="off" placeholder="Name"') + dl('gp-driver-list', uniq(gp.rows.map(r => r.driver))), 2)}
+      ${fld('Vehicle No.', inp('gp-vehicle', p && p.vehicle, 'type="text" list="gp-vehicle-list" autocomplete="off" placeholder="e.g. LES-1234"') + dl('gp-vehicle-list', uniq(gp.rows.map(r => r.vehicle))), 2)}
+      ${fld('Category *', `<div class="gp-picks">${GP_CATEGORIES.map(c => pick('gp-cat', c, cat === c, c, 'gpCatToggle')).join('')}</div>`, 3)}
+      ${fld('Other: what is it? *', inp('gp-cat-other', p ? p.category_other : '', 'type="text" placeholder="e.g. Board trimmings"'), 1, 'gp-cat-other-wrap', cat !== 'Other')}
     </div>
-    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px;align-items:flex-end;">
-      ${inp('gp-to', 'Issued To (Receiver / Client) *', p && p.issued_to, 'list="gp-to-list" autocomplete="off"')}${dl('gp-to-list', issued)}
-      <div class="form-group" style="flex:0 0 auto;margin:0;"><label class="form-label">Returnable *</label>
-        <div style="display:flex;gap:14px;padding:7px 0;">
-          <label style="cursor:pointer;display:flex;gap:5px;align-items:center;"><input type="radio" name="gp-ret" value="yes" ${ret === true ? 'checked' : ''} onchange="gpRetToggle()" style="width:17px;height:17px;">Yes</label>
-          <label style="cursor:pointer;display:flex;gap:5px;align-items:center;"><input type="radio" name="gp-ret" value="no" ${ret === false ? 'checked' : ''} onchange="gpRetToggle()" style="width:17px;height:17px;">No</label>
-        </div></div>
-      <div id="gp-back-wrap" style="flex:0 0 190px;display:${ret ? '' : 'none'};">${inp('gp-back', 'Expected back by', p && p.expected_back, 'type="date"')}</div>
-    </div>
-    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
-      ${inp('gp-driver', 'Driver / Carrier', p && p.driver, 'list="gp-driver-list" autocomplete="off"')}${dl('gp-driver-list', uniq(gp.rows.map(r => r.driver)))}
-      ${inp('gp-vehicle', 'Vehicle No.', p && p.vehicle, 'list="gp-vehicle-list" autocomplete="off"')}${dl('gp-vehicle-list', uniq(gp.rows.map(r => r.vehicle)))}
-    </div>
-    <div class="form-group" style="margin:0 0 10px;"><label class="form-label">Category *</label>
-      <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:center;">
-        ${GP_CATEGORIES.map(c => `<label style="cursor:pointer;display:flex;gap:5px;align-items:center;"><input type="radio" name="gp-cat" value="${esc(c)}" ${cat === c ? 'checked' : ''} onchange="gpCatToggle()" style="width:17px;height:17px;">${esc(c)}</label>`).join('')}
-        <input id="gp-cat-other" value="${esc(p ? p.category_other : '')}" placeholder="What is it?" style="display:${cat === 'Other' ? '' : 'none'};flex:0 1 220px;padding:5px 8px;">
-      </div></div>
+    <div class="gp-sec">Goods going out</div>
     <div class="report-scroll-wrap" style="min-height:0;margin-bottom:10px;"><table style="width:100%;border-collapse:collapse;">
       <thead><tr><th style="${th}">S. No.</th><th style="${th}">Description of Goods / Items *</th><th style="${th}">DC No.</th><th style="${th}text-align:right;">Qty</th><th style="${th}">Remarks</th></tr></thead>
       <tbody>${rows}</tbody></table></div>
@@ -102,7 +118,17 @@ function gpRetToggle() {
 }
 function gpCatToggle() {
   const c = (document.querySelector('input[name="gp-cat"]:checked') || {}).value;
-  const o = document.getElementById('gp-cat-other'); if (o) { o.style.display = c === 'Other' ? '' : 'none'; if (c === 'Other') o.focus(); }
+  const w = document.getElementById('gp-cat-other-wrap'); if (w) w.style.display = c === 'Other' ? '' : 'none';
+  if (c === 'Other') { const o = document.getElementById('gp-cat-other'); if (o) o.focus(); }
+}
+function gpToToggle() {
+  const other = (document.getElementById('gp-to-pick') || {}).value === '__other';
+  const w = document.getElementById('gp-to-other-wrap'); if (w) w.style.display = other ? '' : 'none';
+  if (other) { const o = document.getElementById('gp-to-other'); if (o) o.focus(); }
+}
+function gpIssuedTo() {
+  const v = (document.getElementById('gp-to-pick') || {}).value || '';
+  return v === '__other' ? String((document.getElementById('gp-to-other') || {}).value || '').trim() : v;
 }
 async function saveGatePass(id) {
   const g = k => String((document.getElementById(k) || {}).value || '').trim();
@@ -110,11 +136,11 @@ async function saveGatePass(id) {
   const val = (cls, i) => String((document.querySelector(`.${cls}[data-i="${i}"]`) || {}).value || '').trim();
   const items = Array.from({ length: GP_LINES }, (_, i) => ({ desc: val('gp-desc', i), dc_no: val('gp-dc', i), qty: val('gp-qty', i), remarks: val('gp-rem', i) }))
     .filter(x => x.desc || x.dc_no || x.qty || x.remarks);
-  const body = { pass_date: g('gp-date'), pass_time: g('gp-time'), issued_to: g('gp-to'), driver: g('gp-driver'), vehicle: g('gp-vehicle'),
+  const body = { pass_date: g('gp-date'), pass_time: g('gp-time'), issued_to: gpIssuedTo(), driver: g('gp-driver'), vehicle: g('gp-vehicle'),
     category: (document.querySelector('input[name="gp-cat"]:checked') || {}).value || '', category_other: g('gp-cat-other'),
     returnable: ret === 'yes', expected_back: ret === 'yes' ? g('gp-back') : '', items };
   const warn = message => alertDialog({ title: 'Fill the gate pass', message, kind: 'warn' });
-  if (!body.issued_to) return warn('Write who it is issued to (the receiver / client).');
+  if (!body.issued_to) return warn((document.getElementById('gp-to-pick') || {}).value === '__other' ? 'Write the receiver\'s name.' : 'Pick the company it is issued to, or "Someone else" and type the name.');
   if (!ret) return warn('Tick Returnable: Yes or No.');
   if (body.expected_back && body.pass_date && body.expected_back < body.pass_date) return warn('Expected back by cannot be before the day it goes out.');
   if (!body.category) return warn('Pick the category.');
