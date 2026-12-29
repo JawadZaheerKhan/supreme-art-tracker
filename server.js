@@ -7787,6 +7787,16 @@ app.post('/api/jobs', requireAnyBtn(['job_btn_new_job', 'job_btn_duplicate']), a
         + (reuseId ? ` — issued on reclaimed number E-${reuseId}, which had never been used` : ''),
       metadata: reuseId ? { reused_number: reuseId } : {},
     });
+    // Made with Create Job or Duplicate: it takes the open PO line it is for (owner, 2026-12-29) - its P.O. No. and
+    // Item Code too when it has none. Made from a PO line ("Make Job Card"): the page links that line itself.
+    if (!(req.body && req.body.po_entry_id) && app.locals.linkNewJobToPo) {
+      try {
+        if (await app.locals.linkNewJobToPo(sql, req, job)) {
+          const [r] = await sql`SELECT ref, jobcode FROM jobs WHERE id = ${job.id}`;
+          if (r) { job.ref = r.ref; job.jobcode = r.jobcode; }
+        }
+      } catch (e) { console.error('po line for new job:', e.message); }   // never fails the save
+    }
     await jobPoDueSync(sql, job);
     res.json(job);
   } catch (err) {
