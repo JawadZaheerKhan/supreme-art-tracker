@@ -3,7 +3,7 @@
 // page, like the Dispatch Note) makes a pass - Outward No. OGP-0001, OGP-0002 ... (its own running number), date and
 // time, Issued To, Driver / Carrier, Vehicle No., Category, Purpose, Department, Requested By, Returnable Yes / No, up
 // to 10 lines (Description, DC No., Qty, Unit, Remarks) and up to 4 photos (the loaded vehicle, a weighbridge slip) -
-// and prints it 3 times: Original, Gate Copy, Receiver Copy. Prepared By is the one who made it.
+// and prints it on one A4: Gate Copy (top half) and Receiver Copy (bottom). Prepared By is the one who made it.
 // The Gate Pass Register (Reports) lists them. A Returnable pass is Pending until all of it is back: each return is an
 // entry (the date, a note, and how much of each line came back - part returns, owner 2026-12-29), and the pass is
 // Part returned until every line is back. Nothing here touches stock or jobs.
