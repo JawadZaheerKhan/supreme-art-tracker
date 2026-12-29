@@ -4219,9 +4219,9 @@ body.fit-screen .main { padding-bottom: 0; }
   #jobs-group .report-scroll-wrap .ss-table { min-width: 0; }
   /* Keep each report's controls and table on the same reading line. */
   #jobs-group :is(#rt-pm-checked, #rt-mil-products, #rt-job-numbers) { margin-inline: auto; }
-  #dispatch-group .rt-pane { max-width: none; }
-  #dispatch-group .report-scroll-wrap { max-width: 100%; min-height: 0; }
-  #dispatch-group .report-scroll-wrap .ss-table { min-width: 0; }
+  :is(#dispatch-group, #gatepass-group) .rt-pane { max-width: none; }
+  :is(#dispatch-group, #gatepass-group) .report-scroll-wrap { max-width: 100%; min-height: 0; }
+  :is(#dispatch-group, #gatepass-group) .report-scroll-wrap .ss-table { min-width: 0; }
   #jobs-group #rt-pm-checked { max-width: 108rem; }
   #jobs-group #rt-mil-products { max-width: 120rem; }
   #jobs-group #rt-job-numbers { max-width: 132rem; }
@@ -4417,6 +4417,7 @@ body.fit-screen .main { padding-bottom: 0; }
       <button class="btn" id="topbar-export" onclick="exportCSV()" style="white-space:nowrap;">Export to Excel</button>
       <button id="company-settings-btn" onclick="openCompanyTolerances()" title="Add a company, set each company's tolerance %, and open its jobs">Company Settings</button>
       <button class="btn bf-next" id="jobs-dc-btn" style="display:none;" onclick="openDcPicker()" title="Transfer/Dispatch Note - tick the jobs you checked that are not delivered yet, and make one Transfer/Dispatch Note for the Delivery Incharge">Dispatch Note</button>
+      <button class="btn bf-next" id="jobs-gp-btn" style="display:none;" onclick="openGatePassForm()" title="Outward Gate Pass - goods going out of the gate: prints Original, Gate Copy and Receiver Copy. Its register is in Reports.">Gate Pass</button>
     </div>
     <div class="jobs-hero-actions jobs-actions-right">
       <span class="mil-split"><button id="create-group-btn" class="ceo-hide" onclick="openCreateGroupPicker()" title="Create Mil Job — pick the seed job and the group inherits every field from it. Sub jobs are duplicated from the group tile.">+ Create MIL</button></span>
@@ -4612,6 +4613,9 @@ body.fit-screen .main { padding-bottom: 0; }
       <button class="report-card" data-rpt="rpt_dispatch_register" onclick="openDispatchRegisterPage()">
         <div class="report-card-title">Dispatch Register</div>
       </button>
+      <button class="report-card" data-rpt="rpt_gate_pass_register|job_btn_gate_pass" onclick="openGatePassRegisterPage()">
+        <div class="report-card-title">Gate Pass Register</div>
+      </button>
       <button class="report-card sm-hide" data-rpt="rpt_daily_production_report|rpt_production_report" onclick="openReportsGroup('daily-production-group'); openDailyProduction();">
         <div class="report-card-title">Production Report</div>
       </button>
@@ -4741,6 +4745,22 @@ body.fit-screen .main { padding-bottom: 0; }
       </aside>
       <main class="reports-content">
         <div id="rt-dispatch-register" class="rt-pane" style="display:none;"></div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Gate Pass Register - its own card, like the Dispatch Register (owner, 2026-12-29); drawn by public/gate-pass.js. -->
+  <div id="gatepass-group" class="reports-group" style="display:none;">
+    <div class="reports-layout">
+      <aside class="reports-sidebar">
+        <button class="rsb-back" onclick="exitReportsGroup()" title="Back to Reports">Back</button>
+        <div class="rsb-section">Gate Pass</div>
+        <button class="rsb-item active" data-rpt="rpt_gate_pass_register|job_btn_gate_pass" data-rt="gate-pass" onclick="setReportsTab('gate-pass')">
+          Gate Pass Register
+        </button>
+      </aside>
+      <main class="reports-content">
+        <div id="rt-gate-pass" class="rt-pane" style="display:none;"></div>
       </main>
     </div>
   </div>
@@ -10391,6 +10411,9 @@ function syncJobsNewBtn(m = mode) {
   // DC shortcut for the PM (owner, 2026-12-07) - whoever may PM-check.
   const dc = document.getElementById('jobs-dc-btn');
   if (dc) dc.style.display = (m === 'jobs' && typeof pmcOrderCanEdit === 'function' && pmcOrderCanEdit()) ? '' : 'none';
+  // Gate Pass beside it (owner, 2026-12-29) - see gate-pass.js.
+  const gpb = document.getElementById('jobs-gp-btn');
+  if (gpb) gpb.style.display = (m === 'jobs' && typeof gpCanMake === 'function' && gpCanMake()) ? '' : 'none';
 }
 function setMode(m) {
   // Role gates — collapse any disallowed tab to the user's home tab so
@@ -22937,6 +22960,10 @@ async function exportDispatchRegister() {
   notify('Exported!');
 }
 
+function openGatePassRegisterPage() {
+  if (!rptAllowed('rpt_gate_pass_register|job_btn_gate_pass')) { notify('The Gate Pass Register is not available for your role.'); return; }
+  openReportsGroup('gatepass-group', 'gate-pass');
+}
 function openDispatchRegisterPage() {
   if (!rptAllowed('rpt_dispatch_register')) { notify('The Dispatch Register is not available for your role.'); return; }
   openReportsGroup('dispatch-group', 'dispatch-register');
@@ -31317,7 +31344,7 @@ function setReportsTab(name) {
   if (_item && getComputedStyle(_item).display === 'none') return;
   document.querySelectorAll('.rsb-item').forEach(b => b.classList.toggle('active', b.dataset.rt === name));
   requestAnimationFrame(syncReportsFlowIndicators);
-  const inlinePanes = ['cost-report', 'line-clearance', 'sale-report', 'party-ledger', 'aging-report', 'chart-accounts', 'stock-in', 'stock-out', 'stock-ret', 'manual-consumption', 'offcut-consumption', 'summary', 'inventory-report', 'mil-products', 'jobs-report', 'pm-checked', 'prod-report', 'job-numbers', 'dispatch-register', 'trash-jobs', 'trash-imports', 'trash-transactions', 'trash-papers', 'trash-patti', 'dp-printing', 'dp-die', 'dp-coatings', 'dp-breaking', 'dp-pasting', 'dp-sorting'];
+  const inlinePanes = ['cost-report', 'line-clearance', 'sale-report', 'party-ledger', 'aging-report', 'chart-accounts', 'stock-in', 'stock-out', 'stock-ret', 'manual-consumption', 'offcut-consumption', 'summary', 'inventory-report', 'mil-products', 'jobs-report', 'pm-checked', 'prod-report', 'job-numbers', 'dispatch-register', 'gate-pass', 'trash-jobs', 'trash-imports', 'trash-transactions', 'trash-papers', 'trash-patti', 'dp-printing', 'dp-die', 'dp-coatings', 'dp-breaking', 'dp-pasting', 'dp-sorting'];
   inlinePanes.forEach(p => {
     const el = document.getElementById('rt-' + p);
     if (el) el.style.display = p === name ? 'block' : 'none';
@@ -31341,6 +31368,7 @@ function setReportsTab(name) {
   if (name === 'pm-checked')      renderPmCheckedReport();
   if (name === 'job-numbers')     openJobNumbers();
   if (name === 'dispatch-register') openDispatchRegister();
+  if (name === 'gate-pass' && typeof openGatePassRegister === 'function') openGatePassRegister();
   if (name === 'trash-jobs')         loadTrashAndRender('jobs');
   if (name === 'trash-imports')      loadTrashAndRender('imports');
   if (name === 'trash-transactions') loadTrashAndRender('transactions');
@@ -53463,6 +53491,7 @@ const ACC_JOBS_TAB_ROWS = [
   { key: 'job_btn_offcut_queue_issue', type: 'action' },
   { key: 'job_btn_record_delivery', type: 'action' },
   { key: 'job_btn_pm_check', type: 'action' },
+  { key: 'job_btn_gate_pass', type: 'action' },
   { key: 'job_btn_warning_ignore', type: 'action' },
   { key: 'job_btn_low_issue_ignore', type: 'action' },
   { key: 'job_btn_delivery_details', type: 'button' },
@@ -53516,6 +53545,8 @@ const ACC_REPORTS_TAB_ROWS = [
   { key: 'rpt_pm_checked',                  type: 'tab' },
   { key: 'rpt_job_number_register',         type: 'tab' },
   { key: 'rpt_dispatch_register',           type: 'tab' },
+  { key: 'rpt_gate_pass_register',          type: 'tab' },
+  { key: 'gate_pass_btn_return',            type: 'action' },
   { key: 'rpt_job_number_reuse',            type: 'action' },
   { key: 'rpt_daily_production_report',     type: 'tab' },
   { key: 'rpt_jobs_archive',                type: 'tab' },
@@ -55283,6 +55314,7 @@ init();
 <script src="/design-tasks.js?v=19"></script>
 <datalist id="po-dl-deliv"></datalist>
 <script src="/po-register.js?v=31"></script>
+<script src="/gate-pass.js?v=1"></script>
 <script src="/production-planning.js?v=12"></script>
 <script src="/production-report.js?v=1"></script>
 <script src="/long-tables.js?v=1"></script>
