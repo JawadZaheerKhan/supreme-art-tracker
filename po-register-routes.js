@@ -204,6 +204,24 @@ module.exports = function registerPoRegisterRoutes(app, deps) {
     try { await syncPoDue(sql, id); } catch (er) { console.error('po due sync:', er.message); }
     return n;
   }
+  // The other way (owner, 2026-12-29: "thats why i added item code so that if name doesnt match item code shall match
+  // it .. but po must match first"): a PO line added or edited - its P.O. No. or Item Code written - takes the job card
+  // made for it already: the same company and P.O. No., and the same name or Item Code, with no PO line of its own.
+  // A name is never matched loosely beyond spaces, case and dashes ("50s" and "50" are two products).
+  async function linkOpenPoToJob(sql, req, e, how) {
+    if (!e || e.deleted_at || (Array.isArray(e.job_ids) && e.job_ids.length) || !loose(e.po_no)) return e;
+    const cands = (await sql`SELECT id, name, client, ref, jobcode, is_shade_card, deleted_at FROM jobs j
+        WHERE deleted_at IS NULL AND NOT COALESCE(is_shade_card, false)
+          AND lower(regexp_replace(COALESCE(ref, ''), '[^a-zA-Z0-9]', '', 'g')) = ${loose(e.po_no)}
+          AND NOT EXISTS (SELECT 1 FROM po_entries x WHERE x.deleted_at IS NULL AND x.job_ids @> to_jsonb(j.id))
+        ORDER BY id`).filter(j => poLineFits(e, j));
+    const j = cands.find(x => loose(x.name) === loose(e.product)) || cands[0];
+    if (!j) return e;
+    const open = await sql`SELECT * FROM po_entries WHERE deleted_at IS NULL AND job_ids = '[]'::jsonb ORDER BY id`;
+    const best = open.filter(x => poLineFits(x, j)).sort(fitOrder(j))[0];   // the job is this line's, not another open one's
+    if (!best || best.id !== e.id) return e;
+    return (await linkJobToOpenPo(sql, req, j, how)) || e;
+  }
   // The job routes (server.js) call it for a job card just made - not one made from a PO line (Make Job Card links it) -
   // and for one saved (its P.O. No. written later).
   if (app.locals) app.locals.linkJobToPo = async (sql, req, job, how) => { await ensureSchema(); return linkJobToOpenPo(sql, req, job, how || 'made with Create Job / Duplicate'); };
@@ -328,8 +346,10 @@ module.exports = function registerPoRegisterRoutes(app, deps) {
         VALUES (${f.company}, ${f.product}, ${f.po_no}, ${f.po_qty}, ${f.delivery_date}, ${f.notes}, ${actor(req)},
           COALESCE(${f.po_date}, to_char(NOW() AT TIME ZONE 'Asia/Karachi', 'YYYY-MM-DD')), ${f.item_code}) RETURNING *`;
       await logAudit(sql, req, { action: 'po.create', entityType: 'po_entry', entityId: e.id, summary: `PO Register: added ${say(e)}` });
+      let out = e;
+      try { out = await linkOpenPoToJob(sql, req, e, 'made before its PO line was added'); } catch (er) { console.error('job for new po line:', er.message); }
       try { await syncPoDue(sql); } catch (er) { console.error('po due sync:', er.message); }
-      res.json(e);
+      res.json(out);
     } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
   });
 
@@ -368,8 +388,10 @@ module.exports = function registerPoRegisterRoutes(app, deps) {
           RETURNING id, ref`;
       }
       await logAudit(sql, req, { action: 'po.update', entityType: 'po_entry', entityId: id, summary: `PO Register: ${say(was)} → ${say(e)}${jobs.length ? ` (P.O. No. on ${jobs.map(j => 'E-' + j.id).join(', ')} too)` : ''}` });
+      let out = e;
+      try { out = await linkOpenPoToJob(sql, req, e, 'found when its PO line was edited'); } catch (er) { console.error('job for edited po line:', er.message); }
       try { await syncPoDue(sql); } catch (er) { console.error('po due sync:', er.message); }
-      res.json({ entry: e, jobs });
+      res.json({ entry: out, jobs });
     } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
   });
 
