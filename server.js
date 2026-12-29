@@ -7787,13 +7787,13 @@ app.post('/api/jobs', requireAnyBtn(['job_btn_new_job', 'job_btn_duplicate']), a
         + (reuseId ? ` — issued on reclaimed number E-${reuseId}, which had never been used` : ''),
       metadata: reuseId ? { reused_number: reuseId } : {},
     });
-    // Made with Create Job or Duplicate: it takes the open PO line it is for (owner, 2026-12-29) - its P.O. No. and
-    // Item Code too when it has none. Made from a PO line ("Make Job Card"): the page links that line itself.
-    if (!(req.body && req.body.po_entry_id) && app.locals.linkNewJobToPo) {
+    // Made with Create Job or Duplicate: it takes the open PO line with its P.O. No. (owner, 2026-12-29) - and its Item
+    // Code when it has none. Made from a PO line ("Make Job Card"): the page links that line itself.
+    if (!(req.body && req.body.po_entry_id) && app.locals.linkJobToPo) {
       try {
-        if (await app.locals.linkNewJobToPo(sql, req, job)) {
-          const [r] = await sql`SELECT ref, jobcode FROM jobs WHERE id = ${job.id}`;
-          if (r) { job.ref = r.ref; job.jobcode = r.jobcode; }
+        if (await app.locals.linkJobToPo(sql, req, job)) {
+          const [r] = await sql`SELECT jobcode FROM jobs WHERE id = ${job.id}`;
+          if (r) job.jobcode = r.jobcode;
         }
       } catch (e) { console.error('po line for new job:', e.message); }   // never fails the save
     }
@@ -9048,6 +9048,14 @@ app.put('/api/jobs/:id', requirePermission('job_btn_edit'), async (req, res) => 
     } catch (e) { console.error('more-paper check after save failed:', e.message); }   // never fails the save itself
     // Its PO line follows it (a new product / company takes it off the line; a new Qty / P.O. No. goes onto it).
     try { if (app.locals.syncPoFromJob) await app.locals.syncPoFromJob(sql, req, prior[0], job); } catch (e) { console.error('po line from job save:', e.message); }
+    // A P.O. No. written on the job card later: its open PO line takes the job (owner, 2026-12-29).
+    try {
+      if (app.locals.linkJobToPo && String(job.ref || '').trim() && String(job.ref || '').trim() !== String((prior[0] && prior[0].ref) || '').trim()
+          && await app.locals.linkJobToPo(sql, req, job, 'its P.O. No. written on the job card')) {
+        const [r] = await sql`SELECT jobcode FROM jobs WHERE id = ${job.id}`;
+        if (r) job.jobcode = r.jobcode;
+      }
+    } catch (e) { console.error('po line for saved job:', e.message); }
     await jobPoDueSync(sql, job);
     res.json(job);
   } catch (err) {

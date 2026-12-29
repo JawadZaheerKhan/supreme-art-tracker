@@ -790,10 +790,11 @@ async function poSaveJobPo(jobId, value) {
   if (el) el.disabled = true;
   try {
     const r = await api('POST', `/api/po-register/job/${jobId}/po-no`, { po_no: v });
-    jobs = jobs.map(x => Number(x.id) === Number(jobId) ? { ...x, ref: r.ref } : x);
+    jobs = jobs.map(x => Number(x.id) === Number(jobId) ? { ...x, ref: r.ref, ...(r.jobcode ? { jobcode: r.jobcode } : {}) } : x);
     poJrefSaving.delete(jobId);
+    if (r.linked) await poLoad();   // its open PO line with this P.O. No. took it (owner, 2026-12-29)
     if (typeof mode === 'undefined' || mode === 'po-register') poRender();
-    notify(`P.O. No. ${v} saved on E-${jobId}`);
+    notify(r.linked ? `P.O. No. ${v} saved on E-${jobId} - it is that PO's job card now` : `P.O. No. ${v} saved on E-${jobId}`);
   } catch (e) {
     poJrefSaving.delete(jobId);
     const box = document.getElementById('po-jref-' + jobId);
