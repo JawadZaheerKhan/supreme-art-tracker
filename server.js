@@ -960,6 +960,20 @@ const CHART_SEED = [
   ['12108', 'Al-Barka Bank',          '121', false, null],
   ['12109', 'Bank Al-Falah',          '121', false, null],
 ];
+// Every start (owner, 2026-12-28): the alarm table, and the owner's one-time changes (one_time_steps remembers each,
+// so the Access Register decides after). Three cheap statements once they are done.
+async function ensureAlarmSchema(sql) {
+  await sql`CREATE TABLE IF NOT EXISTS alarm_events (id SERIAL PRIMARY KEY, key TEXT UNIQUE NOT NULL, job_id INTEGER,
+    title TEXT NOT NULL DEFAULT '', body TEXT NOT NULL DEFAULT '', by_name TEXT NOT NULL DEFAULT '', at TIMESTAMPTZ DEFAULT NOW())`;
+  await sql`CREATE TABLE IF NOT EXISTS one_time_steps (key TEXT PRIMARY KEY, at TIMESTAMPTZ DEFAULT NOW())`;
+  const [rp] = await sql`SELECT to_regclass('role_permissions') AS t`;
+  if (!rp || !rp.t) return;   // a new database: the full set-up makes it - this runs at the next start
+  // The PM may Ignore a job warning - with a reason (owner, 2026-12-28).
+  if ((await sql`INSERT INTO one_time_steps (key) VALUES ('pm_warning_ignore_2026_12_28') ON CONFLICT (key) DO NOTHING RETURNING key`).length) {
+    await sql`INSERT INTO role_permissions (permission_key, role, level, updated_by) VALUES ('job_btn_warning_ignore', 'production_manager', 'yes', 'owner 2026-12-28: PM ignores warnings with a reason')
+              ON CONFLICT (permission_key, role) DO UPDATE SET level = 'yes', updated_by = EXCLUDED.updated_by, updated_at = NOW()`;
+  }
+}
 // The offcut_paper column, the paper items' unique key with it, and any Access Register row not saved yet (its
 // defaults only - a saved row is never changed). Cheap: the index is rebuilt only when it lacks offcut_paper.
 async function ensureOffcutPaperSchema(sql) {
@@ -991,6 +1005,9 @@ async function initDb() {
     // Every start, before the fast path (2026-12-12): what the Patti / Offcut paper work needs. The full set-up below
     // stops at its first failing statement without saying so to the app, which left offcut_paper missing.
     try { await ensureOffcutPaperSchema(sql); } catch (e) { console.error('Offcut paper schema:', e.message); }
+    // The same for the alarm table and the one-time steps (owner, 2026-12-28: the Super Admin got no alarm - the
+    // version was already stamped, so the set-up below never made alarm_events).
+    try { await ensureAlarmSchema(sql); } catch (e) { console.error('Alarm schema:', e.message); }
     const cur = await sql`SELECT value FROM schema_meta WHERE key = 'schema_version'`;
     if (cur.length && cur[0].value === SCHEMA_VERSION) return;
     // Single-row counter for shade-card Delivery Challan numbers
@@ -1799,9 +1816,7 @@ async function initDb() {
       id SERIAL PRIMARY KEY, endpoint TEXT UNIQUE NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL,
       user_id INTEGER, roles TEXT[], ua TEXT, created_at TIMESTAMPTZ DEFAULT NOW(), last_ok TIMESTAMPTZ)`;
     await sql`CREATE TABLE IF NOT EXISTS push_sent (key TEXT PRIMARY KEY, sent_at TIMESTAMPTZ DEFAULT NOW())`;
-    // The alarms a save raised, for the PM's and Super Admin's open apps to sound within seconds (owner, 2026-12-28).
-    await sql`CREATE TABLE IF NOT EXISTS alarm_events (id SERIAL PRIMARY KEY, key TEXT UNIQUE NOT NULL, job_id INTEGER,
-      title TEXT NOT NULL DEFAULT '', body TEXT NOT NULL DEFAULT '', by_name TEXT NOT NULL DEFAULT '', at TIMESTAMPTZ DEFAULT NOW())`;
+    // (alarm_events: ensureAlarmSchema, every start.)
     // Waste QA counts for the previous job (owner, 2026-11-11); empty when not counted.
     await sql`ALTER TABLE line_clearance ADD COLUMN IF NOT EXISTS waste NUMERIC`;
     // The two jobs' companies as QA saved them (filled from the job card, or typed for a special job).
@@ -2207,13 +2222,8 @@ async function initDb() {
     }
     // (No Access Register row is ever removed or changed here - the owner sets who has what, 2026-11-24. New rows only
     // get their defaults above.)
-    // Changes the owner asked for, made once each (one_time_steps remembers) - the Access Register decides after.
-    await sql`CREATE TABLE IF NOT EXISTS one_time_steps (key TEXT PRIMARY KEY, at TIMESTAMPTZ DEFAULT NOW())`;
-    // The PM may Ignore a job warning - with a reason (owner, 2026-12-28).
-    if ((await sql`INSERT INTO one_time_steps (key) VALUES ('pm_warning_ignore_2026_12_28') ON CONFLICT (key) DO NOTHING RETURNING key`).length) {
-      await sql`INSERT INTO role_permissions (permission_key, role, level, updated_by) VALUES ('job_btn_warning_ignore', 'production_manager', 'yes', 'owner 2026-12-28: PM ignores warnings with a reason')
-                ON CONFLICT (permission_key, role) DO UPDATE SET level = 'yes', updated_by = EXCLUDED.updated_by, updated_at = NOW()`;
-    }
+    // The owner's one-time changes (ensureAlarmSchema runs every start; here too, for a new database's first start).
+    await ensureAlarmSchema(sql);
     // QC and QA (owner, 2026-11-11) - their own Operator columns, starting with what Operator has.
     for (const r of Object.values(OPERATOR_KIND_ROLE)) {
       await sql`
@@ -7777,6 +7787,16 @@ app.post('/api/jobs', requireAnyBtn(['job_btn_new_job', 'job_btn_duplicate']), a
         + (reuseId ? ` — issued on reclaimed number E-${reuseId}, which had never been used` : ''),
       metadata: reuseId ? { reused_number: reuseId } : {},
     });
+    // Made with Create Job or Duplicate: it takes the open PO line with its P.O. No. (owner, 2026-12-29) - and its Item
+    // Code when it has none. Made from a PO line ("Make Job Card"): the page links that line itself.
+    if (!(req.body && req.body.po_entry_id) && app.locals.linkJobToPo) {
+      try {
+        if (await app.locals.linkJobToPo(sql, req, job)) {
+          const [r] = await sql`SELECT jobcode FROM jobs WHERE id = ${job.id}`;
+          if (r) job.jobcode = r.jobcode;
+        }
+      } catch (e) { console.error('po line for new job:', e.message); }   // never fails the save
+    }
     await jobPoDueSync(sql, job);
     res.json(job);
   } catch (err) {
@@ -9028,6 +9048,14 @@ app.put('/api/jobs/:id', requirePermission('job_btn_edit'), async (req, res) => 
     } catch (e) { console.error('more-paper check after save failed:', e.message); }   // never fails the save itself
     // Its PO line follows it (a new product / company takes it off the line; a new Qty / P.O. No. goes onto it).
     try { if (app.locals.syncPoFromJob) await app.locals.syncPoFromJob(sql, req, prior[0], job); } catch (e) { console.error('po line from job save:', e.message); }
+    // A P.O. No. written on the job card later: its open PO line takes the job (owner, 2026-12-29).
+    try {
+      if (app.locals.linkJobToPo && String(job.ref || '').trim() && String(job.ref || '').trim() !== String((prior[0] && prior[0].ref) || '').trim()
+          && await app.locals.linkJobToPo(sql, req, job, 'its P.O. No. written on the job card')) {
+        const [r] = await sql`SELECT jobcode FROM jobs WHERE id = ${job.id}`;
+        if (r) job.jobcode = r.jobcode;
+      }
+    } catch (e) { console.error('po line for saved job:', e.message); }
     await jobPoDueSync(sql, job);
     res.json(job);
   } catch (err) {

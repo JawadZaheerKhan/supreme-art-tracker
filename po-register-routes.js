@@ -161,6 +161,99 @@ module.exports = function registerPoRegisterRoutes(app, deps) {
   }
   if (app.locals) app.locals.syncPoFromJob = async (sql, req, before, after) => { await ensureSchema(); return syncPoFromJob(sql, req, before, after); };
 
+  // A job card made with Create Job or Duplicate - not "Make Job Card" - takes the open PO line it is for (owner,
+  // 2026-12-29: "a po is added but job is made from create job or from duplicate ... that po remain there without job
+  // which it should not"). The page matched only the exact same company, product and P.O. No., so a job with the P.O.
+  // No. left out or written another way, or the name a little different, stood by itself and the line stayed open.
+  // A line fits: the same company; the same P.O. No. (spaces, case and dashes aside - owner, 2026-12-29: "it shouldnt
+  // get connected if the po number doesnt match"; a job with none connects once its P.O. No. is written); and the same
+  // product (spaces, case and dashes aside) or the same Item Code. Several fit: the same name first, then the oldest PO.
+  // The job takes the line's Item Code when it has none.
+  const loose = s => String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9]/g, '');
+  // The same name: the same words in any order (owner, 2026-12-29: "FLOSURE 0.4MG CAP HARMONIZED" is "FLOSURE CAP
+  // 0.4MG HARMONIZED") - every word, so "50s" and "50" stay two products.
+  const words = s => String(s == null ? '' : s).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).sort().join(' ');
+  const sameName = (a, b) => !!loose(a) && (loose(a) === loose(b) || words(a) === words(b));
+  function poLineFits(e, j) {
+    if (!loose(e.company) || loose(e.company) !== loose(j.client)) return false;
+    if (!loose(e.po_no) || loose(e.po_no) !== loose(j.ref)) return false;
+    const sameCode = !!loose(e.item_code) && loose(e.item_code) === loose(j.jobcode);
+    return sameName(e.product, j.name) || sameCode;
+  }
+  const fitOrder = j => (a, b) => {
+    const k = e => sameName(e.product, j.name) ? 0 : 1;
+    if (k(a) !== k(b)) return k(a) - k(b);
+    const da = String(a.po_date || '') || new Date(a.created_at).toISOString().slice(0, 10), db = String(b.po_date || '') || new Date(b.created_at).toISOString().slice(0, 10);
+    return da < db ? -1 : da > db ? 1 : a.id - b.id;
+  };
+  async function linkJobToOpenPo(sql, req, job, how) {
+    if (!job || !job.id || job.deleted_at || job.is_shade_card) return null;
+    const id = Number(job.id);
+    const [already] = await sql`SELECT id FROM po_entries WHERE deleted_at IS NULL AND job_ids @> ${JSON.stringify([id])}::jsonb LIMIT 1`;
+    if (already) return null;
+    const open = await sql`SELECT * FROM po_entries WHERE deleted_at IS NULL AND job_ids = '[]'::jsonb ORDER BY id`;
+    const e = open.filter(x => poLineFits(x, job)).sort(fitOrder(job))[0];
+    if (!e) return null;
+    const [n] = await sql`UPDATE po_entries SET job_ids = ${JSON.stringify([id])}::jsonb, updated_at = NOW()
+      WHERE id = ${e.id} AND deleted_at IS NULL AND job_ids = '[]'::jsonb RETURNING *`;
+    if (!n) return null;   // another job card took it a moment ago
+    const fill = [];
+    if (!String(job.jobcode || '').trim() && String(e.item_code || '').trim()) {
+      await sql`UPDATE jobs SET jobcode = ${String(e.item_code).trim()} WHERE id = ${id} AND btrim(COALESCE(jobcode, '')) = ''`;
+      fill.push(`Item Code ${String(e.item_code).trim()}`);
+    }
+    await logAudit(sql, req, { action: 'po.link', entityType: 'po_entry', entityId: e.id,
+      summary: `PO Register: job card E-${id} (${how}) is ${say(n)}${fill.length ? ' - ' + fill.join(', ') + ' put on the job card' : ''}` });
+    try { await syncPoDue(sql, id); } catch (er) { console.error('po due sync:', er.message); }
+    return n;
+  }
+  // The other way (owner, 2026-12-29: "thats why i added item code so that if name doesnt match item code shall match
+  // it .. but po must match first"): a PO line added or edited - its P.O. No. or Item Code written - takes the job card
+  // made for it already: the same company and P.O. No., and the same name or Item Code, with no PO line of its own.
+  // A name is never matched loosely beyond spaces, case, dashes and word order ("50s" and "50" are two products).
+  async function linkOpenPoToJob(sql, req, e, how) {
+    if (!e || e.deleted_at || (Array.isArray(e.job_ids) && e.job_ids.length) || !loose(e.po_no)) return e;
+    const cands = (await sql`SELECT id, name, client, ref, jobcode, is_shade_card, deleted_at FROM jobs j
+        WHERE deleted_at IS NULL AND NOT COALESCE(is_shade_card, false)
+          AND lower(regexp_replace(COALESCE(ref, ''), '[^a-zA-Z0-9]', '', 'g')) = ${loose(e.po_no)}
+          AND NOT EXISTS (SELECT 1 FROM po_entries x WHERE x.deleted_at IS NULL AND x.job_ids @> to_jsonb(j.id))
+        ORDER BY id`).filter(j => poLineFits(e, j));
+    const j = cands.find(x => sameName(e.product, x.name)) || cands[0];
+    if (!j) return e;
+    const open = await sql`SELECT * FROM po_entries WHERE deleted_at IS NULL AND job_ids = '[]'::jsonb ORDER BY id`;
+    const best = open.filter(x => poLineFits(x, j)).sort(fitOrder(j))[0];   // the job is this line's, not another open one's
+    if (!best || best.id !== e.id) return e;
+    return (await linkJobToOpenPo(sql, req, j, how)) || e;
+  }
+  // The job routes (server.js) call it for a job card just made - not one made from a PO line (Make Job Card links it) -
+  // and for one saved (its P.O. No. written later).
+  if (app.locals) app.locals.linkJobToPo = async (sql, req, job, how) => { await ensureSchema(); return linkJobToOpenPo(sql, req, job, how || 'made with Create Job / Duplicate'); };
+
+  // Once (2026-12-29; again with names in any word order - v3c), for the job cards made so: an open line takes the
+  // first job card that fits it (its P.O. No. first of all) and has no line.
+  async function reconcileOnceV3(sql, req) {
+    const [done] = await sql`SELECT 1 FROM schema_meta WHERE key = 'po_from_jobs_v3c'`;
+    if (done) return;
+    const open = await sql`SELECT * FROM po_entries WHERE deleted_at IS NULL AND job_ids = '[]'::jsonb ORDER BY COALESCE(po_date, to_char(created_at, 'YYYY-MM-DD')), id`;
+    if (open.length) {
+      const free = await sql`SELECT id, name, client, ref, jobcode, is_shade_card, created_at, deleted_at FROM jobs j
+        WHERE deleted_at IS NULL AND NOT COALESCE(is_shade_card, false) AND created_at > NOW() - INTERVAL '120 days'
+          AND NOT EXISTS (SELECT 1 FROM po_entries e WHERE e.deleted_at IS NULL AND e.job_ids @> to_jsonb(j.id))
+        ORDER BY id`;
+      const used = new Set();
+      for (const e of open) {
+        const fits = free.filter(j => !used.has(j.id) && poLineFits(e, j));
+        const j = fits.find(x => sameName(e.product, x.name)) || fits[0];   // the same name first, then the first one made
+        if (!j) continue;
+        // Only when this line is the job's best fit among the open lines (else the job is another line's).
+        const best = open.filter(x => !x._taken && poLineFits(x, j)).sort(fitOrder(j))[0];
+        if (!best || best.id !== e.id) continue;
+        if (await linkJobToOpenPo(sql, req, j, 'made with Create Job / Duplicate, found later')) { used.add(j.id); e._taken = true; }
+      }
+    }
+    await sql`INSERT INTO schema_meta (key, value) VALUES ('po_from_jobs_v3c', NOW()::TEXT) ON CONFLICT (key) DO NOTHING`;
+  }
+
   // Once, for what was changed before this: a line's job card that is now another product or company comes off it
   // when the line still has another job card of its own (a split - E-2035 / E-2037); a line's only job card whose Qty
   // was changed after the line gives the line its Qty.
@@ -226,6 +319,7 @@ module.exports = function registerPoRegisterRoutes(app, deps) {
       const sql = getDb();
       try { await reconcileOnce(sql, req); } catch (e) { console.error('po from jobs (once):', e.message); }
       try { await reconcileOnceV2(sql, req); } catch (e) { console.error('po from jobs (once, v2):', e.message); }
+      try { await reconcileOnceV3(sql, req); } catch (e) { console.error('po from jobs (once, v3):', e.message); }
       // Job cards made since the last look (the usual way, same company / product / P.O. No.) get their PO date.
       try { await syncPoDue(sql); } catch (e) { console.error('po due sync:', e.message); }
       const entries = await sql`SELECT * FROM po_entries WHERE deleted_at IS NULL ORDER BY id`;
@@ -255,8 +349,10 @@ module.exports = function registerPoRegisterRoutes(app, deps) {
         VALUES (${f.company}, ${f.product}, ${f.po_no}, ${f.po_qty}, ${f.delivery_date}, ${f.notes}, ${actor(req)},
           COALESCE(${f.po_date}, to_char(NOW() AT TIME ZONE 'Asia/Karachi', 'YYYY-MM-DD')), ${f.item_code}) RETURNING *`;
       await logAudit(sql, req, { action: 'po.create', entityType: 'po_entry', entityId: e.id, summary: `PO Register: added ${say(e)}` });
+      let out = e;
+      try { out = await linkOpenPoToJob(sql, req, e, 'made before its PO line was added'); } catch (er) { console.error('job for new po line:', er.message); }
       try { await syncPoDue(sql); } catch (er) { console.error('po due sync:', er.message); }
-      res.json(e);
+      res.json(out);
     } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
   });
 
@@ -295,8 +391,10 @@ module.exports = function registerPoRegisterRoutes(app, deps) {
           RETURNING id, ref`;
       }
       await logAudit(sql, req, { action: 'po.update', entityType: 'po_entry', entityId: id, summary: `PO Register: ${say(was)} → ${say(e)}${jobs.length ? ` (P.O. No. on ${jobs.map(j => 'E-' + j.id).join(', ')} too)` : ''}` });
+      let out = e;
+      try { out = await linkOpenPoToJob(sql, req, e, 'found when its PO line was edited'); } catch (er) { console.error('job for edited po line:', er.message); }
       try { await syncPoDue(sql); } catch (er) { console.error('po due sync:', er.message); }
-      res.json({ entry: e, jobs });
+      res.json({ entry: out, jobs });
     } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
   });
 
@@ -348,10 +446,14 @@ module.exports = function registerPoRegisterRoutes(app, deps) {
       if (!poNo) return res.status(400).json({ error: 'Write the P.O. No.' });
       const [was] = await sql`SELECT id, ref FROM jobs WHERE id = ${jobId} AND deleted_at IS NULL`;
       if (!was) return res.status(404).json({ error: 'Job not found' });
-      const [j] = await sql`UPDATE jobs SET ref = ${poNo} WHERE id = ${jobId} RETURNING id, ref`;
+      const [j] = await sql`UPDATE jobs SET ref = ${poNo} WHERE id = ${jobId} RETURNING *`;
       await logAudit(sql, req, { action: 'job.update', entityType: 'job', entityId: jobId,
         summary: `P.O. No. ${was.ref ? `changed from ${was.ref} to` : 'set to'} ${poNo} (from the PO Register)` });
-      res.json(j);
+      // Its open PO line with this P.O. No. takes it now (owner, 2026-12-29).
+      let linked = null;
+      try { linked = await linkJobToOpenPo(sql, req, j, 'its P.O. No. written in the PO Register'); } catch (er) { console.error('po line for job:', er.message); }
+      const [now] = linked ? await sql`SELECT jobcode FROM jobs WHERE id = ${jobId}` : [j];   // the line's Item Code may be on it now
+      res.json({ id: j.id, ref: j.ref, jobcode: now ? now.jobcode : j.jobcode, linked: linked ? linked.id : null });
     } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
   });
 
