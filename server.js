@@ -16992,6 +16992,44 @@ app.patch('/api/jobs/:id/deliveries/:index', requireDeliveryEntryEditor, async (
 //     entry being removed must carry that PIN's machine name in its
 //     `.machine` field — so an Emboss operator can undo an Emboss pass
 //     but never a UV pass sitting in the same field.
+// A coating entry saved "in the same run" as Die Cutting (with_die) or Printing (with_print) that was not (owner,
+// 2026-12-29: a Die + Emboss entry to make Emboss only, from the job card's dot): the mark comes off, so its sheets
+// count under the coating again. { places: { key: idx } } - the pass's place in each of its rows. Admin / PM, like
+// a delete without a PIN. The Die Cutting entry of that run, if it goes too, is taken off by delete-entry.
+app.post('/api/jobs/:id/particulars/same-run-off', requireAuth, async (req, res) => {
+  try {
+    if (!canWriteJobs(req.user)) return res.status(403).json({ error: 'Only admin / production manager can change this.' });
+    await dbReady;
+    const sql = getDb();
+    const id = parseInt(req.params.id, 10);
+    const SAME_RUN_KEYS = new Set(['embellish_sheets_qty', 'embellish_waste_sheets', 'coating_sheets_qty', 'uv_waste_sheets']);
+    const places = (req.body && typeof req.body.places === 'object' && req.body.places) || {};
+    const rows = await sql`SELECT * FROM jobs WHERE id = ${id} AND deleted_at IS NULL`;
+    if (!rows.length) return res.status(404).json({ error: 'Job not found' });
+    const job = rows[0];
+    const particulars = (job.particulars && typeof job.particulars === 'object') ? { ...job.particulars } : {};
+    const done = [];
+    for (const [key, raw] of Object.entries(places)) {
+      const idx = parseInt(raw, 10);
+      const p = particulars[key];
+      if (!SAME_RUN_KEYS.has(key) || !p || !Array.isArray(p.entries) || !(idx >= 0) || idx >= p.entries.length) continue;
+      const e = p.entries[idx];
+      if (!e || !(e.with_die || e.with_print)) continue;
+      const { with_die, with_print, ...rest } = e;
+      const next = [...p.entries]; next[idx] = rest;
+      particulars[key] = { ...p, entries: next };
+      done.push(`${key} #${idx + 1}${e.qty ? ' (' + e.qty + ')' : ''} - not with ${with_die ? 'Die Cutting' : 'Printing'}`);
+    }
+    if (!done.length) return res.status(400).json({ error: 'This entry is not marked as done in the same run.' });
+    const who = (req.user && (req.user.name || req.user.email)) || 'unknown';
+    const nowLog = Array.isArray(job.log) ? [...job.log] : [];
+    nowLog.push({ stage: STAGES[job.stage_index || 0] || '?', status: (job.stages && job.stages[job.stage_index || 0] && job.stages[job.stage_index || 0].status) || 'active',
+      notes: `Same run taken off: ${done.join(', ')}`, by: who, time: businessStamp() });
+    const updated = await sql`UPDATE jobs SET particulars = ${JSON.stringify(particulars)}, log = ${JSON.stringify(nowLog)} WHERE id = ${id} RETURNING *`;
+    await logAudit(sql, req, { action: 'job.particulars.same-run-off', entityType: 'job', entityId: id, summary: `Job E-${id}: ${done.join(', ')}` });
+    res.json(updated[0]);
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
 // Rebuilds each key's derived quantity / name / signature display strings
 // from the remaining entries so the job card stays in sync.
 app.post('/api/jobs/:id/particulars/delete-entry', requireAuth, async (req, res) => {
