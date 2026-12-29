@@ -4218,8 +4218,10 @@ body.fit-screen .main { padding-bottom: 0; }
   #jobs-group .report-scroll-wrap { max-width: 100%; min-height: 0; }
   #jobs-group .report-scroll-wrap .ss-table { min-width: 0; }
   /* Keep each report's controls and table on the same reading line. */
-  #jobs-group :is(#rt-pm-checked, #rt-mil-products, #rt-job-numbers, #rt-dispatch-register) { margin-inline: auto; }
-  #jobs-group #rt-dispatch-register { max-width: 132rem; }
+  #jobs-group :is(#rt-pm-checked, #rt-mil-products, #rt-job-numbers) { margin-inline: auto; }
+  #dispatch-group .rt-pane { max-width: none; }
+  #dispatch-group .report-scroll-wrap { max-width: 100%; min-height: 0; }
+  #dispatch-group .report-scroll-wrap .ss-table { min-width: 0; }
   #jobs-group #rt-pm-checked { max-width: 108rem; }
   #jobs-group #rt-mil-products { max-width: 120rem; }
   #jobs-group #rt-job-numbers { max-width: 132rem; }
@@ -4605,8 +4607,11 @@ body.fit-screen .main { padding-bottom: 0; }
       <button class="report-card" data-rpt="rpt_line_clearance" onclick="openLineClearancePage()">
         <div class="report-card-title">Line Clearance</div>
       </button>
-      <button class="report-card sm-hide" data-rpt="rpt_jobs_report|rpt_mil_products|rpt_dispatch_register" onclick="openJobsReportPage()">
+      <button class="report-card sm-hide" data-rpt="rpt_jobs_report|rpt_mil_products" onclick="openJobsReportPage()">
         <div class="report-card-title">Jobs Report</div>
+      </button>
+      <button class="report-card" data-rpt="rpt_dispatch_register" onclick="openDispatchRegisterPage()">
+        <div class="report-card-title">Dispatch Register</div>
       </button>
       <button class="report-card sm-hide" data-rpt="rpt_daily_production_report|rpt_production_report" onclick="openReportsGroup('daily-production-group'); openDailyProduction();">
         <div class="report-card-title">Production Report</div>
@@ -4715,15 +4720,27 @@ body.fit-screen .main { padding-bottom: 0; }
         <button class="rsb-item" data-rpt="rpt_job_number_register" data-rt="job-numbers" onclick="setReportsTab('job-numbers')">
           Job Number Register
         </button>
-        <button class="rsb-item" data-rpt="rpt_dispatch_register" data-rt="dispatch-register" onclick="setReportsTab('dispatch-register')">
-          Dispatch Note Register
-        </button>
       </aside>
       <main class="reports-content">
         <div id="rt-jobs-report" class="rt-pane" style="display:none;"></div>
         <div id="rt-mil-products" class="rt-pane" style="display:none;"></div>
         <div id="rt-pm-checked" class="rt-pane" style="display:none;"></div>
         <div id="rt-job-numbers" class="rt-pane" style="display:none;"></div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Dispatch Register - its own card (owner, 2026-12-29: "place it in separate module as dispatch register"). -->
+  <div id="dispatch-group" class="reports-group" style="display:none;">
+    <div class="reports-layout">
+      <aside class="reports-sidebar">
+        <button class="rsb-back" onclick="exitReportsGroup()" title="Back to Reports">Back</button>
+        <div class="rsb-section">Dispatch</div>
+        <button class="rsb-item active" data-rpt="rpt_dispatch_register" data-rt="dispatch-register" onclick="setReportsTab('dispatch-register')">
+          Dispatch Register
+        </button>
+      </aside>
+      <main class="reports-content">
         <div id="rt-dispatch-register" class="rt-pane" style="display:none;"></div>
       </main>
     </div>
@@ -22839,7 +22856,7 @@ function renderDispatchRegister() {
   pane.innerHTML = `
     <div style="margin-bottom:12px;display:flex;flex-direction:column;gap:10px;">
       <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
-        <h3 style="margin:0 10px 0 0;">${DC_NAME} Register</h3>
+        <h3 style="margin:0 10px 0 0;">Dispatch Register</h3>
         ${fb('all', `All (${rows.length})`)}${fb('pending', `Pending (${pend})`)}${fb('done', `All delivered (${rows.length - pend})`)}
         <div style="margin-left:auto;display:flex;gap:8px;">
           <button class="btn btn-sm bf-normal" onclick="exportDispatchRegister()">Excel</button>
@@ -22895,7 +22912,7 @@ function printDispatchRegister() {
   const tdL = 'style="border:1px solid #000;padding:3px 5px;"';
   const html = `<style>@media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }</style>
     <div style="${REPORT_PRINT_WRAP}">
-      <div style="margin-bottom:8px;">${reportPrintHeading({ title: DC_NAME.toUpperCase() + ' REGISTER', scope: dnRegScope(), dateText: `Printed: ${fmtDMYT12(new Date())}` })}</div>
+      <div style="margin-bottom:8px;">${reportPrintHeading({ title: 'DISPATCH REGISTER', scope: dnRegScope(), dateText: `Printed: ${fmtDMYT12(new Date())}` })}</div>
       <table style="width:100%;font-size:8.5pt;border:1px solid #000;border-collapse:collapse;">
         <tr style="background:#f7f1ea;">${DN_REG_HEADER.map(h => `<th ${tdL}>${esc(h)}</th>`).join('')}</tr>
         ${lines.map(l => `<tr>${l.map(v => `<td ${tdL}>${esc(v) || '\u2014'}</td>`).join('')}</tr>`).join('')}
@@ -22914,16 +22931,20 @@ async function exportDispatchRegister() {
   const aoa = reportExcelAoa(DN_REG_HEADER);
   for (const l of lines) aoa.push(l);
   const ws = XLSX.utils.aoa_to_sheet(aoa);
-  applyReportExcelHeading(ws, DN_REG_HEADER, { title: DC_NAME.toUpperCase() + ' REGISTER', scope: dnRegScope(), dateText: `Generated: ${fmtDMYT12(new Date())}` });
+  applyReportExcelHeading(ws, DN_REG_HEADER, { title: 'DISPATCH REGISTER', scope: dnRegScope(), dateText: `Generated: ${fmtDMYT12(new Date())}` });
   applyReportExcelCols(ws, DN_REG_HEADER, aoa);
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Dispatch Notes');
-  XLSX.writeFile(wb, `supreme-art-dispatch-notes-${localDateISO()}.xlsx`);
+  XLSX.writeFile(wb, `supreme-art-dispatch-register-${localDateISO()}.xlsx`);
   notify('Exported!');
 }
 
+function openDispatchRegisterPage() {
+  if (!rptAllowed('rpt_dispatch_register')) { notify('The Dispatch Register is not available for your role.'); return; }
+  openReportsGroup('dispatch-group', 'dispatch-register');
+}
 function openJobsReportPage() {
-  if (!rptAllowed('rpt_jobs_report|rpt_mil_products|rpt_dispatch_register')) { notify('Jobs Report is not available for your role.'); return; }
+  if (!rptAllowed('rpt_jobs_report|rpt_mil_products')) { notify('Jobs Report is not available for your role.'); return; }
   openReportsGroup('jobs-group');
 }
 

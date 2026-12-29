@@ -694,7 +694,7 @@ const ROLE_PERMISSION_DEFAULTS = {
   // upgrade; tighten it from the Access Register if it should be narrower.
   rpt_pm_checked:                  { label: 'PM Checked report — every job the PM checked at Ready, green once delivered', levels: { admin: 'view', ceo: 'view', production_manager: 'view' } },
   rpt_job_number_register:         { label:'Job Number Register — every job card number and what became of it', levels: { admin: 'view', ceo: 'view', production_manager: 'view', finance: 'view' } },
-  rpt_dispatch_register:           { label: 'Transfer/Dispatch Note Register — every TN# made, its jobs, and which are delivered (Print a note again)', levels: { admin: 'view', ceo: 'view', production_manager: 'view', finance: 'view' } },
+  rpt_dispatch_register:           { label: 'Dispatch Register (its own card in Reports) — every Transfer/Dispatch Note TN# made, its jobs, and which are delivered (Print a note again)', levels: { admin: 'view', ceo: 'view', production_manager: 'view', finance: 'view' } },
   // Reuse is a job-CREATION power (the next card takes the spent number),
   // so it needs this row AND the New Job row — either alone is not enough.
   rpt_job_number_reuse:            { label: 'Job Number Register — Reuse button (create the next job card on a spent, never-used number; also needs New Job)', levels: { admin: 'yes', production_manager: 'yes' } },
