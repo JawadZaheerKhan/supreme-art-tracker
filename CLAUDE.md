@@ -13,6 +13,7 @@ The app runs on the company's own server (Coolify) with Postgres. It moved from 
 | `main` | app.supremeart.pk | **All staff, live** |
 | `feature/hamza` | hamza.supremeart.pk | Hamza's test site |
 | `dev-jawad` | jawad-vps.supremeart.pk | Jawad's test site |
+| `joint-test` | its own test site, being set up | Trying out the tracker and ERP together (see below) |
 
 A push to one of these branches updates its site by itself in a minute or two. Other branches have no site.
 
@@ -21,6 +22,53 @@ A push to one of these branches updates its site by itself in a minute or two. O
 - Never force-push, and never undo someone else's work to settle a merge clash. If both sides changed the same thing, show the two versions and ask.
 - The test sites hold a copy of real business data: treat it as private. Nothing typed there reaches the live app. They don't have live updates (refresh to see a change) or ERP purchase orders.
 - Server settings, databases, backups and web addresses are handled by Jawad in Coolify. If a change needs a new environment variable, say its name and what it is for; it must be added there before the code goes live.
+
+## This branch: `joint-test` (joining the Job Tracker and the ERP)
+
+**This section is for the `joint-test` branch only.** Remove it before anything from this branch goes to `main`.
+
+This is an experiment by Hamza and Jawad: can the ERP's work happen inside the Job Tracker? Nothing here is live. The branch gets its own test site and its own database (Coolify, environment `joint test`; Jawad sets up both). Push here, not to `main`.
+
+### The rules
+
+- **Never copy the ERP's code into this repo.** This repo is public and the ERP's is private: a push to any branch publishes it. Don't add the ERP as a git remote here and don't merge it. The ERP is also built differently (Next.js, React, TypeScript), so its files would not run here anyway. Read it in its own folder to learn what a screen does, then write that screen fresh, in this app's way.
+- **One small piece at a time**, each in its own new files (`public/<name>.js` + `<name>-routes.js`, see "How to work") and its own commits, so a piece that works can be used without the rest.
+- **Suggested order:**
+  1. The employee list: the tracker reads its people from `erp.employees`, instead of keeping its own lists (`operators`, `floor_people`).
+  2. One sign-in for both.
+  3. Procurement's screens (purchase orders already feed the Store).
+- **Attendance, leave and pay stay in the ERP.** The tracker is used on shared floor tablets and by clients. Don't build screens or routes that read those tables, and never send whole ERP rows to the page: name the columns you need.
+- Bring `main` in often: `git pull origin main`.
+
+### The database
+
+One Postgres 18 database, `joint`, with both apps' data in separate sections (schemas):
+
+| Schema | What it holds | How to write it in a query |
+|---|---|---|
+| `public` | Job Tracker, 67 tables | plain name: `jobs` |
+| `finance` | Job Tracker's products and finance, 21 tables | `finance.products` |
+| `erp` | the whole ERP, 56 tables | **always** with the prefix: `erp.employees`, `erp.purchase_orders` |
+
+- Loaded on 29 December 2026 from the live backups of 12:00 that day (Pakistan time). It is a copy: nothing here reaches the live apps, and live changes don't arrive here. Everyone's sign-ins were cleared, so sign in again.
+- It is real business data: keep it private. No names, figures or rows in commits, code comments or screenshots.
+- **These 8 table names exist in both `public` and `erp`:** `users`, `sessions`, `role_permissions`, `capa_reports`, `store_orders`, `store_recipients`, `store_dropdown_hidden`, `store_ledger_ignores`. Without `erp.` you get the tracker's table, with no error to warn you. `finance` has its own `users`, `sessions` and `role_permissions` too.
+- **The same person has a different `id` in each `users` table.** Never match people by `id` across schemas. Match by email, and show the ones that don't match instead of guessing.
+- Because it is one database, a query can join both apps directly with the normal `sql` from `db.js`. No second connection is needed.
+- In the live ERP these tables are in `public`; they were moved to `erp` only here. So the ERP's own code says `employees` where this branch says `erp.employees`. To run the ERP app itself on this database, its connection needs `search_path=erp`.
+- To see what columns a table has, read the ERP's code, or ask Jawad. The database can't be reached from outside the server.
+- Treat `erp` as read only until Hamza and Jawad agree which app owns a table. New tables for joined work go in `public`, through the start-up schema (raise `SCHEMA_VERSION`). Don't rename, move or drop existing tables; if a clashing pair should become one, explain the options and ask first.
+- Jawad can reload a fresh copy at any time. That wipes everything typed or added here, so table changes must live in the code, never be made by hand.
+
+### Settings on the test site
+
+- `DATABASE_URL` is this joint database.
+- **Leave `ERP_DATABASE_URL` empty.** It is the live app's link to the live ERP. Without it the Store's list of ERP purchase orders is empty here; to bring it back on this branch, read `erp.purchase_orders` instead.
+- Leave the `VAPID_` keys empty, so the test site can't send alerts to staff phones.
+
+### Before a piece goes to `main`
+
+**The live apps still have two separate databases**, and the live tracker has no `erp` schema. A query on `erp.` works here and would fail on the live app. So a finished piece can't simply be merged: tell Hamza and Jawad it is ready, and that they first have to decide how the live app will reach that ERP data.
 
 ## Save tokens: never read the big files whole
 
@@ -70,5 +118,5 @@ Commit messages say what changed for the user, in plain words.
 - **Never show "Saved" before the server confirms.** Show "Saving", then "Saved"; if it fails, say so and keep what was typed.
 - **Always escape**: `esc()` for text in HTML, `jsStr()` inside `onclick`.
 - **Database connection**: use `db.js`; don't import a database driver directly. The server clock is UTC; business dates use `BUSINESS_TZ`.
-- **The ERP is a separate app.** The Store only reads its purchase orders (`ERP_DATABASE_URL`, read only). Never write to it.
+- **The ERP is a separate app.** The Store only reads its purchase orders (`ERP_DATABASE_URL`, read only). Never write to it. (On this branch, see "This branch" above.)
 - **`DEV_BYPASS_AUTH` is for a local copy only**, never on a server. Never test against the live database.
