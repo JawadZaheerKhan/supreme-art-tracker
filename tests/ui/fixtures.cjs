@@ -4,7 +4,6 @@ const publicServer = require('./public-server.cjs');
 
 const serverNow = '2026-04-01T00:00:00.000Z';
 const activeSync = '/api/jobs?sync=1&after_id=0&limit=250';
-const activeJobs = [];
 
 const google = `
   window.google = { accounts: { id: {
@@ -19,7 +18,7 @@ const google = `
   } } };
 `;
 
-function responses(role, permissions) {
+function responses(role, permissions, activeJobs) {
   if (!role) return { 'GET /api/auth/me': { status: 401, json: { error: 'Signed out' } } };
   const routes = {
     'GET /api/auth/me': { json: { user: { id: 1, role } } },
@@ -112,8 +111,8 @@ const test = base.extend({
       return route.fulfill({ status: 500, json: { error: 'Unexpected request' } });
     });
 
-    async function open(role, permissions, { waitForArchive = false } = {}) {
-      routes = responses(role, permissions);
+    async function open(role, permissions, { waitForArchive = false, jobs = [], extraRoutes = {} } = {}) {
+      routes = { ...responses(role, permissions, jobs), ...extraRoutes };
       const startup = ['/api/auth/me'];
       if (role) startup.push('/api/role-permissions/effective', activeSync, '/api/live');
       const ready = waitForArchive ? [...startup, '/api/jobs?archived=1&index=1'] : startup;
