@@ -597,7 +597,7 @@ const ROLE_PERMISSION_DEFAULTS = {
   job_btn_paper_to_offcut: { label: 'Old paper — Sent to offcut (job History / Dashboard)', levels: { admin: 'yes', production_manager: 'yes' } },
   job_btn_offcut_queue_issue: { label: 'Offcut / Returns queue — Issue Offcut Stock to a job (from the queue, or the button on the job card)', levels: { admin: 'yes', production_manager: 'yes' } },
   job_btn_pm_check:        { label: 'Bill — the tick that sends a Ready / Partial Ready / Partially Delivered job to Billing', levels: { admin: 'yes', production_manager: 'yes' } },
-  job_btn_gate_pass:       { label: 'Gate Pass — the button beside Dispatch Note: make an Outward Gate Pass (prints Original, Gate Copy, Receiver Copy), edit one, print it again', levels: { admin: 'yes', production_manager: 'yes' } },
+  job_btn_gate_pass:       { label: 'Gate Pass — the button beside Dispatch Note: make an Outward Gate Pass (prints Original, Gate Copy, Receiver Copy), edit one, print it again, add / remove its photos', levels: { admin: 'yes', production_manager: 'yes' } },
   job_btn_warning_ignore:  { label: 'Job warning — Ignore (the red warning signs on a job tile)', levels: { admin: 'yes', production_manager: 'yes' } },
   job_btn_low_issue_ignore: { label: 'Low issuance — Ignore (the yellow Low issuance sign on a job tile)', levels: { admin: 'yes', production_manager: 'yes' } },
   job_btn_record_delivery: { label: 'Record Delivery button — also covers Deliver Linked and group (FIFO) Record Delivery', levels: { admin: 'yes', production_manager: 'yes', finance: 'yes' } },
@@ -697,7 +697,7 @@ const ROLE_PERMISSION_DEFAULTS = {
   rpt_job_number_register:         { label:'Job Number Register — every job card number and what became of it', levels: { admin: 'view', ceo: 'view', production_manager: 'view', finance: 'view' } },
   // Outward Gate Pass (owner, 2026-12-29) - see gate-pass-routes.js.
   rpt_gate_pass_register:          { label: 'Gate Pass Register (its own card in Reports) — every Outward Gate Pass OGP-n, returnable ones pending until returned; Print and Excel', levels: { admin: 'view', ceo: 'view', production_manager: 'view', finance: 'view' } },
-  gate_pass_btn_return:            { label: 'Gate Pass Register — Mark Returned on a returnable pass (and Undo)', levels: { admin: 'yes', production_manager: 'yes' } },
+  gate_pass_btn_return:            { label: 'Gate Pass Register — Return on a returnable pass (all of it or a part; Undo the last), and the daily reminder of late returnables', levels: { admin: 'yes', production_manager: 'yes' } },
   rpt_dispatch_register:           { label: 'Dispatch Register (its own card in Reports) — every Transfer/Dispatch Note TN# made, its jobs, and which are delivered (Print a note again)', levels: { admin: 'view', ceo: 'view', production_manager: 'view', finance: 'view' } },
   // Reuse is a job-CREATION power (the next card takes the spent number),
   // so it needs this row AND the New Job row — either alone is not enough.
