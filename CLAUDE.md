@@ -12,7 +12,7 @@ The app runs on the company's own server (Coolify) with Postgres. It moved from 
 |---|---|---|
 | `main` | app.supremeart.pk | **All staff, live** |
 | `feature/hamza` | hamza.supremeart.pk | Hamza's test site |
-| `dev-jawad` | jawad-vps.supremeart.pk | Jawad's test site |
+| `dev-jawad` | jawad.supremeart.pk | Jawad's test site |
 
 A push to one of these branches updates its site by itself in a minute or two. Other branches have no site.
 
