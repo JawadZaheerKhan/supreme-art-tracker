@@ -4172,7 +4172,7 @@ app.get('/api/role-permissions', requireSuperAdmin, async (req, res) => {
 // Register column of their own (owner, 2026-12-22). roles = the login's roles, which a column follows until changed.
 async function sharedLoginPeople(sql) {
   const rows = await sql`
-    SELECT fp.id, fp.name, fp.code, fp.job_role, u.email AS login_email, u.name AS login_name, u.role, u.roles
+    SELECT fp.id, fp.name, fp.code, fp.job_role, fp.app_roles, u.email AS login_email, u.name AS login_name, u.role, u.roles
     FROM floor_people fp JOIN users u ON u.id = fp.login_user_id
     WHERE fp.active AND fp.login_user_id IN (
       SELECT login_user_id FROM floor_people WHERE active AND login_user_id IS NOT NULL GROUP BY login_user_id HAVING COUNT(*) >= 2)
@@ -4595,9 +4595,9 @@ app.post('/api/floor-people', managerPinOr(requireOperatorAdmin), noQcPin, async
     const f = await readEmployeeFields(sql, req, null, name);
     if (f.error) return res.status(f.status).json({ error: f.error });
     // Checked before anything is saved: a new person can only be added to stations, never empty one.
-    const row = (await sql`INSERT INTO floor_people (name, name_ur, code, job_role, login_user_id, pin_hash, pin_enc)
-      VALUES (${name}, ${nameUr}, ${f.code || ''}, ${f.job || 'operator'}, ${f.login || null}, ${f.pinHash || ''}, ${f.pinEnc || null})
-      RETURNING id, name, name_ur, code, job_role, login_user_id, pin_hash <> '' AS has_pin`)[0];
+    const row = (await sql`INSERT INTO floor_people (name, name_ur, code, job_role, login_user_id, pin_hash, pin_enc, app_roles)
+      VALUES (${name}, ${nameUr}, ${f.code || ''}, ${f.job || 'operator'}, ${f.login || null}, ${f.pinHash || ''}, ${f.pinEnc || null}, ${f.roles && f.roles.length ? f.roles : null})
+      RETURNING id, name, name_ur, code, job_role, login_user_id, pin_hash <> '' AS has_pin, app_roles`)[0];
     let on = { added: [] };
     if (f.machines && f.machines.length) on = await setEmployeeMachines(sql, name, nameUr, f.machines);
     await logAudit(sql, req, { action: 'operator.person_add', entityType: 'floor_person', entityId: row.id,
