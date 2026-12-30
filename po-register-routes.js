@@ -100,6 +100,26 @@ module.exports = function registerPoRegisterRoutes(app, deps) {
       ) m
       WHERE j.id = m.id AND (COALESCE(j.po_due_date, '') <> COALESCE(m.d, '') OR COALESCE(j.po_date, '') <> COALESCE(m.pd, ''))`;
   }
+  // A PO line with no Batch No. takes its job card's (owner, 2026-12-30: "why havent it picked batch number from the
+  // job card") - one line (entryId), or every line once.
+  async function batchFromJob(sql, entryId) {
+    const one = entryId ? parseInt(entryId, 10) || null : null;
+    return sql`
+      UPDATE po_entries e SET batch_no = x.bno
+      FROM (SELECT e2.id, (SELECT btrim(j.bno) FROM jobs j WHERE j.deleted_at IS NULL AND e2.job_ids @> to_jsonb(j.id)
+                             AND btrim(COALESCE(j.bno, '')) <> '' ORDER BY j.id LIMIT 1) AS bno
+            FROM po_entries e2 WHERE e2.deleted_at IS NULL AND btrim(COALESCE(e2.batch_no, '')) = ''
+              AND (${one}::int IS NULL OR e2.id = ${one}::int)) x
+      WHERE e.id = x.id AND x.bno IS NOT NULL
+      RETURNING e.id, e.batch_no`;
+  }
+  async function batchFromJobsOnce(sql) {
+    const [done] = await sql`SELECT 1 FROM schema_meta WHERE key = 'po_batch_from_jobs_v1'`;
+    if (done) return;
+    await batchFromJob(sql);
+    await sql`INSERT INTO schema_meta (key, value) VALUES ('po_batch_from_jobs_v1', NOW()::TEXT) ON CONFLICT (key) DO NOTHING`;
+  }
+
   // The job card routes (server.js) call it for the one job they saved.
   if (app.locals) app.locals.syncPoDue = async (sql, jobId) => { await ensureSchema(); return syncPoDue(sql, jobId); };
 
@@ -150,7 +170,7 @@ module.exports = function registerPoRegisterRoutes(app, deps) {
       if (movedAway && norm(after.client) && norm(after.client) !== norm(e.company)) set.company = String(after.client).trim().slice(0, 200);
       if (String(after.qty || '').trim() && num(after.qty) !== num(b.qty) && num(after.qty) !== num(e.po_qty)) set.po_qty = String(after.qty).trim().slice(0, 40);
       if (String(after.ref || '').trim() && norm(after.ref) !== norm(b.ref) && norm(after.ref) !== norm(e.po_no)) set.po_no = String(after.ref).trim().slice(0, 80);
-      if (String(after.bno || '').trim() && norm(after.bno) !== norm(b.bno) && norm(after.bno) !== norm(e.batch_no)) set.batch_no = String(after.bno).trim().slice(0, 60);
+      if (String(after.bno || '').trim() && norm(after.bno) !== norm(e.batch_no) && (norm(after.bno) !== norm(b.bno) || !norm(e.batch_no))) set.batch_no = String(after.bno).trim().slice(0, 60);
       if (!Object.keys(set).length) continue;
       // A line matched by its P.O. No. is linked now, so it stays this job card's whatever changes next.
       const [n] = await sql`UPDATE po_entries SET product = COALESCE(${set.product || null}, product), company = COALESCE(${set.company || null}, company),
@@ -204,12 +224,14 @@ module.exports = function registerPoRegisterRoutes(app, deps) {
       WHERE id = ${e.id} AND deleted_at IS NULL AND job_ids = '[]'::jsonb RETURNING *`;
     if (!n) return null;   // another job card took it a moment ago
     const fill = [];
+    const [bt] = await batchFromJob(sql, n.id);   // the job card's Batch No. when the line has none
+    if (bt) { n.batch_no = bt.batch_no; fill.push(`Batch No. ${bt.batch_no} from the job card`); }
     if (!String(job.jobcode || '').trim() && String(e.item_code || '').trim()) {
       await sql`UPDATE jobs SET jobcode = ${String(e.item_code).trim()} WHERE id = ${id} AND btrim(COALESCE(jobcode, '')) = ''`;
-      fill.push(`Item Code ${String(e.item_code).trim()}`);
+      fill.push(`Item Code ${String(e.item_code).trim()} put on the job card`);
     }
     await logAudit(sql, req, { action: 'po.link', entityType: 'po_entry', entityId: e.id,
-      summary: `PO Register: job card E-${id} (${how}) is ${say(n)}${fill.length ? ' - ' + fill.join(', ') + ' put on the job card' : ''}` });
+      summary: `PO Register: job card E-${id} (${how}) is ${say(n)}${fill.length ? ' - ' + fill.join(', ') : ''}` });
     try { await syncPoDue(sql, id); } catch (er) { console.error('po due sync:', er.message); }
     return n;
   }
@@ -326,6 +348,7 @@ module.exports = function registerPoRegisterRoutes(app, deps) {
       try { await reconcileOnce(sql, req); } catch (e) { console.error('po from jobs (once):', e.message); }
       try { await reconcileOnceV2(sql, req); } catch (e) { console.error('po from jobs (once, v2):', e.message); }
       try { await reconcileOnceV3(sql, req); } catch (e) { console.error('po from jobs (once, v3):', e.message); }
+      try { await batchFromJobsOnce(sql); } catch (e) { console.error('po batch from jobs (once):', e.message); }
       // Job cards made since the last look (the usual way, same company / product / P.O. No.) get their PO date.
       try { await syncPoDue(sql); } catch (e) { console.error('po due sync:', e.message); }
       const entries = await sql`SELECT * FROM po_entries WHERE deleted_at IS NULL ORDER BY id`;
@@ -443,6 +466,7 @@ module.exports = function registerPoRegisterRoutes(app, deps) {
             ELSE job_ids || ${JSON.stringify([jobId])}::jsonb END, updated_at = NOW()
           WHERE id = ${id} AND deleted_at IS NULL RETURNING *`;
       if (!e) return res.status(404).json({ error: 'That PO line is gone - refresh.' });
+      try { const [bt] = await batchFromJob(sql, id); if (bt) e.batch_no = bt.batch_no; } catch (er) { console.error('po batch from job:', er.message); }
       await logAudit(sql, req, { action: 'po.link', entityType: 'po_entry', entityId: id, summary: `PO Register: job card E-${jobId} made for ${say(e)}` });
       try { await syncPoDue(sql); } catch (er) { console.error('po due sync:', er.message); }
       res.json(e);

@@ -253,7 +253,10 @@ function poJoinLines(lines) {
     by.get(k).push(l);
   }
   const drop = new Set(), joined = new Map();
-  for (const g of [...by.values()].flatMap(poSplitByBatch)) {
+  // The batches of one PO and product are kin: their rows stay together (owner, 2026-12-30: "different rows but attached").
+  const parts = [];
+  for (const [k, g] of by) { const p = poSplitByBatch(g); if (p.length > 1) g.forEach(l => { l.kin = k; }); parts.push(...p); }
+  for (const g of parts) {
     if (g.length < 2) continue;
     const rows = [...new Set(g.map(l => l.row))];
     const entries = rows.filter(x => x.kind === 'entry');
@@ -427,11 +430,13 @@ function poVisibleGroups(rowsIn) {
     && (!q || [r.po_no, r.product, r.company, poCodeOf(r), r.batch, ...r.jobs.map(j => 'e-' + j.id), ...(r.ship ? poShipJobs(r.ship).map(j => 'e-' + j.id) : [])].some(v => poNorm(v).includes(q))));
   const groups = new Map();
   for (const r of list) {
-    const k = r.day + (r.ship ? '|s|' : '|o|') + (r.po_no ? 'po:' + poNorm(r.company) + '|' + poNorm(r.po_no) : 'row:' + r.lineId);
+    // Batch rows of one PO and product (kin) are one block whatever their dates, at the newest of them.
+    const k = r.kin ? 'kin:' + r.kin : r.day + (r.ship ? '|s|' : '|o|') + (r.po_no ? 'po:' + poNorm(r.company) + '|' + poNorm(r.po_no) : 'row:' + r.lineId);
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(r);
   }
-  return [...groups.values()].map(g => ({ g, day: g[0].day, ship: g[0].ship ? 1 : 0, at: Math.max(...g.map(poWhen)) }))
+  for (const g of groups.values()) if (g[0].kin) g.sort((a, b) => String(a.batch || '~').localeCompare(String(b.batch || '~'), undefined, { numeric: true }));
+  return [...groups.values()].map(g => ({ g, day: g.map(r => r.day || '').sort().pop(), ship: g.every(r => r.ship) ? 1 : 0, at: Math.max(...g.map(poWhen)) }))
     .sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0) || a.ship - b.ship || b.at - a.at).map(x => x.g);
 }
 function poVisibleRows(rowsIn) { return poVisibleGroups(rowsIn).flat(); }
@@ -712,6 +717,14 @@ function poOpenEntry(id, keep) {
   const companies = [...new Set(poKnownPairs().map(p => p.company))].sort((a, b) => a.localeCompare(b));
   const curTab = !id && !keep && po.tab !== 'all' ? poKnownPairs().find(p => poTabKey(p.company) === po.tab) : null;
   const v = k => esc(e[k] == null ? '' : e[k]);
+  // A line with no Batch No. of its own shows its job card's (owner, 2026-12-30: "why havent it picked batch number
+  // from the job card") - Save writes it onto the line.
+  let batch = String(e.batch_no || '').trim();
+  if (id && !batch) {
+    const row = poRows().find(r => r.kind === 'entry' && r.e.id === id);
+    const j = row && row.jobs.find(x => x && String(x.bno || '').trim());
+    if (j) batch = String(j.bno).trim();
+  }
   const lbl = s => `<div style="font-size:12px;font-weight:700;color:var(--text2);margin:10px 0 4px;">${s}</div>`;
   const inp = 'width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:8px;font-family:var(--font);font-size:14px;box-sizing:border-box;';
   openModal(`<div class="modal" onclick="event.stopPropagation()" style="max-width:520px;">
@@ -728,7 +741,7 @@ function poOpenEntry(id, keep) {
       <div>${lbl('PO Qty')}<input id="po-f-qty" style="${inp}" value="${v('po_qty')}" inputmode="numeric"></div>
     </div>
     <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;">
-      <div>${lbl('Batch No.')}<input id="po-f-batch" style="${inp}" value="${v('batch_no')}" placeholder="e.g. B-11" title="The batch this PO line is for - it goes onto the job card made from it. Another batch of the same product is its own line"></div>
+      <div>${lbl('Batch No.')}<input id="po-f-batch" style="${inp}" value="${esc(batch)}" placeholder="e.g. B-11" title="The batch this PO line is for - it goes onto the job card made from it. Another batch of the same product is its own line"></div>
       <div>${lbl('PO Date')}<input id="po-f-podate" type="date" style="${inp}" value="${esc(e.po_date || (id ? poDayOf(e.created_at) : poToday()))}" title="The PO's own date - today, or the day it came"></div>
       <div>${lbl('Delivery Date (due)')}<input id="po-f-date" type="date" style="${inp}" value="${v('delivery_date')}" title="The client's delivery date - the Due date on the job card"></div>
     </div>
