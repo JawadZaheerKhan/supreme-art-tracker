@@ -48228,7 +48228,7 @@ function renderFloorPeople() {
     const job = p.job_role || 'operator';
     const sharedN = p.login_user_id ? floorPeople.filter(x => x.login_user_id === p.login_user_id).length : 0;
     const loginTxt = _opsMgrActive ? '' : p.login_user_id
-      ? ` · App login: <b>${esc(p.login_name || p.login_email || '')}</b>${p.login_name && p.login_email ? ` <span style="color:var(--text3);">${esc(p.login_email)}</span>` : ''}${sharedN > 1 ? ` · shared by ${sharedN} · ${p.has_pin ? 'PIN set' : '<b style="color:#b91c1c;">no PIN yet</b>'}` : ''}`
+      ? ` · App login: <b>${esc(p.login_name || p.login_email || '')}</b>${p.login_name && p.login_email ? ` <span style="color:var(--text3);">${esc(p.login_email)}</span>` : ''}${sharedN > 1 ? ` · shared by ${sharedN} · ${p.has_pin ? 'PIN set' : '<b style="color:#b91c1c;">no PIN yet</b>'}` : ''}${Array.isArray(p.app_roles) && p.app_roles.length ? ` · Role: <b>${esc(p.app_roles.map(roleLabel).join(', '))}</b>` : ''}`
       : ' · <span style="color:var(--text3);">No app login</span>';
     return `
     <div class="inv-card">
@@ -48249,6 +48249,8 @@ function renderFloorPeople() {
 // The logins an employee can be put on (Admin only), fetched once.
 let employeeLogins = null;
 const canSetEmployeeLogin = () => isSuperAdmin() || isAdmin();
+// The roles a person on a shared login can have of their own (owner, 2026-12-30) - the server's list, less Client.
+const FP_APP_ROLES = ['super_admin', 'admin', 'production_manager', 'store_manager', 'finance', 'ceo', 'procurement', 'design', 'gate_admin'];
 async function openFloorPersonModal(id) {
   const p = id ? floorPeople.find(x => x.id === id) : null;
   const full = !_opsMgrActive;   // the QC's Manager PIN screen only adds / renames
@@ -48297,6 +48299,9 @@ async function openFloorPersonModal(id) {
         <input type="password" id="fp-pin" inputmode="numeric" maxlength="4" autocomplete="new-password" placeholder="${p && p.has_pin ? 'PIN set - type a new one to change' : '4 digits'}" style="max-width:230px;">
         ${p && p.has_pin ? '<label style="display:flex;align-items:center;gap:5px;font-size:13px;cursor:pointer;"><input type="checkbox" id="fp-clear-pin"> Clear the PIN</label>' : ''}
       </div>
+      ${p ? `<label class="form-label" style="margin-top:10px;">App role <span style="font-weight:400;color:var(--text2);">— on a shared login, what this person may do once they enter their PIN (e.g. one Procurement, one Store Manager). None ticked = the login's own roles</span></label>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:4px 10px;">${FP_APP_ROLES.filter(r => r !== 'super_admin' || isSuperAdmin()).map(r => `<label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;">
+        <input type="checkbox" class="fp-role" value="${r}" ${p && Array.isArray(p.app_roles) && p.app_roles.includes(r) ? 'checked' : ''} style="width:15px;height:15px;"> ${esc(roleLabel(r))}</label>`).join('')}</div>` : ''}
     </div>` : ''}
     <div class="modal-actions">
       <button class="btn" onclick="closeModal()">Cancel</button>
@@ -48325,6 +48330,12 @@ async function saveFloorPerson(id) {
     if (pin && !/^\d{4}$/.test(pin)) { notify('The PIN must be 4 digits'); return; }
     if (pin) body.pin = pin;
     if (document.getElementById('fp-clear-pin')?.checked) body.clear_pin = true;
+    if (id) {
+      body.app_roles = [...document.querySelectorAll('.fp-role:checked')].map(x => x.value);
+      // A Super Admin role a plain Admin cannot see stays as it is.
+      const p1 = floorPeople.find(x => x.id === id);
+      if (!isSuperAdmin() && p1 && Array.isArray(p1.app_roles) && p1.app_roles.includes('super_admin')) body.app_roles.push('super_admin');
+    }
   }
   showSaving(true);
   try {
