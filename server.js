@@ -859,13 +859,11 @@ function permLevelAtLeast(level, min) {
   const order = { no: 0, hidden: 0, view: 1, yes: 2 };
   return (order[level] ?? 0) >= (order[min] ?? 2);
 }
-// Per-person access (owner, 2026-12-22): an employee who entered their own PIN on a shared login has their own
-// column in the Access Register (role 'person:<id>'). A row set there wins over the login's roles - up or down; a row
-// not set there follows the login.
+// Per-person access columns are gone (owner, 2026-12-30: "why do i need to set each person access when their role can
+// define it ... sarmad shah or amir is a person not a role"): a person on a shared login gets what their App role
+// (Users > Employees) allows, else the login's. Rows saved for 'person:<id>' stay in the table but count for nothing.
 function personPermLevel(user, group) {
-  const pid = user && user.person_id;
-  if (!pid || !group) return null;
-  return group['person:' + pid] || null;
+  return null;
 }
 function roleHasPermission(user, key, min = 'yes') {
   // Client accounts are walled off from every internal capability no
@@ -4164,8 +4162,8 @@ app.get('/api/role-permissions', requireSuperAdmin, async (req, res) => {
       matrix[r.permission_key][r.role] = r.level;
     }
     const groups = Object.entries(ROLE_PERMISSION_DEFAULTS).map(([key, def]) => ({ key, label: def.label, extra: def.extra || [] }));
-    const people = await sharedLoginPeople(sql);
-    res.json({ groups, roles: EDITABLE_PERMISSION_ROLES, matrix, people });
+    // No person columns any more (owner, 2026-12-30): people follow their role.
+    res.json({ groups, roles: EDITABLE_PERMISSION_ROLES, matrix, people: [] });
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
 // The employees who each enter their own PIN on a shared login (2+ people on one email): each gets an Access
@@ -4211,8 +4209,9 @@ app.put('/api/role-permissions', requireSuperAdmin, async (req, res) => {
     const { key, role, level } = req.body || {};
     const def = ROLE_PERMISSION_DEFAULTS[key];
     if (!def) return res.status(400).json({ error: 'Unknown permission key' });
-    const person = EDITABLE_PERMISSION_ROLES.includes(role) ? null : await personForPermRole(sql, role);
-    if (!EDITABLE_PERMISSION_ROLES.includes(role) && !person) return res.status(400).json({ error: 'Unknown or non-editable role' });
+    // Roles only - a person follows their App role (owner, 2026-12-30).
+    const person = null;
+    if (!EDITABLE_PERMISSION_ROLES.includes(role)) return res.status(400).json({ error: 'Unknown or non-editable role' });
     if (person && key === 'user_accessregister_tab_access') return res.status(400).json({ error: 'The Access Register is Super Admin only' });
     const validLevels = ['no', 'hidden', ...(ACTION_BUTTON_KEYS.includes(key) ? [] : ['view']), 'yes', ...(def.extra || [])];
     if (!validLevels.includes(level)) return res.status(400).json({ error: `level must be one of: ${validLevels.join(', ')}` });
