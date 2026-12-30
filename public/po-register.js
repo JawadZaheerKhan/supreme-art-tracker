@@ -65,6 +65,16 @@ function poToday() { return typeof localDateISO === 'function' ? localDateISO() 
 function poDayOf(ts) { const d = ts ? new Date(ts) : null; return d && !isNaN(d) ? (typeof localDateISO === 'function' ? localDateISO(d) : d.toISOString().slice(0, 10)) : ''; }
 function poDateOf(e) { return (e && (e.po_date || poDayOf(e.created_at))) || ''; }
 
+// Batch No. (owner, 2026-12-30: "when two jobs have different batch no. then they should have separate rows"): a PO
+// line's own, else its job card's. Two batches written and not the same are two orders; one not written fits either.
+function poBatchKey(s) { return String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9]/g, ''); }
+function poSameBatch(a, b) { const x = poBatchKey(a), y = poBatchKey(b); return !x || !y || x === y; }
+function poRowBatch(r) {
+  if (r.kind === 'entry' && String(r.e.batch_no || '').trim()) return String(r.e.batch_no).trim();
+  const j = (r.jobs || []).find(x => x && String(x.bno || '').trim());
+  return j ? String(j.bno).trim() : '';
+}
+
 // ── the rows: PO lines with their job card, then job cards with no PO line ──
 function poJobsAll() {
   return (typeof jobs !== 'undefined' && Array.isArray(jobs)) ? jobs.filter(j => j && !j.deleted_at && !isProofJob(j)) : [];
@@ -82,7 +92,8 @@ function poRows() {
   // card per line - a second one shows by itself).
   for (const r of rows) {
     if (!r.e.po_no || r.jobs.length) continue;
-    const j = all.find(x => !taken.has(Number(x.id)) && poNorm(x.ref) === poNorm(r.e.po_no) && poNorm(x.client) === poNorm(r.e.company) && poNorm(x.name) === poNorm(r.e.product));
+    const j = all.find(x => !taken.has(Number(x.id)) && poNorm(x.ref) === poNorm(r.e.po_no) && poNorm(x.client) === poNorm(r.e.company) && poNorm(x.name) === poNorm(r.e.product)
+      && poSameBatch(x.bno, r.e.batch_no));
     if (j) { r.jobs.push(j); taken.add(Number(j.id)); }
   }
   for (const j of all) {
@@ -110,8 +121,8 @@ function poAllot(rows, pm) {
     lines.get(k).push(r);
   }
   const got = r => r.ships.reduce((a, s) => a + s.cartons, 0);
-  const target = (home, j, poNo) => {
-    const same = poNorm(poNo) ? (lines.get(key(j.client, j.name, poNo)) || []) : [];
+  const target = (home, j, poNo, batch) => {
+    const same = (poNorm(poNo) ? (lines.get(key(j.client, j.name, poNo)) || []) : []).filter(r => poSameBatch(poRowBatch(r), batch));
     if (!same.length || same.includes(home)) return home;
     return same.find(r => got(r) < poNum(r.e.po_qty)) || same[same.length - 1];
   };
@@ -125,7 +136,7 @@ function poAllot(rows, pm) {
   const ofJob = new Map();
   for (const s of ships) { if (!ofJob.has(s.j)) ofJob.set(s.j, []); ofJob.get(s.j).push(s); }
   for (const [j, l] of ofJob) l.forEach((s, i) => { s.no = i + 1; s.count = l.length; s.final = isDone(j) && i === l.length - 1; });
-  for (const s of ships) { const t = target(s.home, s.j, s.d.po_no || (s.home.kind === 'job' ? s.j.ref : '')); s.to = t; if (t !== s.home) s.home.gave = true; t.ships.push(s); }
+  for (const s of ships) { const t = target(s.home, s.j, s.d.po_no || (s.home.kind === 'job' ? s.j.ref : ''), s.j.bno || s.d.batch_no); s.to = t; if (t !== s.home) s.home.gave = true; t.ships.push(s); }
   // A finished job card with no PO line of its own, all of it delivered on one PO line: its Printed UC and Wastage go there.
   for (const home of rows) {
     if (home.kind !== 'job' || !home.gave || home.ships.length || !isDone(home.j)) continue;
@@ -136,7 +147,7 @@ function poAllot(rows, pm) {
     const x = pm.get(Number(j.id));
     if (!x || !isPmChecked(j)) continue;
     const draft = (j.delivery_draft && typeof j.delivery_draft === 'object') ? j.delivery_draft : {};
-    target(home, j, draft.po_no).waiting.push(x);
+    target(home, j, draft.po_no, j.bno || draft.batch_no).waiting.push(x);
   }
 }
 // The PO Qty less the company's tolerance: a line without its own job card is delivered from there, as a job is.
@@ -202,11 +213,13 @@ function poLines(rows) {
   const out = [];
   for (const r of rows) {
     const own = r.kind === 'entry' ? poIsoDay(poDateOf(r.e)) : (poIsoDay(poMadeOf(r.j)) || poDayOf(r.j.created_at));
+    const rowBatch = poRowBatch(r);
     const mine = r.ships.map(s => ({ ...r, row: r, ship: s, waiting: [], late: false,
-      day: (isFinite(s.ms) && s.ms ? poDayOf(s.ms) : '') || own, po_no: (r.kind === 'job' && String(s.d.po_no || '').trim()) || r.po_no }));
+      day: (isFinite(s.ms) && s.ms ? poDayOf(s.ms) : '') || own, po_no: (r.kind === 'job' && String(s.d.po_no || '').trim()) || r.po_no,
+      batch: String(s.j.bno || s.d.batch_no || rowBatch || '').trim() }));
     if (!mine.length || r.status !== 'done' || r.waiting.length) {
       const at = r.status === 'done' && !r.waiting.length && r.jobs.length ? poDayOf(((r.jobs[0].stages || {})[7] || {}).at) : '';
-      mine.push({ ...r, row: r, ship: null, togo: true, day: at || own });   // an old delivered job with no delivery list: the day it was closed
+      mine.push({ ...r, row: r, ship: null, togo: true, day: at || own, batch: rowBatch });   // an old delivered job with no delivery list: the day it was closed
     }
     mine.forEach((l, i) => { l.lineId = r.id + '-' + i; l.first = i === 0; if (i < mine.length - 1) { l.uc = 0; l.wastage = 0; l.missing = 0; l.missingSheets = 0; l.extra = 0; l.extraSheets = 0; } });
     out.push(...mine);
@@ -216,6 +229,21 @@ function poLines(rows) {
 // One line per PO and product (owner, 2026-12-26): every job card, delivery and invoice of one company, product and
 // P.O. No. together, with what is still to go; another product on the same PO is its own line. A line with no P.O. No.
 // stays as it is. PO Qty: the PO line's own, else the job cards' (poWholeQty).
+// Each batch its own line (owner, 2026-12-30); a line with no batch written joins the one batch there is - with two or
+// more batches it stays by itself.
+function poSplitByBatch(g) {
+  const named = new Map(), blank = [];
+  for (const l of g) {
+    const b = poBatchKey(l.batch);
+    if (!b) { blank.push(l); continue; }
+    if (!named.has(b)) named.set(b, []);
+    named.get(b).push(l);
+  }
+  const parts = [...named.values()];
+  if (parts.length <= 1) return [g];
+  if (blank.length) parts.push(blank);
+  return parts;
+}
 function poJoinLines(lines) {
   const by = new Map();
   for (const l of lines) {
@@ -225,7 +253,7 @@ function poJoinLines(lines) {
     by.get(k).push(l);
   }
   const drop = new Set(), joined = new Map();
-  for (const g of by.values()) {
+  for (const g of [...by.values()].flatMap(poSplitByBatch)) {
     if (g.length < 2) continue;
     const rows = [...new Set(g.map(l => l.row))];
     const entries = rows.filter(x => x.kind === 'entry');
@@ -243,6 +271,7 @@ function poJoinLines(lines) {
     const date = poDueOf(base) || rows.map(x => x.date).filter(Boolean).sort().pop() || '';
     const shipDays = g.filter(l => l.ship).map(l => l.day).sort();
     joined.set(g[0], { ...base, lineId: g[0].lineId, from, entries: entries.map(x => x.e), ship, ships, delivered, status, date,
+      batch: (g.find(l => poBatchKey(l.batch)) || {}).batch || '',
       qty: qty ? String(qty) : base.qty, qtyWhole: whole, togo: g.some(l => !l.ship), waiting: g.flatMap(l => l.waiting),
       jobs: [...new Set(rows.flatMap(x => x.jobs))], pm: rows.flatMap(x => x.pm),
       late: status !== 'done' && !!date && date < poToday(), day: shipDays.length ? shipDays.pop() : base.day, days: g.map(l => l.day),
@@ -395,7 +424,7 @@ function poVisibleGroups(rowsIn) {
   const rows = rowsIn || poLines(poRows());
   const q = poNorm(po.q);
   const list = rows.filter(r => poInTab(r) && poMatches(r, po.filter)
-    && (!q || [r.po_no, r.product, r.company, poCodeOf(r), ...r.jobs.map(j => 'e-' + j.id), ...(r.ship ? poShipJobs(r.ship).map(j => 'e-' + j.id) : [])].some(v => poNorm(v).includes(q))));
+    && (!q || [r.po_no, r.product, r.company, poCodeOf(r), r.batch, ...r.jobs.map(j => 'e-' + j.id), ...(r.ship ? poShipJobs(r.ship).map(j => 'e-' + j.id) : [])].some(v => poNorm(v).includes(q))));
   const groups = new Map();
   for (const r of list) {
     const k = r.day + (r.ship ? '|s|' : '|o|') + (r.po_no ? 'po:' + poNorm(r.company) + '|' + poNorm(r.po_no) : 'row:' + r.lineId);
@@ -575,7 +604,7 @@ function poRowHtml(r, i, n, showCo, tickCol) {
   const notes = r.kind === 'entry' && r.e.notes ? `<div style="font-size:11px;color:var(--text2);">${esc(r.e.notes)}</div>` : '';
   return `<tr class="${i === 0 ? 'po-r0' : 'po-r1'}">
     ${tick}${td(poCell)}${showCo ? td(`<span title="${esc(r.company)}">${esc(poShort(r.company))}</span>`) : ''}
-    ${td(`<b>${esc(r.product || '')}</b>${notes}`, '', 'po-prod')}${td(poCodeOf(r) ? esc(poCodeOf(r)) : '<span style="color:var(--text3);">—</span>', 'white-space:nowrap;')}${td(qtyCell, right)}
+    ${td(`<b>${esc(r.product || '')}</b>${r.batch ? ` <span class="po-batch" style="font-size:11.5px;color:var(--text2);white-space:nowrap;" title="Batch No.">· Batch ${esc(r.batch)}</span>` : ''}${notes}`, '', 'po-prod')}${td(poCodeOf(r) ? esc(poCodeOf(r)) : '<span style="color:var(--text3);">—</span>', 'white-space:nowrap;')}${td(qtyCell, right)}
     ${td(date)}${td(jobsCell)}${td(r.uc ? poFmt(r.uc) : '', right)}${td(delivered, right)}${td(wasteCell, right)}
     ${td(status)}${po.canEdit ? td(actions, 'text-align:right;') : ''}
   </tr>`;
@@ -601,7 +630,7 @@ function poPrint() {
     <table style="width:100%;font-size:8pt;border-collapse:collapse;">
       <tr style="background:#f3eee4;"><th style="${td}">P.O. No.</th><th style="${td}">Company</th><th style="${td}">Product</th><th style="${td}">Item Code</th><th style="${td}">PO Qty</th><th style="${td}">Due Date</th><th style="${td}">Job Card</th><th style="${td}">Printed UC</th><th style="${td}">Delivered</th><th style="${td}">Wastage (UC)</th><th style="${td}">Status</th></tr>
       ${list.map(r => `<tr>
-        <td style="${td}white-space:nowrap;"><b>${esc(r.po_no || '')}</b>${poPoDateOf(r) ? `<div style="font-size:7pt;">PO ${fmtDMY(poPoDateOf(r))}</div>` : ''}</td><td style="${td}">${esc(poShort(r.company || ''))}</td><td style="${td}">${esc(r.product || '')}</td><td style="${td}white-space:nowrap;">${esc(poCodeOf(r) || '')}</td>
+        <td style="${td}white-space:nowrap;"><b>${esc(r.po_no || '')}</b>${poPoDateOf(r) ? `<div style="font-size:7pt;">PO ${fmtDMY(poPoDateOf(r))}</div>` : ''}</td><td style="${td}">${esc(poShort(r.company || ''))}</td><td style="${td}">${esc(r.product || '')}${r.batch ? ` · Batch ${esc(r.batch)}` : ''}</td><td style="${td}white-space:nowrap;">${esc(poCodeOf(r) || '')}</td>
         <td style="${tdR}">${poNum(r.qty) ? poFmt(poNum(r.qty)) : esc(r.qty || '')}</td>
         <td style="${td}white-space:nowrap;">${poDatesHtml(r, true)}${r.late ? 'late' : ''}</td>
         <td style="${td}white-space:nowrap;">${poLineJobs(r).map(j => 'E-' + j.id + (poMadeOf(j) ? `<div style="font-size:7pt;">${fmtDMY(poMadeOf(j))}</div>` : '')).join('')}</td>
@@ -698,7 +727,8 @@ function poOpenEntry(id, keep) {
       <div>${lbl('P.O. No.')}<input id="po-f-po" style="${inp}" value="${v('po_no')}"></div>
       <div>${lbl('PO Qty')}<input id="po-f-qty" style="${inp}" value="${v('po_qty')}" inputmode="numeric"></div>
     </div>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;">
+      <div>${lbl('Batch No.')}<input id="po-f-batch" style="${inp}" value="${v('batch_no')}" placeholder="e.g. B-11" title="The batch this PO line is for - it goes onto the job card made from it. Another batch of the same product is its own line"></div>
       <div>${lbl('PO Date')}<input id="po-f-podate" type="date" style="${inp}" value="${esc(e.po_date || (id ? poDayOf(e.created_at) : poToday()))}" title="The PO's own date - today, or the day it came"></div>
       <div>${lbl('Delivery Date (due)')}<input id="po-f-date" type="date" style="${inp}" value="${v('delivery_date')}" title="The client's delivery date - the Due date on the job card"></div>
     </div>
@@ -716,7 +746,8 @@ function poOpenEntry(id, keep) {
 async function poSaveEntry(id, another) {
   const g = k => (document.getElementById(k) || {}).value || '';
   const body = { company: g('po-f-company').trim(), product: g('po-f-product').trim(), po_no: g('po-f-po').trim(),
-    po_qty: g('po-f-qty').trim(), delivery_date: g('po-f-date'), notes: g('po-f-notes').trim(), po_date: g('po-f-podate'), item_code: g('po-f-code').trim() };
+    po_qty: g('po-f-qty').trim(), delivery_date: g('po-f-date'), notes: g('po-f-notes').trim(), po_date: g('po-f-podate'), item_code: g('po-f-code').trim(),
+    batch_no: g('po-f-batch').trim() };
   if (!body.company || !body.product) { notify('Pick the company and the product.'); return; }
   showSaving(true);
   try {
@@ -724,6 +755,7 @@ async function poSaveEntry(id, another) {
       const r = await api('PUT', `/api/po-register/${id}`, body);
       // A new P.O. No. went onto this line's job cards too.
       for (const j of (r && r.jobs) || []) jobs = jobs.map(x => Number(x.id) === Number(j.id) ? { ...x, ref: j.ref } : x);
+      for (const j of (r && r.batched) || []) jobs = jobs.map(x => Number(x.id) === Number(j.id) ? { ...x, bno: j.bno } : x);   // and a new Batch No.
     } else await api('POST', '/api/po-register', body);
     await poLoad();
     closeModal(); poRender();
@@ -765,6 +797,7 @@ async function poMakeJob(entryId) {
   poSetVal('f-qty', e.po_qty);
   poSetVal('f-deadline', e.delivery_date || '');
   if (e.item_code) poSetVal('f-jobcode', e.item_code);   // the PO line's Item Code goes onto the new job card
+  if (e.batch_no) poSetVal('f-bno', e.batch_no);         // and its Batch No.
   window._poPendingEntryId = e.id;   // saveAdd gives the new job card to this line
   if (!src) notify('New product - no earlier job card to copy from. Fill in the rest.');
 }
