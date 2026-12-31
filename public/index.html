@@ -49675,7 +49675,44 @@ async function stationOpenQaOps() {
   // Each machine's operators as Users -> Operators has them (owner, 2026-11-16) - one list for both.
   stationQaOpsEdit = {};
   for (const m of stationQaOps.machines) stationQaOpsEdit[m.name] = [...m.persons];
+  _opsOrig = JSON.stringify(stationQaOpsEdit);
+  _opsAbsentPending = {};
   stationRender();
+}
+// Nothing saves by itself (owner, 2026-12-31: "add save button here at top .. auto save not allowed"): moves, adds,
+// Remove and absent / present are held on the screen until Save at the top.
+let _opsOrig = '', _opsAbsentPending = {};   // machine|person -> { machine, person, absent }
+function opsHasChanges() { return !!stationQaOpsEdit && (JSON.stringify(stationQaOpsEdit) !== _opsOrig || Object.keys(_opsAbsentPending).length > 0); }
+function stationQaOpsChanged() { stationQaOpsSetState(opsHasChanges() ? 'dirty' : ''); }
+async function stationQaOpsSave() {
+  if (!stationQaOps || !stationQaOpsEdit) return;
+  if (!opsHasChanges()) { notify('Nothing to save - no changes'); return; }
+  stationResetIdle();
+  stationQaOpsSetState('saving');
+  const who = (stationPerson && stationPerson.name) || '';
+  try {
+    for (const [k, a] of Object.entries(_opsAbsentPending)) {
+      const r = await api('POST', '/api/station/machine-ops/absent', { pin: stationOperator.pin, machine: a.machine, person: a.person, absent: a.absent, person_name: who });
+      if (r && r.absent) stationQaOps.absent = r.absent;
+      delete _opsAbsentPending[k];
+    }
+    if (JSON.stringify(stationQaOpsEdit) !== _opsOrig) {
+      const snap = JSON.parse(JSON.stringify(stationQaOpsEdit));
+      await api('POST', '/api/station/machine-ops/save', { pin: stationOperator.pin, assign: snap, person_name: who });
+      stationQaOps.from = stationQaOps.date; stationQaOps.assign = snap;
+      _opsOrig = JSON.stringify(snap);
+    }
+    stationQaOpsSetState('saved');
+    notify("Today's operators saved");
+  } catch (e) { stationQaOpsSetState('error'); notify("Could not save today's operators: " + e.message); }
+  stationRender();
+}
+async function stationQaOpsBack(signOut) {
+  if (opsHasChanges() && !(await confirmDialog({ title: 'Leave without saving?', message: 'Your changes to today\'s operators are not saved. Press Save first to keep them.', danger: true, confirmText: 'Leave without saving' }))) return;
+  _opsAbsentPending = {};
+  stationQaOpsEdit = null;
+  if (signOut) { stationLogout(); return; }
+  stationView = stationOpsHome(); stationRender();
 }
 // QC only marks present / absent (owner, 2026-12-23); the QA Incharge also moves, adds and takes off.
 function opsCanMove() { return !(stationQaOps && stationQaOps.can_move === false); }
@@ -49684,7 +49721,7 @@ function stationQaOpsRemove(machine, person) {
   stationQaOpsEdit[machine] = (stationQaOpsEdit[machine] || []).filter(x => x !== person);
   stationResetIdle();
   stationRender();
-  stationQaOpsAutoSave();
+  stationQaOpsChanged();
 }
 function stationQaOpsMove(from, to, person) {
   if (!to || from === to || !opsCanMove()) return;
@@ -49693,7 +49730,7 @@ function stationQaOpsMove(from, to, person) {
   if (!l.includes(person)) l.push(person);
   stationResetIdle();
   stationRender();
-  stationQaOpsAutoSave();
+  stationQaOpsChanged();
 }
 // Drag a name onto another machine - pointer events, so a finger on a tablet / phone works as well as a mouse.
 let _opsDrag = null;
@@ -49743,24 +49780,17 @@ function opsDragEnd(ev) {
 }
 // Absent today (owner, 2026-11-19): tap a name - the green goes, and that machine's entries today don't credit him.
 function opsIsAbsent(machine, person) { return ((stationQaOps && stationQaOps.absent && stationQaOps.absent[machine]) || []).some(n => String(n).toLowerCase() === String(person).toLowerCase()); }
-async function stationQaOpsToggleAbsent(machine, person) {
+function stationQaOpsToggleAbsent(machine, person) {
   if (!stationQaOps) return;
   const was = opsIsAbsent(machine, person);
   const ab = stationQaOps.absent || (stationQaOps.absent = {});
   ab[machine] = was ? (ab[machine] || []).filter(n => String(n).toLowerCase() !== String(person).toLowerCase()) : [...(ab[machine] || []), person];
+  // Held until Save; tapped twice is no change.
+  const k = machine + '|' + String(person).toLowerCase();
+  if (_opsAbsentPending[k]) delete _opsAbsentPending[k]; else _opsAbsentPending[k] = { machine, person, absent: !was };
   stationResetIdle();
   stationRender();
-  stationQaOpsSetState('saving');
-  try {
-    const r = await api('POST', '/api/station/machine-ops/absent', { pin: stationOperator.pin, machine, person, absent: !was, person_name: (stationPerson && stationPerson.name) || '' });
-    if (r && r.absent) stationQaOps.absent = r.absent;
-    stationQaOpsSetState('saved');
-    notify(was ? `${person} is back - present on ${machine} today` : `${person} marked absent on ${machine} today`);
-  } catch (e) {
-    ab[machine] = was ? [...(ab[machine] || []), person] : (ab[machine] || []).filter(n => n !== person);
-    stationQaOpsSetState('error'); notify('Could not save: ' + e.message);
-  }
-  stationRender();
+  stationQaOpsChanged();
 }
 function stationQaOpsAdd(machine, sel) {
   const p = sel.value; sel.value = '';
@@ -49771,42 +49801,30 @@ function stationQaOpsAdd(machine, sel) {
   const l = stationQaOpsEdit[machine] || (stationQaOpsEdit[machine] = []);
   if (!l.includes(p)) l.push(p);
   stationRender();
-  stationQaOpsAutoSave();
+  stationQaOpsChanged();
 }
-// Every change saves by itself (owner, 2026-11-14) - a short wait so quick taps go as one save; the latest wins.
-let _opsSaveTimer = null, _opsSaveState = '';   // '' | 'saving' | 'saved' | 'error'
-function stationQaOpsAutoSave() {
-  clearTimeout(_opsSaveTimer);
-  stationQaOpsSetState('saving');
-  _opsSaveTimer = setTimeout(async () => {
-    const snap = JSON.parse(JSON.stringify(stationQaOpsEdit || {}));
-    try {
-      await api('POST', '/api/station/machine-ops/save', { pin: stationOperator.pin, assign: snap, person_name: (stationPerson && stationPerson.name) || '' });
-      if (stationQaOps) { stationQaOps.from = stationQaOps.date; stationQaOps.assign = snap; }
-      if (!_opsSaveTimer || JSON.stringify(snap) === JSON.stringify(stationQaOpsEdit || {})) stationQaOpsSetState('saved');
-    } catch (e) { stationQaOpsSetState('error'); notify('Could not save today\'s operators: ' + e.message); }
-  }, 700);
-}
+// The status beside the title: '' | 'dirty' (changes not saved) | 'saving' | 'saved' | 'error'.
+let _opsSaveState = '';
 function stationQaOpsSetState(st) {
   _opsSaveState = st;
   const el = document.getElementById('lc-ops-saved');
   if (el) el.outerHTML = stationQaOpsStateHtml();
 }
 function stationQaOpsStateHtml() {
-  const t = { saving: ['is-saving', 'Saving…'], saved: ['is-saved', '&#10003; Saved'], error: ['is-error', '&#9888; Not saved - try again'] }[_opsSaveState];
-  return `<span id="lc-ops-saved" class="lc-ops-saved ${t ? t[0] : ''}">${t ? t[1] : 'Changes save by themselves'}</span>`;
+  const t = { dirty: ['is-saving', 'Not saved - press Save'], saving: ['is-saving', 'Saving…'], saved: ['is-saved', '&#10003; Saved'], error: ['is-error', '&#9888; Not saved - try again'] }[_opsSaveState];
+  return t ? `<span id="lc-ops-saved" class="lc-ops-saved ${t[0]}">${t[1]}</span>` : '<span id="lc-ops-saved"></span>';
 }
 function stationQaOpsHtml() {
   const d = stationQaOps;
   const head = `<div class="station-head">
       <div><div class="station-who" style="font-size:20px;">Today's operators ${stationQaOpsStateHtml()}</div><div class="station-where" style="font-size:14px;">${esc(fmtDMY(localDateISO()))} &middot; who works on which machine</div></div>
-      <div style="display:flex;gap:8px;"><button class="btn" onclick="stationView=stationOpsHome(); stationRender();">Back</button><button class="btn station-logout" onclick="stationLogout()">Sign out</button></div>
+      <div style="display:flex;gap:8px;"><button class="btn bf-main" onclick="stationQaOpsSave()" style="font-weight:700;min-width:90px;" title="Save the moves, adds, Remove and absent / present">Save</button><button class="btn bf-normal" onclick="stationQaOpsBack()">Back</button><button class="btn station-logout" onclick="stationQaOpsBack(true)">Sign out</button></div>
     </div>`;
   if (!d || !stationQaOpsEdit) return head + '<div class="empty">Loading…</div>';
   const mv = opsCanMove();
   const note = mv
-    ? `<div class="lc-ops-note">The same operators as Users &rarr; Operators - a change here changes them there too. Tap a name = absent today (the green goes - no credit for that machine today; tap again = present). Drag a name onto another machine to move them, to take one off, + someone else to add. Every change saves by itself.</div>`
-    : `<div class="lc-ops-note">Tap a name = absent today (the green goes - no credit for that machine today; tap again = present). It saves by itself. Moving someone to another machine is done by the QA Incharge or in Users &rarr; Employees.</div>`;
+    ? `<div class="lc-ops-note">The same operators as Users &rarr; Operators - a change here changes them there too. Tap a name = absent today (the green goes - no credit for that machine today; tap again = present). Drag a name onto another machine to move them, to take one off, + someone else to add. Press <b>Save</b> at the top to keep the changes.</div>`
+    : `<div class="lc-ops-note">Tap a name = absent today (the green goes - no credit for that machine today; tap again = present). Press <b>Save</b> at the top to keep it. Moving someone to another machine is done by the QA Incharge or in Users &rarr; Employees.</div>`;
   const machines = [...d.machines].sort((a, b) => (!a.code - !b.code) || (a.code || '').localeCompare(b.code || '', undefined, { numeric: true }) || a.name.localeCompare(b.name));
   const rows = machines.map(m => {
     const on = stationQaOpsEdit[m.name] || [];
