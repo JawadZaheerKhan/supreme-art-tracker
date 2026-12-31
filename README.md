@@ -16,6 +16,12 @@ npm run test:ui
 
 `npm test` runs the unit tests only. Install Chromium once for Playwright. `npm run test:ui` rebuilds the page and runs Chromium against a local static server with mocked API responses and sign-in.
 
+## Continuous integration
+
+[GitHub Actions](.github/workflows/ci.yml) runs two checks on branch pushes and pull requests. The first installs from the lockfile on Node 24 and runs the unit and Chromium tests without retries. On browser failures, download `browser-failures` from the run summary within seven days for screenshots and request logs.
+
+The second check builds the production Dockerfile before generating any HTML on the runner. It reads the image's page as the non-root `node` user, compares it byte for byte with an independent build, and checks that tests and Playwright are absent. CI uses no database, publishes no image and performs no deployment. Coolify's branch deployments are separate.
+
 ## Edit the page
 
 | To change | Edit |

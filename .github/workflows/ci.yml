@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Unit and Chromium tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Run unit tests
+        run: npm test
+      - name: Install headless Chromium
+        run: npx playwright install --with-deps --only-shell chromium
+      - name: Build the page and run browser tests
+        id: browser
+        run: npm run test:ui -- --forbid-only --workers=1 --retries=0
+      - name: Save browser failure diagnostics
+        if: failure() && steps.browser.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-failures
+          path: tests/ui/test-results/
+          retention-days: 7
+
+  docker:
+    name: Production Docker image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the production image from a clean checkout
+        run: |
+          test ! -e public/index.html
+          docker build --tag job-tracker:ci .
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - name: Verify the page as the image's runtime user
+        shell: bash
+        run: |
+          # Build an independent reference after Docker has finished copying files.
+          npm run build:ui
+          test -s public/index.html
+          docker run --rm --network none --entrypoint sh job-tracker:ci -ec '
+            id >&2
+            test "$(id -un)" = node
+            test "$(id -u)" -ne 0
+            test -s public/index.html
+            test ! -e tests
+            test ! -e node_modules/@playwright/test
+            test ! -e node_modules/playwright
+            test ! -e node_modules/playwright-core
+            cat public/index.html
+          ' | cmp public/index.html -
+          echo "Image and runner produced identical HTML"
+          sha256sum public/index.html
