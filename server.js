@@ -597,7 +597,7 @@ const ROLE_PERMISSION_DEFAULTS = {
   job_btn_paper_to_offcut: { label: 'Old paper — Sent to offcut (job History / Dashboard)', levels: { admin: 'yes', production_manager: 'yes' } },
   job_btn_offcut_queue_issue: { label: 'Offcut / Returns queue — Issue Offcut Stock to a job (from the queue, or the button on the job card)', levels: { admin: 'yes', production_manager: 'yes' } },
   job_btn_pm_check:        { label: 'Bill — the tick that sends a Ready / Partial Ready / Partially Delivered job to Billing', levels: { admin: 'yes', production_manager: 'yes' } },
-  job_btn_gate_pass:       { label: 'Gate Pass — the button beside Dispatch Note: make an Outward Gate Pass (prints Original, Gate Copy, Receiver Copy), edit one, print it again, add / remove its photos', levels: { admin: 'yes', production_manager: 'yes' } },
+  job_btn_gate_pass:       { label: 'Gate Pass — the button beside Dispatch Note: make an Outward Gate Pass (prints Gate Copy + Receiver Copy on one A4), edit one, print it again, add / remove its photos', levels: { admin: 'yes', production_manager: 'yes' } },
   job_btn_warning_ignore:  { label: 'Job warning — Ignore (the red warning signs on a job tile)', levels: { admin: 'yes', production_manager: 'yes' } },
   job_btn_low_issue_ignore: { label: 'Low issuance — Ignore (the yellow Low issuance sign on a job tile)', levels: { admin: 'yes', production_manager: 'yes' } },
   job_btn_record_delivery: { label: 'Record Delivery button — also covers Deliver Linked and group (FIFO) Record Delivery', levels: { admin: 'yes', production_manager: 'yes', finance: 'yes' } },
@@ -859,13 +859,11 @@ function permLevelAtLeast(level, min) {
   const order = { no: 0, hidden: 0, view: 1, yes: 2 };
   return (order[level] ?? 0) >= (order[min] ?? 2);
 }
-// Per-person access (owner, 2026-12-22): an employee who entered their own PIN on a shared login has their own
-// column in the Access Register (role 'person:<id>'). A row set there wins over the login's roles - up or down; a row
-// not set there follows the login.
+// Per-person access columns are gone (owner, 2026-12-30: "why do i need to set each person access when their role can
+// define it ... sarmad shah or amir is a person not a role"): a person on a shared login gets what their App role
+// (Users > Employees) allows, else the login's. Rows saved for 'person:<id>' stay in the table but count for nothing.
 function personPermLevel(user, group) {
-  const pid = user && user.person_id;
-  if (!pid || !group) return null;
-  return group['person:' + pid] || null;
+  return null;
 }
 function roleHasPermission(user, key, min = 'yes') {
   // Client accounts are walled off from every internal capability no
@@ -971,6 +969,9 @@ async function ensureAlarmSchema(sql) {
   await sql`CREATE TABLE IF NOT EXISTS alarm_events (id SERIAL PRIMARY KEY, key TEXT UNIQUE NOT NULL, job_id INTEGER,
     title TEXT NOT NULL DEFAULT '', body TEXT NOT NULL DEFAULT '', by_name TEXT NOT NULL DEFAULT '', at TIMESTAMPTZ DEFAULT NOW())`;
   await sql`CREATE TABLE IF NOT EXISTS one_time_steps (key TEXT PRIMARY KEY, at TIMESTAMPTZ DEFAULT NOW())`;
+  // An employee's own roles on a shared login (owner, 2026-12-30) - see personAppRoles.
+  const [fpt] = await sql`SELECT to_regclass('floor_people') AS t`;
+  if (fpt && fpt.t) await sql`ALTER TABLE floor_people ADD COLUMN IF NOT EXISTS app_roles TEXT[]`;
   const [rp] = await sql`SELECT to_regclass('role_permissions') AS t`;
   if (!rp || !rp.t) return;   // a new database: the full set-up makes it - this runs at the next start
   // The PM may Ignore a job warning - with a reason (owner, 2026-12-28).
@@ -1856,6 +1857,7 @@ async function initDb() {
     // The PIN the Super Admin can read (owner, 2026-12-22: "i should be able to view their pin") - encrypted with the
     // server's secret; pin_hash still checks it. A PIN set before this fills in the first time its person enters it.
     await sql`ALTER TABLE floor_people ADD COLUMN IF NOT EXISTS pin_enc TEXT`;
+    await sql`ALTER TABLE floor_people ADD COLUMN IF NOT EXISTS app_roles TEXT[]`;   // also in ensureAlarmSchema
     await sql`CREATE UNIQUE INDEX IF NOT EXISTS floor_people_code_active_idx ON floor_people (lower(code)) WHERE active AND code <> ''`;
     // The person who entered their PIN on this signed-in device; wrong PINs lock the device for a few minutes.
     await sql`ALTER TABLE sessions ADD COLUMN IF NOT EXISTS person_id INTEGER`;
@@ -2861,7 +2863,7 @@ async function authMiddleware(req, res, next) {
           const sql = getDb();
           // shared_n: how many employees use this login (owner, 2026-12-22) - two or more asks for a PIN first.
           const rows = await sql`
-            SELECT s.revoked_at, u.blocked_at, fp.id AS person_id, fp.name AS person_name,
+            SELECT s.revoked_at, u.blocked_at, fp.id AS person_id, fp.name AS person_name, fp.app_roles AS person_roles,
                    (SELECT COUNT(*)::int FROM floor_people f WHERE f.active AND f.login_user_id = u.id) AS shared_n
             FROM sessions s JOIN users u ON u.id = s.user_id
             LEFT JOIN floor_people fp ON fp.id = s.person_id AND fp.active AND fp.login_user_id = u.id
@@ -2883,6 +2885,16 @@ async function authMiddleware(req, res, next) {
             // A Station terminal's login is never asked: the Station has its own PIN for each operator.
             const stationOnly = (() => { const r = normalizeUserRoles(Array.isArray(candidate.roles) && candidate.roles.length ? candidate.roles : candidate.role); return r.length > 0 && r.every(x => /^operator/.test(x)); })();
             candidate.shared_login = row.shared_n >= 2 && !stationOnly;
+            // The person's own roles, when given (owner, 2026-12-30: "if one is procurement and other store keeper ...
+            // both will have different access"): they take the login's place while that person's PIN is in - tabs,
+            // buttons and the Access Register's role columns all follow them. None ticked = the login's roles.
+            const own = row.person_id ? personAppRoles(row.person_roles) : [];
+            if (own.length) {
+              candidate.login_roles = normalizeUserRoles(Array.isArray(candidate.roles) && candidate.roles.length ? candidate.roles : candidate.role);
+              candidate.roles = own;
+              candidate.role = own[0];
+              candidate.person_roles = true;
+            }
             req.user = candidate;
             // Heartbeat so the Users tab's "last seen" stays fresh. Fire
             // and forget, throttled, so it never adds latency to the
@@ -3448,7 +3460,9 @@ app.get('/api/auth/me', async (req, res) => {
         return res.status(401).json({ error: 'Account no longer exists' });
       }
       const freshRoles = normalizeUserRoles(Array.isArray(dbUser.roles) && dbUser.roles.length ? dbUser.roles : dbUser.role);
-      const tokenRoles = normalizeUserRoles(req.user.roles && req.user.roles.length ? req.user.roles : req.user.role);
+      // An employee with their own roles: the token keeps the login's (login_roles); the roles served stay the person's.
+      const tokenRoles = req.user.person_roles ? (req.user.login_roles || [])
+        : normalizeUserRoles(req.user.roles && req.user.roles.length ? req.user.roles : req.user.role);
       const freshCompany = dbUser.client_company || null;
       const tokenCompany = req.user.client_company || null;
       const rolesChanged   = freshRoles.join(',') !== tokenRoles.join(',');
@@ -3458,7 +3472,9 @@ app.get('/api/auth/me', async (req, res) => {
       const freshName = dbUser.display_name || dbUser.name || tokenName;
       const nameChanged = freshName !== tokenName;
       if (rolesChanged || companyChanged || nameChanged) {
-        req.user = { ...req.user, role: dbUser.role, roles: freshRoles, client_company: freshCompany };
+        req.user = req.user.person_roles
+          ? { ...req.user, login_roles: freshRoles, client_company: freshCompany }
+          : { ...req.user, role: dbUser.role, roles: freshRoles, client_company: freshCompany };
         if (req.user.person_id) req.user.login_name = freshName; else req.user.name = freshName;
         const sessionToken = jwt.sign(
           { id: dbUser.id, email: dbUser.email, name: freshName, picture: req.user.picture, role: dbUser.role, roles: freshRoles, client_company: freshCompany, sid: req.user.sid },
@@ -3586,6 +3602,11 @@ function publicUser(u) {
 // 'gate_admin' (owner, 2026-10-26): Gate Admin - what it may do is set in the Access Register; nothing by default.
 // 'design' (owner, 2026-12-03): Design - adds products and their details on the Product Rate tab; no rates, no revenue.
 const ROLE_PRIORITY = ['super_admin', 'admin', 'production_manager', 'store_manager', 'finance', 'ceo', 'procurement', 'design', 'gate_admin', 'operator', 'client'];
+// An employee's own roles (floor_people.app_roles), highest first: known roles only, never Client (an outside login).
+function personAppRoles(src) {
+  const rs = normalizeUserRoles(src);
+  return ROLE_PRIORITY.filter(r => r !== 'client' && rs.includes(r));
+}
 // actingUser: only a Super Admin can grant or keep the super_admin role on
 // anyone (including themselves) — a plain Admin submitting 'super_admin' in
 // the payload (by tampering with the request, since the checkbox is hidden
@@ -4141,21 +4162,23 @@ app.get('/api/role-permissions', requireSuperAdmin, async (req, res) => {
       matrix[r.permission_key][r.role] = r.level;
     }
     const groups = Object.entries(ROLE_PERMISSION_DEFAULTS).map(([key, def]) => ({ key, label: def.label, extra: def.extra || [] }));
-    const people = await sharedLoginPeople(sql);
-    res.json({ groups, roles: EDITABLE_PERMISSION_ROLES, matrix, people });
+    // No person columns any more (owner, 2026-12-30): people follow their role.
+    res.json({ groups, roles: EDITABLE_PERMISSION_ROLES, matrix, people: [] });
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
 // The employees who each enter their own PIN on a shared login (2+ people on one email): each gets an Access
 // Register column of their own (owner, 2026-12-22). roles = the login's roles, which a column follows until changed.
 async function sharedLoginPeople(sql) {
   const rows = await sql`
-    SELECT fp.id, fp.name, fp.code, fp.job_role, u.email AS login_email, u.name AS login_name, u.role, u.roles
+    SELECT fp.id, fp.name, fp.code, fp.job_role, fp.app_roles, u.email AS login_email, u.name AS login_name, u.role, u.roles
     FROM floor_people fp JOIN users u ON u.id = fp.login_user_id
     WHERE fp.active AND fp.login_user_id IN (
       SELECT login_user_id FROM floor_people WHERE active AND login_user_id IS NOT NULL GROUP BY login_user_id HAVING COUNT(*) >= 2)
     ORDER BY u.email, lower(fp.name)`;
   return rows.map(r => ({ id: r.id, name: r.name, code: r.code || '', job_role: r.job_role, login_email: r.login_email, login_name: r.login_name || '',
-    roles: normalizeUserRoles(Array.isArray(r.roles) && r.roles.length ? r.roles : r.role) }));
+    // Their own roles when set (owner, 2026-12-30), else the login's.
+    own_roles: personAppRoles(r.app_roles).length > 0,
+    roles: personAppRoles(r.app_roles).length ? personAppRoles(r.app_roles) : normalizeUserRoles(Array.isArray(r.roles) && r.roles.length ? r.roles : r.role) }));
 }
 async function personForPermRole(sql, role) {
   const m = /^person:(\d+)$/.exec(String(role || ''));
@@ -4186,8 +4209,9 @@ app.put('/api/role-permissions', requireSuperAdmin, async (req, res) => {
     const { key, role, level } = req.body || {};
     const def = ROLE_PERMISSION_DEFAULTS[key];
     if (!def) return res.status(400).json({ error: 'Unknown permission key' });
-    const person = EDITABLE_PERMISSION_ROLES.includes(role) ? null : await personForPermRole(sql, role);
-    if (!EDITABLE_PERMISSION_ROLES.includes(role) && !person) return res.status(400).json({ error: 'Unknown or non-editable role' });
+    // Roles only - a person follows their App role (owner, 2026-12-30).
+    const person = null;
+    if (!EDITABLE_PERMISSION_ROLES.includes(role)) return res.status(400).json({ error: 'Unknown or non-editable role' });
     if (person && key === 'user_accessregister_tab_access') return res.status(400).json({ error: 'The Access Register is Super Admin only' });
     const validLevels = ['no', 'hidden', ...(ACTION_BUTTON_KEYS.includes(key) ? [] : ['view']), 'yes', ...(def.extra || [])];
     if (!validLevels.includes(level)) return res.status(400).json({ error: `level must be one of: ${validLevels.join(', ')}` });
@@ -4480,7 +4504,7 @@ app.get('/api/floor-people', managerPinOr(requireOperatorViewer), async (req, re
     await dbReady;
     const sql = getDb();
     if (req.managerPinOperator) return res.json(await sql`SELECT id, name, name_ur, code, job_role FROM floor_people WHERE active ORDER BY lower(name)`);
-    const rows = await sql`SELECT fp.id, fp.name, fp.name_ur, fp.code, fp.job_role, fp.login_user_id, fp.pin_hash <> '' AS has_pin, fp.pin_enc,
+    const rows = await sql`SELECT fp.id, fp.name, fp.name_ur, fp.code, fp.job_role, fp.login_user_id, fp.pin_hash <> '' AS has_pin, fp.pin_enc, fp.app_roles,
                               u.email AS login_email, COALESCE(u.display_name, u.name) AS login_name
                        FROM floor_people fp LEFT JOIN users u ON u.id = fp.login_user_id
                        WHERE fp.active ORDER BY lower(fp.name)`;
@@ -4503,7 +4527,7 @@ app.get('/api/floor-people/logins', requireOperatorAdmin, async (req, res) => {
 // Reads and checks the employee fields of a save. Returns { error, status } or the values to write (null = keep).
 async function readEmployeeFields(sql, req, id, name) {
   const b = req.body || {};
-  if (req.managerPinOperator) return { code: null, job: null, login: undefined, pinHash: null, pinEnc: null, machines: null };
+  if (req.managerPinOperator) return { code: null, job: null, login: undefined, pinHash: null, pinEnc: null, machines: null, roles: null };
   const code = 'code' in b ? String(b.code || '').trim().slice(0, 40) : null;
   if (code) {
     const dupe = await sql`SELECT name FROM floor_people WHERE active AND lower(code) = lower(${code}) AND id <> ${id || 0}`;
@@ -4512,7 +4536,13 @@ async function readEmployeeFields(sql, req, id, name) {
   const job = 'job_role' in b ? String(b.job_role || '') : null;
   if (job !== null && !EMPLOYEE_JOBS.includes(job)) return { status: 400, error: 'Pick a job' };
   let login, pinHash = null, pinEnc = null;
-  if (('login_user_id' in b || 'pin' in b || b.clear_pin) && !canSetEmployeeLogin(req.user)) return { status: 403, error: 'Only an Admin can set an app login or PIN' };
+  if (('login_user_id' in b || 'pin' in b || b.clear_pin || 'app_roles' in b) && !canSetEmployeeLogin(req.user)) return { status: 403, error: 'Only an Admin can set an app login, PIN or roles' };
+  // Their own roles on a shared login (owner, 2026-12-30); [] = the login's. Super Admin only by a Super Admin.
+  let roles = null;
+  if ('app_roles' in b) {
+    roles = personAppRoles(Array.isArray(b.app_roles) ? b.app_roles : []);
+    if (roles.includes('super_admin') && !userHasRole(req.user, 'super_admin')) return { status: 403, error: 'Only a Super Admin can give the Super Admin role' };
+  }
   if ('login_user_id' in b) {
     login = b.login_user_id ? parseInt(b.login_user_id, 10) : null;
     if (login && !(await sql`SELECT id FROM users WHERE id = ${login}`).length) return { status: 400, error: 'That login was not found' };
@@ -4534,7 +4564,7 @@ async function readEmployeeFields(sql, req, id, name) {
     if (plain && others.some(o => o.pin_hash && personPinMatches(plain, o.pin_hash))) return { status: 409, error: `Someone else on this login already has that PIN - give ${name} another one` };
   }
   const machines = Array.isArray(b.machine_ids) ? b.machine_ids.map(x => parseInt(x, 10)).filter(Boolean) : null;
-  return { code, job, login, pinHash, pinEnc, machines };
+  return { code, job, login, pinHash, pinEnc, machines, roles };
 }
 // Puts the person on exactly the stations ticked (machines, QC, QA, Driver ...). A station never loses its last person.
 async function setEmployeeMachines(sql, name, nameUr, ids) {
@@ -4564,13 +4594,13 @@ app.post('/api/floor-people', managerPinOr(requireOperatorAdmin), noQcPin, async
     const f = await readEmployeeFields(sql, req, null, name);
     if (f.error) return res.status(f.status).json({ error: f.error });
     // Checked before anything is saved: a new person can only be added to stations, never empty one.
-    const row = (await sql`INSERT INTO floor_people (name, name_ur, code, job_role, login_user_id, pin_hash, pin_enc)
-      VALUES (${name}, ${nameUr}, ${f.code || ''}, ${f.job || 'operator'}, ${f.login || null}, ${f.pinHash || ''}, ${f.pinEnc || null})
-      RETURNING id, name, name_ur, code, job_role, login_user_id, pin_hash <> '' AS has_pin`)[0];
+    const row = (await sql`INSERT INTO floor_people (name, name_ur, code, job_role, login_user_id, pin_hash, pin_enc, app_roles)
+      VALUES (${name}, ${nameUr}, ${f.code || ''}, ${f.job || 'operator'}, ${f.login || null}, ${f.pinHash || ''}, ${f.pinEnc || null}, ${f.roles && f.roles.length ? f.roles : null})
+      RETURNING id, name, name_ur, code, job_role, login_user_id, pin_hash <> '' AS has_pin, app_roles`)[0];
     let on = { added: [] };
     if (f.machines && f.machines.length) on = await setEmployeeMachines(sql, name, nameUr, f.machines);
     await logAudit(sql, req, { action: 'operator.person_add', entityType: 'floor_person', entityId: row.id,
-      summary: `Added employee ${name}${row.code ? ' (' + row.code + ')' : ''} - ${jobLabel(row.job_role)}${on.added && on.added.length ? ', on ' + on.added.join(', ') : ''}${row.login_user_id ? ', with an app login' : ''}` });
+      summary: `Added employee ${name}${row.code ? ' (' + row.code + ')' : ''} - ${jobLabel(row.job_role)}${on.added && on.added.length ? ', on ' + on.added.join(', ') : ''}${row.login_user_id ? ', with an app login' : ''}${row.app_roles && row.app_roles.length ? ' (roles: ' + row.app_roles.join(', ') + ')' : ''}` });
     res.json(row);
   } catch (err) {
     console.error(err); res.status(500).json({ error: err.message });
@@ -4584,7 +4614,7 @@ app.put('/api/floor-people/:id', managerPinOr(requireOperatorAdmin), noQcPin, as
     const id = parseInt(req.params.id, 10);
     const name = String(req.body.name || '').trim(), nameUr = String(req.body.name_ur || '').trim();
     if (!name) return res.status(400).json({ error: 'Name is required' });
-    const old = (await sql`SELECT id, name, code, job_role, login_user_id FROM floor_people WHERE id = ${id} AND active`)[0];
+    const old = (await sql`SELECT id, name, code, job_role, login_user_id, app_roles FROM floor_people WHERE id = ${id} AND active`)[0];
     if (!old) return res.status(404).json({ error: 'Operator not found' });
     const dupe = await sql`SELECT id FROM floor_people WHERE active AND lower(name) = lower(${name}) AND id <> ${id}`;
     if (dupe.length) return res.status(409).json({ error: `${name} is already on the list` });
@@ -4593,8 +4623,9 @@ app.put('/api/floor-people/:id', managerPinOr(requireOperatorAdmin), noQcPin, as
     const row = (await sql`UPDATE floor_people SET name = ${name}, name_ur = ${nameUr},
         code = COALESCE(${f.code}, code), job_role = COALESCE(${f.job}, job_role),
         login_user_id = CASE WHEN ${f.login !== undefined} THEN ${f.login || null}::int ELSE login_user_id END,
-        pin_hash = COALESCE(${f.pinHash}, pin_hash), pin_enc = CASE WHEN ${f.pinEnc !== null} THEN NULLIF(${f.pinEnc || ''}, '') ELSE pin_enc END
-      WHERE id = ${id} RETURNING id, name, name_ur, code, job_role, login_user_id, pin_hash <> '' AS has_pin`)[0];
+        pin_hash = COALESCE(${f.pinHash}, pin_hash), pin_enc = CASE WHEN ${f.pinEnc !== null} THEN NULLIF(${f.pinEnc || ''}, '') ELSE pin_enc END,
+        app_roles = CASE WHEN ${f.roles !== null} THEN ${f.roles && f.roles.length ? f.roles : null}::text[] ELSE app_roles END
+      WHERE id = ${id} RETURNING id, name, name_ur, code, job_role, login_user_id, pin_hash <> '' AS has_pin, app_roles`)[0];
     const was = old.name.toLowerCase(), moved = [];
     for (const m of await sql`SELECT id, name, persons FROM operators`) {
       const list = Array.isArray(m.persons) ? m.persons : [];
@@ -4620,6 +4651,8 @@ app.put('/api/floor-people/:id', managerPinOr(requireOperatorAdmin), noQcPin, as
     if (on && on.removed.length) bits.push('taken off ' + on.removed.join(', '));
     if (f.login !== undefined && (f.login || null) !== (old.login_user_id || null)) bits.push(f.login ? 'app login changed' : 'app login removed');
     if (f.pinHash) bits.push('new PIN'); else if (f.pinHash === '') bits.push('PIN cleared');
+    const rolesWas = personAppRoles(old.app_roles).join(', '), rolesNow = f.roles ? f.roles.join(', ') : null;
+    if (rolesNow !== null && rolesNow !== rolesWas) bits.push(`roles ${rolesWas || "the login's"} -> ${rolesNow || "the login's"}`);
     await logAudit(sql, req, { action: 'operator.person_edit', entityType: 'floor_person', entityId: id, summary: `Edited employee ${name}${bits.length ? ': ' + bits.join(', ') : ''}` });
     res.json(row);
   } catch (err) {
@@ -16992,6 +17025,44 @@ app.patch('/api/jobs/:id/deliveries/:index', requireDeliveryEntryEditor, async (
 //     entry being removed must carry that PIN's machine name in its
 //     `.machine` field — so an Emboss operator can undo an Emboss pass
 //     but never a UV pass sitting in the same field.
+// A coating entry saved "in the same run" as Die Cutting (with_die) or Printing (with_print) that was not (owner,
+// 2026-12-29: a Die + Emboss entry to make Emboss only, from the job card's dot): the mark comes off, so its sheets
+// count under the coating again. { places: { key: idx } } - the pass's place in each of its rows. Admin / PM, like
+// a delete without a PIN. The Die Cutting entry of that run, if it goes too, is taken off by delete-entry.
+app.post('/api/jobs/:id/particulars/same-run-off', requireAuth, async (req, res) => {
+  try {
+    if (!canWriteJobs(req.user)) return res.status(403).json({ error: 'Only admin / production manager can change this.' });
+    await dbReady;
+    const sql = getDb();
+    const id = parseInt(req.params.id, 10);
+    const SAME_RUN_KEYS = new Set(['embellish_sheets_qty', 'embellish_waste_sheets', 'coating_sheets_qty', 'uv_waste_sheets']);
+    const places = (req.body && typeof req.body.places === 'object' && req.body.places) || {};
+    const rows = await sql`SELECT * FROM jobs WHERE id = ${id} AND deleted_at IS NULL`;
+    if (!rows.length) return res.status(404).json({ error: 'Job not found' });
+    const job = rows[0];
+    const particulars = (job.particulars && typeof job.particulars === 'object') ? { ...job.particulars } : {};
+    const done = [];
+    for (const [key, raw] of Object.entries(places)) {
+      const idx = parseInt(raw, 10);
+      const p = particulars[key];
+      if (!SAME_RUN_KEYS.has(key) || !p || !Array.isArray(p.entries) || !(idx >= 0) || idx >= p.entries.length) continue;
+      const e = p.entries[idx];
+      if (!e || !(e.with_die || e.with_print)) continue;
+      const { with_die, with_print, ...rest } = e;
+      const next = [...p.entries]; next[idx] = rest;
+      particulars[key] = { ...p, entries: next };
+      done.push(`${key} #${idx + 1}${e.qty ? ' (' + e.qty + ')' : ''} - not with ${with_die ? 'Die Cutting' : 'Printing'}`);
+    }
+    if (!done.length) return res.status(400).json({ error: 'This entry is not marked as done in the same run.' });
+    const who = (req.user && (req.user.name || req.user.email)) || 'unknown';
+    const nowLog = Array.isArray(job.log) ? [...job.log] : [];
+    nowLog.push({ stage: STAGES[job.stage_index || 0] || '?', status: (job.stages && job.stages[job.stage_index || 0] && job.stages[job.stage_index || 0].status) || 'active',
+      notes: `Same run taken off: ${done.join(', ')}`, by: who, time: businessStamp() });
+    const updated = await sql`UPDATE jobs SET particulars = ${JSON.stringify(particulars)}, log = ${JSON.stringify(nowLog)} WHERE id = ${id} RETURNING *`;
+    await logAudit(sql, req, { action: 'job.particulars.same-run-off', entityType: 'job', entityId: id, summary: `Job E-${id}: ${done.join(', ')}` });
+    res.json(updated[0]);
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
 // Rebuilds each key's derived quantity / name / signature display strings
 // from the remaining entries so the job card stays in sync.
 app.post('/api/jobs/:id/particulars/delete-entry', requireAuth, async (req, res) => {

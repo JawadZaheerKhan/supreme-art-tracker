@@ -802,6 +802,8 @@
   .acc-reg-legend { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 12px; color: var(--text2); margin-bottom: 18px; }
   .acc-reg-legend .acc-key-grey { color: #767676; }
   .acc-tablewrap { overflow-x: auto; border: 1px solid var(--border2); border-radius: var(--radius); }
+  /* The Access Register uses the whole screen (owner, 2026-12-30: small with a side scroll on a big screen). */
+  #users-mode.main:has(#users-access-register-section:not([style*="none"])) { max-width: none; padding-inline: clamp(8px, 1vw, 20px); }
   .acc-table { border-collapse: collapse; width: 100%; min-width: 980px; font-size: 12.5px; }
   .acc-table thead th { position: sticky; top: 0; background: #efe3d8; color: var(--text); font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.04em; padding: 8px 6px; text-align: center; white-space: nowrap; z-index: 3; }
   .acc-table thead th:first-child { text-align: left; padding-left: 12px; position: sticky; left: 0; z-index: 4; }
@@ -4312,7 +4314,7 @@ body.fit-screen .main { padding-bottom: 0; }
 <link rel="preload" as="image" href="/logo.png">
 <link rel="preload" as="image" href="/logo-sticker.png">
 <link rel="stylesheet" href="/jobs-paging.css?v=2">
-<link rel="stylesheet" href="/layout.css?v=5" media="screen">
+<link rel="stylesheet" href="/layout.css?v=6" media="screen">
 </head>
 <body>
 
@@ -4417,7 +4419,7 @@ body.fit-screen .main { padding-bottom: 0; }
       <button class="btn" id="topbar-export" onclick="exportCSV()" style="white-space:nowrap;">Export to Excel</button>
       <button id="company-settings-btn" onclick="openCompanyTolerances()" title="Add a company, set each company's tolerance %, and open its jobs">Company Settings</button>
       <button class="btn bf-next" id="jobs-dc-btn" style="display:none;" onclick="openDcPicker()" title="Transfer/Dispatch Note - tick the jobs you checked that are not delivered yet, and make one Transfer/Dispatch Note for the Delivery Incharge">Dispatch Note</button>
-      <button class="btn bf-next" id="jobs-gp-btn" style="display:none;" onclick="openGatePassForm()" title="Outward Gate Pass - goods going out of the gate: prints Original, Gate Copy and Receiver Copy. Its register is in Reports.">Gate Pass</button>
+      <button class="btn bf-next" id="jobs-gp-btn" style="display:none;" onclick="openGatePassForm()" title="Outward Gate Pass - goods going out of the gate: prints the Gate Copy and Receiver Copy on one A4. Its register is in Reports.">Gate Pass</button>
     </div>
     <div class="jobs-hero-actions jobs-actions-right">
       <span class="mil-split"><button id="create-group-btn" class="ceo-hide" onclick="openCreateGroupPicker()" title="Create Mil Job — pick the seed job and the group inherits every field from it. Sub jobs are duplicated from the group tile.">+ Create MIL</button></span>
@@ -10259,8 +10261,8 @@ function fitTopbar() {
   const was = bar.classList.contains('topbar-stacked');
   bar.classList.remove('topbar-stacked');
   bar.classList.add('is-measuring');   // the date only sits in here when the bar has two rows
-  // The menu has a row of its own on every page but the Station's (public/layout.css); there only when it does not fit.
-  const ownRow = !/^(station|mgr-)/.test(document.body.dataset.mode || 'station');
+  // The menu has a row of its own on every page, the Station's too (public/layout.css; owner, 2026-12-30).
+  const ownRow = !!document.body.dataset.mode;
   const tight = window.innerWidth > 1200 && bar.offsetParent !== null
     && (ownRow || nav.scrollWidth > nav.clientWidth + 1 || bar.scrollWidth > bar.clientWidth + 1);
   bar.classList.toggle('topbar-stacked', tight);
@@ -48234,7 +48236,7 @@ function renderFloorPeople() {
     const job = p.job_role || 'operator';
     const sharedN = p.login_user_id ? floorPeople.filter(x => x.login_user_id === p.login_user_id).length : 0;
     const loginTxt = _opsMgrActive ? '' : p.login_user_id
-      ? ` · App login: <b>${esc(p.login_name || p.login_email || '')}</b>${p.login_name && p.login_email ? ` <span style="color:var(--text3);">${esc(p.login_email)}</span>` : ''}${sharedN > 1 ? ` · shared by ${sharedN} · ${p.has_pin ? 'PIN set' : '<b style="color:#b91c1c;">no PIN yet</b>'}` : ''}`
+      ? ` · App login: <b>${esc(p.login_name || p.login_email || '')}</b>${p.login_name && p.login_email ? ` <span style="color:var(--text3);">${esc(p.login_email)}</span>` : ''}${sharedN > 1 ? ` · shared by ${sharedN} · ${p.has_pin ? 'PIN set' : '<b style="color:#b91c1c;">no PIN yet</b>'}` : ''}${Array.isArray(p.app_roles) && p.app_roles.length ? ` · Role: <b>${esc(p.app_roles.map(roleLabel).join(', '))}</b>` : ''}`
       : ' · <span style="color:var(--text3);">No app login</span>';
     return `
     <div class="inv-card">
@@ -48255,6 +48257,8 @@ function renderFloorPeople() {
 // The logins an employee can be put on (Admin only), fetched once.
 let employeeLogins = null;
 const canSetEmployeeLogin = () => isSuperAdmin() || isAdmin();
+// The roles a person on a shared login can have of their own (owner, 2026-12-30) - the server's list, less Client.
+const FP_APP_ROLES = ['super_admin', 'admin', 'production_manager', 'store_manager', 'finance', 'ceo', 'procurement', 'design', 'gate_admin'];
 async function openFloorPersonModal(id) {
   const p = id ? floorPeople.find(x => x.id === id) : null;
   const full = !_opsMgrActive;   // the QC's Manager PIN screen only adds / renames
@@ -48303,6 +48307,9 @@ async function openFloorPersonModal(id) {
         <input type="password" id="fp-pin" inputmode="numeric" maxlength="4" autocomplete="new-password" placeholder="${p && p.has_pin ? 'PIN set - type a new one to change' : '4 digits'}" style="max-width:230px;">
         ${p && p.has_pin ? '<label style="display:flex;align-items:center;gap:5px;font-size:13px;cursor:pointer;"><input type="checkbox" id="fp-clear-pin"> Clear the PIN</label>' : ''}
       </div>
+      <label class="form-label" style="margin-top:10px;">App role <span style="font-weight:400;color:var(--text2);">— on a shared login, what this person may do once they enter their PIN (e.g. one Procurement, one Store Manager). None ticked = the login's own roles</span></label>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:4px 10px;">${FP_APP_ROLES.filter(r => r !== 'super_admin' || isSuperAdmin()).map(r => `<label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;">
+        <input type="checkbox" class="fp-role" value="${r}" ${p && Array.isArray(p.app_roles) && p.app_roles.includes(r) ? 'checked' : ''} style="width:15px;height:15px;"> ${esc(roleLabel(r))}</label>`).join('')}</div>
     </div>` : ''}
     <div class="modal-actions">
       <button class="btn" onclick="closeModal()">Cancel</button>
@@ -48331,6 +48338,10 @@ async function saveFloorPerson(id) {
     if (pin && !/^\d{4}$/.test(pin)) { notify('The PIN must be 4 digits'); return; }
     if (pin) body.pin = pin;
     if (document.getElementById('fp-clear-pin')?.checked) body.clear_pin = true;
+    body.app_roles = [...document.querySelectorAll('.fp-role:checked')].map(x => x.value);
+    // A Super Admin role a plain Admin cannot see stays as it is.
+    const p1 = id ? floorPeople.find(x => x.id === id) : null;
+    if (!isSuperAdmin() && p1 && Array.isArray(p1.app_roles) && p1.app_roles.includes('super_admin')) body.app_roles.push('super_admin');
   }
   showSaving(true);
   try {
@@ -51686,6 +51697,7 @@ function stationUpdateHtml() {
     const canDeleteThisPass = savedPass && (canDeleteEntry || opMatchesMachine);
     let realIdxForPass = null;
     let keysJsonForPass = '';
+    let placesForPass = null;
     if (savedPass) {
       const firstFieldWithEntry = fields.find(f => {
         const vis = visibleIdxsOf(f);
@@ -51700,6 +51712,7 @@ function stationUpdateHtml() {
           if (vis && vis[passIdx] !== undefined) places[f.key] = vis[passIdx];
         });
         keysJsonForPass = esc(JSON.stringify(places));
+        placesForPass = places;
       }
     }
     const localMinusOnLast = isLast && !savedPass && stationPassCount > 1;
@@ -51810,6 +51823,7 @@ function stationUpdateHtml() {
       <div class="station-pass">
         ${label ? `<div class="station-pass-label">${label}</div>` : ''}
         ${stationOperator && stationOperator.viaJobCard && stIdx !== 0 ? stationWhenBoxHtml(passIdx, m, j, stIdx) : ''}
+        ${stationOperator && stationOperator.viaJobCard && stIdx === 2 && placesForPass ? stationSameRunHtml(j, fields, placesForPass) : ''}
         <div class="station-field-grid station-field-grid--3up">
           ${inputs}${multHtml}${shipperHtml}
           ${isLast && allowMultiPass ? `<button type="button" class="station-pass-add" onclick="stationAddPass()" title="Add another day's entry">+</button>` : ''}
@@ -52259,6 +52273,74 @@ function stationSetPrintMult(passIdx, mult, current) {
 // then posts field keys + the real entries[] index; the server rebuilds
 // derived quantity strings and refreshes the job. placesJson is a JSON
 // string { field key: entries[] index } for this pass (usually 1-2 keys).
+// A coating entry of a Die + coating (or Print + Lacquer) run, opened from the job card's dot (owner, 2026-12-29: "i
+// have to fix this die+emboss entry to remove die from it"): the entry says so, and "Not with Die Cutting" takes the
+// mark off - its sheets count under the coating again - and offers to delete that run's Die Cutting entry too.
+function stationSameRunEntry(j, fields, places) {
+  const k = fields[0] && fields[0].key;
+  const row = k && j.particulars && j.particulars[k];
+  const e = row && Array.isArray(row.entries) ? row.entries[places[k]] : null;
+  if (!e || !(e.with_die || e.with_print)) return null;
+  return { e, stage: e.with_die ? 'Die Cutting' : 'Printing' };
+}
+// The Die Cutting entry saved in the same run: same machine, same day, same sheets (the nearest in time if more).
+function stationSameRunDieIdx(j, e) {
+  const ent = j.particulars && j.particulars.die_cutting_sheets && Array.isArray(j.particulars.die_cutting_sheets.entries) ? j.particulars.die_cutting_sheets.entries : [];
+  const mc = String(e.machine || '').trim().toLowerCase(), q = parseFloat(String(e.qty || '').replace(/,/g, ''));
+  const at = e.at ? Date.parse(e.at) : NaN;
+  let best = -1, bestGap = Infinity;
+  ent.forEach((d, i) => {
+    if (!d || String(d.machine || '').trim().toLowerCase() !== mc || (d.date || '') !== (e.date || '')) return;
+    if (parseFloat(String(d.qty || '').replace(/,/g, '')) !== q) return;
+    const gap = isFinite(at) && d.at ? Math.abs(Date.parse(d.at) - at) : 1e12;
+    if (gap < bestGap) { best = i; bestGap = gap; }
+  });
+  return best;
+}
+function stationSameRunHtml(j, fields, places) {
+  const r = stationSameRunEntry(j, fields, places);
+  if (!r || !(isAdmin() || isProductionManager())) return '';
+  return `<div class="ceo-hide" style="margin:8px 0;padding:10px 12px;border:2px solid #7c3aed;border-radius:10px;background:#f5f3ff;color:#2e1065;display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
+      <div style="flex:1 1 280px;"><b>Done in the same run as ${r.stage}</b><div style="font-size:12.5px;">Its sheets count under ${r.stage} in the reports.</div></div>
+      <button type="button" class="btn bf-no" onclick="stationSameRunOff(${j.id}, '${esc(JSON.stringify(places))}')">Not with ${r.stage} - take it off</button>
+    </div>`;
+}
+async function stationSameRunOff(jobId, placesJson) {
+  const j = jobs.find(x => x.id === jobId);
+  let places; try { places = JSON.parse(placesJson); } catch { places = {}; }
+  const fields = Object.keys(places).map(key => ({ key }));
+  const r = j ? stationSameRunEntry(j, fields, places) : null;
+  if (!r) return;
+  const what = (stationOperator && stationOperator.finish) || 'coating';
+  const day = r.e.date ? fmtDMY(r.e.date) : '';
+  if (!(await confirmDialog({ title: `Take ${r.stage} off this ${what} entry?`,
+    message: `The ${what} entry (${r.e.qty} sheets${day ? ', ' + day : ''}) stays. It will no longer be marked as done with ${r.stage}, so its sheets count under ${what} in the reports.`,
+    confirmText: `Take ${r.stage} off`, cancelText: 'Cancel' }))) return;
+  // The Die Cutting entry of that run: asked separately (a Print + Lacquer run's printing is real - never offered).
+  let dieIdx = r.stage === 'Die Cutting' ? stationSameRunDieIdx(j, r.e) : -1;
+  if (dieIdx >= 0) {
+    const d = j.particulars.die_cutting_sheets.entries[dieIdx];
+    if (!(await confirmDialog({ title: 'Delete its Die Cutting entry too?', danger: true,
+      message: `Saved in the same run:\n\nDie Cutting · ${d.qty} sheets · ${d.machine || ''}${d.date ? ' · ' + fmtDMY(d.date) : ''}${d.operator ? ' · ' + d.operator : ''}\n\nDelete it if die cutting was not done in that run. Keep it if it was done.`,
+      confirmText: 'Delete it too', cancelText: 'Keep it' }))) dieIdx = -1;
+  }
+  showSaving(true);
+  try {
+    let updated = await api('POST', `/api/jobs/${jobId}/particulars/same-run-off`, { places });
+    let msg = `${r.stage} taken off`;
+    if (dieIdx >= 0) {
+      try {
+        updated = await api('POST', `/api/jobs/${jobId}/particulars/delete-entry`, { idx: dieIdx, keys: ['die_cutting_sheets', 'die_cutting_waste'] });
+        msg += ' · its Die Cutting entry deleted';
+      } catch (e) { msg += ` · the Die Cutting entry was NOT deleted (${e.message}) - delete it from its own row`; }
+    }
+    if (updated && updated.id) { const i = jobs.findIndex(x => x.id === updated.id); if (i !== -1) jobs[i] = { ...jobs[i], ...updated }; }
+    stationDraftValues = {}; stationShipperOverride = {}; stationPassCount = 1; stationJobPassKey = null; stationPrintMult = {};
+    stationRender();
+    notify(msg);
+  } catch (e) { notify('Error: ' + (e.message || String(e))); }
+  showSaving(false);
+}
 async function stationDeleteEntry(jobId, placesJson) {
   const isPrivileged = isAdmin() || isProductionManager();
   const stationPin   = stationOperator && stationOperator.pin;
@@ -53879,7 +53961,7 @@ function renderAccessRegisterHtml(matrixData) {
     <span>View = can see, can't change (on a tab's own row: the tab is shown)</span>
     <span>30 days = the last 30 days only</span>
     <span>Hide = not shown</span>
-    <span class="acc-key-grey">Grey = fixed, or an employee with the same access as their login</span>
+    <span class="acc-key-grey">Grey = fixed. A person gets what their role allows (Users &gt; Employees &gt; App role)</span>
     <span>Click a word to change it.</span>
   </div>
 
@@ -55319,8 +55401,8 @@ init();
 <!-- Design Tasks tab (owner, 2026-12-13). Bump ?v= when the file changes: static files are cached for a day. -->
 <script src="/design-tasks.js?v=19"></script>
 <datalist id="po-dl-deliv"></datalist>
-<script src="/po-register.js?v=31"></script>
-<script src="/gate-pass.js?v=3"></script>
+<script src="/po-register.js?v=33"></script>
+<script src="/gate-pass.js?v=4"></script>
 <script src="/production-planning.js?v=12"></script>
 <script src="/production-report.js?v=1"></script>
 <script src="/long-tables.js?v=1"></script>

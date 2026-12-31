@@ -3,8 +3,8 @@
 // in Reports. The form is the owner's paper form: Outward No. (OGP-0001 ... given on save), Date, Time, Issued To
 // (a company in the app, or someone else), Returnable Yes / No, Driver / Carrier, Vehicle No., Category, Purpose,
 // Department, Requested By, 10 lines (Description of Goods / Items, DC No., Qty, Unit, Remarks), up to 4 photos (the
-// loaded vehicle, a weighbridge slip). Save & Print prints it 3 times on A4: Original, Gate Copy, Receiver Copy, with
-// Prepared By / Verified By / Security Guard / Receiver signature boxes.
+// loaded vehicle, a weighbridge slip). Save & Print prints one A4: the Gate Copy on the top half, the Receiver Copy on
+// the bottom, each with Prepared By / Verified By / Security Guard / Receiver signature boxes.
 // A Returnable pass is Pending until all of it is back. Each return is an entry (the date, a note, how much of each
 // line came back) - part returns: Part returned until every line is back. One past its Expected back by date is late:
 // red in the register, a count on the Gate Pass button, and once a day a reminder for whoever may mark returns.
@@ -16,7 +16,6 @@
 
 const GP_CATEGORIES = ['Finished Goods', 'Store Material', 'Waste / Scrap', 'Samples', 'Repair / Service', 'Other'];
 const GP_LINES = 10;   // the paper form's 10 lines
-const GP_COPIES = ['Original', 'Gate Copy', 'Receiver Copy'];
 const GP_UNITS = ['Pcs', 'Cartons', 'Boxes', 'Kg', 'Sheets', 'Packets', 'Bundles', 'Rolls', 'Reams', 'Sets', 'Ltr', 'Mtr'];
 const GP_DEPTS = ['Production', 'Store', 'Dispatch', 'Design', 'CTP', 'QC', 'Maintenance', 'Accounts', 'Admin'];
 const GP_MAX_PHOTOS = 4;
@@ -84,10 +83,10 @@ async function openGatePassForm(id) {
   const td = 'padding:3px 5px;border-bottom:1px solid var(--border);';
   const rows = Array.from({ length: GP_LINES }, (_, i) => { const it = items[i] || {}; return `<tr>
       <td style="${td}text-align:center;color:var(--text2);width:30px;">${i + 1}</td>
-      <td style="${td}">${cell('gp-desc', i, it.desc, 'Description of goods / items')}</td>
+      <td style="${td}">${cell('gp-desc', i, it.desc, 'Description of goods / items', 'oninput="gpUnitFill(this.dataset.i)"')}</td>
       <td style="${td}width:120px;">${cell('gp-dc', i, it.dc_no, 'DC No.')}</td>
       <td style="${td}width:90px;">${cell('gp-qty', i, it.qty, 'Qty', 'inputmode="decimal" style="text-align:right;"')}</td>
-      <td style="${td}width:100px;">${cell('gp-unit', i, it.unit, 'Unit', 'list="gp-unit-list" autocomplete="off"')}</td>
+      <td style="${td}width:100px;">${cell('gp-unit', i, it.unit, 'Unit', 'list="gp-unit-list" autocomplete="off" oninput="this.dataset.auto=\'\'"')}</td>
       <td style="${td}width:190px;">${cell('gp-rem', i, it.remarks, 'Remarks')}</td></tr>`; }).join('');
   const cat = p ? p.category : '';
   const ret = p ? !!p.returnable : null;
@@ -149,8 +148,23 @@ function gpRetToggle() {
   const yes = (document.querySelector('input[name="gp-ret"]:checked') || {}).value === 'yes';
   const w = document.getElementById('gp-back-wrap'); if (w) w.style.display = yes ? '' : 'none';
 }
+// The unit a category's goods usually go in (owner, 2026-12-29: "finished goods ... is in cartons"). Filled into an
+// empty Unit as a line is written, and changed with the category on lines it filled itself; typed units stay.
+const GP_CAT_UNIT = { 'Finished Goods': 'Cartons', 'Waste / Scrap': 'Kg' };
+function gpCatUnit() { return GP_CAT_UNIT[(document.querySelector('input[name="gp-cat"]:checked') || {}).value] || ''; }
+function gpUnitFill(i) {
+  const u = document.querySelector(`.gp-unit[data-i="${i}"]`), d = document.querySelector(`.gp-desc[data-i="${i}"]`);
+  if (!u || !d) return;
+  const def = gpCatUnit();
+  if (d.value.trim() && def && (!u.value.trim() || u.dataset.auto === '1')) { u.value = def; u.dataset.auto = '1'; }
+  if (!d.value.trim() && u.dataset.auto === '1') { u.value = ''; u.dataset.auto = ''; }
+}
 function gpCatToggle() {
   const c = (document.querySelector('input[name="gp-cat"]:checked') || {}).value;
+  document.querySelectorAll('.gp-unit').forEach(u => {
+    if (u.dataset.auto === '1') { u.value = ''; u.dataset.auto = ''; }
+    gpUnitFill(u.dataset.i);
+  });
   const w = document.getElementById('gp-cat-other-wrap'); if (w) w.style.display = c === 'Other' ? '' : 'none';
   if (c === 'Other') { const o = document.getElementById('gp-cat-other'); if (o) o.focus(); }
 }
@@ -252,41 +266,57 @@ async function saveGatePass(id) {
   printGatePass(p);
 }
 
-// ── The print: 3 A4 pages, as the owner's form ──
-function gatePassPageHtml(p, copy) {
+// ── The print: one A4 page, the Gate Copy on the top half and the Receiver Copy on the bottom (owner, 2026-12-29:
+// "2 copy on one page . no need of third") with a cut line between ──
+// The Qty column is named by the unit when every line has the same one - Finished Goods go in cartons, so it reads
+// "Cartons" (owner, 2026-12-29); lines in different units keep Qty + a Unit column.
+function gpOneUnit(p) {
+  const us = [...new Set((p.items || []).map(it => String(it.unit || '').trim()))];
+  return us.length === 1 && us[0] ? us[0] : '';
+}
+function gatePassCopyHtml(p, copy) {
   const b = 'border:1.2px solid #000;';
-  const box = on => `<span style="display:inline-block;width:13px;height:13px;${b}vertical-align:-2px;margin-right:4px;text-align:center;line-height:12px;font-size:11px;font-weight:900;">${on ? '&#10003;' : ''}</span>`;
-  const line = (label, value, grow) => `<div style="display:flex;gap:6px;align-items:flex-end;flex:${grow || 1} 1 0;min-width:0;"><b style="white-space:nowrap;">${label}</b><span style="flex:1;border-bottom:1px solid #000;min-height:17px;padding:0 4px;font-size:11pt;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${value ? esc(value) : '&nbsp;'}</span></div>`;
+  const box = on => `<span style="display:inline-block;width:11px;height:11px;${b}vertical-align:-1px;margin-right:3px;text-align:center;line-height:10px;font-size:9.5px;font-weight:900;">${on ? '&#10003;' : ''}</span>`;
+  const line = (label, value, grow) => `<div style="display:flex;gap:5px;align-items:flex-end;flex:${grow || 1} 1 0;min-width:0;"><b style="white-space:nowrap;">${label}</b><span style="flex:1;border-bottom:1px solid #000;min-height:14px;padding:0 3px;font-size:10pt;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${value ? esc(value) : '&nbsp;'}</span></div>`;
+  const row = html => `<div style="display:flex;gap:14px;margin-bottom:5px;align-items:flex-end;">${html}</div>`;
   const items = Array.isArray(p.items) ? p.items : [];
-  const td = 'border:1px solid #000;padding:4px 6px;vertical-align:middle;';
-  const rows = Array.from({ length: GP_LINES }, (_, i) => { const it = items[i] || {}; return `<tr style="height:13.5mm;">
+  const unit = gpOneUnit(p);
+  const td = 'border:1px solid #000;padding:1px 5px;vertical-align:middle;';
+  const qtyOf = it => it.qty === undefined || it.qty === '' ? '' : esc(typeof it.qty === 'number' ? gpN(it.qty) : it.qty);
+  const rows = Array.from({ length: GP_LINES }, (_, i) => { const it = items[i] || {}; return `<tr style="height:7mm;">
       <td style="${td}text-align:center;font-weight:700;">${i + 1}</td><td style="${td}">${esc(it.desc || '')}</td><td style="${td}text-align:center;">${esc(it.dc_no || '')}</td>
-      <td style="${td}text-align:center;font-weight:700;">${it.qty === undefined || it.qty === '' ? '' : esc(typeof it.qty === 'number' ? gpN(it.qty) : it.qty)}</td><td style="${td}text-align:center;">${esc(it.unit || '')}</td><td style="${td}">${esc(it.remarks || '')}</td></tr>`; }).join('');
-  const sign = (label, name) => `<div style="flex:1;${b}height:20mm;padding:4px 7px;display:flex;flex-direction:column;justify-content:space-between;"><span style="font-size:9.5pt;">${esc(name || '')}</span><b style="font-size:9.5pt;">${label}</b></div>`;
-  return `<div class="gp-page" style="font-family:Arial,sans-serif;color:#000;font-size:10.5pt;page-break-after:always;break-after:page;">
-    <table style="width:100%;border-collapse:collapse;margin-bottom:10px;"><tr>
-      <td style="${b}width:24%;text-align:center;padding:5px;"><img src="/logo-urdu.png" style="height:30px;max-width:110px;object-fit:contain;display:block;margin:0 auto;" onerror="this.style.display='none'"><div style="font-size:7.5pt;font-weight:700;">SUPREME ART<br>PRIVATE LIMITED</div></td>
-      <td style="${b}text-align:center;font-size:20pt;font-weight:800;">Outward Gate Pass</td>
-      <td style="${b}width:20%;text-align:center;font-size:13pt;font-weight:800;">${esc(copy)}</td></tr></table>
-    <div style="display:flex;gap:16px;margin-bottom:9px;">${line('Outward No.', p.no, 1)}${line('Date', fmtDMY(p.pass_date), 1.3)}${line('Time', p.pass_time ? hm12(p.pass_time) : '', 0.9)}</div>
-    <div style="display:flex;gap:16px;margin-bottom:9px;align-items:flex-end;">${line('Issued To (Receiver / Client)', p.issued_to, 2.4)}
-      <div style="white-space:nowrap;"><b>Returnable:</b> &nbsp;${box(p.returnable)}Yes &nbsp;${box(!p.returnable)}No</div></div>
-    ${p.returnable && p.expected_back ? `<div style="display:flex;gap:16px;margin-bottom:9px;">${line('Expected back by', fmtDMY(p.expected_back), 1)}<div style="flex:2 1 0;"></div></div>` : ''}
-    <div style="display:flex;gap:16px;margin-bottom:9px;">${line('Driver / Carrier', p.driver, 1.2)}${line('Vehicle No.', p.vehicle, 1)}</div>
-    <div style="display:flex;gap:16px;margin-bottom:9px;">${line('Purpose', p.purpose, 1)}</div>
-    <div style="display:flex;gap:16px;margin-bottom:9px;">${line('Department', p.department, 1)}${line('Requested By', p.requested_by, 1.2)}</div>
-    <div style="margin-bottom:10px;line-height:1.9;"><b>Category:</b> &nbsp;${GP_CATEGORIES.map(c => `<span style="white-space:nowrap;margin-right:12px;">${box(p.category === c)}${esc(c)}${c === 'Other' && p.category === 'Other' && p.category_other ? ': <u>' + esc(p.category_other) + '</u>' : ''}</span>`).join('')}</div>
-    <table style="width:100%;border-collapse:collapse;border:1.2px solid #000;">
-      <thead><tr><th style="${td}width:6%;">S.<br>No.</th><th style="${td}width:37%;">Description of Goods / Items</th><th style="${td}width:14%;">DC No.</th><th style="${td}width:9%;">Qty</th><th style="${td}width:10%;">Unit</th><th style="${td}width:24%;">Remarks</th></tr></thead>
+      <td style="${td}text-align:center;font-weight:700;">${qtyOf(it)}</td>${unit ? '' : `<td style="${td}text-align:center;">${esc(it.unit || '')}</td>`}<td style="${td}">${esc(it.remarks || '')}</td></tr>`; }).join('');
+  const head = unit
+    ? `<th style="${td}width:6%;white-space:nowrap;">S. No.</th><th style="${td}width:42%;">Description of Goods / Items</th><th style="${td}width:15%;">DC No.</th><th style="${td}width:12%;">${esc(unit)}</th><th style="${td}width:25%;">Remarks</th>`
+    : `<th style="${td}width:6%;white-space:nowrap;">S. No.</th><th style="${td}width:37%;">Description of Goods / Items</th><th style="${td}width:14%;">DC No.</th><th style="${td}width:9%;">Qty</th><th style="${td}width:10%;">Unit</th><th style="${td}width:24%;">Remarks</th>`;
+  const sign = (label, name) => `<div style="flex:1;${b}height:12mm;padding:2px 6px;display:flex;flex-direction:column;justify-content:space-between;box-sizing:border-box;"><span style="font-size:8.5pt;">${esc(name || '')}</span><b style="font-size:8.5pt;">${label}</b></div>`;
+  return `<div class="gp-copy" style="height:136mm;box-sizing:border-box;overflow:hidden;">
+    <table style="width:100%;border-collapse:collapse;margin-bottom:6px;"><tr>
+      <td style="${b}width:22%;text-align:center;padding:3px;"><img src="/logo-urdu.png" style="height:20px;max-width:90px;object-fit:contain;display:block;margin:0 auto;" onerror="this.style.display='none'"><div style="font-size:6.5pt;font-weight:700;line-height:1.1;">SUPREME ART<br>PRIVATE LIMITED</div></td>
+      <td style="${b}text-align:center;font-size:16pt;font-weight:800;">Outward Gate Pass</td>
+      <td style="${b}width:20%;text-align:center;font-size:12pt;font-weight:800;">${esc(copy)}</td></tr></table>
+    ${row(line('Outward No.', p.no, 1) + line('Date', fmtDMY(p.pass_date), 1.2) + line('Time', p.pass_time ? hm12(p.pass_time) : '', 0.9))}
+    ${row(line('Issued To (Receiver / Client)', p.issued_to, 2.4) + `<div style="white-space:nowrap;"><b>Returnable:</b> ${box(p.returnable)}Yes ${box(!p.returnable)}No${p.returnable && p.expected_back ? ` &nbsp;<b>Back by:</b> ${esc(fmtDMY(p.expected_back))}` : ''}</div>`)}
+    ${row(line('Driver / Carrier', p.driver, 1.1) + line('Vehicle No.', p.vehicle, 0.9) + line('Department', p.department, 0.9))}
+    ${row(line('Purpose', p.purpose, 2) + line('Requested By', p.requested_by, 1))}
+    <div style="margin-bottom:5px;"><b>Category:</b> ${GP_CATEGORIES.map(c => `<span style="white-space:nowrap;margin-right:9px;">${box(p.category === c)}${esc(c)}${c === 'Other' && p.category === 'Other' && p.category_other ? ': <u>' + esc(p.category_other) + '</u>' : ''}</span>`).join('')}</div>
+    <table style="width:100%;border-collapse:collapse;border:1.2px solid #000;font-size:9.5pt;">
+      <thead><tr>${head}</tr></thead>
       <tbody>${rows}</tbody></table>
-    <div style="display:flex;gap:10px;margin-top:14px;">${sign('Prepared By', p.prepared_by)}${sign('Verified By')}${sign('Security Guard')}${sign('Receiver\'s Sign')}</div>
+    <div style="display:flex;gap:8px;margin-top:6px;">${sign('Prepared By', p.prepared_by)}${sign('Verified By')}${sign('Security Guard')}${sign('Receiver\'s Sign')}</div>
+  </div>`;
+}
+function gatePassSheetHtml(p) {
+  return `<div class="gp-sheet" style="font-family:Arial,sans-serif;color:#000;font-size:9.5pt;">
+    ${gatePassCopyHtml(p, 'Gate Copy')}
+    <div style="height:9mm;display:flex;align-items:center;gap:8px;color:#555;font-size:8pt;"><span style="flex:1;border-top:1px dashed #777;"></span>&#9986; cut here<span style="flex:1;border-top:1px dashed #777;"></span></div>
+    ${gatePassCopyHtml(p, 'Receiver Copy')}
   </div>`;
 }
 function printGatePass(p) {
   if (!p) return;
   const area = document.getElementById('print-area');
-  area.innerHTML = `<style>@media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } .gp-page:last-child { page-break-after: auto !important; break-after: auto !important; } }</style>`
-    + GP_COPIES.map(c => gatePassPageHtml(p, c)).join('');
+  area.innerHTML = `<style>@media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }</style>` + gatePassSheetHtml(p);
   reportPrintPrepare(area, 'portrait');
   gpPrintWhenReady(area);
 }
@@ -377,7 +407,7 @@ function gpTableHtml() {
       return `<div style="padding:1px 0;"><span style="font-weight:600;">${esc(it.desc || '')}</span> &middot; <b>${esc(gpQtyText(it))}</b>${it.dc_no ? ` <span style="color:var(--text2);">&middot; ${esc(gpDcText(it.dc_no))}</span>` : ''}${it.remarks ? ` <span style="color:var(--text2);">&middot; ${esc(it.remarks)}</span>` : ''}${ret}</div>`;
     }).join('');
     const acts = [
-      `<button class="btn btn-sm bf-normal" onclick="reprintGatePass(${p.id})" title="Print the 3 copies again">Print</button>`,
+      `<button class="btn btn-sm bf-normal" onclick="reprintGatePass(${p.id})" title="Print it again (Gate Copy + Receiver Copy)">Print</button>`,
       gpCanMake() ? `<button class="btn btn-sm bf-normal" onclick="openGatePassForm(${p.id})">Edit</button>` : '',
       (p.photos || []).length ? `<button class="btn btn-sm bf-normal" onclick="gpShowPhotos(${p.id})" title="See the photos">Photos (${p.photos.length})</button>` : '',
       gpOpen(p) && gpCanReturn() ? `<button class="btn btn-sm bf-delivery" onclick="gpOpenReturn(${p.id})" title="What came back - all of it or a part">Return</button>` : '',
