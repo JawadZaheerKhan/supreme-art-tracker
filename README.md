@@ -2,44 +2,48 @@
 
 Packaging press job tracking system.
 
-## Stack
-- **Frontend**: Plain HTML/JS (`public/index.html`)
-- **Backend**: Node.js + Express (`server.js`)
-- **Database**: Neon Postgres (via `@neondatabase/serverless`)
-- **Hosting**: Vercel
+## Build and test locally
 
-## Local Development
+Use Node.js 24 from the repository root. Building and testing work without a database, credentials or a running app.
 
-1. Clone the repo
-2. Install dependencies:
-   ```
-   npm install
-   ```
-3. Create a `.env` file in the root:
-   ```
-   DATABASE_URL=your_neon_connection_string
-   ```
-4. Run locally:
-   ```
-   npm run dev
-   ```
-5. Open `http://localhost:3000`
+```sh
+npm ci
+npm run build:ui
+npm test
+npx playwright install chromium
+npm run test:ui
+```
 
-## Deploy to Vercel
+`npm test` runs the unit tests only. Install Chromium once for Playwright. `npm run test:ui` rebuilds the page and runs Chromium against a local static server with mocked API responses and sign-in.
 
-1. Push this repo to GitHub
-2. Go to vercel.com → New Project → Import your GitHub repo
-3. Add environment variable in Vercel dashboard:
-   - Key: `DATABASE_URL`
-   - Value: your Neon connection string
-4. Deploy — Vercel auto-deploys on every push to main
+## Edit the page
 
-## Making Changes
+| To change | Edit |
+|---|---|
+| Page structure, navigation markup and script tags | `web/index.template.html` |
+| Inline styles | `web/styles/base.css` |
+| Inline JavaScript | The relevant file under `web/`, such as `web/jobs/sync.js` |
+| Script order | `web/app.order.json`, with each JavaScript source listed once by its repository-relative path |
+| Separately loaded features and assets | Their existing files in `public/`, such as `public/design-tasks.js` |
 
-- Edit code in Cursor
-- Push to GitHub (`git push`)
-- Vercel auto-deploys within ~30 seconds
-- No manual steps needed
+`scripts/build-ui.mjs` combines the JavaScript into one classic script in manifest order and inserts it and the CSS into the template. The scripts share global scope. Keep the template markers and script order intact when editing a feature.
+
+**`public/index.html` is generated and ignored by Git.** Commit the sources. While the app is running, run `npm run build:ui` after saving changes under `web/`, then refresh the browser.
+
+## Run the full app
+
+The Express server initializes the database on startup. Use a separate development PostgreSQL database and local sign-in settings. Never point a development or test run at production. Keep credentials, connection strings and client data out of this public repository.
+
+1. Set `DATABASE_URL` for the development database in an untracked `.env` in the repository root. Configure `GOOGLE_CLIENT_ID` and `JWT_SECRET` for local sign-in.
+2. Run `npm run dev` and open `http://localhost:3000`. For a separate branch configuration, use `npm run dev:branch` with `.env.dev`.
+
+Both development commands and `npm start` build the page before starting Express. `npm start` uses the process environment. If you invoke `node server.js` directly, run `npm run build:ui` first.
+
+## Deployment
+
+Coolify builds the Docker image on the company's VPS. The Dockerfile installs production dependencies, copies the sources and builds the page before starting `node server.js` as the `node` user. The server serves the generated file directly.
+
+Pushing a monitored branch updates its site. **A push to `main` goes live for all staff.** Test on a development branch first and get explicit approval before pushing. See [branch and data safeguards](CLAUDE.md#where-the-code-runs).
 
 ## Stages
 CTP Plate Making → Printing → Coatings → Die Cutting → Sorting → Pasting → Finished → Delivered

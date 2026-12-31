@@ -1,12 +1,12 @@
 # Supreme Art Job Tracker
 
-Internal app for a packaging press: job cards move through the stages CTP, Printing, Coatings, Die Cutting, Sorting, Pasting, Ready, Delivered. Plain HTML/JS, Express, Postgres. No build step, no framework, no test suite. The owners are not full-time developers: explain in plain words, and say what to click to see a change.
+This internal app tracks job cards through CTP, Printing, Coatings, Die Cutting, Sorting, Pasting, Ready and Delivered. It uses plain HTML and JavaScript, Express and Postgres. The owners are not full-time developers. Explain changes in plain words and say what to click to see them.
 
 This repo is public. Never commit passwords, connection strings, server IP addresses or client data.
 
 ## Where the code runs
 
-The app runs on the company's own server (Coolify) with Postgres. It moved from Vercel and Neon in December 2026; anything that still says Vercel is live, like the README, is out of date.
+The app runs on the company's own server with Coolify and Postgres. Coolify builds the UI inside the Docker image before the container starts.
 
 | Branch | Site | Who sees it |
 |---|---|---|
@@ -22,11 +22,13 @@ A push to one of these branches updates its site by itself in a minute or two. O
 - The test sites hold a copy of real business data: treat it as private. Nothing typed there reaches the live app. They don't have live updates (refresh to see a change) or ERP purchase orders.
 - Server settings, databases, backups and web addresses are handled by Jawad in Coolify. If a change needs a new environment variable, say its name and what it is for; it must be added there before the code goes live.
 
-## Save tokens: never read the big files whole
+## Find and edit the source
 
-`public/index.html` is about 55,000 lines (around a million tokens) and `server.js` about 20,000. Search for a function name, then read only that range.
+**Edit the page in `web/`.** The build overwrites `public/index.html` and Git ignores it. Put markup and external asset tags in `web/index.template.html` and inline CSS in `web/styles/base.css`. Keep both template markers intact. `scripts/build-ui.mjs` concatenates JavaScript into one classic script with shared globals. List each JavaScript file under `web/` once in `web/app.order.json` using its repository-relative path. Preserve execution order.
 
-| Looking for | Search in `public/index.html` |
+Search for the symbol in `web/` or `server.js` and read only the relevant range. Use `rg -a` or `git diff --text` for `web/reports/jobs.js`, which contains literal NUL bytes.
+
+| Looking for | Search in `web/` |
 |---|---|
 | Opening a tab | `function setMode`, `TAB_ORDER` |
 | Jobs page | `function renderJobs`, `renderStats`, `renderTabs`, `<div class="main" id="jobs-mode">` |
@@ -40,20 +42,18 @@ A push to one of these branches updates its site by itself in a minute or two. O
 | What loads at start-up | `function startupLoaders` |
 | Shared helpers | `function api`, `esc`, `jsStr`, `notify`, `openModal`, `fmtDMY`, `seeBtn` |
 
-In `server.js`, search for the address, e.g. `'/api/offcut-queue`. In their own files: the Jobs list's pages, search of old jobs and order (`public/jobs-paging.js`), the Products list's pages (`public/products-paging.js`), Design Tasks, Production Planning, PO Register (`public/<name>.js` + `<name>-routes.js`), Store (`public/store/`, `store-routes.js`), database connection (`db.js`), live updates and report cache (`live.js`).
+Search `server.js` for the route, for example `/api/offcut-queue`. Independently loaded scripts stay in `public/`. Jobs paging and archive search use `public/jobs-paging.js`. Products paging uses `public/products-paging.js`. Design Tasks, Production Planning and PO Register pair `public/<name>.js` with `<name>-routes.js`. The Store uses `public/store/` and `store-routes.js`. See `db.js` for database connections and `live.js` for live updates and the report cache.
 
 ## How to work
 
 - Do what was asked. Mention other problems you notice; don't fix them unasked.
-- **New features go in their own files.** Follow `public/production-planning.js` + `production-planning-routes.js`. `index.html` only gets the menu button, the empty `<div class="main" id="...-mode">`, the `setMode` / `TAB_ORDER` / access entries and the `<script>` line (search `production-planning` to see every place). Don't add new features to the middle of `index.html` or `server.js`.
+- **New features go in their own files.** Follow `public/production-planning.js` and `production-planning-routes.js`. Put the menu button, empty mode container and script tag in the template. Search for `production-planning` under `web/` to locate the `setMode`, `TAB_ORDER` and access entries.
+- Run `npm run build:ui` after edits under `web/` and refresh the browser. `npm start`, `npm run dev`, `npm run dev:branch` and `npm run test:ui` build first. Direct `node server.js` needs an existing build. Starting or importing the server initializes the database.
 
 ## Before every commit
 
 1. `node --check` on every changed `.js` file.
-2. Changed `public/index.html`? Check that its scripts still parse. One mistake there stops the whole app:
-   ```bash
-   node -e 'const h=require("fs").readFileSync("public/index.html","utf8");for(const m of h.matchAll(/<script(?![^>]*\bsrc=)(?![^>]*type="(?!text\/javascript|module))[^>]*>([\s\S]*?)<\/script>/g))new (require("vm").Script)(m[1]);console.log("scripts ok")'
-   ```
+2. Run `npm test` for unit tests. For UI changes, run `npm run test:ui` to rebuild, syntax-check the combined script and test the real page in Chromium with mocked sign-in and APIs. See [setup](README.md#build-and-test-locally). Both suites run without starting `server.js`.
 3. Changed a file loaded with `?v=`? Raise that number wherever it is loaded, or browsers keep the old copy.
 
 Commit messages say what changed for the user, in plain words.
