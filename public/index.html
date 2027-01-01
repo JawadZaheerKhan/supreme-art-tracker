@@ -18750,8 +18750,12 @@ function bulkOutRemoveRow(idx) {
   // deciding whether to remove or clear-in-place.
   const mainRowCount = tbody.querySelectorAll('tr[data-row]').length;
   if (mainRowCount > 1) {
+    const next = row.nextElementSibling && row.nextElementSibling.matches('tr[data-warn-for]') ? row.nextElementSibling.nextElementSibling : row.nextElementSibling;
     row.remove();
     if (warnRow) warnRow.remove();
+    // What it took from its batches is there again for the rows below.
+    const below = next && next.matches('tr[data-row]') ? next : null;
+    if (below) bulkOutBatchesFollow(below.dataset.row);
     bulkOutDupSoon();
     return;
   }
@@ -18804,6 +18808,7 @@ async function saveBulkStockOutRun() {
   // Only data rows — skip the paired .bulkout-warn-row sibling rows,
   // which have no .bulkout-item and would throw on the selectors below.
   const trList = [...tbody.querySelectorAll('tr[data-row]')];
+  const takenAbove = new Map();   // item id -> sheets the rows before take (the on-hand check)
   for (let ri = 0; ri < trList.length; ri++) {
     const tr = trList[ri];
     const rowLabel = `Row ${ri + 1}`;
@@ -18848,26 +18853,23 @@ async function saveBulkStockOutRun() {
     const match = inventoryAll.find(it => it.id === itemId);
     // Per-brand cap check when brandSplits is in use (multi-brand
     // group); otherwise fall back to the picked item's own balance.
-    if (brandSplits.length) {
-      for (const s of brandSplits) {
-        const item = inventoryAll.find(it => it.id === s.item_id);
-        const have = item ? (item.current_balance || 0) : 0;
-        if (s.sheets > have) {
-          const label = item ? `${item.paper_type}${item.size?' · '+item.size:''}${item.gsm?' · '+item.gsm+'gsm':''}${item.brand?' · '+item.brand:''}` : `item ${s.item_id}`;
-          await alertDialog({ title: `${rowLabel}: not enough stock`, message: `${label}\nOn hand: ${have.toLocaleString()} sheets · Requested: ${s.sheets.toLocaleString()} sheets`, kind: 'warn' }); return;
-        }
-      }
-    } else {
-      const have = match ? (match.current_balance || 0) : 0;
-      if (qty > have) {
-        const label = match ? `${match.paper_type}${match.size?' · '+match.size:''}${match.gsm?' · '+match.gsm+'gsm':''}${match.brand?' · '+match.brand:''}` : `item ${itemId}`;
-        await alertDialog({ title: `${rowLabel}: not enough stock`, message: `${label}\nOn hand: ${have.toLocaleString()} sheets · Requested: ${qty.toLocaleString()} sheets`, kind: 'warn' }); return;
+    // What the rows above take of the same brand is not on hand for this one (batch clash, owner 2027-01-01).
+    const takes = brandSplits.length ? brandSplits.map(s => ({ id: s.item_id, sheets: s.sheets })) : [{ id: itemId, sheets: qty }];
+    for (const s of takes) {
+      const item = inventoryAll.find(it => it.id === s.id);
+      const before = takenAbove.get(s.id) || 0;
+      const have = Math.max(0, (item ? (item.current_balance || 0) : 0) - before);
+      if (s.sheets > have) {
+        const label = item ? `${item.paper_type}${item.size?' · '+item.size:''}${item.gsm?' · '+item.gsm+'gsm':''}${item.brand?' · '+item.brand:''}` : `item ${s.id}`;
+        await alertDialog({ title: `${rowLabel}: not enough stock`, message: `${label}\nOn hand: ${have.toLocaleString()} sheets${before ? ` (after ${before.toLocaleString()} on the rows above)` : ''} · Requested: ${s.sheets.toLocaleString()} sheets`, kind: 'warn' }); return;
       }
     }
+    takes.forEach(s => takenAbove.set(s.id, (takenAbove.get(s.id) || 0) + s.sheets));
     const batch = brandSplits.length ? null : bulkOutBatchOf(tr, itemId);
+    const batchAbove = bulkOutBatchTaken(tr);
     const batchShort = brandSplits.length
-      ? brandSplits.map(x => invBatchShort(x.item_id, x.batch, x.sheets)).filter(Boolean).join('\n')
-      : invBatchShort(itemId, batch, qty);
+      ? brandSplits.map(x => invBatchShort(x.item_id, x.batch, x.sheets, batchAbove.get(x.item_id))).filter(Boolean).join('\n')
+      : invBatchShort(itemId, batch, qty, batchAbove.get(itemId));
     if (batchShort) { await alertDialog({ title: `${rowLabel}: not enough in that batch`, message: batchShort, kind: 'warn' }); return; }
     plan.push({ match, reason, jobCard, qty, selectedJobs, brandSplits, batch, tr });
   }
@@ -20368,18 +20370,21 @@ async function invFillBatchBox(wrapId, itemId, dir, selId) {
   wrap.innerHTML = box ? `<div class="form-group"><label class="form-label">${dir === 'in' ? 'Which batch?' : 'Take from which batch(es)?'}</label>${box.replace(/^<(select|div) /, `<$1 id="${selId}" `)}</div>` : '';
 }
 // Batches ticked that hold too little together, said before saving ('' when fine).
-function invBatchShort(itemId, n, sheets) {
+// used (Bulk Stock Out): Map batch n -> sheets the rows above in the same challan take from it.
+function invBatchShort(itemId, n, sheets, used) {
+  const leftOf = b => Math.max(0, b.left - ((used && used.get(b.n)) || 0));
+  const above = b => used && used.get(b.n) ? ` after the rows above take ${Math.round(used.get(b.n)).toLocaleString()}` : '';
   if (Array.isArray(n) && n.some(x => x && typeof x === 'object')) {
     const list = _invBatchCache.get(itemId) || [];
     const sum = n.reduce((a, x) => a + x.sheets, 0);
     if (sum !== sheets) return `The batch amounts add up to ${sum.toLocaleString()} sheets, not the ${sheets.toLocaleString()} being issued. Make them match (or clear the batch amounts).`;
-    const over = n.map(x => ({ x, b: list.find(b => b.n === x.n) })).filter(o => o.b && o.b.left < o.x.sheets);
-    return over.length ? over.map(o => `The ${ordinalN(o.b.n)} batch (${o.b.label}) has ${Math.round(o.b.left).toLocaleString()} sheets left, less than the ${o.x.sheets.toLocaleString()} typed.`).join('\n') : '';
+    const over = n.map(x => ({ x, b: list.find(b => b.n === x.n) })).filter(o => o.b && leftOf(o.b) < o.x.sheets);
+    return over.length ? over.map(o => `The ${ordinalN(o.b.n)} batch (${o.b.label}) has ${Math.round(leftOf(o.b)).toLocaleString()} sheets left${above(o.b)}, less than the ${o.x.sheets.toLocaleString()} typed.`).join('\n') : '';
   }
   const ns = (Array.isArray(n) ? n : [n]).map(Number).filter(x => x > 0);
   if (!ns.length) return '';
   const bs = (_invBatchCache.get(itemId) || []).filter(x => ns.includes(x.n));
-  const have = bs.reduce((t, b) => t + b.left, 0);
+  const have = bs.reduce((t, b) => t + leftOf(b), 0);
   if (!bs.length || have >= sheets) return '';
   const it = inventoryAll.find(x => x.id === itemId);
   return `The ${bs.map(b => `${ordinalN(b.n)} (${b.label})`).join(' + ')} batch${bs.length > 1 ? 'es have' : ' has'} ${Math.round(have).toLocaleString()} sheets left, less than the ${sheets.toLocaleString()} asked for${it ? ' of ' + [it.paper_type, it.size, it.brand].filter(Boolean).join(' · ') : ''}.`;
@@ -20464,27 +20469,71 @@ async function bulkOutRefreshBatches(idx) {
 // write 20 in NINGBO and it has one batch, 20 should be written in it too"): a brand with nothing to take has no batch
 // ticked; a brand (or a one-brand paper) with an amount has it written on its batches, oldest first. A batch amount
 // typed or a batch ticked by hand stays as it is, until that brand's amount is typed again.
-function bulkOutBatchesFollow(idx) {
-  const tr = document.querySelector(`#bulkout-rows tr[data-row="${idx}"]`); if (!tr) return;
-  const rowItem = parseInt((tr.querySelector('.bulkout-item') || {}).value, 10);
+// The row's own sheets of one brand (item) - its brand box, or the row's Sheets for a one-brand paper.
+function bulkOutRowSheetsOf(tr, id) {
+  const it = inventoryAll.find(x => x.id === id);
+  const ps = packetSize(it ? it.paper_type : '');
   const brands = [...tr.querySelectorAll('.bulkout-brand-qty')];
-  tr.querySelectorAll('.bulkout-batch[data-batch-ticks]').forEach(box => {
-    if (box.dataset.hand === '1') return;
+  if (brands.length) { const b = brands.find(el => parseInt(el.dataset.itemId, 10) === id); return b ? boxSheets(b, ps) : 0; }
+  const rowItem = parseInt((tr.querySelector('.bulkout-item') || {}).value, 10);
+  return id === rowItem ? (parseInt((tr.querySelector('.bulkout-qty') || {}).value, 10) || 0) : 0;
+}
+// Batch clash (owner, 2027-01-01): two rows of one challan on the same brand both took from its oldest batch, and the
+// second was refused ("Only 0 sheets are left in the 1st batch"). What the rows above `upto` take from each batch, as the
+// server will take it, row by row: amounts written on batches as they are; ticks only - oldest first among the ticked
+// (all batches when only the oldest is ticked), what is left after the rows before. Map item id -> Map batch n -> sheets.
+function bulkOutBatchTaken(upto) {
+  const taken = new Map();
+  const add = (id, n, s) => { if (!taken.has(id)) taken.set(id, new Map()); const m = taken.get(id); m.set(n, (m.get(n) || 0) + s); };
+  for (const tr of document.querySelectorAll('#bulkout-rows tr[data-row]')) {
+    if (tr === upto) break;
+    tr.querySelectorAll('.bulkout-batch[data-batch-ticks]').forEach(box => {
+      const id = parseInt(box.dataset.itemId, 10);
+      const sheets = bulkOutRowSheetsOf(tr, id);
+      if (!(sheets > 0)) return;
+      const amts = invBatchAmounts(box);
+      if (amts.length) { amts.forEach(a => add(id, a.n, a.sheets)); return; }
+      const picked = invBatchPicked(box);
+      const list = (_invBatchCache.get(id) || []).filter(b => !picked || picked.includes(b.n));
+      const used = taken.get(id) || new Map();
+      let need = sheets;
+      list.forEach((b, i) => {
+        if (need <= 0) return;
+        const t = i === list.length - 1 ? need : Math.min(need, Math.max(0, Math.floor(b.left - (used.get(b.n) || 0))));
+        if (t > 0) { add(id, b.n, t); need -= t; }
+      });
+    });
+  }
+  return taken;
+}
+// One row's batches follow its amounts; then every row below it again (what a row above takes is not there for them).
+function bulkOutBatchesFollow(idx) {
+  const rows = [...document.querySelectorAll('#bulkout-rows tr[data-row]')];
+  const at = rows.findIndex(tr => tr.dataset.row === String(idx));
+  if (at < 0) return;
+  rows.slice(at).forEach(bulkOutBatchesFollowRow);
+}
+function bulkOutBatchesFollowRow(tr) {
+  const boxes = [...tr.querySelectorAll('.bulkout-batch[data-batch-ticks]')].filter(box => box.dataset.hand !== '1');
+  if (!boxes.length) return;
+  const above = bulkOutBatchTaken(tr);
+  boxes.forEach(box => {
     const id = parseInt(box.dataset.itemId, 10);
     const it = inventoryAll.find(x => x.id === id);
     const ps = packetSize(it ? it.paper_type : '');
-    let sheets = 0;
-    if (brands.length) { const b = brands.find(el => parseInt(el.dataset.itemId, 10) === id); sheets = b ? boxSheets(b, ps) : 0; }
-    else if (id === rowItem) sheets = parseInt((tr.querySelector('.bulkout-qty') || {}).value, 10) || 0;
+    const sheets = bulkOutRowSheetsOf(tr, id);
     const list = _invBatchCache.get(id) || [];
+    const used = above.get(id) || new Map();
     const lines = [...box.querySelectorAll('.batch-line')];
     let need = Math.max(0, sheets);
     lines.forEach((line, i) => {
       const cb = line.querySelector('input[type=checkbox]'), amt = line.querySelector('.batch-amt');
       if (!cb || !amt) return;
-      const b = list.find(x => x.n === parseInt(amt.dataset.n, 10));
+      const n = parseInt(amt.dataset.n, 10);
+      const b = list.find(x => x.n === n);
+      const left = Math.max(0, Math.floor((b ? b.left : 0) - (used.get(n) || 0)));
       // The last batch takes what is still left over - more than it holds is said before saving.
-      const take = need <= 0 ? 0 : (i === lines.length - 1 ? need : Math.min(need, Math.max(0, Math.floor(b ? b.left : 0))));
+      const take = need <= 0 ? 0 : (i === lines.length - 1 ? need : Math.min(need, left));
       need -= take;
       cb.checked = take > 0;
       fillExact(amt, take, ps);
