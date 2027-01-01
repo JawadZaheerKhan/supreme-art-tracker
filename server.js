@@ -18194,6 +18194,45 @@ app.get('/api/reports/item-batches', requireAuth, async (req, res) => {
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
 // Batches of one paper item (Batch window, stickers) - see itemBatches.
+// What was already taken out for a job from a paper group (owner, 2027-01-01: "when the store keeper is issuing a challan
+// which had already been issued ... it should highlight to him that he is doing double entry"). For Stock Out (Bulk):
+// ref is the typed Job Card No. ("E-350" / "350" is the app job, as the stock-out route links it; anything else is matched
+// on the "Job Card: ..." it left in the notes). Every brand of the picked paper's group; reversed entries and the
+// reversals left out; Patti moves are not issues. Returns (stock in with the job) come back apart.
+app.get('/api/inventory/job-issues', requireAuth, async (req, res) => {
+  try {
+    if (!userHasBtn(req.user, 'inv_btn_stock_out') && !userHasBtn(req.user, 'inv_btn_add_patti')) return res.status(403).json({ error: 'Not allowed' });
+    await dbReady;
+    const sql = getDb();
+    const itemId = parseInt(req.query.item_id, 10);
+    const ref = String(req.query.ref || '').trim().slice(0, 80);
+    if (!Number.isFinite(itemId) || !ref) return res.json({ job_id: null, outs: [], returns: [] });
+    const [it] = await sql`SELECT paper_type, size, gsm, is_offcut, offcut_paper FROM inventory_items WHERE id = ${itemId}`;
+    if (!it) return res.json({ job_id: null, outs: [], returns: [] });
+    let jobId = null;
+    const m = ref.match(/^E?-?\s*(\d+)$/i);
+    if (m) { const [j] = await sql`SELECT id FROM jobs WHERE id = ${parseInt(m[1], 10)} AND deleted_at IS NULL`; if (j) jobId = j.id; }
+    const loose = s => String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9]/g, '');
+    const want = loose(ref);
+    const rows = await sql`
+      SELECT t.id, t.item_id, t.change, t.reason, t.challan_no, t.created_at, t.notes, t.job_id, i.brand
+      FROM inventory_transactions t JOIN inventory_items i ON i.id = t.item_id
+      WHERE i.paper_type = ${it.paper_type} AND COALESCE(i.size, '') = ${it.size || ''} AND COALESCE(i.gsm::text, '') = ${it.gsm == null ? '' : String(it.gsm)}
+        AND i.is_offcut = ${!!it.is_offcut} AND COALESCE(i.offcut_paper, false) = ${!!it.offcut_paper}
+        AND t.reverses_tx_id IS NULL
+        AND NOT EXISTS (SELECT 1 FROM inventory_transactions r WHERE r.reverses_tx_id = t.id)
+        AND COALESCE(t.reason, '') <> 'offcut'
+        AND (${jobId}::int IS NOT NULL AND t.job_id = ${jobId}::int
+             OR (t.job_id IS NULL AND t.notes ILIKE '%Job Card:%'))
+      ORDER BY t.created_at, t.id
+      LIMIT 500`;
+    const mine = rows.filter(r => r.job_id != null
+      ? Number(r.job_id) === jobId
+      : [...String(r.notes || '').matchAll(/Job Card:\s*([^·]+)/gi)].some(x => loose(x[1]) === want));
+    const view = r => ({ id: r.id, item_id: r.item_id, brand: r.brand || '', sheets: Math.abs(r.change), reason: r.reason, challan_no: r.challan_no || '', at: r.created_at });
+    res.json({ job_id: jobId, outs: mine.filter(r => r.change < 0).map(view), returns: mine.filter(r => r.change > 0).map(view) });
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
 app.get('/api/inventory/:id/batches', requireAuth, async (req, res) => {
   try {
     if (!userHasBtn(req.user, 'inv_btn_batches', 'view')) return res.status(403).json({ error: 'Not allowed' });

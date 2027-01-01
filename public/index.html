@@ -3125,6 +3125,9 @@
    --partial (amber quiet, N still pending). Same palettes as the
    single-issue popup so the visual cue is consistent across flows. */
 .bulkout-warn-cell { padding: 0 12px 10px 12px; background: transparent; border: none; }
+/* Double entry (owner, 2027-01-01): this paper was already issued for the row's job. */
+.bulkout-dup { margin-top: 6px; padding: 6px 8px; border-radius: 6px; background: #fff1f2; border: 1px solid #fda4af; color: #9f1239; font-size: 11.5px; font-weight: 600; line-height: 1.35; white-space: pre-line; max-width: 320px; }
+#bulkout-rows tr.bulkout-dup-row > td { background: #fff7f7; }
 .bulkout-warn-banner {
   display: flex; align-items: center; gap: 10px;
   border-radius: 8px; padding: 8px 14px;
@@ -17784,6 +17787,7 @@ function bulkComboPick(prefix, idx, itemId, groupPick) {
     // Also refresh brand-split inputs — multi-brand groups get per-brand
     // rows so the user can deduct different amounts from each brand.
     if (typeof bulkOutRefreshBrandSplits === 'function') bulkOutRefreshBrandSplits(idx);
+    if (typeof bulkOutDupSoon === 'function') bulkOutDupSoon();   // another paper: check its double entry again
   }
 }
 function bulkComboKey(prefix, idx, e) {
@@ -17970,7 +17974,8 @@ function bulkOutRowHtml(idx) {
         <div class="bulkout-jobchips" data-row="${idx}" style="display:flex;flex-wrap:wrap;gap:4px;min-width:170px;max-width:300px;">
           <span style="color:var(--text3);font-size:11px;">(pick a paper first)</span>
         </div>
-        <input type="text" class="bulkout-jobcard" placeholder="E-85 or ABC-123" style="display:none;width:100%;padding:6px 8px;border:1px solid var(--border);border-radius:6px;">
+        <input type="text" class="bulkout-jobcard" placeholder="E-85 or ABC-123" oninput="bulkOutDupSoon()" style="display:none;width:100%;padding:6px 8px;border:1px solid var(--border);border-radius:6px;">
+        <div class="bulkout-dup" style="display:none;"></div>
       </td>
       <td class="col-qty">
         <input type="number" class="bulkout-packets" placeholder="0" min="0" step="any" oninput="bulkOutRowSync(${idx}, 'packets')">
@@ -17997,6 +18002,7 @@ function bulkOutRowHtml(idx) {
 // selected chip needs. Silent in all other states.
 function bulkOutRecomputeWarning(idx) {
   bulkOutBatchesFollow(idx);
+  bulkOutDupSoon();
   const tr = document.querySelector(`#bulkout-rows tr[data-row="${idx}"]`);
   const warnTr = document.querySelector(`#bulkout-rows tr[data-warn-for="${idx}"]`);
   if (!tr || !warnTr) return;
@@ -18038,6 +18044,128 @@ function bulkOutRecomputeWarning(idx) {
     if (tallyEl) tallyEl.textContent = `Short by ${fmt(-diff)} ${unit}`;
   }
   warnTr.style.display = '';
+}
+// ── Double entry (owner, 2027-01-01) ─────────────────────────────────────────────────────────────────────────────────
+// "when the store keeper is issuing a challan which had already been issued like for job 350 paper needed 20x30/300 need
+// 50 pkts and store keeper had already issued it so it should highlight to him that he is doing double entry ... keep in
+// mind the partial entries". A row's job is highlighted when this paper group was already taken out for it:
+//  - an app job (E-number): what it still owes is the job's own figure - the same as its Pending Stock chips, so a
+//    partly issued job owes only the rest and a pending top-up is owed too. Paper taken for it as a Manual Job Card did
+//    not issue it, so that comes off what it owes. Highlighted when this challan takes more than it still owes and
+//    something was already taken (or it is fully issued, or an earlier row of this challan has it too);
+//  - any other job number: highlighted when anything of this paper was taken out for it before, or on an earlier row.
+// It only warns - Save asks once, the store keeper may still save. A lookup that fails warns nothing.
+let _bulkOutIssuesCache = new Map(), _bulkOutDupTimer = null, _bulkOutDupSeq = 0;
+function bulkOutIssuesFor(itemId, ref) {
+  const k = itemId + '|' + String(ref).trim().toLowerCase();
+  if (!_bulkOutIssuesCache.has(k)) {
+    _bulkOutIssuesCache.set(k, api('GET', `/api/inventory/job-issues?item_id=${itemId}&ref=${encodeURIComponent(String(ref).trim())}`)
+      .catch(() => { _bulkOutIssuesCache.delete(k); return null; }));
+  }
+  return _bulkOutIssuesCache.get(k);
+}
+// What a row takes, job by job: [{ ref, jobId, sheets }]. Job Card rows share the row out as Save does (each ticked job
+// its need, the last one the rest).
+function bulkOutRowTargets(tr) {
+  const itemId = parseInt(tr.querySelector('.bulkout-item').value, 10);
+  const it = itemId ? inventoryAll.find(x => x.id === itemId) : null;
+  if (!it) return { it: null, targets: [] };
+  const reason = tr.querySelector('.bulkout-reason').value;
+  const total = parseInt(tr.querySelector('.bulkout-qty').value, 10) || 0;
+  if (reason === 'job-card') {
+    const chips = [...tr.querySelectorAll('.jobchip.is-sel')];
+    let left = total;
+    const targets = [];
+    chips.forEach((c, i) => {
+      const need = parseInt(c.dataset.need, 10) || 0;
+      const share = i === chips.length - 1 ? left : Math.min(left, need);
+      left -= Math.max(0, share);
+      const id = parseInt(c.dataset.jobid, 10);
+      if (Number.isFinite(id) && share > 0) targets.push({ ref: 'E-' + id, jobId: id, sheets: share });
+    });
+    return { it, targets };
+  }
+  const ref = tr.querySelector('.bulkout-jobcard').value.trim();
+  if (!ref || total <= 0 || reason === 'offcut') return { it, targets: [] };
+  const m = ref.match(/^E?-?\s*(\d+)$/i);
+  const j = m ? (jobs || []).find(x => x && x.id === parseInt(m[1], 10)) : null;
+  return { it, targets: [{ ref, jobId: j ? j.id : null, sheets: total }] };
+}
+// The job's side that uses this paper group, what it still owes there, and whether that side was issued at all.
+function bulkOutJobSide(j, key) {
+  const grp = id => { const x = id ? inventoryAll.find(i => i.id === id) : null; return x ? paperGroupKey(x) : null; };
+  const owed = pendingJobChipsForGroup(key).filter(c => c.jobId === j.id).reduce((a, c) => a + (c.needSheets || 0), 0);
+  if (grp(j.inventory_item_id) === key) return { owed, issued: issuedPrimarySheets(j) };
+  for (const pk of ['secondary_paper', 'third_paper']) {
+    const sec = j.particulars && j.particulars[pk];
+    if (sec && grp(sec.inventory_item_id) === key) return { owed, issued: parseInt(sec.issued_sheets, 10) || 0 };
+  }
+  return null;
+}
+// Every row's double-entry note: [{ idx, msg }].
+async function bulkOutDoubleEntries() {
+  const trs = [...document.querySelectorAll('#bulkout-rows tr[data-row]')];
+  const seen = new Map();   // paper group + job -> sheets on earlier rows of this challan
+  const out = [];
+  for (let ri = 0; ri < trs.length; ri++) {
+    const tr = trs[ri];
+    const { it, targets } = bulkOutRowTargets(tr);
+    if (!it) continue;
+    const key = paperGroupKey(it);
+    const ps = packetSize(it.paper_type) || 100;
+    const unit = packetUnitLabel(it.paper_type).toLowerCase();
+    const pk = n => { const v = n / ps; return (Number.isInteger(v) ? v : +v.toFixed(2)).toLocaleString() + ' ' + unit; };
+    const msgs = [];
+    for (const t of targets) {
+      const who = t.jobId ? 'job:' + t.jobId : 'ref:' + t.ref.toLowerCase().replace(/[^a-z0-9]/g, '');
+      const sk = key + '#' + who;
+      const earlier = seen.get(sk) || 0;
+      seen.set(sk, earlier + t.sheets);
+      const data = await bulkOutIssuesFor(it.id, t.jobId ? 'E-' + t.jobId : t.ref);
+      if (!data) continue;
+      const outs = data.outs || [], rets = data.returns || [];
+      const sum = l => l.reduce((a, x) => a + (x.sheets || 0), 0);
+      const taken = Math.max(0, sum(outs) - sum(rets));
+      const manual = sum(outs.filter(x => x.reason !== 'job-consumed'));
+      const j = t.jobId ? (jobs || []).find(x => x && x.id === t.jobId) : null;
+      const side = j ? bulkOutJobSide(j, key) : null;
+      const planned = t.sheets + earlier;
+      let hit = false, owedTxt = '';
+      if (side) {
+        const stillOwed = Math.max(0, side.owed - manual);
+        hit = planned > stillOwed && (taken > 0 || earlier > 0 || side.issued > 0);
+        owedTxt = stillOwed > 0 ? `Still owed: ${pk(stillOwed)}.` : 'Nothing is still owed - its paper is fully issued.';
+      } else {
+        hit = taken > 0 || earlier > 0;
+      }
+      if (!hit) continue;
+      const name = t.jobId ? `E-${t.jobId}${j && j.name ? ' (' + j.name + ')' : ''}` : `Job ${t.ref}`;
+      const list = outs.slice(-4).map(x => `${fmtDMY(localDateISO(new Date(x.at)))}${x.challan_no ? ' challan ' + x.challan_no : ''}: ${pk(x.sheets)}`).join(' · ');
+      msgs.push(`${name} - ${paperGroupLabel(it)}: already issued ${pk(taken)}${outs.length ? ' (' + list + (outs.length > 4 ? ' · …' : '') + ')' : ''}`
+        + `${rets.length ? `, ${pk(sum(rets))} returned` : ''}${earlier ? `${taken ? ', and' : ''} ${pk(earlier)} on an earlier row of this challan` : ''}. `
+        + `${owedTxt ? owedTxt + ' ' : ''}This row issues ${pk(t.sheets)} more.`);
+    }
+    if (msgs.length) out.push({ idx: tr.dataset.row, n: ri + 1, msg: msgs.join('\n') });
+  }
+  return out;
+}
+function bulkOutDupSoon() {
+  clearTimeout(_bulkOutDupTimer);
+  _bulkOutDupTimer = setTimeout(bulkOutDupShow, 350);
+}
+async function bulkOutDupShow() {
+  const seq = ++_bulkOutDupSeq;
+  let list = [];
+  try { list = await bulkOutDoubleEntries(); } catch (e) { list = []; }
+  if (seq !== _bulkOutDupSeq) return;   // changed again meanwhile - the newer check shows
+  document.querySelectorAll('#bulkout-rows tr[data-row]').forEach(tr => {
+    const box = tr.querySelector('.bulkout-dup');
+    if (!box) return;
+    const hit = list.find(x => String(x.idx) === tr.dataset.row);
+    box.style.display = hit ? '' : 'none';
+    box.textContent = hit ? '⚠ Double entry? ' + hit.msg : '';
+    tr.classList.toggle('bulkout-dup-row', !!hit);
+  });
 }
 // Render per-brand split inputs when the picked paper's group has >1
 // brand. User distributes packets across brands; the main packets +
@@ -18368,6 +18496,7 @@ function bulkOutRowSync(idx, source) {
 }
 function openBulkStockOut() {
   bulkOutRowSeq = 0;
+  _bulkOutIssuesCache = new Map();   // fresh each time: another challan may have been saved since
   const rows = [0, 1, 2].map(() => bulkOutRowHtml(bulkOutRowSeq++)).join('');
   openModal(`<div class="modal modal-wide" onclick="event.stopPropagation()">
     <h2 style="color:#991B1B;">Stock Out · Bulk</h2>
@@ -18415,6 +18544,7 @@ function bulkOutRemoveRow(idx) {
   if (mainRowCount > 1) {
     row.remove();
     if (warnRow) warnRow.remove();
+    bulkOutDupSoon();
     return;
   }
   // Only row left — clear everything in place so validation sees a blank
@@ -18438,6 +18568,7 @@ function bulkOutRemoveRow(idx) {
   const pkt = row.querySelector('.bulkout-packets'); if (pkt) pkt.readOnly = false;
   const sht = row.querySelector('.bulkout-qty');     if (sht) sht.readOnly = false;
   if (warnRow) warnRow.style.display = 'none';
+  bulkOutDupSoon();
 }
 // Saving runs once at a time: a second click (or Enter) while the first save
 // is still working is ignored - it used to save every row again (challan
@@ -18537,6 +18668,12 @@ async function saveBulkStockOutRun() {
   const mjcWarns = plan.filter(p => p.reason !== 'job-card' && p.jobCard)
     .map(p => manualJobCardWarning(p.jobCard, p.match && p.match.id)).filter(Boolean);
   if (mjcWarns.length && !(await confirmDialog({ title: 'This will not issue the job', message: mjcWarns.join('\n\n────────\n\n'), confirmText: 'Save as Manual Job Card anyway' }))) return;
+  // Already issued (owner, 2027-01-01): asked once, with what the ledger says now (not what the screen fetched earlier).
+  _bulkOutIssuesCache = new Map();
+  let dups = [];
+  try { dups = await bulkOutDoubleEntries(); } catch (e) { dups = []; }
+  bulkOutDupShow();
+  if (dups.length && !(await confirmDialog({ title: 'Double entry? This paper was already issued', message: dups.map(d => `Row ${d.n}: ${d.msg}`).join('\n\n────────\n\n'), danger: true, confirmText: 'Save anyway' }))) return;
 
   // Pre-flight over-issuance check — mirrors the jobShare math in the
   // submit loop below (LAST selected job on each row absorbs whatever's
