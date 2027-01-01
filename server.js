@@ -18194,6 +18194,134 @@ app.get('/api/reports/item-batches', requireAuth, async (req, res) => {
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
 // Batches of one paper item (Batch window, stickers) - see itemBatches.
+// What was already taken out for a job from a paper group (owner, 2027-01-01: "when the store keeper is issuing a challan
+// which had already been issued ... it should highlight to him that he is doing double entry"). For Stock Out (Bulk):
+// ref is the typed Job Card No. ("E-350" / "350" is the app job, as the stock-out route links it; anything else is matched
+// on the "Job Card: ..." it left in the notes). Every brand of the picked paper's group; reversed entries and the
+// reversals left out; Patti moves are not issues. Returns (stock in with the job) come back apart.
+app.get('/api/inventory/job-issues', requireAuth, async (req, res) => {
+  try {
+    if (!userHasBtn(req.user, 'inv_btn_stock_out') && !userHasBtn(req.user, 'inv_btn_add_patti')) return res.status(403).json({ error: 'Not allowed' });
+    await dbReady;
+    const sql = getDb();
+    const itemId = parseInt(req.query.item_id, 10);
+    const ref = String(req.query.ref || '').trim().slice(0, 80);
+    if (!Number.isFinite(itemId) || !ref) return res.json({ job_id: null, outs: [], returns: [] });
+    const [it] = await sql`SELECT paper_type, size, gsm, is_offcut, offcut_paper FROM inventory_items WHERE id = ${itemId}`;
+    if (!it) return res.json({ job_id: null, outs: [], returns: [] });
+    let jobId = null;
+    const m = ref.match(/^E?-?\s*(\d+)$/i);
+    if (m) { const [j] = await sql`SELECT id FROM jobs WHERE id = ${parseInt(m[1], 10)} AND deleted_at IS NULL`; if (j) jobId = j.id; }
+    const loose = s => String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9]/g, '');
+    const want = loose(ref);
+    const rows = await sql`
+      SELECT t.id, t.item_id, t.change, t.reason, t.challan_no, t.created_at, t.notes, t.job_id, i.brand
+      FROM inventory_transactions t JOIN inventory_items i ON i.id = t.item_id
+      WHERE i.paper_type = ${it.paper_type} AND COALESCE(i.size, '') = ${it.size || ''} AND COALESCE(i.gsm::text, '') = ${it.gsm == null ? '' : String(it.gsm)}
+        AND i.is_offcut = ${!!it.is_offcut} AND COALESCE(i.offcut_paper, false) = ${!!it.offcut_paper}
+        AND t.reverses_tx_id IS NULL
+        AND NOT EXISTS (SELECT 1 FROM inventory_transactions r WHERE r.reverses_tx_id = t.id)
+        AND COALESCE(t.reason, '') <> 'offcut'
+        AND (${jobId}::int IS NOT NULL AND t.job_id = ${jobId}::int
+             OR (t.job_id IS NULL AND t.notes ILIKE '%Job Card:%'))
+      ORDER BY t.created_at, t.id
+      LIMIT 500`;
+    const mine = rows.filter(r => r.job_id != null
+      ? Number(r.job_id) === jobId
+      : [...String(r.notes || '').matchAll(/Job Card:\s*([^·]+)/gi)].some(x => loose(x[1]) === want));
+    const view = r => ({ id: r.id, item_id: r.item_id, brand: r.brand || '', sheets: Math.abs(r.change), reason: r.reason, challan_no: r.challan_no || '', at: r.created_at });
+    res.json({ job_id: jobId, outs: mine.filter(r => r.change < 0).map(view), returns: mine.filter(r => r.change > 0).map(view) });
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+// Stock In (Bulk): what was already stocked in on a challan (owner, 2027-01-01: the same double-entry highlight as Stock
+// Out). Every entry in with that Challan No. (spaces, case and dashes aside); reversed ones and the reversals left out.
+app.get('/api/inventory/challan-in', requireAuth, async (req, res) => {
+  try {
+    if (!userHasBtn(req.user, 'inv_btn_stock_in') && !userHasBtn(req.user, 'inv_btn_add_patti')) return res.status(403).json({ error: 'Not allowed' });
+    await dbReady;
+    const sql = getDb();
+    const ch = String(req.query.challan_no || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (!ch) return res.json({ entries: [] });
+    const rows = await sql`
+      SELECT t.id, t.item_id, t.change, t.reason, t.created_at, i.brand
+      FROM inventory_transactions t JOIN inventory_items i ON i.id = t.item_id
+      WHERE t.change > 0 AND t.challan_no IS NOT NULL
+        AND lower(regexp_replace(t.challan_no, '[^a-zA-Z0-9]', '', 'g')) = ${ch}
+        AND t.reverses_tx_id IS NULL
+        AND NOT EXISTS (SELECT 1 FROM inventory_transactions r WHERE r.reverses_tx_id = t.id)
+      ORDER BY t.created_at, t.id LIMIT 500`;
+    res.json({ entries: rows.map(r => ({ id: r.id, item_id: r.item_id, brand: r.brand || '', sheets: r.change, reason: r.reason, at: r.created_at })) });
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+
+// Saved challans (owner, 2027-01-01: "add a save option in it so that the person can save challan but not just one many
+// too ... he save one so it gets saved based on challan number"): Stock In (Bulk) and Stock Out (Bulk) keep a challan
+// half filled - nothing goes in or out of stock - one per Challan No. and form. Opened again, finished and saved for real,
+// it is gone. Who may keep them: whoever may do that Stock In / Stock Out.
+let stockDraftsReady = null;
+function ensureStockDrafts(sql) {
+  if (!stockDraftsReady) stockDraftsReady = (async () => {
+    await sql`CREATE TABLE IF NOT EXISTS stock_challan_drafts (
+      id         SERIAL PRIMARY KEY,
+      kind       TEXT NOT NULL,
+      challan_no TEXT NOT NULL,
+      challan_key TEXT NOT NULL,
+      payload    JSONB NOT NULL DEFAULT '{}'::jsonb,
+      saved_by   TEXT,
+      updated_at TIMESTAMPTZ DEFAULT NOW()
+    )`;
+    await sql`CREATE UNIQUE INDEX IF NOT EXISTS stock_challan_drafts_key ON stock_challan_drafts (kind, challan_key)`;
+  })().catch(e => { stockDraftsReady = null; throw e; });
+  return stockDraftsReady;
+}
+const stockDraftKind = k => (k === 'in' || k === 'out') ? k : null;
+const stockDraftAllowed = (u, kind) => userHasBtn(u, kind === 'in' ? 'inv_btn_stock_in' : 'inv_btn_stock_out');
+const challanKey = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+app.get('/api/stock-drafts', requireAuth, async (req, res) => {
+  try {
+    const kind = stockDraftKind(req.query.kind);
+    if (!kind) return res.status(400).json({ error: 'kind is in or out' });
+    if (!stockDraftAllowed(req.user, kind)) return res.status(403).json({ error: 'Not allowed' });
+    await dbReady;
+    const sql = getDb();
+    await ensureStockDrafts(sql);
+    res.json(await sql`SELECT id, kind, challan_no, payload, saved_by, updated_at FROM stock_challan_drafts WHERE kind = ${kind} ORDER BY updated_at DESC`);
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+app.put('/api/stock-drafts', requireAuth, async (req, res) => {
+  try {
+    const b = req.body || {};
+    const kind = stockDraftKind(b.kind);
+    if (!kind) return res.status(400).json({ error: 'kind is in or out' });
+    if (!stockDraftAllowed(req.user, kind)) return res.status(403).json({ error: 'Not allowed' });
+    const challan = String(b.challan_no || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    if (!challanKey(challan)) return res.status(400).json({ error: 'Write the Challan No. first - the challan is saved by its number.' });
+    const payload = b.payload && typeof b.payload === 'object' ? b.payload : {};
+    if (JSON.stringify(payload).length > 200000) return res.status(400).json({ error: 'Too big to save.' });
+    await dbReady;
+    const sql = getDb();
+    await ensureStockDrafts(sql);
+    const who = String((req.user && (req.user.name || req.user.email)) || '').slice(0, 120);
+    const [d] = await sql`INSERT INTO stock_challan_drafts (kind, challan_no, challan_key, payload, saved_by, updated_at)
+      VALUES (${kind}, ${challan}, ${challanKey(challan)}, ${JSON.stringify(payload)}::jsonb, ${who}, NOW())
+      ON CONFLICT (kind, challan_key) DO UPDATE SET challan_no = EXCLUDED.challan_no, payload = EXCLUDED.payload, saved_by = EXCLUDED.saved_by, updated_at = NOW()
+      RETURNING id, kind, challan_no, payload, saved_by, updated_at`;
+    res.json(d);
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+app.delete('/api/stock-drafts/:id', requireAuth, async (req, res) => {
+  try {
+    await dbReady;
+    const sql = getDb();
+    await ensureStockDrafts(sql);
+    const id = parseInt(req.params.id, 10);
+    const [d] = await sql`SELECT kind FROM stock_challan_drafts WHERE id = ${id}`;
+    if (!d) return res.json({ ok: true });   // gone already
+    if (!stockDraftAllowed(req.user, d.kind)) return res.status(403).json({ error: 'Not allowed' });
+    await sql`DELETE FROM stock_challan_drafts WHERE id = ${id}`;
+    res.json({ ok: true });
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
 app.get('/api/inventory/:id/batches', requireAuth, async (req, res) => {
   try {
     if (!userHasBtn(req.user, 'inv_btn_batches', 'view')) return res.status(403).json({ error: 'Not allowed' });

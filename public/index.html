@@ -3125,6 +3125,12 @@
    --partial (amber quiet, N still pending). Same palettes as the
    single-issue popup so the visual cue is consistent across flows. */
 .bulkout-warn-cell { padding: 0 12px 10px 12px; background: transparent; border: none; }
+/* Double entry (owner, 2027-01-01): this paper was already issued for the row's job. */
+.stock-drafts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0 10px; padding: 8px 10px; border: 1px dashed var(--border); border-radius: 8px; background: var(--bg2); }
+.stock-draft-chip { display: inline-flex; gap: 2px; }
+.stock-draft-chip.is-open .btn:first-child { outline: 2px solid #166534; }
+.bulk-dup, .bulkout-dup { margin-top: 6px; padding: 6px 8px; border-radius: 6px; background: #fff1f2; border: 1px solid #fda4af; color: #9f1239; font-size: 11.5px; font-weight: 600; line-height: 1.35; white-space: pre-line; max-width: 320px; }
+#bulkout-rows tr.bulkout-dup-row > td, #bulk-rows tr.bulkout-dup-row > td { background: #fff7f7; }
 .bulkout-warn-banner {
   display: flex; align-items: center; gap: 10px;
   border-radius: 8px; padding: 8px 14px;
@@ -3585,6 +3591,12 @@ body[data-mode="dashboard"] { background: #eef2f7; }
 .stk-form-title { font-size: 16px; font-weight: 600; color: var(--text); margin-bottom: 4px; }
 .stk-form-sub { font-size: 12px; color: var(--text2); margin-bottom: 16px; }
 .stk-row { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
+/* Extra qty on the job (owner, 2027-01-01): bold, so it is taken seriously. */
+.stk-qty-warn { margin: -4px 0 12px; padding: 10px 12px; border: 2px solid #b45309; border-radius: 8px; background: #fffbeb; color: #78350f; }
+.stk-qty-warn-text { font-weight: 800; font-size: 14.5px; line-height: 1.3; }
+.stk-qty-warn-sub { font-weight: 600; font-size: 12.5px; margin: 4px 0 8px; }
+.stk-qty-pop { margin-top: 10px; padding: 10px 12px; border: 2px solid #b45309; border-radius: 8px; background: #fffbeb; color: #78350f; font-weight: 700; font-size: 13.5px; line-height: 1.4; text-align: left; }
+.stk-qty-pop-big { font-weight: 800; font-size: 15.5px; margin-bottom: 4px; }
 .stk-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .stk-grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
 @media (max-width: 600px) { .stk-grid2, .stk-grid3 { grid-template-columns: 1fr; } }
@@ -4944,6 +4956,7 @@ body.fit-screen .main { padding-bottom: 0; }
           <div id="stk-job-list" class="stk-combobox-list" style="display:none;"></div>
         </div>
       </div>
+      <div id="stk-qty-warn" class="stk-qty-warn" style="display:none;"></div>
 
       <div class="stk-grid2">
         <div class="stk-row">
@@ -7454,9 +7467,10 @@ function jobWarnSave(j, now, raised) {
 //   missing  = expected - Ready qty (or delivered, if more).
 // E-1425: (4,000 - 110 - 5 - 2) x 8 - (300 + 10) = 30,754 expected; 30,350 ready = 404 missing, about 50 sheets.
 // Issued sheets = the job card's Sheets Qty plus approved top-ups. Shown once the job is at Ready or later.
-function jobMissingQty(j) {
+// anyStage (Stickers, owner 2027-01-01): stickers are made while packing, before the job is at Ready.
+function jobMissingQty(j, anyStage) {
   if (!j || j.deleted_at || isProofJob(j)) return null;
-  if ((j.stage_index || 0) < 6) return null;
+  if (!anyStage && (j.stage_index || 0) < 6) return null;
   const num = v => parseFloat(String(v == null ? '' : v).replace(/[^0-9.\-]/g, '')) || 0;
   const ups = parseFloat(j.ups) || 0, cardSheets = num(j.sheets);
   if (!(ups > 0) || !(cardSheets > 0)) return null;
@@ -7500,9 +7514,9 @@ function missingQtyChipHtml(j) {
     : m.state === 'extra' ? `Extra ${n(-m.missing)} over paper &middot; ~${shTxt} sheets` : '&#10003; Qty matches';
   return `<button type="button" class="mq-chip mq-${m.state}" onclick="event.stopPropagation(); openMissingQty(${j.id})" title="The issued sheets, less the recorded wastage, can make ${n(m.expected)}; Ready / delivered is ${n(m.good)}. Click for the working.">${txt}</button>`;
 }
-function openMissingQty(id) {
+function openMissingQty(id, anyStage) {
   const j = (jobs || []).find(x => x && x.id === id);
-  const m = j && jobMissingQty(j);
+  const m = j && jobMissingQty(j, anyStage);
   if (!m) return;
   const n = v => (+(+v).toFixed(2)).toLocaleString();
   const row = (a, b, st) => `<tr><td style="padding:3px 8px 3px 0;${st || ''}">${a}</td><td style="padding:3px 0;text-align:right;white-space:nowrap;${st || ''}">${b}</td></tr>`;
@@ -17767,7 +17781,7 @@ function bulkComboPick(prefix, idx, itemId, groupPick) {
   // the numbers match whatever the user has already typed.
   const syncFn = prefix === 'bulk' ? bulkRowSync : bulkOutRowSync;
   if (typeof syncFn === 'function') syncFn(idx, 'packets');
-  if (prefix === 'bulk') bulkInRefreshBatch(idx);
+  if (prefix === 'bulk') { bulkInRefreshBatch(idx); if (typeof bulkInDupSoon === 'function') bulkInDupSoon(); }
   else bulkOutRefreshBatches(idx);
   // Bulk Stock Out: an offcut paper has its own reasons (owner, 2026-11-11).
   if (prefix === 'bulkout') {
@@ -17786,6 +17800,7 @@ function bulkComboPick(prefix, idx, itemId, groupPick) {
     // Also refresh brand-split inputs — multi-brand groups get per-brand
     // rows so the user can deduct different amounts from each brand.
     if (typeof bulkOutRefreshBrandSplits === 'function') bulkOutRefreshBrandSplits(idx);
+    if (typeof bulkOutDupSoon === 'function') bulkOutDupSoon();   // another paper: check its double entry again
   }
 }
 function bulkComboKey(prefix, idx, e) {
@@ -17814,7 +17829,7 @@ document.addEventListener('mousedown', (e) => {
 function bulkRowHtml(idx) {
   return `
     <tr data-row="${idx}">
-      <td>${bulkComboRowHtml('bulk', idx, false)}</td>
+      <td>${bulkComboRowHtml('bulk', idx, false)}<div class="bulk-dup" style="display:none;"></div></td>
       <td class="col-qty"><input type="number" class="bulk-packets" placeholder="0" min="0" step="any" oninput="bulkRowSync(${idx}, 'packets')"></td>
       <td class="col-qty"><input type="number" class="bulk-qty" placeholder="0" min="1" oninput="bulkRowSync(${idx}, 'sheets')"></td>
       <td class="bulk-reason-cell"></td>
@@ -17844,11 +17859,14 @@ function bulkRowSync(idx, source) {
 }
 function openBulkStockIn() {
   bulkRowSeq = 0;
+  _stockDraftOpen.in = null;
+  _bulkInChallanCache = new Map();
   const rows = [0, 1, 2].map(() => bulkRowHtml(bulkRowSeq++)).join('');
   openModal(`<div class="modal modal-wide" onclick="event.stopPropagation()">
     <h2>Stock In · Bulk</h2>
+    <div id="bulk-drafts-in" class="stock-drafts" style="display:none;"></div>
     <div class="form-row">
-      <div class="form-group"><label class="form-label">Challan No. (optional)</label><input type="text" id="bulk-ref" placeholder="e.g. CH-2026-042"></div>
+      <div class="form-group"><label class="form-label">Challan No. (optional)</label><input type="text" id="bulk-ref" placeholder="e.g. CH-2026-042" oninput="bulkInDupSoon()"></div>
       ${stockEntryDateHtml('bulk-date')}
     </div>
     <div class="form-group"><label class="form-label">Shipment Notes</label><input type="text" id="bulk-notes" placeholder="Optional notes applied to every row"></div>
@@ -17870,9 +17888,11 @@ function openBulkStockIn() {
     </div>
     <div class="modal-actions">
       <button class="btn" onclick="closeModal()">Cancel</button>
+      <button class="btn bf-normal" onclick="stockDraftSave('in')" title="Keep this challan by its Challan No. to finish later - nothing goes into stock">Save challan</button>
       <button class="btn bf-stockin" onclick="saveBulkStockIn()">Save All</button>
     </div>
   </div>`);
+  stockDraftList('in');
 }
 function bulkAddRow() {
   const tbody = document.getElementById('bulk-rows');
@@ -17885,9 +17905,11 @@ function bulkRemoveRow(idx) {
   if (!row) return;
   if (tbody.children.length <= 1) {
     row.querySelectorAll('input').forEach(i => i.value = '');
+    bulkInDupSoon();
     return;
   }
   row.remove();
+  bulkInDupSoon();
 }
 // Same once-at-a-time rule as Stock Out (Bulk).
 let _bulkInSaving = false;
@@ -17924,12 +17946,13 @@ async function saveBulkStockInRun() {
     const bsel = tr.querySelector('.bulk-batch');
     const rsel = tr.querySelector('.bulk-reason');
     const reason = (rsel && rsel.value) || (invIsOffcutItem(itemId) ? 'patti' : 'delivery');
-    rows.push({ itemId, qty, reason, batch: reason === 'delivery' && bsel && bsel.value ? parseInt(bsel.value, 10) : null });
+    rows.push({ itemId, qty, reason, batch: reason === 'delivery' && bsel && bsel.value ? parseInt(bsel.value, 10) : null, tr });
   }
   if (!rows.length) { await alertDialog({ title: 'Add at least one row with a quantity.', kind: 'warn' }); return; }
 
   showSaving(true);
   let saved = 0, errored = 0;
+  const failedTrs = [];
   for (const r of rows) {
     try {
       await api('POST', `/api/inventory/${r.itemId}/transactions`, {
@@ -17939,8 +17962,10 @@ async function saveBulkStockInRun() {
     } catch (e) {
       console.error('Row failed:', r, e);
       errored++;
+      failedTrs.push(r.tr);
     }
   }
+  const draftLeft = await stockDraftAfterSave('in', failedTrs);
   await loadInventory();
   // If the Reports → Stock In pane is currently visible, reload it so the
   // newly created transactions show up in the list without a manual refresh.
@@ -17951,7 +17976,198 @@ async function saveBulkStockInRun() {
   closeModal();
   showSaving(false);
   if (errored === 0) notify(`Stock in saved · ${saved} row${saved===1?'':'s'}`);
-  else notify(`${saved} saved · ${errored} failed (see console)`);
+  else notify(`${saved} saved · ${errored} failed (see console)${draftLeft}`);
+}
+
+// ── Saved challans (owner, 2027-01-01) ───────────────────────────────────────────────────────────────────────────────
+// "add a save option in it so that the person can save challan but not just one many too ... he save one so it gets
+// saved based on challan number" - Stock In (Bulk) and Stock Out (Bulk) only. "Save challan" keeps the form by its
+// Challan No. (nothing goes in or out of stock); the saved ones are listed at the top of the form, a tap opens one to
+// finish. Saved for real (Save All / Remove All, every row through), the saved copy is gone. A batch picked on a Stock Out
+// row is not kept - it takes oldest first again.
+const STOCK_DRAFT = {
+  in:  { rows: 'bulk-rows',    ref: 'bulk-ref',    notes: 'bulk-notes',    date: 'bulk-date',    list: 'bulk-drafts-in',  name: 'Stock In' },
+  out: { rows: 'bulkout-rows', ref: 'bulkout-ref', notes: 'bulkout-notes', date: 'bulkout-date', list: 'bulk-drafts-out', name: 'Stock Out' },
+};
+let _stockDraftOpen = { in: null, out: null }, _stockDrafts = { in: [], out: [] };
+const stockDraftKey = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+function stockDraftCapture(kind, only) {
+  const c = STOCK_DRAFT[kind], val = id => ((document.getElementById(id) || {}).value || '');
+  const rows = [];
+  for (const tr of document.querySelectorAll(`#${c.rows} tr[data-row]`)) {
+    if (only && !only.has(tr)) continue;
+    const q = s => tr.querySelector(s);
+    const hidden = q(kind === 'in' ? '.bulk-item' : '.bulkout-item');
+    const item = hidden ? parseInt(hidden.value, 10) || null : null;
+    const r = { item, group: !!(hidden && hidden.dataset.group === '1') };
+    if (kind === 'in') {
+      Object.assign(r, { packets: (q('.bulk-packets') || {}).value || '', sheets: (q('.bulk-qty') || {}).value || '',
+        reason: (q('.bulk-reason') || {}).value || '', batch: (q('.bulk-batch') || {}).value || '' });
+    } else {
+      Object.assign(r, { reason: (q('.bulkout-reason') || {}).value || '', jobcard: (q('.bulkout-jobcard') || {}).value || '',
+        chips: [...tr.querySelectorAll('.jobchip.is-sel')].map(x => ({ job: x.dataset.jobid, source: x.dataset.source || '', topup: x.dataset.topupid || '' })),
+        // A brand of a refused row that did go through stays out of what is left (stockDraftAfterSave).
+        brands: [...tr.querySelectorAll('.bulkout-brand-qty')].filter(x => x.value !== '' && !(tr._brandsDone || []).includes(x.dataset.itemId)).map(x => ({ item: x.dataset.itemId, v: x.value })),
+        packets: (q('.bulkout-packets') || {}).value || '', sheets: (q('.bulkout-qty') || {}).value || '' });
+    }
+    if (r.item || r.packets || r.sheets || r.jobcard) rows.push(r);
+  }
+  return { challan: val(c.ref).trim(), notes: val(c.notes), date: val(c.date), savedOn: localDateISO(), rows };
+}
+async function stockDraftSave(kind) {
+  const c = STOCK_DRAFT[kind];
+  const p = stockDraftCapture(kind);
+  if (!stockDraftKey(p.challan)) { await alertDialog({ title: 'Write the Challan No. first', message: 'The challan is saved by its number - write it at the top, then Save challan.', kind: 'warn' }); return; }
+  if (!p.rows.length) { await alertDialog({ title: 'Nothing to save yet', message: 'Pick a paper on at least one row.', kind: 'warn' }); return; }
+  try { _stockDrafts[kind] = await api('GET', `/api/stock-drafts?kind=${kind}`) || []; } catch (e) { /* offline: the save below says so */ }
+  const same = _stockDrafts[kind].find(d => stockDraftKey(d.challan_no) === stockDraftKey(p.challan));
+  if (same && same.id !== _stockDraftOpen[kind] && !(await confirmDialog({ title: `Challan ${same.challan_no} is saved already`,
+      message: `A saved ${c.name} challan with this number has ${((same.payload || {}).rows || []).length} row(s)${same.saved_by ? ', saved by ' + same.saved_by : ''}. Replace it with this one?`, confirmText: 'Replace it' }))) return;
+  try {
+    const d = await api('PUT', '/api/stock-drafts', { kind, challan_no: p.challan, payload: p });
+    // Opened as another challan and its number changed: the old saved copy goes.
+    const was = _stockDraftOpen[kind];
+    if (was && d && was !== d.id) { try { await api('DELETE', `/api/stock-drafts/${was}`); } catch (e) { /* stays listed */ } }
+    _stockDraftOpen[kind] = null;
+    closeModal();
+    notify(`Challan ${p.challan} saved - nothing in ${kind === 'in' ? 'stock' : 'or out of stock'} yet. Open it from ${c.name} (Bulk) to finish.`);
+  } catch (e) { notify('Could not save the challan: ' + e.message); }
+}
+// The saved challans at the top of the form.
+async function stockDraftList(kind) {
+  const c = STOCK_DRAFT[kind];
+  try { _stockDrafts[kind] = await api('GET', `/api/stock-drafts?kind=${kind}`) || []; } catch (e) { _stockDrafts[kind] = []; }
+  const box = document.getElementById(c.list);
+  if (!box) return;
+  const list = _stockDrafts[kind];
+  box.style.display = list.length ? '' : 'none';
+  box.innerHTML = list.length ? `<span style="font-weight:700;color:var(--text2);font-size:12px;">Saved challans:</span> ` + list.map(d => {
+    const n = ((d.payload || {}).rows || []).length;
+    const when = d.updated_at ? fmtDMY(localDateISO(new Date(d.updated_at))) : '';
+    return `<span class="stock-draft-chip${d.id === _stockDraftOpen[kind] ? ' is-open' : ''}"><button type="button" class="btn btn-sm bf-normal" onclick="stockDraftOpen('${kind}', ${d.id})" title="Open this saved challan to finish it${d.saved_by ? ' - saved by ' + esc(d.saved_by) : ''}">${esc(d.challan_no)} <span style="font-weight:400;color:var(--text2);">· ${n} row${n === 1 ? '' : 's'}${when ? ' · ' + when : ''}</span></button><button type="button" class="btn btn-sm bf-delete" onclick="stockDraftDelete('${kind}', ${d.id})" title="Delete this saved challan (nothing was in stock from it)">×</button></span>`;
+  }).join('') : '';
+}
+async function stockDraftDelete(kind, id) {
+  const d = _stockDrafts[kind].find(x => x.id === id);
+  if (!(await confirmDialog({ title: `Delete saved challan ${d ? d.challan_no : ''}?`, message: 'Only the saved copy goes - nothing from it was put in or taken out of stock.', danger: true, confirmText: 'Delete' }))) return;
+  try { await api('DELETE', `/api/stock-drafts/${id}`); } catch (e) { notify('Could not delete: ' + e.message); return; }
+  if (_stockDraftOpen[kind] === id) _stockDraftOpen[kind] = null;
+  stockDraftList(kind);
+}
+async function stockDraftOpen(kind, id) {
+  const c = STOCK_DRAFT[kind];
+  const d = _stockDrafts[kind].find(x => x.id === id);
+  if (!d) return;
+  if (stockDraftCapture(kind).rows.length && _stockDraftOpen[kind] !== id
+      && !(await confirmDialog({ title: `Open challan ${d.challan_no}?`, message: 'What is typed in the form now is replaced (it is not saved).', confirmText: 'Open it' }))) return;
+  const p = d.payload || {};
+  const set = (el, v) => { const e = document.getElementById(el); if (e && v != null) e.value = v; };
+  set(c.ref, d.challan_no); set(c.notes, p.notes || '');
+  // The Entry Date only when it was changed (a missed entry) - else it is the day it is saved for real.
+  if (p.date && p.date !== p.savedOn) set(c.date, p.date);
+  const tbody = document.getElementById(c.rows);
+  if (!tbody) return;
+  const rows = (p.rows || []).length ? p.rows : [{}];
+  const missing = [];
+  if (kind === 'in') {
+    bulkRowSeq = 0;
+    tbody.innerHTML = rows.map(() => bulkRowHtml(bulkRowSeq++)).join('');
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i], tr = tbody.querySelector(`tr[data-row="${i}"]`);
+      if (!r.item) continue;
+      if (!inventoryAll.some(x => x.id === r.item)) { missing.push(`Row ${i + 1}: its paper is no longer in the list`); continue; }
+      bulkComboPick('bulk', i, r.item, r.group);
+      const rs = tr.querySelector('.bulk-reason'); if (rs && r.reason && [...rs.options].some(o => o.value === r.reason)) rs.value = r.reason;
+      await bulkInRefreshBatch(i);
+      const bs = tr.querySelector('.bulk-batch'); if (bs && r.batch && [...bs.options].some(o => o.value === r.batch)) bs.value = r.batch;
+      bulkInReasonChanged(i);
+      tr.querySelector('.bulk-packets').value = r.packets || ''; tr.querySelector('.bulk-qty').value = r.sheets || '';
+    }
+    bulkInDupSoon();
+  } else {
+    bulkOutRowSeq = 0;
+    tbody.innerHTML = rows.map(() => bulkOutRowHtml(bulkOutRowSeq++)).join('');
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i], tr = tbody.querySelector(`tr[data-row="${i}"]`);
+      if (!r.item) continue;
+      if (!inventoryAll.some(x => x.id === r.item)) { missing.push(`Row ${i + 1}: its paper is no longer in the list`); continue; }
+      bulkComboPick('bulkout', i, r.item, r.group);
+      const rs = tr.querySelector('.bulkout-reason');
+      if (rs && r.reason && [...rs.options].some(o => o.value === r.reason)) { rs.value = r.reason; bulkOutReasonChanged(i); }
+      for (const ch of r.chips || []) {
+        const b = [...tr.querySelectorAll('.jobchip')].find(x => x.dataset.jobid === String(ch.job) && (x.dataset.source || '') === ch.source && (x.dataset.topupid || '') === ch.topup);
+        if (b && !b.classList.contains('is-sel')) bulkOutToggleChip(b, i);
+        else if (!b) missing.push(`Row ${i + 1}: E-${ch.job} no longer waits for this paper - it was not ticked`);
+      }
+      tr.querySelector('.bulkout-jobcard').value = r.jobcard || '';
+      const boxes = tr.querySelectorAll('.bulkout-brand-qty');
+      if (boxes.length) {
+        boxes.forEach(x => { const s = (r.brands || []).find(y => String(y.item) === x.dataset.itemId); x.value = s ? s.v : ''; delete x.dataset.fillSheets; });
+        bulkOutBrandSplitChanged(i);
+      } else {
+        tr.querySelector('.bulkout-packets').value = r.packets || ''; tr.querySelector('.bulkout-qty').value = r.sheets || '';
+        bulkOutRecomputeWarning(i);
+      }
+    }
+    bulkOutDupSoon();
+  }
+  _stockDraftOpen[kind] = id;
+  stockDraftList(kind);
+  notify(`Challan ${d.challan_no} opened - Save All / Remove All when it is done`);
+  if (missing.length) await alertDialog({ title: 'Some of it has changed since it was saved', message: missing.join('\n'), kind: 'warn' });
+}
+// Saved for real (run before the form closes): every row through - its saved copy is gone; some rows refused - the saved
+// copy keeps only those, so opening it again never takes the rows that went through a second time. Says what is left.
+async function stockDraftAfterSave(kind, failedTrs) {
+  const id = _stockDraftOpen[kind];
+  _stockDraftOpen[kind] = null;
+  if (!id) return '';
+  try {
+    if (!failedTrs.length) { await api('DELETE', `/api/stock-drafts/${id}`); return ''; }
+    const p = stockDraftCapture(kind, new Set(failedTrs));
+    if (!p.rows.length || !stockDraftKey(p.challan)) { await api('DELETE', `/api/stock-drafts/${id}`); return ''; }
+    const d = await api('PUT', '/api/stock-drafts', { kind, challan_no: p.challan, payload: p });
+    if (d && d.id !== id) await api('DELETE', `/api/stock-drafts/${id}`);   // its Challan No. was changed
+    return p.rows.length === 1 ? ` - the row that failed stays in saved challan ${p.challan}` : ` - the ${p.rows.length} rows that failed stay in saved challan ${p.challan}`;
+  } catch (e) { return ' - saved challan not updated, check it before saving it again'; }
+}
+
+// Stock In (Bulk): the same double-entry highlight (owner, 2027-01-01) - a paper this Challan No. already brought in, or
+// an earlier row of this challan with the same paper. Only shown on the row; it never stops the save.
+let _bulkInChallanCache = new Map(), _bulkInDupTimer = null, _bulkInDupSeq = 0;
+function bulkInDupSoon() { clearTimeout(_bulkInDupTimer); _bulkInDupTimer = setTimeout(bulkInDupShow, 350); }
+async function bulkInDupShow() {
+  const seq = ++_bulkInDupSeq;
+  const ch = ((document.getElementById('bulk-ref') || {}).value || '').trim();
+  let before = [];
+  if (stockDraftKey(ch)) {
+    const k = stockDraftKey(ch);
+    if (!_bulkInChallanCache.has(k)) _bulkInChallanCache.set(k, api('GET', `/api/inventory/challan-in?challan_no=${encodeURIComponent(ch)}`).catch(() => { _bulkInChallanCache.delete(k); return null; }));
+    const r = await _bulkInChallanCache.get(k);
+    before = (r && r.entries) || [];
+  }
+  if (seq !== _bulkInDupSeq) return;
+  const seen = new Set();
+  document.querySelectorAll('#bulk-rows tr[data-row]').forEach(tr => {
+    const box = tr.querySelector('.bulk-dup');
+    if (!box) return;
+    const itemId = parseInt((tr.querySelector('.bulk-item') || {}).value, 10);
+    const it = itemId ? inventoryAll.find(x => x.id === itemId) : null;
+    let msg = '';
+    if (it) {
+      const key = paperGroupKey(it), ps = packetSize(it.paper_type) || 100, unit = packetUnitLabel(it.paper_type).toLowerCase();
+      const pk = n => { const v = n / ps; return (Number.isInteger(v) ? v : +v.toFixed(2)).toLocaleString() + ' ' + unit; };
+      const hits = before.filter(e => { const x = inventoryAll.find(i => i.id === e.item_id); return x && paperGroupKey(x) === key; });
+      const bits = [];
+      if (hits.length) bits.push(`Challan ${ch} already brought in ${paperGroupLabel(it)}: ` + hits.slice(-4).map(e => `${pk(e.sheets)}${e.brand ? ' (' + e.brand + ')' : ''} on ${fmtDMY(localDateISO(new Date(e.at)))}`).join(' · ') + (hits.length > 4 ? ' · …' : '') + '.');
+      if (seen.has(key)) bits.push('The same paper is on an earlier row of this challan.');
+      seen.add(key);
+      msg = bits.join(' ');
+    }
+    box.style.display = msg ? '' : 'none';
+    box.textContent = msg ? '⚠ Double entry? ' + msg : '';
+    tr.classList.toggle('bulkout-dup-row', !!msg);
+  });
 }
 
 // ── Bulk Stock Out ───────────────────────────────────────────
@@ -17972,7 +18188,8 @@ function bulkOutRowHtml(idx) {
         <div class="bulkout-jobchips" data-row="${idx}" style="display:flex;flex-wrap:wrap;gap:4px;min-width:170px;max-width:300px;">
           <span style="color:var(--text3);font-size:11px;">(pick a paper first)</span>
         </div>
-        <input type="text" class="bulkout-jobcard" placeholder="E-85 or ABC-123" style="display:none;width:100%;padding:6px 8px;border:1px solid var(--border);border-radius:6px;">
+        <input type="text" class="bulkout-jobcard" placeholder="E-85 or ABC-123" oninput="bulkOutDupSoon()" style="display:none;width:100%;padding:6px 8px;border:1px solid var(--border);border-radius:6px;">
+        <div class="bulkout-dup" style="display:none;"></div>
       </td>
       <td class="col-qty">
         <input type="number" class="bulkout-packets" placeholder="0" min="0" step="any" oninput="bulkOutRowSync(${idx}, 'packets')">
@@ -17999,6 +18216,7 @@ function bulkOutRowHtml(idx) {
 // selected chip needs. Silent in all other states.
 function bulkOutRecomputeWarning(idx) {
   bulkOutBatchesFollow(idx);
+  bulkOutDupSoon();
   const tr = document.querySelector(`#bulkout-rows tr[data-row="${idx}"]`);
   const warnTr = document.querySelector(`#bulkout-rows tr[data-warn-for="${idx}"]`);
   if (!tr || !warnTr) return;
@@ -18040,6 +18258,128 @@ function bulkOutRecomputeWarning(idx) {
     if (tallyEl) tallyEl.textContent = `Short by ${fmt(-diff)} ${unit}`;
   }
   warnTr.style.display = '';
+}
+// ── Double entry (owner, 2027-01-01) ─────────────────────────────────────────────────────────────────────────────────
+// "when the store keeper is issuing a challan which had already been issued like for job 350 paper needed 20x30/300 need
+// 50 pkts and store keeper had already issued it so it should highlight to him that he is doing double entry ... keep in
+// mind the partial entries". A row's job is highlighted when this paper group was already taken out for it:
+//  - an app job (E-number): what it still owes is the job's own figure - the same as its Pending Stock chips, so a
+//    partly issued job owes only the rest and a pending top-up is owed too. Paper taken for it as a Manual Job Card did
+//    not issue it, so that comes off what it owes. Highlighted when this challan takes more than it still owes and
+//    something was already taken (or it is fully issued, or an earlier row of this challan has it too);
+//  - any other job number: highlighted when anything of this paper was taken out for it before, or on an earlier row.
+// It is only highlighted on the row - nothing stops the issue (owner, 2027-01-01). A lookup that fails shows nothing.
+let _bulkOutIssuesCache = new Map(), _bulkOutDupTimer = null, _bulkOutDupSeq = 0;
+function bulkOutIssuesFor(itemId, ref) {
+  const k = itemId + '|' + String(ref).trim().toLowerCase();
+  if (!_bulkOutIssuesCache.has(k)) {
+    _bulkOutIssuesCache.set(k, api('GET', `/api/inventory/job-issues?item_id=${itemId}&ref=${encodeURIComponent(String(ref).trim())}`)
+      .catch(() => { _bulkOutIssuesCache.delete(k); return null; }));
+  }
+  return _bulkOutIssuesCache.get(k);
+}
+// What a row takes, job by job: [{ ref, jobId, sheets }]. Job Card rows share the row out as Save does (each ticked job
+// its need, the last one the rest).
+function bulkOutRowTargets(tr) {
+  const itemId = parseInt(tr.querySelector('.bulkout-item').value, 10);
+  const it = itemId ? inventoryAll.find(x => x.id === itemId) : null;
+  if (!it) return { it: null, targets: [] };
+  const reason = tr.querySelector('.bulkout-reason').value;
+  const total = parseInt(tr.querySelector('.bulkout-qty').value, 10) || 0;
+  if (reason === 'job-card') {
+    const chips = [...tr.querySelectorAll('.jobchip.is-sel')];
+    let left = total;
+    const targets = [];
+    chips.forEach((c, i) => {
+      const need = parseInt(c.dataset.need, 10) || 0;
+      const share = i === chips.length - 1 ? left : Math.min(left, need);
+      left -= Math.max(0, share);
+      const id = parseInt(c.dataset.jobid, 10);
+      if (Number.isFinite(id) && share > 0) targets.push({ ref: 'E-' + id, jobId: id, sheets: share });
+    });
+    return { it, targets };
+  }
+  const ref = tr.querySelector('.bulkout-jobcard').value.trim();
+  if (!ref || total <= 0 || reason === 'offcut') return { it, targets: [] };
+  const m = ref.match(/^E?-?\s*(\d+)$/i);
+  const j = m ? (jobs || []).find(x => x && x.id === parseInt(m[1], 10)) : null;
+  return { it, targets: [{ ref, jobId: j ? j.id : null, sheets: total }] };
+}
+// The job's side that uses this paper group, what it still owes there, and whether that side was issued at all.
+function bulkOutJobSide(j, key) {
+  const grp = id => { const x = id ? inventoryAll.find(i => i.id === id) : null; return x ? paperGroupKey(x) : null; };
+  const owed = pendingJobChipsForGroup(key).filter(c => c.jobId === j.id).reduce((a, c) => a + (c.needSheets || 0), 0);
+  if (grp(j.inventory_item_id) === key) return { owed, issued: issuedPrimarySheets(j) };
+  for (const pk of ['secondary_paper', 'third_paper']) {
+    const sec = j.particulars && j.particulars[pk];
+    if (sec && grp(sec.inventory_item_id) === key) return { owed, issued: parseInt(sec.issued_sheets, 10) || 0 };
+  }
+  return null;
+}
+// Every row's double-entry note: [{ idx, msg }].
+async function bulkOutDoubleEntries() {
+  const trs = [...document.querySelectorAll('#bulkout-rows tr[data-row]')];
+  const seen = new Map();   // paper group + job -> sheets on earlier rows of this challan
+  const out = [];
+  for (let ri = 0; ri < trs.length; ri++) {
+    const tr = trs[ri];
+    const { it, targets } = bulkOutRowTargets(tr);
+    if (!it) continue;
+    const key = paperGroupKey(it);
+    const ps = packetSize(it.paper_type) || 100;
+    const unit = packetUnitLabel(it.paper_type).toLowerCase();
+    const pk = n => { const v = n / ps; return (Number.isInteger(v) ? v : +v.toFixed(2)).toLocaleString() + ' ' + unit; };
+    const msgs = [];
+    for (const t of targets) {
+      const who = t.jobId ? 'job:' + t.jobId : 'ref:' + t.ref.toLowerCase().replace(/[^a-z0-9]/g, '');
+      const sk = key + '#' + who;
+      const earlier = seen.get(sk) || 0;
+      seen.set(sk, earlier + t.sheets);
+      const data = await bulkOutIssuesFor(it.id, t.jobId ? 'E-' + t.jobId : t.ref);
+      if (!data) continue;
+      const outs = data.outs || [], rets = data.returns || [];
+      const sum = l => l.reduce((a, x) => a + (x.sheets || 0), 0);
+      const taken = Math.max(0, sum(outs) - sum(rets));
+      const manual = sum(outs.filter(x => x.reason !== 'job-consumed'));
+      const j = t.jobId ? (jobs || []).find(x => x && x.id === t.jobId) : null;
+      const side = j ? bulkOutJobSide(j, key) : null;
+      const planned = t.sheets + earlier;
+      let hit = false, owedTxt = '';
+      if (side) {
+        const stillOwed = Math.max(0, side.owed - manual);
+        hit = planned > stillOwed && (taken > 0 || earlier > 0 || side.issued > 0);
+        owedTxt = stillOwed > 0 ? `Still owed: ${pk(stillOwed)}.` : 'Nothing is still owed - its paper is fully issued.';
+      } else {
+        hit = taken > 0 || earlier > 0;
+      }
+      if (!hit) continue;
+      const name = t.jobId ? `E-${t.jobId}${j && j.name ? ' (' + j.name + ')' : ''}` : `Job ${t.ref}`;
+      const list = outs.slice(-4).map(x => `${fmtDMY(localDateISO(new Date(x.at)))}${x.challan_no ? ' challan ' + x.challan_no : ''}: ${pk(x.sheets)}`).join(' · ');
+      msgs.push(`${name} - ${paperGroupLabel(it)}: already issued ${pk(taken)}${outs.length ? ' (' + list + (outs.length > 4 ? ' · …' : '') + ')' : ''}`
+        + `${rets.length ? `, ${pk(sum(rets))} returned` : ''}${earlier ? `${taken ? ', and' : ''} ${pk(earlier)} on an earlier row of this challan` : ''}. `
+        + `${owedTxt ? owedTxt + ' ' : ''}This row issues ${pk(t.sheets)} more.`);
+    }
+    if (msgs.length) out.push({ idx: tr.dataset.row, n: ri + 1, msg: msgs.join('\n') });
+  }
+  return out;
+}
+function bulkOutDupSoon() {
+  clearTimeout(_bulkOutDupTimer);
+  _bulkOutDupTimer = setTimeout(bulkOutDupShow, 350);
+}
+async function bulkOutDupShow() {
+  const seq = ++_bulkOutDupSeq;
+  let list = [];
+  try { list = await bulkOutDoubleEntries(); } catch (e) { list = []; }
+  if (seq !== _bulkOutDupSeq) return;   // changed again meanwhile - the newer check shows
+  document.querySelectorAll('#bulkout-rows tr[data-row]').forEach(tr => {
+    const box = tr.querySelector('.bulkout-dup');
+    if (!box) return;
+    const hit = list.find(x => String(x.idx) === tr.dataset.row);
+    box.style.display = hit ? '' : 'none';
+    box.textContent = hit ? '⚠ Double entry? ' + hit.msg : '';
+    tr.classList.toggle('bulkout-dup-row', !!hit);
+  });
 }
 // Render per-brand split inputs when the picked paper's group has >1
 // brand. User distributes packets across brands; the main packets +
@@ -18370,9 +18710,12 @@ function bulkOutRowSync(idx, source) {
 }
 function openBulkStockOut() {
   bulkOutRowSeq = 0;
+  _bulkOutIssuesCache = new Map();   // fresh each time: another challan may have been saved since
+  _stockDraftOpen.out = null;
   const rows = [0, 1, 2].map(() => bulkOutRowHtml(bulkOutRowSeq++)).join('');
   openModal(`<div class="modal modal-wide" onclick="event.stopPropagation()">
     <h2 style="color:#991B1B;">Stock Out · Bulk</h2>
+    <div id="bulk-drafts-out" class="stock-drafts" style="display:none;"></div>
     <div class="form-row">
       <div class="form-group"><label class="form-label">Challan No. (optional)</label><input type="text" id="bulkout-ref" placeholder="e.g. CH-2026-042"></div>
       ${stockEntryDateHtml('bulkout-date')}
@@ -18397,9 +18740,11 @@ function openBulkStockOut() {
     <div class="bulk-summary">Reason <b>Job Card (pending)</b> — pick paper, tick one or more pending-stock jobs waiting on that paper group; packets auto-fill from the sum of their needs (editable — partial issuance still works). Reason <b>Manual Job Card</b> — type any offline job card number (not linked to an app job). Other reasons (Sold / Damaged / Offcut / Adjustment) are plain ledger entries.</div>
     <div class="modal-actions">
       <button class="btn" onclick="closeModal()">Cancel</button>
+      <button class="btn bf-normal" onclick="stockDraftSave('out')" title="Keep this challan by its Challan No. to finish later - nothing is taken out of stock">Save challan</button>
       <button class="btn bf-stockout" onclick="saveBulkStockOut()">Remove All</button>
     </div>
   </div>`);
+  stockDraftList('out');
 }
 function bulkOutAddRow() {
   const tbody = document.getElementById('bulkout-rows');
@@ -18415,8 +18760,13 @@ function bulkOutRemoveRow(idx) {
   // deciding whether to remove or clear-in-place.
   const mainRowCount = tbody.querySelectorAll('tr[data-row]').length;
   if (mainRowCount > 1) {
+    const next = row.nextElementSibling && row.nextElementSibling.matches('tr[data-warn-for]') ? row.nextElementSibling.nextElementSibling : row.nextElementSibling;
     row.remove();
     if (warnRow) warnRow.remove();
+    // What it took from its batches is there again for the rows below.
+    const below = next && next.matches('tr[data-row]') ? next : null;
+    if (below) bulkOutBatchesFollow(below.dataset.row);
+    bulkOutDupSoon();
     return;
   }
   // Only row left — clear everything in place so validation sees a blank
@@ -18440,6 +18790,7 @@ function bulkOutRemoveRow(idx) {
   const pkt = row.querySelector('.bulkout-packets'); if (pkt) pkt.readOnly = false;
   const sht = row.querySelector('.bulkout-qty');     if (sht) sht.readOnly = false;
   if (warnRow) warnRow.style.display = 'none';
+  bulkOutDupSoon();
 }
 // Saving runs once at a time: a second click (or Enter) while the first save
 // is still working is ignored - it used to save every row again (challan
@@ -18467,6 +18818,7 @@ async function saveBulkStockOutRun() {
   // Only data rows — skip the paired .bulkout-warn-row sibling rows,
   // which have no .bulkout-item and would throw on the selectors below.
   const trList = [...tbody.querySelectorAll('tr[data-row]')];
+  const takenAbove = new Map();   // item id -> sheets the rows before take (the on-hand check)
   for (let ri = 0; ri < trList.length; ri++) {
     const tr = trList[ri];
     const rowLabel = `Row ${ri + 1}`;
@@ -18511,34 +18863,32 @@ async function saveBulkStockOutRun() {
     const match = inventoryAll.find(it => it.id === itemId);
     // Per-brand cap check when brandSplits is in use (multi-brand
     // group); otherwise fall back to the picked item's own balance.
-    if (brandSplits.length) {
-      for (const s of brandSplits) {
-        const item = inventoryAll.find(it => it.id === s.item_id);
-        const have = item ? (item.current_balance || 0) : 0;
-        if (s.sheets > have) {
-          const label = item ? `${item.paper_type}${item.size?' · '+item.size:''}${item.gsm?' · '+item.gsm+'gsm':''}${item.brand?' · '+item.brand:''}` : `item ${s.item_id}`;
-          await alertDialog({ title: `${rowLabel}: not enough stock`, message: `${label}\nOn hand: ${have.toLocaleString()} sheets · Requested: ${s.sheets.toLocaleString()} sheets`, kind: 'warn' }); return;
-        }
-      }
-    } else {
-      const have = match ? (match.current_balance || 0) : 0;
-      if (qty > have) {
-        const label = match ? `${match.paper_type}${match.size?' · '+match.size:''}${match.gsm?' · '+match.gsm+'gsm':''}${match.brand?' · '+match.brand:''}` : `item ${itemId}`;
-        await alertDialog({ title: `${rowLabel}: not enough stock`, message: `${label}\nOn hand: ${have.toLocaleString()} sheets · Requested: ${qty.toLocaleString()} sheets`, kind: 'warn' }); return;
+    // What the rows above take of the same brand is not on hand for this one (batch clash, owner 2027-01-01).
+    const takes = brandSplits.length ? brandSplits.map(s => ({ id: s.item_id, sheets: s.sheets })) : [{ id: itemId, sheets: qty }];
+    for (const s of takes) {
+      const item = inventoryAll.find(it => it.id === s.id);
+      const before = takenAbove.get(s.id) || 0;
+      const have = Math.max(0, (item ? (item.current_balance || 0) : 0) - before);
+      if (s.sheets > have) {
+        const label = item ? `${item.paper_type}${item.size?' · '+item.size:''}${item.gsm?' · '+item.gsm+'gsm':''}${item.brand?' · '+item.brand:''}` : `item ${s.id}`;
+        await alertDialog({ title: `${rowLabel}: not enough stock`, message: `${label}\nOn hand: ${have.toLocaleString()} sheets${before ? ` (after ${before.toLocaleString()} on the rows above)` : ''} · Requested: ${s.sheets.toLocaleString()} sheets`, kind: 'warn' }); return;
       }
     }
+    takes.forEach(s => takenAbove.set(s.id, (takenAbove.get(s.id) || 0) + s.sheets));
     const batch = brandSplits.length ? null : bulkOutBatchOf(tr, itemId);
+    const batchAbove = bulkOutBatchTaken(tr);
     const batchShort = brandSplits.length
-      ? brandSplits.map(x => invBatchShort(x.item_id, x.batch, x.sheets)).filter(Boolean).join('\n')
-      : invBatchShort(itemId, batch, qty);
+      ? brandSplits.map(x => invBatchShort(x.item_id, x.batch, x.sheets, batchAbove.get(x.item_id))).filter(Boolean).join('\n')
+      : invBatchShort(itemId, batch, qty, batchAbove.get(itemId));
     if (batchShort) { await alertDialog({ title: `${rowLabel}: not enough in that batch`, message: batchShort, kind: 'warn' }); return; }
-    plan.push({ match, reason, jobCard, qty, selectedJobs, brandSplits, batch });
+    plan.push({ match, reason, jobCard, qty, selectedJobs, brandSplits, batch, tr });
   }
   if (!plan.length) { await alertDialog({ title: 'Add at least one row with a quantity.', kind: 'warn' }); return; }
   // Manual Job Card / Adjustment rows naming an app job in Pending Stock.
   const mjcWarns = plan.filter(p => p.reason !== 'job-card' && p.jobCard)
     .map(p => manualJobCardWarning(p.jobCard, p.match && p.match.id)).filter(Boolean);
   if (mjcWarns.length && !(await confirmDialog({ title: 'This will not issue the job', message: mjcWarns.join('\n\n────────\n\n'), confirmText: 'Save as Manual Job Card anyway' }))) return;
+  // A double entry is only highlighted on its row - it never stops the issue (owner, 2027-01-01).
 
   // Pre-flight over-issuance check — mirrors the jobShare math in the
   // submit loop below (LAST selected job on each row absorbs whatever's
@@ -18583,6 +18933,7 @@ async function saveBulkStockOutRun() {
 
   showSaving(true);
   let saved = 0, errored = 0, flipped = 0, partials = 0, topupsApproved = 0;
+  const failedTrs = [];
   const _bpool = new Map();   // the typed batch amounts, shared out job by job
   for (const p of plan) {
     try {
@@ -18650,14 +19001,17 @@ async function saveBulkStockOutRun() {
             entry_date: entryDate,
             batch: s.batch,
           });
+          if (p.tr) (p.tr._brandsDone = p.tr._brandsDone || []).push(String(s.item_id));   // a saved challan keeps only the rest
         }
         saved++;
       }
     } catch (e) {
       console.error('Bulk stock-out row failed:', p, e);
       errored++;
+      failedTrs.push(p.tr);
     }
   }
+  const draftLeft = await stockDraftAfterSave('out', failedTrs);
   await loadInventory();
   if (flipped || partials || plan.some(p => p.reason === 'job-card')) await loadJobs();
   const stockOutPane = document.getElementById('rt-stock-out');
@@ -18673,7 +19027,7 @@ async function saveBulkStockOutRun() {
   if (topupsApproved) tailBits.push(`${topupsApproved} extra-packet request(s) approved`);
   const tail = tailBits.length ? ' · ' + tailBits.join(' · ') : '';
   if (errored === 0) notify(`Stock out saved · ${saved} row${saved===1?'':'s'}${tail}`);
-  else notify(`${saved} saved · ${errored} failed (see console)`);
+  else notify(`${saved} saved · ${errored} failed (see console)${draftLeft}`);
 }
 
 // job-consumed transactions get an auto-generated "Job E-x: ... issued by
@@ -20026,18 +20380,21 @@ async function invFillBatchBox(wrapId, itemId, dir, selId) {
   wrap.innerHTML = box ? `<div class="form-group"><label class="form-label">${dir === 'in' ? 'Which batch?' : 'Take from which batch(es)?'}</label>${box.replace(/^<(select|div) /, `<$1 id="${selId}" `)}</div>` : '';
 }
 // Batches ticked that hold too little together, said before saving ('' when fine).
-function invBatchShort(itemId, n, sheets) {
+// used (Bulk Stock Out): Map batch n -> sheets the rows above in the same challan take from it.
+function invBatchShort(itemId, n, sheets, used) {
+  const leftOf = b => Math.max(0, b.left - ((used && used.get(b.n)) || 0));
+  const above = b => used && used.get(b.n) ? ` after the rows above take ${Math.round(used.get(b.n)).toLocaleString()}` : '';
   if (Array.isArray(n) && n.some(x => x && typeof x === 'object')) {
     const list = _invBatchCache.get(itemId) || [];
     const sum = n.reduce((a, x) => a + x.sheets, 0);
     if (sum !== sheets) return `The batch amounts add up to ${sum.toLocaleString()} sheets, not the ${sheets.toLocaleString()} being issued. Make them match (or clear the batch amounts).`;
-    const over = n.map(x => ({ x, b: list.find(b => b.n === x.n) })).filter(o => o.b && o.b.left < o.x.sheets);
-    return over.length ? over.map(o => `The ${ordinalN(o.b.n)} batch (${o.b.label}) has ${Math.round(o.b.left).toLocaleString()} sheets left, less than the ${o.x.sheets.toLocaleString()} typed.`).join('\n') : '';
+    const over = n.map(x => ({ x, b: list.find(b => b.n === x.n) })).filter(o => o.b && leftOf(o.b) < o.x.sheets);
+    return over.length ? over.map(o => `The ${ordinalN(o.b.n)} batch (${o.b.label}) has ${Math.round(leftOf(o.b)).toLocaleString()} sheets left${above(o.b)}, less than the ${o.x.sheets.toLocaleString()} typed.`).join('\n') : '';
   }
   const ns = (Array.isArray(n) ? n : [n]).map(Number).filter(x => x > 0);
   if (!ns.length) return '';
   const bs = (_invBatchCache.get(itemId) || []).filter(x => ns.includes(x.n));
-  const have = bs.reduce((t, b) => t + b.left, 0);
+  const have = bs.reduce((t, b) => t + leftOf(b), 0);
   if (!bs.length || have >= sheets) return '';
   const it = inventoryAll.find(x => x.id === itemId);
   return `The ${bs.map(b => `${ordinalN(b.n)} (${b.label})`).join(' + ')} batch${bs.length > 1 ? 'es have' : ' has'} ${Math.round(have).toLocaleString()} sheets left, less than the ${sheets.toLocaleString()} asked for${it ? ' of ' + [it.paper_type, it.size, it.brand].filter(Boolean).join(' · ') : ''}.`;
@@ -20122,27 +20479,71 @@ async function bulkOutRefreshBatches(idx) {
 // write 20 in NINGBO and it has one batch, 20 should be written in it too"): a brand with nothing to take has no batch
 // ticked; a brand (or a one-brand paper) with an amount has it written on its batches, oldest first. A batch amount
 // typed or a batch ticked by hand stays as it is, until that brand's amount is typed again.
-function bulkOutBatchesFollow(idx) {
-  const tr = document.querySelector(`#bulkout-rows tr[data-row="${idx}"]`); if (!tr) return;
-  const rowItem = parseInt((tr.querySelector('.bulkout-item') || {}).value, 10);
+// The row's own sheets of one brand (item) - its brand box, or the row's Sheets for a one-brand paper.
+function bulkOutRowSheetsOf(tr, id) {
+  const it = inventoryAll.find(x => x.id === id);
+  const ps = packetSize(it ? it.paper_type : '');
   const brands = [...tr.querySelectorAll('.bulkout-brand-qty')];
-  tr.querySelectorAll('.bulkout-batch[data-batch-ticks]').forEach(box => {
-    if (box.dataset.hand === '1') return;
+  if (brands.length) { const b = brands.find(el => parseInt(el.dataset.itemId, 10) === id); return b ? boxSheets(b, ps) : 0; }
+  const rowItem = parseInt((tr.querySelector('.bulkout-item') || {}).value, 10);
+  return id === rowItem ? (parseInt((tr.querySelector('.bulkout-qty') || {}).value, 10) || 0) : 0;
+}
+// Batch clash (owner, 2027-01-01): two rows of one challan on the same brand both took from its oldest batch, and the
+// second was refused ("Only 0 sheets are left in the 1st batch"). What the rows above `upto` take from each batch, as the
+// server will take it, row by row: amounts written on batches as they are; ticks only - oldest first among the ticked
+// (all batches when only the oldest is ticked), what is left after the rows before. Map item id -> Map batch n -> sheets.
+function bulkOutBatchTaken(upto) {
+  const taken = new Map();
+  const add = (id, n, s) => { if (!taken.has(id)) taken.set(id, new Map()); const m = taken.get(id); m.set(n, (m.get(n) || 0) + s); };
+  for (const tr of document.querySelectorAll('#bulkout-rows tr[data-row]')) {
+    if (tr === upto) break;
+    tr.querySelectorAll('.bulkout-batch[data-batch-ticks]').forEach(box => {
+      const id = parseInt(box.dataset.itemId, 10);
+      const sheets = bulkOutRowSheetsOf(tr, id);
+      if (!(sheets > 0)) return;
+      const amts = invBatchAmounts(box);
+      if (amts.length) { amts.forEach(a => add(id, a.n, a.sheets)); return; }
+      const picked = invBatchPicked(box);
+      const list = (_invBatchCache.get(id) || []).filter(b => !picked || picked.includes(b.n));
+      const used = taken.get(id) || new Map();
+      let need = sheets;
+      list.forEach((b, i) => {
+        if (need <= 0) return;
+        const t = i === list.length - 1 ? need : Math.min(need, Math.max(0, Math.floor(b.left - (used.get(b.n) || 0))));
+        if (t > 0) { add(id, b.n, t); need -= t; }
+      });
+    });
+  }
+  return taken;
+}
+// One row's batches follow its amounts; then every row below it again (what a row above takes is not there for them).
+function bulkOutBatchesFollow(idx) {
+  const rows = [...document.querySelectorAll('#bulkout-rows tr[data-row]')];
+  const at = rows.findIndex(tr => tr.dataset.row === String(idx));
+  if (at < 0) return;
+  rows.slice(at).forEach(bulkOutBatchesFollowRow);
+}
+function bulkOutBatchesFollowRow(tr) {
+  const boxes = [...tr.querySelectorAll('.bulkout-batch[data-batch-ticks]')].filter(box => box.dataset.hand !== '1');
+  if (!boxes.length) return;
+  const above = bulkOutBatchTaken(tr);
+  boxes.forEach(box => {
     const id = parseInt(box.dataset.itemId, 10);
     const it = inventoryAll.find(x => x.id === id);
     const ps = packetSize(it ? it.paper_type : '');
-    let sheets = 0;
-    if (brands.length) { const b = brands.find(el => parseInt(el.dataset.itemId, 10) === id); sheets = b ? boxSheets(b, ps) : 0; }
-    else if (id === rowItem) sheets = parseInt((tr.querySelector('.bulkout-qty') || {}).value, 10) || 0;
+    const sheets = bulkOutRowSheetsOf(tr, id);
     const list = _invBatchCache.get(id) || [];
+    const used = above.get(id) || new Map();
     const lines = [...box.querySelectorAll('.batch-line')];
     let need = Math.max(0, sheets);
     lines.forEach((line, i) => {
       const cb = line.querySelector('input[type=checkbox]'), amt = line.querySelector('.batch-amt');
       if (!cb || !amt) return;
-      const b = list.find(x => x.n === parseInt(amt.dataset.n, 10));
+      const n = parseInt(amt.dataset.n, 10);
+      const b = list.find(x => x.n === n);
+      const left = Math.max(0, Math.floor((b ? b.left : 0) - (used.get(n) || 0)));
       // The last batch takes what is still left over - more than it holds is said before saving.
-      const take = need <= 0 ? 0 : (i === lines.length - 1 ? need : Math.min(need, Math.max(0, Math.floor(b ? b.left : 0))));
+      const take = need <= 0 ? 0 : (i === lines.length - 1 ? need : Math.min(need, left));
       need -= take;
       cb.checked = take > 0;
       fillExact(amt, take, ps);
@@ -34809,6 +35210,8 @@ function setStickerMode(mode) {
       el.placeholder = 'Auto-filled from job';
     });
   }
+  const jid = +((document.getElementById('stk-job') || {}).value || 0);
+  stickerQtyWarn(stickerMode === 'job' && jid ? (jobs || []).find(x => x.id === jid) : null, false);
 }
 
 function initStickersTab() {
@@ -34943,6 +35346,33 @@ function selectStickerJob(id) {
   stickerVariants = v.length ? v : [{ qty: '', total: '' }];
   applyStickerJob(j);
   renderStickerVariants();
+  stickerQtyWarn(j, true);
+}
+// Extra qty (owner, 2027-01-01: "when pm or anyone is making stickers for the job which has got extra qty so it should
+// notify him at that time so that he dont miss it . it should be bolded"): the job's packed / Ready qty is more than its
+// issued paper can make after the recorded wastage (the Quantity check). Picking the job says so once; a bold banner
+// stays under the Job box. It only tells - the stickers can still be printed.
+function stickerQtyWarn(j, pop) {
+  const box = document.getElementById('stk-qty-warn');
+  let m = null;
+  try { m = j && stickerMode !== 'manual' ? jobMissingQty(j, true) : null; } catch (e) { m = null; }
+  const extra = m && m.state === 'extra';
+  if (box) {
+    box.style.display = extra ? '' : 'none';
+    box.innerHTML = extra ? `<div class="stk-qty-warn-text">&#9888; E-${j.id} has ${Math.round(-m.missing).toLocaleString()} more than its paper can make${mqSheetsTxt(-m.missingSheets)}.</div>`
+      + `<div class="stk-qty-warn-sub">Issued paper after the recorded wastage makes ${Math.round(m.expected).toLocaleString()}; ${m.delivered > m.ready ? 'delivered' : 'packed / Ready'} is ${Math.round(m.good).toLocaleString()}. Check the printed sheets and the wastage before printing the stickers.</div>`
+      + `<button type="button" class="btn btn-sm bf-normal" onclick="openMissingQty(${j.id}, true)">See the working</button>` : '';
+  }
+  if (extra && pop) {
+    const n = v => Math.round(v).toLocaleString();
+    const sh = Math.abs(m.missingSheets);
+    alertDialog({ title: `E-${j.id}: ${n(-m.missing)} more than the paper can make`, message: j.name || '', kind: 'warn',
+      body: `<div class="stk-qty-pop">
+        <div class="stk-qty-pop-big">${n(m.good)} ${m.delivered > m.ready ? 'delivered' : 'packed'}, but its paper can make only ${n(m.expected)}</div>
+        <div>That is ${n(-m.missing)} extra - about ${(sh >= 10 ? Math.round(sh) : +sh.toFixed(1)).toLocaleString()} sheets.</div>
+        <div style="margin-top:8px;">The printed sheets or some wastage may be written wrong. Check it before printing the stickers.</div>
+      </div>` });
+  }
 }
 // One row per qty in each carton: Carton Shipper lines first, then Loose (the part-filled cartons go last).
 function stickerVariantsFromJob(j) {
@@ -34964,6 +35394,7 @@ function applyStickerJob(j) {
   document.getElementById('stk-po').value       = j ? (j.ref || '')    : '';
   document.getElementById('stk-desc').value     = j ? (j.name || '')   : '';
   renderStickerPreview();
+  stickerQtyWarn(j, false);
 }
 
 // ── Sticker variants ─────────────────────────────────────────
@@ -35884,7 +36315,8 @@ function confirmDialog({ title = 'Are you sure?', message = '', danger = false, 
     <button class="btn bf-yes" onclick="dlgClose(true)">${esc(confirmText)}</button>`;
   return _showDialog(_dialogTpl({ kind: danger ? 'danger' : 'confirm', icon, iconBg, iconColor, title, message, buttons }), 'confirm', danger ? '.dlg-actions .bf-no' : '.dlg-actions .bf-yes');
 }
-function alertDialog({ title = 'Notice', message = '', kind = 'info', okText = 'OK' } = {}) {
+// body: optional HTML under the message (built by the app, values escaped by the caller).
+function alertDialog({ title = 'Notice', message = '', kind = 'info', okText = 'OK', body = '' } = {}) {
   const map = {
     info:    { icon: '&#9432;',  iconBg: '#dbeafe', iconColor: '#1e40af' },   // ⓘ
     warn:    { icon: '&#9888;',  iconBg: '#fef3c7', iconColor: '#92400e' },   // ⚠
@@ -35893,7 +36325,7 @@ function alertDialog({ title = 'Notice', message = '', kind = 'info', okText = '
   };
   const m = map[kind] || map.info;
   const buttons = `<button class="btn btn-primary" onclick="dlgClose()">${esc(okText)}</button>`;
-  return _showDialog(_dialogTpl({ kind, icon: m.icon, iconBg: m.iconBg, iconColor: m.iconColor, title, message, buttons }), 'alert');
+  return _showDialog(_dialogTpl({ kind, icon: m.icon, iconBg: m.iconBg, iconColor: m.iconColor, title, message, body, buttons }), 'alert');
 }
 function promptDialog({ title = 'Input', message = '', defaultValue = '', placeholder = '', confirmText = 'OK', cancelText = 'Cancel' } = {}) {
   const body = `<input id="dlg-input" class="dlg-input" type="text" value="${esc(defaultValue)}" placeholder="${esc(placeholder)}" onkeydown="if(event.key==='Enter'){event.preventDefault();dlgClose(document.getElementById('dlg-input').value);}else if(event.key==='Escape'){dlgClose(null);}">`;
@@ -49681,7 +50113,44 @@ async function stationOpenQaOps() {
   // Each machine's operators as Users -> Operators has them (owner, 2026-11-16) - one list for both.
   stationQaOpsEdit = {};
   for (const m of stationQaOps.machines) stationQaOpsEdit[m.name] = [...m.persons];
+  _opsOrig = JSON.stringify(stationQaOpsEdit);
+  _opsAbsentPending = {};
   stationRender();
+}
+// Nothing saves by itself (owner, 2026-12-31: "add save button here at top .. auto save not allowed"): moves, adds,
+// Remove and absent / present are held on the screen until Save at the top.
+let _opsOrig = '', _opsAbsentPending = {};   // machine|person -> { machine, person, absent }
+function opsHasChanges() { return !!stationQaOpsEdit && (JSON.stringify(stationQaOpsEdit) !== _opsOrig || Object.keys(_opsAbsentPending).length > 0); }
+function stationQaOpsChanged() { stationQaOpsSetState(opsHasChanges() ? 'dirty' : ''); }
+async function stationQaOpsSave() {
+  if (!stationQaOps || !stationQaOpsEdit) return;
+  if (!opsHasChanges()) { notify('Nothing to save - no changes'); return; }
+  stationResetIdle();
+  stationQaOpsSetState('saving');
+  const who = (stationPerson && stationPerson.name) || '';
+  try {
+    for (const [k, a] of Object.entries(_opsAbsentPending)) {
+      const r = await api('POST', '/api/station/machine-ops/absent', { pin: stationOperator.pin, machine: a.machine, person: a.person, absent: a.absent, person_name: who });
+      if (r && r.absent) stationQaOps.absent = r.absent;
+      delete _opsAbsentPending[k];
+    }
+    if (JSON.stringify(stationQaOpsEdit) !== _opsOrig) {
+      const snap = JSON.parse(JSON.stringify(stationQaOpsEdit));
+      await api('POST', '/api/station/machine-ops/save', { pin: stationOperator.pin, assign: snap, person_name: who });
+      stationQaOps.from = stationQaOps.date; stationQaOps.assign = snap;
+      _opsOrig = JSON.stringify(snap);
+    }
+    stationQaOpsSetState('saved');
+    notify("Today's operators saved");
+  } catch (e) { stationQaOpsSetState('error'); notify("Could not save today's operators: " + e.message); }
+  stationRender();
+}
+async function stationQaOpsBack(signOut) {
+  if (opsHasChanges() && !(await confirmDialog({ title: 'Leave without saving?', message: 'Your changes to today\'s operators are not saved. Press Save first to keep them.', danger: true, confirmText: 'Leave without saving' }))) return;
+  _opsAbsentPending = {};
+  stationQaOpsEdit = null;
+  if (signOut) { stationLogout(); return; }
+  stationView = stationOpsHome(); stationRender();
 }
 // QC only marks present / absent (owner, 2026-12-23); the QA Incharge also moves, adds and takes off.
 function opsCanMove() { return !(stationQaOps && stationQaOps.can_move === false); }
@@ -49690,7 +50159,7 @@ function stationQaOpsRemove(machine, person) {
   stationQaOpsEdit[machine] = (stationQaOpsEdit[machine] || []).filter(x => x !== person);
   stationResetIdle();
   stationRender();
-  stationQaOpsAutoSave();
+  stationQaOpsChanged();
 }
 function stationQaOpsMove(from, to, person) {
   if (!to || from === to || !opsCanMove()) return;
@@ -49699,7 +50168,7 @@ function stationQaOpsMove(from, to, person) {
   if (!l.includes(person)) l.push(person);
   stationResetIdle();
   stationRender();
-  stationQaOpsAutoSave();
+  stationQaOpsChanged();
 }
 // Drag a name onto another machine - pointer events, so a finger on a tablet / phone works as well as a mouse.
 let _opsDrag = null;
@@ -49749,24 +50218,17 @@ function opsDragEnd(ev) {
 }
 // Absent today (owner, 2026-11-19): tap a name - the green goes, and that machine's entries today don't credit him.
 function opsIsAbsent(machine, person) { return ((stationQaOps && stationQaOps.absent && stationQaOps.absent[machine]) || []).some(n => String(n).toLowerCase() === String(person).toLowerCase()); }
-async function stationQaOpsToggleAbsent(machine, person) {
+function stationQaOpsToggleAbsent(machine, person) {
   if (!stationQaOps) return;
   const was = opsIsAbsent(machine, person);
   const ab = stationQaOps.absent || (stationQaOps.absent = {});
   ab[machine] = was ? (ab[machine] || []).filter(n => String(n).toLowerCase() !== String(person).toLowerCase()) : [...(ab[machine] || []), person];
+  // Held until Save; tapped twice is no change.
+  const k = machine + '|' + String(person).toLowerCase();
+  if (_opsAbsentPending[k]) delete _opsAbsentPending[k]; else _opsAbsentPending[k] = { machine, person, absent: !was };
   stationResetIdle();
   stationRender();
-  stationQaOpsSetState('saving');
-  try {
-    const r = await api('POST', '/api/station/machine-ops/absent', { pin: stationOperator.pin, machine, person, absent: !was, person_name: (stationPerson && stationPerson.name) || '' });
-    if (r && r.absent) stationQaOps.absent = r.absent;
-    stationQaOpsSetState('saved');
-    notify(was ? `${person} is back - present on ${machine} today` : `${person} marked absent on ${machine} today`);
-  } catch (e) {
-    ab[machine] = was ? [...(ab[machine] || []), person] : (ab[machine] || []).filter(n => n !== person);
-    stationQaOpsSetState('error'); notify('Could not save: ' + e.message);
-  }
-  stationRender();
+  stationQaOpsChanged();
 }
 function stationQaOpsAdd(machine, sel) {
   const p = sel.value; sel.value = '';
@@ -49777,42 +50239,30 @@ function stationQaOpsAdd(machine, sel) {
   const l = stationQaOpsEdit[machine] || (stationQaOpsEdit[machine] = []);
   if (!l.includes(p)) l.push(p);
   stationRender();
-  stationQaOpsAutoSave();
+  stationQaOpsChanged();
 }
-// Every change saves by itself (owner, 2026-11-14) - a short wait so quick taps go as one save; the latest wins.
-let _opsSaveTimer = null, _opsSaveState = '';   // '' | 'saving' | 'saved' | 'error'
-function stationQaOpsAutoSave() {
-  clearTimeout(_opsSaveTimer);
-  stationQaOpsSetState('saving');
-  _opsSaveTimer = setTimeout(async () => {
-    const snap = JSON.parse(JSON.stringify(stationQaOpsEdit || {}));
-    try {
-      await api('POST', '/api/station/machine-ops/save', { pin: stationOperator.pin, assign: snap, person_name: (stationPerson && stationPerson.name) || '' });
-      if (stationQaOps) { stationQaOps.from = stationQaOps.date; stationQaOps.assign = snap; }
-      if (!_opsSaveTimer || JSON.stringify(snap) === JSON.stringify(stationQaOpsEdit || {})) stationQaOpsSetState('saved');
-    } catch (e) { stationQaOpsSetState('error'); notify('Could not save today\'s operators: ' + e.message); }
-  }, 700);
-}
+// The status beside the title: '' | 'dirty' (changes not saved) | 'saving' | 'saved' | 'error'.
+let _opsSaveState = '';
 function stationQaOpsSetState(st) {
   _opsSaveState = st;
   const el = document.getElementById('lc-ops-saved');
   if (el) el.outerHTML = stationQaOpsStateHtml();
 }
 function stationQaOpsStateHtml() {
-  const t = { saving: ['is-saving', 'Saving…'], saved: ['is-saved', '&#10003; Saved'], error: ['is-error', '&#9888; Not saved - try again'] }[_opsSaveState];
-  return `<span id="lc-ops-saved" class="lc-ops-saved ${t ? t[0] : ''}">${t ? t[1] : 'Changes save by themselves'}</span>`;
+  const t = { dirty: ['is-saving', 'Not saved - press Save'], saving: ['is-saving', 'Saving…'], saved: ['is-saved', '&#10003; Saved'], error: ['is-error', '&#9888; Not saved - try again'] }[_opsSaveState];
+  return t ? `<span id="lc-ops-saved" class="lc-ops-saved ${t[0]}">${t[1]}</span>` : '<span id="lc-ops-saved"></span>';
 }
 function stationQaOpsHtml() {
   const d = stationQaOps;
   const head = `<div class="station-head">
       <div><div class="station-who" style="font-size:20px;">Today's operators ${stationQaOpsStateHtml()}</div><div class="station-where" style="font-size:14px;">${esc(fmtDMY(localDateISO()))} &middot; who works on which machine</div></div>
-      <div style="display:flex;gap:8px;"><button class="btn" onclick="stationView=stationOpsHome(); stationRender();">Back</button><button class="btn station-logout" onclick="stationLogout()">Sign out</button></div>
+      <div style="display:flex;gap:8px;"><button class="btn bf-main" onclick="stationQaOpsSave()" style="font-weight:700;min-width:90px;" title="Save the moves, adds, Remove and absent / present">Save</button><button class="btn bf-normal" onclick="stationQaOpsBack()">Back</button><button class="btn station-logout" onclick="stationQaOpsBack(true)">Sign out</button></div>
     </div>`;
   if (!d || !stationQaOpsEdit) return head + '<div class="empty">Loading…</div>';
   const mv = opsCanMove();
   const note = mv
-    ? `<div class="lc-ops-note">The same operators as Users &rarr; Operators - a change here changes them there too. Tap a name = absent today (the green goes - no credit for that machine today; tap again = present). Drag a name onto another machine to move them, to take one off, + someone else to add. Every change saves by itself.</div>`
-    : `<div class="lc-ops-note">Tap a name = absent today (the green goes - no credit for that machine today; tap again = present). It saves by itself. Moving someone to another machine is done by the QA Incharge or in Users &rarr; Employees.</div>`;
+    ? `<div class="lc-ops-note">The same operators as Users &rarr; Operators - a change here changes them there too. Tap a name = absent today (the green goes - no credit for that machine today; tap again = present). Drag a name onto another machine to move them, to take one off, + someone else to add. Press <b>Save</b> at the top to keep the changes.</div>`
+    : `<div class="lc-ops-note">Tap a name = absent today (the green goes - no credit for that machine today; tap again = present). Press <b>Save</b> at the top to keep it. Moving someone to another machine is done by the QA Incharge or in Users &rarr; Employees.</div>`;
   const machines = [...d.machines].sort((a, b) => (!a.code - !b.code) || (a.code || '').localeCompare(b.code || '', undefined, { numeric: true }) || a.name.localeCompare(b.name));
   const rows = machines.map(m => {
     const on = stationQaOpsEdit[m.name] || [];
