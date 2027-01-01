@@ -3591,6 +3591,12 @@ body[data-mode="dashboard"] { background: #eef2f7; }
 .stk-form-title { font-size: 16px; font-weight: 600; color: var(--text); margin-bottom: 4px; }
 .stk-form-sub { font-size: 12px; color: var(--text2); margin-bottom: 16px; }
 .stk-row { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
+/* Extra qty on the job (owner, 2027-01-01): bold, so it is taken seriously. */
+.stk-qty-warn { margin: -4px 0 12px; padding: 10px 12px; border: 2px solid #b45309; border-radius: 8px; background: #fffbeb; color: #78350f; }
+.stk-qty-warn-text { font-weight: 800; font-size: 14.5px; line-height: 1.3; }
+.stk-qty-warn-sub { font-weight: 600; font-size: 12.5px; margin: 4px 0 8px; }
+.stk-qty-pop { margin-top: 10px; padding: 10px 12px; border: 2px solid #b45309; border-radius: 8px; background: #fffbeb; color: #78350f; font-weight: 700; font-size: 13.5px; line-height: 1.4; text-align: left; }
+.stk-qty-pop-big { font-weight: 800; font-size: 15.5px; margin-bottom: 4px; }
 .stk-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .stk-grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
 @media (max-width: 600px) { .stk-grid2, .stk-grid3 { grid-template-columns: 1fr; } }
@@ -4949,6 +4955,7 @@ body.fit-screen .main { padding-bottom: 0; }
           <div id="stk-job-list" class="stk-combobox-list" style="display:none;"></div>
         </div>
       </div>
+      <div id="stk-qty-warn" class="stk-qty-warn" style="display:none;"></div>
 
       <div class="stk-grid2">
         <div class="stk-row">
@@ -7458,9 +7465,10 @@ function jobWarnSave(j, now, raised) {
 //   missing  = expected - Ready qty (or delivered, if more).
 // E-1425: (4,000 - 110 - 5 - 2) x 8 - (300 + 10) = 30,754 expected; 30,350 ready = 404 missing, about 50 sheets.
 // Issued sheets = the job card's Sheets Qty plus approved top-ups. Shown once the job is at Ready or later.
-function jobMissingQty(j) {
+// anyStage (Stickers, owner 2027-01-01): stickers are made while packing, before the job is at Ready.
+function jobMissingQty(j, anyStage) {
   if (!j || j.deleted_at || isProofJob(j)) return null;
-  if ((j.stage_index || 0) < 6) return null;
+  if (!anyStage && (j.stage_index || 0) < 6) return null;
   const num = v => parseFloat(String(v == null ? '' : v).replace(/[^0-9.\-]/g, '')) || 0;
   const ups = parseFloat(j.ups) || 0, cardSheets = num(j.sheets);
   if (!(ups > 0) || !(cardSheets > 0)) return null;
@@ -7504,9 +7512,9 @@ function missingQtyChipHtml(j) {
     : m.state === 'extra' ? `Extra ${n(-m.missing)} over paper &middot; ~${shTxt} sheets` : '&#10003; Qty matches';
   return `<button type="button" class="mq-chip mq-${m.state}" onclick="event.stopPropagation(); openMissingQty(${j.id})" title="The issued sheets, less the recorded wastage, can make ${n(m.expected)}; Ready / delivered is ${n(m.good)}. Click for the working.">${txt}</button>`;
 }
-function openMissingQty(id) {
+function openMissingQty(id, anyStage) {
   const j = (jobs || []).find(x => x && x.id === id);
-  const m = j && jobMissingQty(j);
+  const m = j && jobMissingQty(j, anyStage);
   if (!m) return;
   const n = v => (+(+v).toFixed(2)).toLocaleString();
   const row = (a, b, st) => `<tr><td style="padding:3px 8px 3px 0;${st || ''}">${a}</td><td style="padding:3px 0;text-align:right;white-space:nowrap;${st || ''}">${b}</td></tr>`;
@@ -35200,6 +35208,8 @@ function setStickerMode(mode) {
       el.placeholder = 'Auto-filled from job';
     });
   }
+  const jid = +((document.getElementById('stk-job') || {}).value || 0);
+  stickerQtyWarn(stickerMode === 'job' && jid ? (jobs || []).find(x => x.id === jid) : null, false);
 }
 
 function initStickersTab() {
@@ -35334,6 +35344,33 @@ function selectStickerJob(id) {
   stickerVariants = v.length ? v : [{ qty: '', total: '' }];
   applyStickerJob(j);
   renderStickerVariants();
+  stickerQtyWarn(j, true);
+}
+// Extra qty (owner, 2027-01-01: "when pm or anyone is making stickers for the job which has got extra qty so it should
+// notify him at that time so that he dont miss it . it should be bolded"): the job's packed / Ready qty is more than its
+// issued paper can make after the recorded wastage (the Quantity check). Picking the job says so once; a bold banner
+// stays under the Job box. It only tells - the stickers can still be printed.
+function stickerQtyWarn(j, pop) {
+  const box = document.getElementById('stk-qty-warn');
+  let m = null;
+  try { m = j && stickerMode !== 'manual' ? jobMissingQty(j, true) : null; } catch (e) { m = null; }
+  const extra = m && m.state === 'extra';
+  if (box) {
+    box.style.display = extra ? '' : 'none';
+    box.innerHTML = extra ? `<div class="stk-qty-warn-text">&#9888; E-${j.id} has ${Math.round(-m.missing).toLocaleString()} more than its paper can make${mqSheetsTxt(-m.missingSheets)}.</div>`
+      + `<div class="stk-qty-warn-sub">Issued paper after the recorded wastage makes ${Math.round(m.expected).toLocaleString()}; ${m.delivered > m.ready ? 'delivered' : 'packed / Ready'} is ${Math.round(m.good).toLocaleString()}. Check the printed sheets and the wastage before printing the stickers.</div>`
+      + `<button type="button" class="btn btn-sm bf-normal" onclick="openMissingQty(${j.id}, true)">See the working</button>` : '';
+  }
+  if (extra && pop) {
+    const n = v => Math.round(v).toLocaleString();
+    const sh = Math.abs(m.missingSheets);
+    alertDialog({ title: `E-${j.id}: ${n(-m.missing)} more than the paper can make`, message: j.name || '', kind: 'warn',
+      body: `<div class="stk-qty-pop">
+        <div class="stk-qty-pop-big">${n(m.good)} ${m.delivered > m.ready ? 'delivered' : 'packed'}, but its paper can make only ${n(m.expected)}</div>
+        <div>That is ${n(-m.missing)} extra - about ${(sh >= 10 ? Math.round(sh) : +sh.toFixed(1)).toLocaleString()} sheets.</div>
+        <div style="margin-top:8px;">The printed sheets or some wastage may be written wrong. Check it before printing the stickers.</div>
+      </div>` });
+  }
 }
 // One row per qty in each carton: Carton Shipper lines first, then Loose (the part-filled cartons go last).
 function stickerVariantsFromJob(j) {
@@ -35355,6 +35392,7 @@ function applyStickerJob(j) {
   document.getElementById('stk-po').value       = j ? (j.ref || '')    : '';
   document.getElementById('stk-desc').value     = j ? (j.name || '')   : '';
   renderStickerPreview();
+  stickerQtyWarn(j, false);
 }
 
 // ── Sticker variants ─────────────────────────────────────────
@@ -36275,7 +36313,8 @@ function confirmDialog({ title = 'Are you sure?', message = '', danger = false, 
     <button class="btn bf-yes" onclick="dlgClose(true)">${esc(confirmText)}</button>`;
   return _showDialog(_dialogTpl({ kind: danger ? 'danger' : 'confirm', icon, iconBg, iconColor, title, message, buttons }), 'confirm', danger ? '.dlg-actions .bf-no' : '.dlg-actions .bf-yes');
 }
-function alertDialog({ title = 'Notice', message = '', kind = 'info', okText = 'OK' } = {}) {
+// body: optional HTML under the message (built by the app, values escaped by the caller).
+function alertDialog({ title = 'Notice', message = '', kind = 'info', okText = 'OK', body = '' } = {}) {
   const map = {
     info:    { icon: '&#9432;',  iconBg: '#dbeafe', iconColor: '#1e40af' },   // ⓘ
     warn:    { icon: '&#9888;',  iconBg: '#fef3c7', iconColor: '#92400e' },   // ⚠
@@ -36284,7 +36323,7 @@ function alertDialog({ title = 'Notice', message = '', kind = 'info', okText = '
   };
   const m = map[kind] || map.info;
   const buttons = `<button class="btn btn-primary" onclick="dlgClose()">${esc(okText)}</button>`;
-  return _showDialog(_dialogTpl({ kind, icon: m.icon, iconBg: m.iconBg, iconColor: m.iconColor, title, message, buttons }), 'alert');
+  return _showDialog(_dialogTpl({ kind, icon: m.icon, iconBg: m.iconBg, iconColor: m.iconColor, title, message, body, buttons }), 'alert');
 }
 function promptDialog({ title = 'Input', message = '', defaultValue = '', placeholder = '', confirmText = 'OK', cancelText = 'Cancel' } = {}) {
   const body = `<input id="dlg-input" class="dlg-input" type="text" value="${esc(defaultValue)}" placeholder="${esc(placeholder)}" onkeydown="if(event.key==='Enter'){event.preventDefault();dlgClose(document.getElementById('dlg-input').value);}else if(event.key==='Escape'){dlgClose(null);}">`;
