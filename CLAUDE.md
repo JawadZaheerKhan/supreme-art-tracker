@@ -1,14 +1,34 @@
 # Supreme Art Job Tracker
 
-Internal app for a packaging press: job cards move through the stages CTP, Printing, Coatings, Die Cutting, Sorting, Pasting, Ready, Delivered. Plain HTML/JS, Express, Postgres. No build step, no framework, no test suite. The owners are not full-time developers: explain in plain words, and say what to click to see a change.
+This internal app tracks job cards through CTP, Printing, Coatings, Die Cutting, Sorting, Pasting, Ready and Delivered. It uses plain HTML and JavaScript, Express and Postgres. The owners are not full-time developers. Explain changes in plain words and say what to click to see them.
 
-This repo is public. Never commit passwords, connection strings, server addresses or client data.
+This repo is public. Never commit passwords, connection strings, server IP addresses or client data.
 
-## Save tokens: never read the big files whole
+## Where the code runs
 
-`public/index.html` is about 53,000 lines (around a million tokens) and `server.js` about 19,000. Search for a function name, then read only that range.
+The app runs on the company's own server with Coolify and Postgres. Coolify builds the UI inside the Docker image before the container starts.
 
-| Looking for | Search in `public/index.html` |
+| Branch | Site | Who sees it |
+|---|---|---|
+| `main` | app.supremeart.pk | **All staff, live** |
+| `feature/hamza` | hamza.supremeart.pk | Hamza's test site |
+| `dev-jawad` | jawad.supremeart.pk | Jawad's test site |
+
+A push to one of these branches updates its site by itself in a minute or two. Other branches have no site.
+
+- **Work on your own test branch, not on `main`.** Pull first: `main` changes often. Bring `main` into the test branch before starting (`git pull origin main`).
+- **Push only when asked. Before a push to `main`, say in plain words that it goes live for all staff, and wait for a clear yes.** Try the change on the test site first.
+- Never force-push, and never undo someone else's work to settle a merge clash. If both sides changed the same thing, show the two versions and ask.
+- The test sites hold a copy of real business data: treat it as private. Nothing typed there reaches the live app. They don't have live updates (refresh to see a change) or ERP purchase orders.
+- Server settings, databases, backups and web addresses are handled by Jawad in Coolify. If a change needs a new environment variable, say its name and what it is for; it must be added there before the code goes live.
+
+## Find and edit the source
+
+**Edit the page in `web/`.** The build overwrites `public/index.html` and Git ignores it. Put markup and external asset tags in `web/index.template.html` and inline CSS in `web/styles/base.css`. Keep both template markers intact. `scripts/build-ui.mjs` concatenates JavaScript into one classic script with shared globals. List each JavaScript file under `web/` once in `web/app.order.json` using its repository-relative path. Preserve execution order.
+
+Search for the symbol in `web/` or `server.js` and read only the relevant range. Use `rg -a` or `git diff --text` for `web/reports/jobs.js`, which contains literal NUL bytes.
+
+| Looking for | Search in `web/` |
 |---|---|
 | Opening a tab | `function setMode`, `TAB_ORDER` |
 | Jobs page | `function renderJobs`, `renderStats`, `renderTabs`, `<div class="main" id="jobs-mode">` |
@@ -19,54 +39,42 @@ This repo is public. Never commit passwords, connection strings, server addresse
 | Dashboard | `function renderCeoDash` |
 | Inventory | `function renderInventory` |
 | Loading jobs, live updates | `function loadJobs`, `startLiveUpdates` |
+| What loads at start-up | `function startupLoaders` |
 | Shared helpers | `function api`, `esc`, `jsStr`, `notify`, `openModal`, `fmtDMY`, `seeBtn` |
 
-In `server.js`, search for the address, e.g. `'/api/offcut-queue`. In their own files: the Jobs list's pages, search of old jobs and order (`public/jobs-paging.js`), Design Tasks, Production Planning, PO Register (`public/<name>.js` + `<name>-routes.js`), Store (`public/store/`, `store-routes.js`), database connection (`db.js`), live updates and report cache (`live.js`).
+Search `server.js` for the route, for example `/api/offcut-queue`. Independently loaded scripts stay in `public/`. Jobs paging and archive search use `public/jobs-paging.js`. Products paging uses `public/products-paging.js`. Design Tasks, Production Planning and PO Register pair `public/<name>.js` with `<name>-routes.js`. The Store uses `public/store/` and `store-routes.js`. See `db.js` for database connections and `live.js` for live updates and the report cache.
 
-## One kind of work at a time
+## How to work
 
-- **UI work** changes looks only: `public/ui/*.css` and the markup or classes of the screen. Don't change logic, saves or server code.
-- **Feature work** changes behaviour. Build its screen from the ready-made `ui-` classes and don't restyle other things on the way.
-- If a request mixes both, do them as separate commits, feature first. If it is large, suggest a new session for the second part.
 - Do what was asked. Mention other problems you notice; don't fix them unasked.
+- **New features go in their own files.** Follow `public/production-planning.js` and `production-planning-routes.js`. Put the menu button, empty mode container and script tag in the template. Search for `production-planning` under `web/` to locate the `setMode`, `TAB_ORDER` and access entries.
+- Run `npm run build:ui` after edits under `web/` and refresh the browser. `npm start`, `npm run dev`, `npm run dev:branch` and `npm run test:ui` build first. Direct `node server.js` needs an existing build. Starting or importing the server initializes the database.
 
-## New features go in their own files
+## Jawad’s test branch
 
-Follow `public/production-planning.js` + `production-planning-routes.js`. `index.html` only gets the menu button, the empty `<div class="main" id="...-mode">`, the `setMode` / `TAB_ORDER` / access entries and the `<script>` line (search `production-planning` to see every place). Don't add new features to the middle of `index.html` or `server.js`.
+The test site uses the layout and generated page from `codex/ui-build`. The earlier industrial theme is preserved under `public/ui/` and its [style guide](public/ui/guide.html) is available at `/ui/guide.html`. The theme is inactive on the main page. See `e3a8fc5` for the original Jobs, Store and Station markup before the split.
 
-## UI rules
-
-The style guide is `public/ui/guide.html` (open `/ui/guide.html`). Building blocks: `public/ui/components.css`. Colour names and the Jobs page look: `public/ui/industrial.css`. The other tabs' older classes: `public/ui/screens.css`. The Store page: `public/ui/store.css`.
-
-- **Never change how the Station looks** (Station, and the manager's Daily Production and Operators tabs). Floor staff know it by sight. `setMode` takes the class `ui-ind` off the body there, so every new rule in `public/ui/` must start with `body.ui-ind`. A picture (emoji) only the floor should see goes in `<span class="floor-icon">`. When a function is shared with the Station, check `stationLook()`.
-- Use the `ui-` classes: `ui-btn`, `ui-toolbar`, `ui-tabs`, `ui-stages`, `ui-tag`, `ui-figure`, `ui-table`, `ui-field`, `ui-card`, `ui-panel`, `ui-menu`, `ui-head`.
-- Never write a colour code. Use a name: `var(--i-ok)`, `var(--i-text)` and so on.
-- Colour means status: green done, blue current, amber waiting, red blocked or late. Purple is only for MIL.
-- One primary button per area. The next step is `ui-btn--next`. Everything else is a plain `ui-btn`. Rare actions go in a menu, Delete last.
-- No emoji in new buttons or headings, no gradients, no decorative shadows or animation. Leave the station machine pictures alone.
-- Clickable things look clickable; labels don't. Controls and columns line up.
-- Check at 1600, 1280 and 768 px wide.
-- **Something the guide doesn't cover is the owners' decision.** Add it to "To decide" in `guide.html` with 2 or 3 options side by side, and ask. When a message says "Style guide decision N: option X", put that look in `components.css`, use it in the app, remove the question and add a line under "Decided".
+Run `npm run check:ui` to check staged changes under `web/` and `public/` for new hard-coded styles. The optional hook in `.githooks/` runs this check on ordinary commits. Use existing colour variables and keep the Station screens consistent for operators.
 
 ## Before every commit
 
-1. `npm run check:ui` finds new colours, gradients, shadows and animations. Fix them; don't skip the check. A real exception (print layout, a picture) gets `ui-ok: <reason>` in a comment on that line.
-2. `node --check` on every changed `.js` file. For `index.html`, check that its script block still parses.
-3. Changed a file loaded with `?v=`? Raise that number wherever it is loaded, or browsers keep the old copy for a day.
+1. `node --check` on every changed `.js` file.
+2. Run `npm test` for unit tests. For UI changes, run `npm run test:ui` to rebuild, syntax-check the combined script and test the real page in Chromium with mocked sign-in and APIs. See [setup](README.md#build-and-test-locally). Both suites run without starting `server.js`.
+3. Changed a file loaded with `?v=`? Raise that number wherever it is loaded, or browsers keep the old copy.
 
-Once per computer: `git config core.hooksPath .githooks` runs the UI check on every commit.
-
-Commit messages say what changed for the user, in plain words. `main` is the live app and deploys on push: only push when the owner asks.
+Commit messages say what changed for the user, in plain words.
 
 ## Traps
 
 - **Permissions are checked twice**: `seeBtn` / `hasPerm` in the page and `requirePermission` / `userHasBtn` on the server. A new button or route needs both.
-- **Database changes**: a new table or column in the start-up schema only runs when `SCHEMA_VERSION` in `server.js` changes.
+- **Database changes**: a new table or column in the start-up schema only runs when `SCHEMA_VERSION` in `server.js` changes (`STORE_SCHEMA` in `store-routes.js` for the Store). The live database changes as soon as the code goes live, so only add; never drop or rename without asking.
 - **`jobs` in the page is not every job.** Jobs delivered over 30 days ago load on demand: `jobsArchiveFor` or `ensureJobsArchive`. Totals and exports must use them. The Jobs tab doesn't: it has a small index of the old jobs and loads the full ones a page at a time (`public/jobs-paging.js`). A new filter there must work on an index row (`_slim`), so add the field it reads to `?archived=1&index=1` in `server.js`.
 - **A job's history isn't in the list.** Load it with `loadJobLog`; the list only has `last_log`.
+- **Reports made with `cachedGet` share one answer between everyone allowed to open them.** Don't put anything in them that depends on who is asking.
 - **Group cards edit the normal card's HTML with text replacement.** After changing `renderJobRowCompact` or `renderJobCard`, look at a MIL group card too.
-- **Two start-up paths**: `init()` (page loaded while signed in) and `onGoogleCredential()` (signing in on the page). Start-up work belongs in both.
+- **Two start-up paths**: `init()` (page loaded while signed in) and `onGoogleCredential()` (signing in on the page). Data to load goes in `startupLoaders()`, which both use; other start-up work belongs in both.
 - **Never show "Saved" before the server confirms.** Show "Saving", then "Saved"; if it fails, say so and keep what was typed.
 - **Always escape**: `esc()` for text in HTML, `jsStr()` inside `onclick`.
-- **Two hosts for now**: the code runs on Vercel with Neon, and on our own server with plain Postgres. Use `db.js`; don't import a database driver directly. The server clock is UTC; business dates use `BUSINESS_TZ`.
+- **Database connection**: use `db.js`; don't import a database driver directly. The server clock is UTC; business dates use `BUSINESS_TZ`.
+- **The ERP is a separate app.** The Store only reads its purchase orders (`ERP_DATABASE_URL`, read only). Never write to it.
 - **`DEV_BYPASS_AUTH` is for a local copy only**, never on a server. Never test against the live database.

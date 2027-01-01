@@ -227,10 +227,17 @@ const ROLES = [
   { id: 'print',     label: 'Printing',         stage_index: 1 },
   { id: 'coatings',  label: 'Coatings',         stage_index: 2 },
   { id: 'embellish', label: 'Embellishments',   stage_index: 2 },
+  // A printing machine with an inline coater (owner, 2026-12-28): it lacquers while it prints - Lacquer only. Its
+  // Printing entry carries a "Coating too" tick that writes the Lacquer as the job's coating entry in the same Save.
+  { id: 'lacquer',   label: 'Inline Lacquer',   stage_index: 2 },
   { id: 'diecut',    label: 'Die Cutting',      stage_index: 3 },
   { id: 'break',     label: 'Sorting',          stage_index: 4 },
   { id: 'paste',     label: 'Pasting',          stage_index: 5 },
   { id: 'storage',   label: 'Ready to Deliver',  stage_index: 6 },
+  // Dispatch apart from Ready to Deliver (owner, 2026-12-23): the same stage, two stations - Ready to Deliver writes the
+  // Ready cartons qty; Dispatch has the tabs (Notification, Ready to Deliver, Partial Delivered, MIL, Shade Cards) and
+  // records the deliveries. A machine with both does both, as the Dispatch Incharge did before.
+  { id: 'dispatch',  label: 'Dispatch',          stage_index: 6 },
   // Not a production stage — a Paper Cutting PIN gets its own Station screen
   // listing pending offcut issuance requests instead of a stage queue.
   { id: 'papercut',  label: 'Paper Cutting',     stage_index: null },
@@ -264,8 +271,9 @@ const infoOnlyRoles = roles => Array.isArray(roles) && roles.length > 0 && roles
 const ROLE_FINISHES = {
   coatings:  ['UV','Spot UV','Varnish','Lacquer','Water Base','Lamination','Dripup','Color Seal'],
   embellish: ['Emboss','Cylinder Emboss','Hot Foiling'],
+  lacquer:   ['Lacquer'],   // Inline Lacquer: a printing machine's coater
 };
-const ALL_FINISHES = [...ROLE_FINISHES.coatings, ...ROLE_FINISHES.embellish];
+const ALL_FINISHES = [...new Set([...ROLE_FINISHES.coatings, ...ROLE_FINISHES.embellish, ...ROLE_FINISHES.lacquer])];
 const ROLE_IDS = new Set(ROLES.map(r => r.id));
 // Every role id, in order — a Manager PIN gets all of them so they're
 // treated as qualified for every stage/finish without a special-cased
@@ -282,6 +290,9 @@ function rolesOf(operator) {
   for (const r of ROLES) if (idxs.includes(r.stage_index) && r.id !== 'embellish') out.push(r.id);
   return out;
 }
+// Stage 6's two stations (owner, 2026-12-23): writes the Ready qty / is the Dispatch.
+const isReadyStation = op => rolesOf(op || {}).includes('storage');
+const isDispatchStation = op => rolesOf(op || {}).includes('dispatch');
 function allowedFinishesForOperator(operator) {
   const set = new Set();
   for (const id of rolesOf(operator)) {
@@ -483,7 +494,7 @@ function getDb() {
 // Bumped again for stock_groups.old_shipped (MIL Products report: shipped before the app, 2026-11-17).
 // Bumped again for stock_groups.remarks (MIL Products report Remarks column, 2026-11-17).
 // Bumped again for stock_groups.old_shipments (more than one old shipment per MIL product, 2026-11-17).
-const SCHEMA_VERSION = 'v2026-12-15-user-names';   // + users.display_name (Users > Name)   // was v2026-12-12-offcut-paper   // + inventory_items.offcut_paper (in the unique key), + inv_btn_add_patti row   // was v2026-12-11-offcut-queue   // + offcut_queue, + job_btn_offcut_queue_issue / inv_btn_offcut_queue_accept / rpt_returns rows   // was v2026-12-07-product-design   // + finance.products.design, .revision_reason   // was v2026-12-07-delivery-forms   // + delivery_forms (one form, many jobs)   // was v2026-12-07-delivery-order   // + jobs.delivery_order (the PM's Delivery Form)   // was v2026-12-05-product-revisions   // + finance.product_revisions (the revision history)   // was v2026-12-04-product-revision   // + finance.products.revision   // was v2026-12-03-dies   // + dies, die_products, + die_btn_edit row   // was v2026-12-03-design-step   // + jobs.job_type, jobs.design, + job_btn_design row, Design on the Jobs tab   // was v2026-12-03-product-seq   // + jobs.product_seq (numbered once), jobs trigger skips it   // was v2026-12-03-design-role   // + 'design' in users_role_check, its Product Rate rows   // was v2026-12-02-push   // + push_subs, push_sent   // was v2026-12-01-lc-warn-ignore   // + line_clearance.warn_ignored, + rpt_line_clearance_warn_ignore row   // was v2026-12-01-lc-start-date   // + line_clearance.start_date   // was v2026-11-28-lc-start-time: + line_clearance.start_time   // was v2026-11-26-topups-in-packets   // Store / carton / plate-from-Store rows: Procurement only   // was v2026-11-24-cartons-in-store   // plate_btn_use / _stock_in -> Procurement   // was v2026-11-24-plates-from-store   // + plate_sizes_store_part_uq   // was v2026-11-24-store-procurement   // Store rows -> Procurement   // was v2026-11-24-plates-in-store   // + plate_sizes.store_part_id, plate_stock_tx.store_tx_ids   // + store_* Access Register rows (the Store's tables are made by store-routes.js)   // + plate_btn_add/_stock_in/_use/_pickup/_delete rows   // + plate_pickups   // + finance.products.plate_colors   // + plate_stock_tx.plate_names   // + plate_stock_tx.job_no   // + plate_sizes.brand/.supplier, plate_stock_tx.job_name/.damaged_by/.recorded_at   // + plate_sizes, plate_stock_tx, plates, plate_events tables (v2026-11-23-plates)   // + plate_sizes, plate_stock_tx, plates, plate_events tables, + inv_btn_plate_store row   // + finance.products table, + products_btn_new row   // + inv_btn_rename_paper row   // + inv_btn_edit_paper row   // + job_btn_low_issue_ignore row   // + qa_waiting_ignore table, + qa_btn_waiting_ignore row   // + jobs.pm_check, + rpt_pm_checked row, + jobs.warn_ignored, + job_btn_warning_ignore row   // + operators.machine_code, line_clearance.machine_code   // + line_clearance.qc_cleared, .waste, .prev_company, .new_company
+const SCHEMA_VERSION = 'v2026-12-28a-no-shade-e-leaflet';   // + finance.product_checks   // was v2026-12-24c-product-mil   // + stock_groups.mil_on   // was v2026-12-24b-plates-picked-once   // was v2026-12-24a-plates-picked-once (feature/hamza)   // was v2026-12-23f-plate-sets-by-size   // was v2026-12-23e-plate-sets-whole   // was v2026-12-23d-plate-sets-jobs   // was v2026-12-23c-plate-sets   // was v2026-12-23a-dispatch-role   // + floor_people.pin_enc   // was v2026-12-22e-plate-use   // + plate_stock_tx.plate_ids / plate_scrapped_ids / plate_event_ids   // was v2026-12-22d-audit-key   // + jobs.po_due_date (the client's delivery date) + jobs.po_date   // was v2026-12-22-employees   // + users.display_name (Users > Name)   // was v2026-12-12-offcut-paper   // + inventory_items.offcut_paper (in the unique key), + inv_btn_add_patti row   // was v2026-12-11-offcut-queue   // + offcut_queue, + job_btn_offcut_queue_issue / inv_btn_offcut_queue_accept / rpt_returns rows   // was v2026-12-07-product-design   // + finance.products.design, .revision_reason   // was v2026-12-07-delivery-forms   // + delivery_forms (one form, many jobs)   // was v2026-12-07-delivery-order   // + jobs.delivery_order (the PM's Delivery Form)   // was v2026-12-05-product-revisions   // + finance.product_revisions (the revision history)   // was v2026-12-04-product-revision   // + finance.products.revision   // was v2026-12-03-dies   // + dies, die_products, + die_btn_edit row   // was v2026-12-03-design-step   // + jobs.job_type, jobs.design, + job_btn_design row, Design on the Jobs tab   // was v2026-12-03-product-seq   // + jobs.product_seq (numbered once), jobs trigger skips it   // was v2026-12-03-design-role   // + 'design' in users_role_check, its Product Rate rows   // was v2026-12-02-push   // + push_subs, push_sent   // was v2026-12-01-lc-warn-ignore   // + line_clearance.warn_ignored, + rpt_line_clearance_warn_ignore row   // was v2026-12-01-lc-start-date   // + line_clearance.start_date   // was v2026-11-28-lc-start-time: + line_clearance.start_time   // was v2026-11-26-topups-in-packets   // Store / carton / plate-from-Store rows: Procurement only   // was v2026-11-24-cartons-in-store   // plate_btn_use / _stock_in -> Procurement   // was v2026-11-24-plates-from-store   // + plate_sizes_store_part_uq   // was v2026-11-24-store-procurement   // Store rows -> Procurement   // was v2026-11-24-plates-in-store   // + plate_sizes.store_part_id, plate_stock_tx.store_tx_ids   // + store_* Access Register rows (the Store's tables are made by store-routes.js)   // + plate_btn_add/_stock_in/_use/_pickup/_delete rows   // + plate_pickups   // + finance.products.plate_colors   // + plate_stock_tx.plate_names   // + plate_stock_tx.job_no   // + plate_sizes.brand/.supplier, plate_stock_tx.job_name/.damaged_by/.recorded_at   // + plate_sizes, plate_stock_tx, plates, plate_events tables (v2026-11-23-plates)   // + plate_sizes, plate_stock_tx, plates, plate_events tables, + inv_btn_plate_store row   // + finance.products table, + products_btn_new row   // + inv_btn_rename_paper row   // + inv_btn_edit_paper row   // + job_btn_low_issue_ignore row   // + qa_waiting_ignore table, + qa_btn_waiting_ignore row   // + jobs.pm_check, + rpt_pm_checked row, + jobs.warn_ignored, + job_btn_warning_ignore row   // + operators.machine_code, line_clearance.machine_code   // + line_clearance.qc_cleared, .waste, .prev_company, .new_company
 
 // Extra papers on a job card beside the main one: the 2nd paper and the 3rd
 // paper (owner, 2026-10-21). Each lives in particulars[key] =
@@ -513,7 +524,7 @@ function extraPaperBySource(source) { return EXTRA_PAPERS.find(e => e.source ===
 // group (currently just inventory_reverse's '30-day').
 // Buttons that are only Edit or Hidden (owner, 2026-11-11): a View on a button only greyed it
 // out, so these rows have no View. The rest keep View, where seeing something means something.
-const ACTION_BUTTON_KEYS = ['job_btn_history_reverse', 'job_btn_link', 'job_btn_print', 'job_btn_block', 'job_btn_delete', 'job_btn_duplicate', 'job_btn_create_mil', 'job_btn_new_job', 'job_btn_stage_moves', 'job_btn_process_without_paper', 'job_btn_extra_packets', 'job_btn_over_issue', 'job_btn_over_issue_ignore', 'job_btn_paper_to_offcut', 'job_btn_record_delivery', 'job_btn_pm_check', 'job_btn_warning_ignore','job_btn_low_issue_ignore','qa_btn_waiting_ignore', 'rpt_line_clearance_warn_ignore', 'job_btn_design', 'die_btn_edit', 'job_btn_operator_entry', 'job_btn_delete_delivery', 'job_btn_adjust', 'inv_btn_stock_in', 'inv_btn_stock_out', 'inv_btn_offcut_issuance', 'inv_btn_edit', 'inv_btn_delete', 'inv_btn_add_offcut', 'inv_btn_add_paper', 'inv_btn_add_import', 'inv_btn_reverse', 'inv_btn_edit_paper', 'inv_btn_rename_paper', 'inv_btn_dismiss_pending', 'inv_btn_print_sticker', 'rpt_btn_delete_history', 'rpt_btn_delete_consumption', 'rpt_job_number_reuse', 'rpt_party_ledger_entry', 'rpt_chart_accounts_edit', 'products_btn_name', 'products_btn_new', 'user_btn_change_role', 'carton_btn_types', 'carton_btn_stock_in', 'carton_btn_issue', 'carton_btn_reverse', 'plate_btn_add', 'plate_btn_stock_in', 'plate_btn_use', 'plate_btn_pickup', 'plate_btn_delete', 'store_btn_edit', 'store_btn_stock_in', 'store_btn_stock_out', 'store_btn_reverse', 'station_btn_deliver', 'station_btn_mil_report', 'station_btn_lc_form', 'station_btn_waste_ready', 'store_btn_delete_history', 'store_btn_part_delete', 'store_btn_reconcile', 'store_btn_settings', 'store_btn_orders', 'dash_btn_ignore_warning', 'rpt_line_clearance_edit', 'rpt_line_clearance_delete', 'rpt_days_off', 'design_tasks_assign', 'design_tasks_work'];
+const ACTION_BUTTON_KEYS = ['job_btn_history_reverse', 'job_btn_link', 'job_btn_print', 'job_btn_block', 'job_btn_delete', 'job_btn_duplicate', 'job_btn_create_mil', 'job_btn_new_job', 'job_btn_stage_moves', 'job_btn_process_without_paper', 'job_btn_extra_packets', 'job_btn_over_issue', 'job_btn_over_issue_ignore', 'job_btn_paper_to_offcut', 'job_btn_record_delivery', 'job_btn_pm_check', 'job_btn_warning_ignore','job_btn_low_issue_ignore','qa_btn_waiting_ignore', 'rpt_line_clearance_warn_ignore', 'job_btn_design', 'die_btn_edit', 'job_btn_operator_entry', 'job_btn_delete_delivery', 'inv_btn_stock_in', 'inv_btn_stock_out', 'inv_btn_offcut_issuance', 'inv_btn_edit', 'inv_btn_delete', 'inv_btn_add_offcut', 'inv_btn_add_paper', 'inv_btn_add_import', 'inv_btn_reverse', 'inv_btn_edit_paper', 'inv_btn_rename_paper', 'inv_btn_dismiss_pending', 'inv_btn_print_sticker', 'rpt_btn_delete_history', 'rpt_btn_delete_consumption', 'rpt_job_number_reuse', 'rpt_party_ledger_entry', 'rpt_chart_accounts_edit', 'products_btn_name', 'products_btn_new', 'user_btn_change_role', 'carton_btn_types', 'carton_btn_stock_in', 'carton_btn_issue', 'carton_btn_reverse', 'plate_btn_add', 'plate_btn_stock_in', 'plate_btn_use', 'plate_btn_pickup', 'plate_btn_delete', 'store_btn_edit', 'store_btn_stock_in', 'store_btn_stock_out', 'store_btn_reverse', 'station_btn_deliver', 'station_btn_mil_report', 'station_btn_lc_form', 'station_btn_waste_ready', 'store_btn_delete_history', 'store_btn_part_delete', 'store_btn_reconcile', 'store_btn_settings', 'store_btn_orders', 'dash_btn_ignore_warning', 'rpt_line_clearance_edit', 'rpt_line_clearance_delete', 'rpt_days_off', 'design_tasks_assign', 'design_tasks_work'];
 const ROLE_PERMISSION_DEFAULTS = {
   job_write:            { label: 'Create, edit/save, move, duplicate, link/unlink, block/unblock a job, or manage a MIL group', levels: { admin: 'yes', production_manager: 'yes' } },
   job_print:            { label: 'Print a job card (display only — not independently server-enforced)', levels: { admin: 'yes', production_manager: 'yes', ceo: 'yes' } },
@@ -521,7 +532,6 @@ const ROLE_PERMISSION_DEFAULTS = {
   job_delete:           { label: 'Delete a job', levels: { admin: 'yes' } },
   delivery_write:       { label: 'Record a delivery (including linked-job challans)', levels: { admin: 'yes', production_manager: 'yes', finance: 'yes' } },
   delivery_delete:      { label: 'Delete a delivery ledger entry', levels: { admin: 'yes' } },
-  wastage_adjustment:   { label: 'Wastage Adjustment (adjust/un-adjust) and the Finalized Jobs tab', levels: {} },
   inventory_write:      { label: 'Add/edit inventory items, stock in/out (manual + bulk), and issue stock (fresh or offcut) to a job', levels: { admin: 'yes', store_manager: 'yes' } },
   inventory_view:       { label: 'View the Inventory tab', levels: { admin: 'yes', ceo: 'yes', production_manager: 'yes', store_manager: 'yes', finance: 'yes' } },
   inventory_delete:     { label: 'Delete a paper item', levels: { admin: 'yes' } },
@@ -537,10 +547,10 @@ const ROLE_PERMISSION_DEFAULTS = {
   station_access:       { label: 'Station tab — open the Station terminal (a PIN is still needed to process)', levels: { admin: 'yes', production_manager: 'yes', operator: 'yes', ceo: 'yes' } },
   station_write:        { label: 'Process a station — save / advance / skip / notes', levels: { admin: 'yes', production_manager: 'yes', operator: 'yes' } },
   station_manager_pin:  { label: 'Attempt Manager-PIN actions (stage, machine, offcut, shade-card delivery) — a valid manager PIN is still required either way', levels: { admin: 'yes', production_manager: 'yes', operator: 'yes', ceo: 'yes' } },
-  station_btn_waste_ready: { label: 'Ready to Deliver station — Wasted: the Ready cartons left on a partly delivered job go to waste (nothing more owed = Delivered; still short of the PO = stays Partial for the PM)', levels: { admin: 'yes', production_manager: 'yes', operator: 'yes' } },
+  station_btn_waste_ready: { label: 'Dispatch station — Wasted: the Ready cartons left on a partly delivered job go to waste (nothing more owed = Delivered; still short of the PO = stays Partial for the PM)', levels: { admin: 'yes', production_manager: 'yes', operator: 'yes' } },
   station_btn_lc_form:  { label: 'QA station — Print LC Form: the blank Line Clearance form (job card size)', levels: { admin: 'yes', production_manager: 'yes', operator: 'yes' } },
-  station_btn_mil_report: { label: 'Ready to Deliver station — MIL Jobs Report (read only, as in Reports; nothing can be changed there)', levels: { admin: 'yes', production_manager: 'yes', operator: 'yes' } },
-  station_btn_deliver:  { label: 'Ready to Deliver station — the Delivered pill and Record Delivery (the delivery fields only, no Rate / Sale Tax / E-FBR / MSI) — the station PIN is still needed', levels: { admin: 'yes', production_manager: 'yes', operator: 'yes' } },
+  station_btn_mil_report: { label: 'Dispatch station — MIL Jobs Report (read only, as in Reports; nothing can be changed there)', levels: { admin: 'yes', production_manager: 'yes', operator: 'yes' } },
+  station_btn_deliver:  { label: 'Dispatch station — the Delivered pill, Record Delivery and Shade Card Delivery (the delivery fields only, no Rate / Sale Tax / E-FBR / MSI) — the station PIN is still needed', levels: { admin: 'yes', production_manager: 'yes', operator: 'yes' } },
   operator_admin:       { label: 'Manage (add/edit/remove) and view the Floor Operators PIN roster', levels: { admin: 'yes', production_manager: 'yes' } },
   stickers_print:       { label: 'Stickers — open & print', levels: { admin: 'yes', production_manager: 'yes', ceo: 'yes' } },
   forms_print:          { label: 'Forms — open & print Transfer Note', levels: { admin: 'yes', production_manager: 'yes', ceo: 'yes', finance: 'yes' } },
@@ -586,7 +596,8 @@ const ROLE_PERMISSION_DEFAULTS = {
   job_btn_over_issue_ignore: { label: 'Over-issued stock — Ignore (clears it, no stock moves)', levels: {} },
   job_btn_paper_to_offcut: { label: 'Old paper — Sent to offcut (job History / Dashboard)', levels: { admin: 'yes', production_manager: 'yes' } },
   job_btn_offcut_queue_issue: { label: 'Offcut / Returns queue — Issue Offcut Stock to a job (from the queue, or the button on the job card)', levels: { admin: 'yes', production_manager: 'yes' } },
-  job_btn_pm_check:        { label: 'PM Check — the red tick on Ready / Partial Ready jobs (checked by the PM)', levels: { admin: 'yes', production_manager: 'yes' } },
+  job_btn_pm_check:        { label: 'Bill — the tick that sends a Ready / Partial Ready / Partially Delivered job to Billing', levels: { admin: 'yes', production_manager: 'yes' } },
+  job_btn_gate_pass:       { label: 'Gate Pass — the button beside Dispatch Note: make an Outward Gate Pass (prints Gate Copy + Receiver Copy on one A4), edit one, print it again, add / remove its photos', levels: { admin: 'yes', production_manager: 'yes' } },
   job_btn_warning_ignore:  { label: 'Job warning — Ignore (the red warning signs on a job tile)', levels: { admin: 'yes', production_manager: 'yes' } },
   job_btn_low_issue_ignore: { label: 'Low issuance — Ignore (the yellow Low issuance sign on a job tile)', levels: { admin: 'yes', production_manager: 'yes' } },
   job_btn_record_delivery: { label: 'Record Delivery button — also covers Deliver Linked and group (FIFO) Record Delivery', levels: { admin: 'yes', production_manager: 'yes', finance: 'yes' } },
@@ -611,13 +622,6 @@ const ROLE_PERMISSION_DEFAULTS = {
   job_btn_process_without_paper: { label: 'Process without paper — send a job that is waiting for paper into production with no stock issued', levels: { admin: 'yes' } },
   job_btn_duplicate:       { label: 'Duplicate button', levels: { admin: 'yes', production_manager: 'yes' } },
   job_btn_company_settings: { label: 'Company Settings button (Jobs tab) — add a company and set its tolerance % (how far over or under the PO a delivery may go)', levels: { admin: 'yes', production_manager: 'yes', finance: 'yes', ceo: 'view' } },
-  // Distinct from the existing wastage_adjustment group above (which also
-  // covers the Finalized Jobs tab and the Manual Job Card Consumption
-  // report, and keeps enforcing those exactly as before) — this is just
-  // the Adjust/Un-adjust button's own row in the new per-button layout.
-  // Empty by default, same as wastage_adjustment, since only Super Admin
-  // gets this today.
-  job_btn_adjust:          { label: 'Adjust / Un-adjust button (Wastage Adjustment)', levels: {} },
   // Stickers is its own top-level app tab (not part of Jobs in the nav),
   // but lives under this Jobs block in the register per request since it's
   // job-related. Single row, not split into sub-buttons: view = can open
@@ -663,8 +667,8 @@ const ROLE_PERMISSION_DEFAULTS = {
 
   // Access Register — Reports tab. All 2-state (view/hidden) — reports are
   // read-only, there's no "edit" concept for any of them. Same "not wired
-  // into any gate yet" note applies — inventory_reports/wastage_adjustment/
-  // trash_view keep enforcing exactly as before. rpt_production_report and
+  // into any gate yet" note applies — inventory_reports/trash_view
+  // keep enforcing exactly as before. rpt_production_report and
   // rpt_daily_production_report ARE live gates: they replaced the bundled
   // production_reports key, which lumped the two together with the Jobs
   // Report so neither could be granted on its own.
@@ -675,8 +679,7 @@ const ROLE_PERMISSION_DEFAULTS = {
   rpt_current_balance:             { label: 'Current Balance Summary report', levels: { admin: 'view', ceo: 'view', production_manager: 'view', store_manager: 'view', finance: 'view' } },
   rpt_offcut_consumption:          { label: 'Patti report (Stock Out / Stock In / Patti in Stock)', levels: { admin: 'view', ceo: 'view', production_manager: 'view', store_manager: 'view', finance: 'view' } },
   rpt_returns:                     { label: 'Returns report — paper sent back to the store from jobs (accepted from the Offcut / Returns queue)', levels: { admin: 'view', ceo: 'view', production_manager: 'view', store_manager: 'view', finance: 'view' } },
-  // Empty by default, same as the old wastage_adjustment group it mirrors
-  // (only Super Admin gets this today).
+  // Empty by default (only Super Admin gets this today).
   rpt_manual_job_card_consumption: { label: 'Manual Job Card Consumption report — also covers its own Archive view', levels: {} },
   // Owner, 2026-10-27: the reports' delete buttons, Admin only to start (as before).
   rpt_btn_delete_history:     { label: 'Delete from History — bulk delete in the Jobs Report, Stock In / Stock Out and Imports history (to the Archive)', levels: { admin: 'yes' } },
@@ -692,6 +695,10 @@ const ROLE_PERMISSION_DEFAULTS = {
   // upgrade; tighten it from the Access Register if it should be narrower.
   rpt_pm_checked:                  { label: 'PM Checked report — every job the PM checked at Ready, green once delivered', levels: { admin: 'view', ceo: 'view', production_manager: 'view' } },
   rpt_job_number_register:         { label:'Job Number Register — every job card number and what became of it', levels: { admin: 'view', ceo: 'view', production_manager: 'view', finance: 'view' } },
+  // Outward Gate Pass (owner, 2026-12-29) - see gate-pass-routes.js.
+  rpt_gate_pass_register:          { label: 'Gate Pass Register (its own card in Reports) — every Outward Gate Pass OGP-n, returnable ones pending until returned; Print and Excel', levels: { admin: 'view', ceo: 'view', production_manager: 'view', finance: 'view' } },
+  gate_pass_btn_return:            { label: 'Gate Pass Register — Return on a returnable pass (all of it or a part; Undo the last), and the daily reminder of late returnables', levels: { admin: 'yes', production_manager: 'yes' } },
+  rpt_dispatch_register:           { label: 'Dispatch Register (its own card in Reports) — every Transfer/Dispatch Note TN# made, its jobs, and which are delivered (Print a note again)', levels: { admin: 'view', ceo: 'view', production_manager: 'view', finance: 'view' } },
   // Reuse is a job-CREATION power (the next card takes the spent number),
   // so it needs this row AND the New Job row — either alone is not enough.
   rpt_job_number_reuse:            { label: 'Job Number Register — Reuse button (create the next job card on a spent, never-used number; also needs New Job)', levels: { admin: 'yes', production_manager: 'yes' } },
@@ -776,6 +783,7 @@ const ROLE_PERMISSION_DEFAULTS = {
   plate_btn_stock_in: { label: 'Plate Store — + Stock In (Delivery with its challan / Adjustment)', levels: { admin: 'yes', store_manager: 'yes', procurement: 'yes' } },
   plate_btn_use: { label: "CTCP Plate Use — − Stock on a plate opens the plate Use (New job / Old job / Damaged / Adjustment; job, plates, damaged by)", levels: { procurement: 'yes' } },
   plate_btn_pickup:   { label: 'Plate Store — In Process: Picked up (CTP took the plates back)', levels: { admin: 'yes', store_manager: 'yes' } },
+  plate_btn_destroy_set: { label: 'Plate sets — Destroy a set: all its plates leave the Plates Inventory (Products tab; its Plate history keeps them)', levels: { admin: 'yes' } },
   plate_btn_delete: { label: "CTCP Plate Reverse — a CTP Station Use / Stock In in the CTP Register (in the Store the Reverse row does it); the stock comes back", levels: { procurement: 'yes' } },
   products_btn_new:     { label: 'New / edit product — + New Product (a product without a job card), its details on a tile (company, item code, No. of Colors, UPS, Inside Leaflet) and Delete for a product with no jobs', levels: { admin: 'yes', finance: 'yes', design: 'yes' } },
 
@@ -851,6 +859,12 @@ function permLevelAtLeast(level, min) {
   const order = { no: 0, hidden: 0, view: 1, yes: 2 };
   return (order[level] ?? 0) >= (order[min] ?? 2);
 }
+// Per-person access columns are gone (owner, 2026-12-30: "why do i need to set each person access when their role can
+// define it ... sarmad shah or amir is a person not a role"): a person on a shared login gets what their App role
+// (Users > Employees) allows, else the login's. Rows saved for 'person:<id>' stay in the table but count for nothing.
+function personPermLevel(user, group) {
+  return null;
+}
 function roleHasPermission(user, key, min = 'yes') {
   // Client accounts are walled off from every internal capability no
   // matter what role_permissions says — requireJobsWriter and friends
@@ -865,6 +879,8 @@ function roleHasPermission(user, key, min = 'yes') {
   const def = ROLE_PERMISSION_DEFAULTS[key];
   const group = ROLE_PERMS[key] || (def && def.levels);
   if (!group) return false;
+  const own = personPermLevel(user, group);
+  if (own) return permLevelAtLeast(own, min);
   const roles = normalizeUserRoles(Array.isArray(user && user.roles) && user.roles.length ? user.roles : (user && user.role));
   return roles.some(r => permLevelAtLeast(group[r] || 'no', min));
 }
@@ -884,6 +900,8 @@ function effectiveLevelFor(user, key) {
   const def = ROLE_PERMISSION_DEFAULTS[key];
   const group = ROLE_PERMS[key] || (def && def.levels);
   if (!group) return 'no';
+  const own = personPermLevel(user, group);
+  if (own) return (own === 'yes' || own === 'view') ? own : 'no';
   const roles = normalizeUserRoles(Array.isArray(user && user.roles) && user.roles.length ? user.roles : (user && user.role));
   let best = 'no';
   for (const r of roles) {
@@ -899,6 +917,8 @@ function cartonReverseTier(user) {
   if (userHasRole(user, 'client')) return 'no';
   if (userHasRole(user, 'super_admin')) return 'yes';
   const group = ROLE_PERMS.carton_btn_reverse || ROLE_PERMISSION_DEFAULTS.carton_btn_reverse.levels;
+  const own = personPermLevel(user, group);
+  if (own) return (own === 'yes' || own === '30-day') ? own : 'no';
   const roles = normalizeUserRoles(Array.isArray(user && user.roles) && user.roles.length ? user.roles : (user && user.role));
   let best = 'no';
   for (const r of roles) {
@@ -910,8 +930,11 @@ function cartonReverseTier(user) {
 }
 function reverseTierFor(user) {
   if (userHasRole(user, 'client')) return 'no';
-  if (userHasRole(user, 'admin', 'super_admin')) return 'yes';
+  if (userHasRole(user, 'super_admin')) return 'yes';
   const group = ROLE_PERMS.inv_btn_reverse || ROLE_PERMISSION_DEFAULTS.inv_btn_reverse.levels;
+  const own = personPermLevel(user, group);
+  if (own) return (own === 'yes' || own === '30-day') ? own : 'no';
+  if (userHasRole(user, 'admin')) return 'yes';
   const roles = normalizeUserRoles(Array.isArray(user && user.roles) && user.roles.length ? user.roles : (user && user.role));
   let best = 'no';
   for (const r of roles) {
@@ -940,6 +963,23 @@ const CHART_SEED = [
   ['12108', 'Al-Barka Bank',          '121', false, null],
   ['12109', 'Bank Al-Falah',          '121', false, null],
 ];
+// Every start (owner, 2026-12-28): the alarm table, and the owner's one-time changes (one_time_steps remembers each,
+// so the Access Register decides after). Three cheap statements once they are done.
+async function ensureAlarmSchema(sql) {
+  await sql`CREATE TABLE IF NOT EXISTS alarm_events (id SERIAL PRIMARY KEY, key TEXT UNIQUE NOT NULL, job_id INTEGER,
+    title TEXT NOT NULL DEFAULT '', body TEXT NOT NULL DEFAULT '', by_name TEXT NOT NULL DEFAULT '', at TIMESTAMPTZ DEFAULT NOW())`;
+  await sql`CREATE TABLE IF NOT EXISTS one_time_steps (key TEXT PRIMARY KEY, at TIMESTAMPTZ DEFAULT NOW())`;
+  // An employee's own roles on a shared login (owner, 2026-12-30) - see personAppRoles.
+  const [fpt] = await sql`SELECT to_regclass('floor_people') AS t`;
+  if (fpt && fpt.t) await sql`ALTER TABLE floor_people ADD COLUMN IF NOT EXISTS app_roles TEXT[]`;
+  const [rp] = await sql`SELECT to_regclass('role_permissions') AS t`;
+  if (!rp || !rp.t) return;   // a new database: the full set-up makes it - this runs at the next start
+  // The PM may Ignore a job warning - with a reason (owner, 2026-12-28).
+  if ((await sql`INSERT INTO one_time_steps (key) VALUES ('pm_warning_ignore_2026_12_28') ON CONFLICT (key) DO NOTHING RETURNING key`).length) {
+    await sql`INSERT INTO role_permissions (permission_key, role, level, updated_by) VALUES ('job_btn_warning_ignore', 'production_manager', 'yes', 'owner 2026-12-28: PM ignores warnings with a reason')
+              ON CONFLICT (permission_key, role) DO UPDATE SET level = 'yes', updated_by = EXCLUDED.updated_by, updated_at = NOW()`;
+  }
+}
 // The offcut_paper column, the paper items' unique key with it, and any Access Register row not saved yet (its
 // defaults only - a saved row is never changed). Cheap: the index is rebuilt only when it lacks offcut_paper.
 async function ensureOffcutPaperSchema(sql) {
@@ -971,6 +1011,9 @@ async function initDb() {
     // Every start, before the fast path (2026-12-12): what the Patti / Offcut paper work needs. The full set-up below
     // stops at its first failing statement without saying so to the app, which left offcut_paper missing.
     try { await ensureOffcutPaperSchema(sql); } catch (e) { console.error('Offcut paper schema:', e.message); }
+    // The same for the alarm table and the one-time steps (owner, 2026-12-28: the Super Admin got no alarm - the
+    // version was already stamped, so the set-up below never made alarm_events).
+    try { await ensureAlarmSchema(sql); } catch (e) { console.error('Alarm schema:', e.message); }
     const cur = await sql`SELECT value FROM schema_meta WHERE key = 'schema_version'`;
     if (cur.length && cur[0].value === SCHEMA_VERSION) return;
     // Single-row counter for shade-card Delivery Challan numbers
@@ -1038,6 +1081,10 @@ async function initDb() {
       END; $$ LANGUAGE plpgsql`;
     await sql`DROP TRIGGER IF EXISTS jobs_touch_updated_at ON jobs`;
     await sql`CREATE TRIGGER jobs_touch_updated_at BEFORE UPDATE ON jobs FOR EACH ROW EXECUTE FUNCTION jobs_touch_updated_at()`;
+    // The client's delivery date from the PO Register (owner, 2026-12-22), the "Due date" in green under the job's own
+    // Deadline (the date we planned). Kept in step by the PO Register (po-register-routes.js syncPoDue).
+    await sql`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS po_due_date TEXT`;
+    await sql`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS po_date TEXT`;   // the PO's own date, blue under the job card's Date
     await sql`CREATE INDEX IF NOT EXISTS jobs_updated_at_idx ON jobs(updated_at)`;
     await sql`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS inventory_item_id INTEGER`;
     // Stock issuance workflow: jobs start 'pending' until a stock-role user
@@ -1193,6 +1240,9 @@ async function initDb() {
     await sql`ALTER TABLE stock_groups ADD COLUMN IF NOT EXISTS remarks TEXT`;
     // More than one old shipment (owner, 2026-11-17): [{ qty }] in order; old_shipped stays their total.
     await sql`ALTER TABLE stock_groups ADD COLUMN IF NOT EXISTS old_shipments JSONB`;
+    // The product's MIL tick (owner, 2026-12-24): on = its new jobs join this group by themselves; off = they are
+    // normal jobs, even duplicated from a MIL job. The group stays (its jobs, MIL Qty and report history).
+    await sql`ALTER TABLE stock_groups ADD COLUMN IF NOT EXISTS mil_on BOOLEAN NOT NULL DEFAULT TRUE`;
     // PM Check (owner, 2026-11-18): { at, by, via, n, del } - n / del = the job's delivery count and cartons
     // when it was checked; a delivery after that (partial or full) clears it.
     await sql`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS pm_check JSONB`;
@@ -1772,6 +1822,7 @@ async function initDb() {
       id SERIAL PRIMARY KEY, endpoint TEXT UNIQUE NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL,
       user_id INTEGER, roles TEXT[], ua TEXT, created_at TIMESTAMPTZ DEFAULT NOW(), last_ok TIMESTAMPTZ)`;
     await sql`CREATE TABLE IF NOT EXISTS push_sent (key TEXT PRIMARY KEY, sent_at TIMESTAMPTZ DEFAULT NOW())`;
+    // (alarm_events: ensureAlarmSchema, every start.)
     // Waste QA counts for the previous job (owner, 2026-11-11); empty when not counted.
     await sql`ALTER TABLE line_clearance ADD COLUMN IF NOT EXISTS waste NUMERIC`;
     // The two jobs' companies as QA saved them (filled from the job card, or typed for a special job).
@@ -1796,6 +1847,28 @@ async function initDb() {
       )
     `;
     await sql`CREATE UNIQUE INDEX IF NOT EXISTS floor_people_name_active_idx ON floor_people (lower(name)) WHERE active`;
+    // Employees (owner, 2026-12-22): this list is now every employee, not only floor operators - the code the owner
+    // gives (SAPL/...), the job, and for one who uses the app: which login (email) and a personal PIN. A login two or
+    // more employees share asks "who are you" by PIN after sign-in. No login = an unregistered employee.
+    await sql`ALTER TABLE floor_people ADD COLUMN IF NOT EXISTS code TEXT NOT NULL DEFAULT ''`;
+    await sql`ALTER TABLE floor_people ADD COLUMN IF NOT EXISTS job_role TEXT NOT NULL DEFAULT 'operator'`;
+    await sql`ALTER TABLE floor_people ADD COLUMN IF NOT EXISTS login_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL`;
+    await sql`ALTER TABLE floor_people ADD COLUMN IF NOT EXISTS pin_hash TEXT NOT NULL DEFAULT ''`;
+    // The PIN the Super Admin can read (owner, 2026-12-22: "i should be able to view their pin") - encrypted with the
+    // server's secret; pin_hash still checks it. A PIN set before this fills in the first time its person enters it.
+    await sql`ALTER TABLE floor_people ADD COLUMN IF NOT EXISTS pin_enc TEXT`;
+    await sql`ALTER TABLE floor_people ADD COLUMN IF NOT EXISTS app_roles TEXT[]`;   // also in ensureAlarmSchema
+    await sql`CREATE UNIQUE INDEX IF NOT EXISTS floor_people_code_active_idx ON floor_people (lower(code)) WHERE active AND code <> ''`;
+    // The person who entered their PIN on this signed-in device; wrong PINs lock the device for a few minutes.
+    await sql`ALTER TABLE sessions ADD COLUMN IF NOT EXISTS person_id INTEGER`;
+    await sql`ALTER TABLE sessions ADD COLUMN IF NOT EXISTS pin_fails INTEGER NOT NULL DEFAULT 0`;
+    await sql`ALTER TABLE sessions ADD COLUMN IF NOT EXISTS pin_locked_until TIMESTAMPTZ`;
+    // The person's name on each Activity Log line made through a shared login.
+    await sql`ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS actor_name TEXT`;
+    // A text id (a product's key) beside the number one (owner, 2026-12-22: each product's change history). entity_id
+    // is a number, so a product's key there failed the whole entry - its changes were never logged.
+    await sql`ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS entity_key TEXT`;
+    await sql`CREATE INDEX IF NOT EXISTS audit_log_entity_key_idx ON audit_log(entity_key)`;
     await sql`
       INSERT INTO floor_people (name, name_ur)
       SELECT DISTINCT ON (lower(btrim(p->>'name'))) btrim(p->>'name'), COALESCE(p->>'name_ur', '')
@@ -1804,6 +1877,38 @@ async function initDb() {
         AND NOT EXISTS (SELECT 1 FROM floor_people f WHERE f.active AND lower(f.name) = lower(btrim(p->>'name')))
       ORDER BY lower(btrim(p->>'name'))
     `;
+    // Once: a person only on QC / QA / Driver / Loader entries starts with that job (the rest stay Operator).
+    if (!(await sql`SELECT 1 FROM schema_meta WHERE key = 'employees_job_v1'`).length) {
+      const entries = await sql`SELECT kind, is_manager, roles, persons FROM operators WHERE active`;
+      const jobsOf = new Map();
+      for (const e of entries) {
+        const r = Array.isArray(e.roles) ? e.roles : [];
+        const job = e.kind === 'qa' ? 'qa' : (e.kind === 'qc' || e.is_manager) ? 'qc'
+          : r.length && r.every(x => x === 'driver') ? 'driver' : r.length && r.every(x => x === 'loader') ? 'loader' : 'operator';
+        for (const p of (Array.isArray(e.persons) ? e.persons : [])) {
+          const n = String((p && p.name) || '').trim().toLowerCase();
+          if (n) jobsOf.set(n, (jobsOf.get(n) || new Set()).add(job));
+        }
+      }
+      for (const [n, set] of jobsOf) {
+        if (set.size === 1 && !set.has('operator')) await sql`UPDATE floor_people SET job_role = ${[...set][0]} WHERE active AND lower(name) = ${n} AND job_role = 'operator'`;
+      }
+      await sql`INSERT INTO schema_meta (key, value) VALUES ('employees_job_v1', NOW()::TEXT) ON CONFLICT (key) DO NOTHING`;
+    }
+    // Driver / Loader is only a Job now (owner, 2026-12-23): once, everyone on a Driver-only / Loader-only entry who is
+    // still an Operator gets that Job, so the entry can be removed without losing who drives / loads.
+    if (!(await sql`SELECT 1 FROM schema_meta WHERE key = 'employees_job_driver_v2'`).length) {
+      for (const e of await sql`SELECT roles, persons FROM operators WHERE active AND COALESCE(kind, '') = '' AND NOT is_manager`) {
+        const r = Array.isArray(e.roles) ? e.roles : [];
+        const job = r.length && r.every(x => x === 'driver') ? 'driver' : r.length && r.every(x => x === 'loader') ? 'loader' : '';
+        if (!job) continue;
+        for (const p of (Array.isArray(e.persons) ? e.persons : [])) {
+          const n = String((p && p.name) || '').trim().toLowerCase();
+          if (n) await sql`UPDATE floor_people SET job_role = ${job} WHERE active AND lower(name) = ${n} AND job_role = 'operator'`;
+        }
+      }
+      await sql`INSERT INTO schema_meta (key, value) VALUES ('employees_job_driver_v2', NOW()::TEXT) ON CONFLICT (key) DO NOTHING`;
+    }
     // One-time migration: turn each existing single-person row into a machine
     // with that one person, and move the machine-name column into `name` so
     // `name` consistently means the machine label going forward.
@@ -1873,6 +1978,16 @@ async function initDb() {
       if (ids.length) {
         await sql`UPDATE operators SET roles = ${ids} WHERE id = ${op.id}`;
       }
+    }
+    // Dispatch apart from Ready to Deliver (owner, 2026-12-23), once: the machines that did Ready to Deliver were the
+    // Dispatch (its tabs, Record Delivery) - they become Dispatch, and a new machine is made for Ready to Deliver.
+    const [dispMoved] = await sql`SELECT 1 FROM schema_meta WHERE key = 'dispatch_role_v1'`;
+    if (!dispMoved) {
+      await sql`UPDATE operators SET roles = array_append(array_remove(roles, 'storage'), 'dispatch')
+                 WHERE NOT COALESCE(is_manager, false) AND 'storage' = ANY(roles) AND NOT ('dispatch' = ANY(roles))`;
+      await sql`UPDATE operators SET roles = array_remove(roles, 'storage')
+                 WHERE NOT COALESCE(is_manager, false) AND 'storage' = ANY(roles) AND 'dispatch' = ANY(roles)`;
+      await sql`INSERT INTO schema_meta (key, value) VALUES ('dispatch_role_v1', NOW()::TEXT) ON CONFLICT (key) DO NOTHING`;
     }
 
     // Dropdown blacklist — values removed from the brand/supplier dropdown
@@ -2003,7 +2118,10 @@ async function initDb() {
     // Each row represents a delivered E-job that has been "adjusted" —
     // manual (offline) paper consumption allocated as wastage. The
     // original job row in `jobs` is NEVER modified; this is a parallel
-    // ledger that the Finalized tab reads from.
+    // ledger that the Finalized tab reads from. The feature itself is off
+    // main (owner, 2026-12-22) and stays on feature/hamza; its tables and
+    // saved rows are kept here so nothing is lost and both branches keep
+    // the same database schema.
     await sql`
       CREATE TABLE IF NOT EXISTS job_adjustments (
         id              SERIAL PRIMARY KEY,
@@ -2111,6 +2229,8 @@ async function initDb() {
     }
     // (No Access Register row is ever removed or changed here - the owner sets who has what, 2026-11-24. New rows only
     // get their defaults above.)
+    // The owner's one-time changes (ensureAlarmSchema runs every start; here too, for a new database's first start).
+    await ensureAlarmSchema(sql);
     // QC and QA (owner, 2026-11-11) - their own Operator columns, starting with what Operator has.
     for (const r of Object.values(OPERATOR_KIND_ROLE)) {
       await sql`
@@ -2141,6 +2261,9 @@ async function initDb() {
     // button later - possibly on another machine - so the half-filled form has
     // to outlive the browser tab. Cleared the moment the delivery is recorded.
     await sql`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS delivery_draft JSONB NOT NULL DEFAULT '{}'::jsonb`;
+    // Shade card deliveries of a job that also has a normal delivery (owner, 2026-12-22) - kept apart from
+    // deliveries, so the copies never count as shipped cartons. See hasTwoDeliveries().
+    await sql`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS shade_deliveries JSONB NOT NULL DEFAULT '[]'::jsonb`;
     await sql`CREATE SCHEMA IF NOT EXISTS finance`;
     await sql`
       CREATE TABLE IF NOT EXISTS finance.product_rates (
@@ -2251,6 +2374,11 @@ async function initDb() {
     // from there; each station entry keeps the Store entries it made.
     await sql`ALTER TABLE plate_sizes ADD COLUMN IF NOT EXISTS store_part_id INTEGER`;
     await sql`ALTER TABLE plate_stock_tx ADD COLUMN IF NOT EXISTS store_tx_ids INTEGER[]`;
+    // Make plate (the Use of a New / Old job) puts the plates on the job's product (owner, 2026-12-22: "use means make
+    // plate"): the plates it made, the ones it replaced and their events - so a Reverse or an Edit takes them back.
+    await sql`ALTER TABLE plate_stock_tx ADD COLUMN IF NOT EXISTS plate_ids INTEGER[]`;
+    await sql`ALTER TABLE plate_stock_tx ADD COLUMN IF NOT EXISTS plate_scrapped_ids INTEGER[]`;
+    await sql`ALTER TABLE plate_stock_tx ADD COLUMN IF NOT EXISTS plate_event_ids INTEGER[]`;
     // One plate size per Store item (the CTP Station's sizes are made from the Store's plates, owner 2026-11-24).
     try { await sql`CREATE UNIQUE INDEX IF NOT EXISTS plate_sizes_store_part_uq ON plate_sizes (store_part_id) WHERE deleted_at IS NULL AND store_part_id IS NOT NULL`; }
     catch (e) { console.error('plate_sizes_store_part_uq not created:', e.message); }
@@ -2267,6 +2395,19 @@ async function initDb() {
     // same but the design changed") and why the product went to its current revision.
     await sql`ALTER TABLE finance.products ADD COLUMN IF NOT EXISTS design TEXT`;
     await sql`ALTER TABLE finance.products ADD COLUMN IF NOT EXISTS revision_reason TEXT`;
+    // Artworks & Matter Approval and Shade Card of a product (owner, 2026-12-25): as last ticked on one of its job cards
+    // (see syncProductChecks). A table of its own - a row here does not make a product row in finance.products.
+    await sql`CREATE TABLE IF NOT EXISTS finance.product_checks (
+        key        TEXT PRIMARY KEY,
+        amma       BOOLEAN NOT NULL DEFAULT FALSE,
+        shade      BOOLEAN NOT NULL DEFAULT FALSE,
+        job_id     INTEGER,
+        updated_by TEXT,
+        updated_at TIMESTAMPTZ DEFAULT NOW()
+      )`;
+    // No Shade Card and E-Leaflet (owner, 2026-12-28) follow the product the same way.
+    await sql`ALTER TABLE finance.product_checks ADD COLUMN IF NOT EXISTS no_shade BOOLEAN NOT NULL DEFAULT FALSE`;
+    await sql`ALTER TABLE finance.product_checks ADD COLUMN IF NOT EXISTS eleaflet BOOLEAN NOT NULL DEFAULT FALSE`;
     // A product's earlier revisions (owner, 2026-12-05: "the artwork form should have a history ... if the revision
     // number is 3 the last 2 should be there"): when the revision goes up, the form as it was is kept here.
     await sql`CREATE TABLE IF NOT EXISTS finance.product_revisions (
@@ -2293,6 +2434,18 @@ async function initDb() {
         created_at  TIMESTAMPTZ DEFAULT NOW()
       )`;
     await sql`CREATE INDEX IF NOT EXISTS plate_events_product_idx ON plate_events (product_key)`;
+    // Plate sets (owner, 2026-12-23): a product's plates are kept as sets - a set is one job's plates on one plate size
+    // (one machine). A plate made again for a set replaces its old one; a new set keeps the old sets until they are
+    // destroyed. The plates already there: one set per product and size, in the order they were first made.
+    await sql`ALTER TABLE plates ADD COLUMN IF NOT EXISTS set_no INTEGER`;
+    if (!(await sql`SELECT 1 FROM schema_meta WHERE key = 'plates_set_no_v1'`).length) {
+      await sql`
+        WITH f AS (SELECT product_key, size_id, MIN(made_at) AS first_at FROM plates GROUP BY product_key, size_id),
+             n AS (SELECT product_key, size_id, ROW_NUMBER() OVER (PARTITION BY product_key ORDER BY first_at, size_id) AS no FROM f)
+        UPDATE plates p SET set_no = n.no FROM n
+         WHERE p.product_key = n.product_key AND p.size_id IS NOT DISTINCT FROM n.size_id AND p.set_no IS NULL`;
+      await sql`INSERT INTO schema_meta (key, value) VALUES ('plates_set_no_v1', NOW()::TEXT) ON CONFLICT (key) DO NOTHING`;
+    }
     // Dies (owner, 2026-12-03): each die - size, supplier, brand - and the products it cuts. One die serves many
     // products of the same size; a product whose design changed gets a new die and the old one is marked old.
     await sql`
@@ -2621,6 +2774,38 @@ async function initDb() {
     } catch (e) { console.error('Top-ups into packets:', e.message); }
     // Every job's number within its product, once (owner, 2026-12-03) - oldest first.
     try { await fillProductSeqs(sql); } catch (e) { console.error('Product job numbers:', e.message); }
+    // Plate sets from the jobs already printed (owner, 2026-12-23), once.
+    try {
+      if (!(await sql`SELECT 1 FROM schema_meta WHERE key = 'plates_from_jobs_v1'`).length) {
+        const n = await plateSetsFromJobs(sql);
+        await sql`INSERT INTO schema_meta (key, value) VALUES ('plates_from_jobs_v1', ${String(n)}) ON CONFLICT (key) DO NOTHING`;
+      }
+      if (!(await sql`SELECT 1 FROM schema_meta WHERE key = 'plates_topup_v1'`).length) {
+        const n = await plateTopUpAll(sql);
+        await sql`INSERT INTO schema_meta (key, value) VALUES ('plates_topup_v1', ${String(n)}) ON CONFLICT (key) DO NOTHING`;
+      }
+      // A set for each plate size a product's plates were made in, its size on it, from the Plate usage (owner, 2026-12-23), once.
+      if (!(await sql`SELECT 1 FROM schema_meta WHERE key = 'plates_by_size_v1'`).length) {
+        const r = await require('./plate-sets-by-size').run(sql, { namesOf: plateNamesOfJob, metaKey: 'plates_by_size_v1' });
+        console.log('Plate sets by size:', JSON.stringify(r));
+      }
+    } catch (e) { console.error('Plate sets from jobs:', e.message); }
+    // Plates picked up, once (owner, 2026-12-24: "make all those picked up, only these - after this the CTP person will
+    // do so"): every job whose printing was done by now leaves "Printing done - pick up the plates"; the ones printed
+    // after this come up there as before.
+    try {
+      if (!(await sql`SELECT 1 FROM schema_meta WHERE key = 'plates_picked_all_v1'`).length) {
+        const last = String(STAGES.length - 1);
+        const rows = await sql`
+          INSERT INTO plate_pickups (job_id, by_name)
+          SELECT j.id, 'Marked picked up at once (2026-12-24)' FROM jobs j
+           WHERE j.deleted_at IS NULL AND j.stages -> '1' ->> 'at' IS NOT NULL
+             AND (COALESCE(j.stage_index, 0) >= 2 OR j.stages -> ${last} ->> 'status' = 'done')
+          ON CONFLICT (job_id) DO NOTHING RETURNING job_id`;
+        await sql`INSERT INTO schema_meta (key, value) VALUES ('plates_picked_all_v1', ${String(rows.length)}) ON CONFLICT (key) DO NOTHING`;
+        console.log(`Plates marked picked up at once: ${rows.length} jobs`);
+      }
+    } catch (e) { console.error('Plates picked up at once:', e.message); }
     await sql`
       INSERT INTO schema_meta (key, value) VALUES ('schema_version', ${SCHEMA_VERSION})
       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
@@ -2677,9 +2862,12 @@ async function authMiddleware(req, res, next) {
         try {
           await dbReady;
           const sql = getDb();
+          // shared_n: how many employees use this login (owner, 2026-12-22) - two or more asks for a PIN first.
           const rows = await sql`
-            SELECT s.revoked_at, u.blocked_at
+            SELECT s.revoked_at, u.blocked_at, fp.id AS person_id, fp.name AS person_name, fp.app_roles AS person_roles,
+                   (SELECT COUNT(*)::int FROM floor_people f WHERE f.active AND f.login_user_id = u.id) AS shared_n
             FROM sessions s JOIN users u ON u.id = s.user_id
+            LEFT JOIN floor_people fp ON fp.id = s.person_id AND fp.active AND fp.login_user_id = u.id
             WHERE s.id = ${candidate.sid}
           `;
           const row = rows[0];
@@ -2689,6 +2877,25 @@ async function authMiddleware(req, res, next) {
             res.clearCookie(SESSION_COOKIE, { path: '/' });
             req.authSignedOut = true;   // /api/auth/alive tells the page it was signed out (owner, 2026-11-18)
           } else {
+            if (row.person_id) {
+              candidate.login_name = candidate.name;
+              candidate.name = row.person_name;
+              candidate.person_id = row.person_id;
+              candidate.person_name = row.person_name;
+            }
+            // A Station terminal's login is never asked: the Station has its own PIN for each operator.
+            const stationOnly = (() => { const r = normalizeUserRoles(Array.isArray(candidate.roles) && candidate.roles.length ? candidate.roles : candidate.role); return r.length > 0 && r.every(x => /^operator/.test(x)); })();
+            candidate.shared_login = row.shared_n >= 2 && !stationOnly;
+            // The person's own roles, when given (owner, 2026-12-30: "if one is procurement and other store keeper ...
+            // both will have different access"): they take the login's place while that person's PIN is in - tabs,
+            // buttons and the Access Register's role columns all follow them. None ticked = the login's roles.
+            const own = row.person_id ? personAppRoles(row.person_roles) : [];
+            if (own.length) {
+              candidate.login_roles = normalizeUserRoles(Array.isArray(candidate.roles) && candidate.roles.length ? candidate.roles : candidate.role);
+              candidate.roles = own;
+              candidate.role = own[0];
+              candidate.person_roles = true;
+            }
             req.user = candidate;
             // Heartbeat so the Users tab's "last seen" stays fresh. Fire
             // and forget, throttled, so it never adds latency to the
@@ -2708,6 +2915,10 @@ async function authMiddleware(req, res, next) {
   }
   // Signed-in requests are the ones checked against the Permissions table.
   if (req.user) await ensureRolePermsFresh();
+  // A login shared by two or more employees: only sign-in and the PIN screen until someone enters their PIN.
+  if (req.user && req.user.shared_login && !req.user.person_id && req.path.startsWith('/api/') && !/^\/api\/(auth|person|store)\//.test(req.path)) {   // the Store has its own sign-in
+    return res.status(423).json({ error: 'Enter your PIN first', pin_required: true });
+  }
   next();
 }
 // Best-effort User-Agent → short human label for the Users tab's session
@@ -2838,6 +3049,25 @@ async function jobCardEntryPin(sql, rawPin) {
 // Which machine a job-card entry acts as: by name when the particulars row
 // names one, else by preferred role (coatings vs embellish share stage 2),
 // else the first active machine covering the stage.
+// The designation written as the Machine of a job card entry by a signed-in user (owner, 2026-12-23): the Job of
+// the employee on that login - the one who signed in with their PIN on a shared login, or the login's only
+// employee - else the login's role (highest first).
+async function jobCardDesk(sql, user) {
+  try {
+    const rows = user && user.person_id
+      ? await sql`SELECT job_role FROM floor_people WHERE id = ${user.person_id}`
+      : user && user.id ? await sql`SELECT job_role FROM floor_people WHERE active AND login_user_id = ${user.id} LIMIT 2` : [];
+    const job = rows.length === 1 ? String(rows[0].job_role || '') : '';
+    if (job && job !== 'other') return jobLabel(job);
+  } catch (e) { /* the login's role below */ }
+  return jobCardDeskLabel(user);
+}
+const JOB_CARD_DESK = [['super_admin', 'Super Admin'], ['ceo', 'CEO'], ['admin', 'Admin'], ['production_manager', 'Production Manager'],
+  ['finance', 'Finance'], ['store_manager', 'Store Manager'], ['procurement', 'Procurement'], ['design', 'Design'], ['gate_admin', 'Gate']];
+function jobCardDeskLabel(user) {
+  const hit = JOB_CARD_DESK.find(([r]) => user && userHasRole(user, r));
+  return hit ? hit[1] : 'Job card';
+}
 async function resolveJobCardMachine(sql, body) {
   const stageIdx = parseInt(body.stage_index, 10);
   if (!Number.isFinite(stageIdx)) return null;
@@ -3064,12 +3294,16 @@ function deliveryFactsText(d) {
   ];
   return parts.filter(Boolean).join(', ');
 }
-async function logAudit(sql, req, { action, entityType, entityId, summary, metadata }) {
+async function logAudit(sql, req, { action, entityType, entityId, entityKey, summary, metadata }) {
   if (!req.user) return;
+  // entity_id is a number: a text id (a product's key) goes in entity_key - in entity_id it failed the whole entry.
+  let id = entityId == null || entityId === '' ? null : entityId;
+  let key = entityKey == null || entityKey === '' ? null : String(entityKey).slice(0, 200);
+  if (id !== null && !/^\d+$/.test(String(id))) { if (key === null) key = String(id).slice(0, 200); id = null; }
   try {
     await sql`
-      INSERT INTO audit_log (user_id, user_email, action, entity_type, entity_id, summary, metadata)
-      VALUES (${req.user.id}, ${req.user.email}, ${action}, ${entityType || null}, ${entityId || null}, ${summary}, ${JSON.stringify(metadata || {})})
+      INSERT INTO audit_log (user_id, user_email, action, entity_type, entity_id, entity_key, summary, metadata, actor_name)
+      VALUES (${req.user.id}, ${req.user.email}, ${action}, ${entityType || null}, ${id}, ${key}, ${summary}, ${JSON.stringify(metadata || {})}, ${req.user.person_name || null})
     `;
   } catch (e) {
     // Audit failures should never break the user-facing request.
@@ -3227,17 +3461,24 @@ app.get('/api/auth/me', async (req, res) => {
         return res.status(401).json({ error: 'Account no longer exists' });
       }
       const freshRoles = normalizeUserRoles(Array.isArray(dbUser.roles) && dbUser.roles.length ? dbUser.roles : dbUser.role);
-      const tokenRoles = normalizeUserRoles(req.user.roles && req.user.roles.length ? req.user.roles : req.user.role);
+      // An employee with their own roles: the token keeps the login's (login_roles); the roles served stay the person's.
+      const tokenRoles = req.user.person_roles ? (req.user.login_roles || [])
+        : normalizeUserRoles(req.user.roles && req.user.roles.length ? req.user.roles : req.user.role);
       const freshCompany = dbUser.client_company || null;
       const tokenCompany = req.user.client_company || null;
       const rolesChanged   = freshRoles.join(',') !== tokenRoles.join(',');
       const companyChanged = freshCompany !== tokenCompany;
-      const freshName = dbUser.display_name || dbUser.name || req.user.name;
-      const nameChanged = freshName !== req.user.name;
+      // The login's own name - the person who entered a PIN shows as req.user.name, but the token keeps the login's.
+      const tokenName = req.user.person_id ? req.user.login_name : req.user.name;
+      const freshName = dbUser.display_name || dbUser.name || tokenName;
+      const nameChanged = freshName !== tokenName;
       if (rolesChanged || companyChanged || nameChanged) {
-        req.user = { ...req.user, name: freshName, role: dbUser.role, roles: freshRoles, client_company: freshCompany };
+        req.user = req.user.person_roles
+          ? { ...req.user, login_roles: freshRoles, client_company: freshCompany }
+          : { ...req.user, role: dbUser.role, roles: freshRoles, client_company: freshCompany };
+        if (req.user.person_id) req.user.login_name = freshName; else req.user.name = freshName;
         const sessionToken = jwt.sign(
-          { id: dbUser.id, email: dbUser.email, name: req.user.name, picture: req.user.picture, role: dbUser.role, roles: freshRoles, client_company: freshCompany, sid: req.user.sid },
+          { id: dbUser.id, email: dbUser.email, name: freshName, picture: req.user.picture, role: dbUser.role, roles: freshRoles, client_company: freshCompany, sid: req.user.sid },
           JWT_SECRET,
           { expiresIn: '30d' }
         );
@@ -3252,6 +3493,94 @@ app.get('/api/auth/me', async (req, res) => {
     console.error('auth/me role refresh failed:', e.message);
   }
   res.json({ user: req.user });
+});
+
+// ── Shared login: who is using it (owner, 2026-12-22) ─────────
+// Two or more employees on one login (Users > Employees > App login): after sign-in each picks their name and enters
+// their own 4-digit PIN; the session then acts as that person (their name on every "done by") until they leave.
+// PINs are stored hashed. 5 wrong PINs lock this device for 5 minutes.
+const nodeCrypto = require('crypto');
+function hashPersonPin(pin) {
+  const salt = nodeCrypto.randomBytes(16).toString('hex');
+  return salt + ':' + nodeCrypto.scryptSync(String(pin), salt, 32).toString('hex');
+}
+function personPinMatches(pin, stored) {
+  const [salt, hash] = String(stored || '').split(':');
+  if (!salt || !hash) return false;
+  const got = nodeCrypto.scryptSync(String(pin), salt, 32);
+  const want = Buffer.from(hash, 'hex');
+  return want.length === got.length && nodeCrypto.timingSafeEqual(got, want);
+}
+const validPersonPin = pin => /^\d{4}$/.test(String(pin || ''));
+// The readable copy for the Super Admin: AES-256-GCM with a key from the server's secret.
+const _pinKey = nodeCrypto.createHash('sha256').update(String(JWT_SECRET) + ':person-pin').digest();
+function encPersonPin(pin) {
+  const iv = nodeCrypto.randomBytes(12);
+  const c = nodeCrypto.createCipheriv('aes-256-gcm', _pinKey, iv);
+  const out = Buffer.concat([c.update(String(pin), 'utf8'), c.final()]);
+  return [iv.toString('hex'), c.getAuthTag().toString('hex'), out.toString('hex')].join(':');
+}
+function decPersonPin(s) {
+  try {
+    const [iv, tag, data] = String(s || '').split(':');
+    if (!iv || !tag || !data) return '';
+    const d = nodeCrypto.createDecipheriv('aes-256-gcm', _pinKey, Buffer.from(iv, 'hex'));
+    d.setAuthTag(Buffer.from(tag, 'hex'));
+    return Buffer.concat([d.update(Buffer.from(data, 'hex')), d.final()]).toString('utf8');
+  } catch (e) { return ''; }
+}
+app.get('/api/person/people', async (req, res) => {
+  if (!req.user || !req.user.id) return res.status(401).json({ error: 'Not signed in' });
+  try {
+    await dbReady;
+    const sql = getDb();
+    const rows = await sql`SELECT id, name, name_ur, code, job_role, pin_hash <> '' AS has_pin FROM floor_people
+                           WHERE active AND login_user_id = ${req.user.id} ORDER BY lower(name)`;
+    res.json({ people: rows, person_id: req.user.person_id || null, shared: rows.length >= 2 });
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+app.post('/api/person/enter', async (req, res) => {
+  if (!req.user || !req.user.id || !req.user.sid) return res.status(401).json({ error: 'Not signed in' });
+  try {
+    await dbReady;
+    const sql = getDb();
+    const pin = String((req.body && req.body.pin) || '').trim();
+    if (!validPersonPin(pin)) return res.status(400).json({ error: 'Enter your 4-digit PIN' });
+    const s = (await sql`SELECT pin_fails, pin_locked_until FROM sessions WHERE id = ${req.user.sid}`)[0];
+    if (s && s.pin_locked_until && new Date(s.pin_locked_until) > new Date()) {
+      const mins = Math.ceil((new Date(s.pin_locked_until) - Date.now()) / 60000);
+      return res.status(429).json({ error: `Too many wrong PINs - try again in ${mins} minute${mins === 1 ? '' : 's'}` });
+    }
+    // Only the PIN (owner, 2026-12-22: "it should just ask for pin ... so 1 employee doesnt know that another have this
+    // same email too"): the PIN says who it is - each person on a login has their own (checked when it is set).
+    const people = await sql`SELECT id, name, pin_hash, pin_enc FROM floor_people WHERE active AND login_user_id = ${req.user.id} AND pin_hash <> ''`;
+    const p = people.find(x => personPinMatches(pin, x.pin_hash));
+    if (!p) {
+      const fails = ((s && s.pin_fails) || 0) + 1;
+      if (fails >= 5) {
+        await sql`UPDATE sessions SET pin_fails = 0, pin_locked_until = NOW() + INTERVAL '5 minutes' WHERE id = ${req.user.sid}`;
+        return res.status(429).json({ error: 'Too many wrong PINs - try again in 5 minutes' });
+      }
+      await sql`UPDATE sessions SET pin_fails = ${fails} WHERE id = ${req.user.sid}`;
+      // 403, not 401: the page takes a 401 as "signed out".
+      return res.status(403).json({ error: `Wrong PIN (${5 - fails} tr${5 - fails === 1 ? 'y' : 'ies'} left)` });
+    }
+    if (!p.pin_enc) await sql`UPDATE floor_people SET pin_enc = ${encPersonPin(pin)} WHERE id = ${p.id}`;   // a PIN set before it was kept readable
+    await sql`UPDATE sessions SET person_id = ${p.id}, pin_fails = 0, pin_locked_until = NULL WHERE id = ${req.user.sid}`;
+    req.user = { ...req.user, person_id: p.id, person_name: p.name };
+    await logAudit(sql, req, { action: 'person.enter', entityType: 'floor_person', entityId: p.id, summary: `${p.name} entered their PIN on ${req.user.email}` });
+    res.json({ ok: true, person: { id: p.id, name: p.name } });
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+app.post('/api/person/leave', async (req, res) => {
+  if (!req.user || !req.user.id || !req.user.sid) return res.status(401).json({ error: 'Not signed in' });
+  try {
+    await dbReady;
+    const sql = getDb();
+    if (req.user.person_id) await logAudit(sql, req, { action: 'person.leave', entityType: 'floor_person', entityId: req.user.person_id, summary: `${req.user.person_name} left (PIN logout) on ${req.user.email}` });
+    await sql`UPDATE sessions SET person_id = NULL WHERE id = ${req.user.sid}`;
+    res.json({ ok: true });
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
 
 function publicUser(u) {
@@ -3274,6 +3603,11 @@ function publicUser(u) {
 // 'gate_admin' (owner, 2026-10-26): Gate Admin - what it may do is set in the Access Register; nothing by default.
 // 'design' (owner, 2026-12-03): Design - adds products and their details on the Product Rate tab; no rates, no revenue.
 const ROLE_PRIORITY = ['super_admin', 'admin', 'production_manager', 'store_manager', 'finance', 'ceo', 'procurement', 'design', 'gate_admin', 'operator', 'client'];
+// An employee's own roles (floor_people.app_roles), highest first: known roles only, never Client (an outside login).
+function personAppRoles(src) {
+  const rs = normalizeUserRoles(src);
+  return ROLE_PRIORITY.filter(r => r !== 'client' && rs.includes(r));
+}
 // actingUser: only a Super Admin can grant or keep the super_admin role on
 // anyone (including themselves) — a plain Admin submitting 'super_admin' in
 // the payload (by tampering with the request, since the checkbox is hidden
@@ -3327,6 +3661,16 @@ app.get('/api/user-names', requireAuth, async (req, res) => {
     const sql = getDb();
     const rows = await sql`SELECT email, display_name, name FROM users`;
     res.json(rows.map(r => ({ email: r.email, name: r.display_name || r.name || '' })).filter(r => r.name));
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+// Each employee's code by name (owner, 2026-12-28: "operator codes should be written ... everywhere with it so we
+// know who did it") - every screen shows it beside the name.
+app.get('/api/person-codes', requireAuth, async (req, res) => {
+  try {
+    await dbReady;
+    const sql = getDb();
+    const rows = await sql`SELECT name, code FROM floor_people WHERE active AND COALESCE(code, '') <> ''`;
+    res.json(rows.map(r => ({ name: String(r.name || '').trim(), code: String(r.code || '').trim() })).filter(r => r.name && r.code));
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
 // Name a login (Users). Empty = back to its Google name. New entries are signed with it from the next page load.
@@ -3746,9 +4090,7 @@ app.get('/api/audit', requireAuth, async (req, res) => {
     const userIdNum   = user_id   !== undefined && user_id   !== '' ? parseInt(user_id, 10)   : null;
     // Type filter matches the action-tag badge shown in the UI (e.g. "job"
     // matches job.create/job.stage/job.update/…) — one dropdown value per
-    // action prefix rather than entity_type, since wastage_adjustment.*
-    // rows are entity_type 'job' too and need to stay their own filterable
-    // bucket.
+    // action prefix rather than entity_type.
     const typePrefix = req.query.type ? String(req.query.type) + '.%' : null;
     // Day boundaries in BUSINESS time — same conversion as the inventory
     // transactions report, so "From/To" here means the same calendar day
@@ -3772,10 +4114,9 @@ app.get('/api/audit', requireAuth, async (req, res) => {
         AND (${toEndIso}::timestamptz IS NULL OR created_at <  ${toEndIso}::timestamptz)
       ORDER BY id DESC LIMIT ${cap}
     `;
-    // Wastage Adjustment's audit trail (adjust/post/remove) follows the
-    // same wastage_adjustment permission as the feature itself — it must
-    // never leak to a role that can't otherwise see the feature.
-    if (!roleHasPermission(req.user, 'wastage_adjustment', 'view') && !userHasRole(req.user, 'super_admin')) {
+    // Wastage Adjustment is off main (owner, 2026-12-22; it stays on
+    // feature/hamza). Its old audit lines are still Super Admin only.
+    if (!userHasRole(req.user, 'super_admin')) {
       rows = rows.filter(r => !String(r.action || '').startsWith('wastage_adjustment.'));
     }
     res.json(rows);
@@ -3822,7 +4163,43 @@ app.get('/api/role-permissions', requireSuperAdmin, async (req, res) => {
       matrix[r.permission_key][r.role] = r.level;
     }
     const groups = Object.entries(ROLE_PERMISSION_DEFAULTS).map(([key, def]) => ({ key, label: def.label, extra: def.extra || [] }));
-    res.json({ groups, roles: EDITABLE_PERMISSION_ROLES, matrix });
+    // No person columns any more (owner, 2026-12-30): people follow their role.
+    res.json({ groups, roles: EDITABLE_PERMISSION_ROLES, matrix, people: [] });
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+// The employees who each enter their own PIN on a shared login (2+ people on one email): each gets an Access
+// Register column of their own (owner, 2026-12-22). roles = the login's roles, which a column follows until changed.
+async function sharedLoginPeople(sql) {
+  const rows = await sql`
+    SELECT fp.id, fp.name, fp.code, fp.job_role, fp.app_roles, u.email AS login_email, u.name AS login_name, u.role, u.roles
+    FROM floor_people fp JOIN users u ON u.id = fp.login_user_id
+    WHERE fp.active AND fp.login_user_id IN (
+      SELECT login_user_id FROM floor_people WHERE active AND login_user_id IS NOT NULL GROUP BY login_user_id HAVING COUNT(*) >= 2)
+    ORDER BY u.email, lower(fp.name)`;
+  return rows.map(r => ({ id: r.id, name: r.name, code: r.code || '', job_role: r.job_role, login_email: r.login_email, login_name: r.login_name || '',
+    // Their own roles when set (owner, 2026-12-30), else the login's.
+    own_roles: personAppRoles(r.app_roles).length > 0,
+    roles: personAppRoles(r.app_roles).length ? personAppRoles(r.app_roles) : normalizeUserRoles(Array.isArray(r.roles) && r.roles.length ? r.roles : r.role) }));
+}
+async function personForPermRole(sql, role) {
+  const m = /^person:(\d+)$/.exec(String(role || ''));
+  if (!m) return null;
+  const [p] = await sql`SELECT id, name FROM floor_people WHERE id = ${parseInt(m[1], 10)} AND active AND login_user_id IS NOT NULL`;
+  return p || null;
+}
+// Back to the login's access: every row of this person's own column goes.
+app.delete('/api/role-permissions/person/:id(\\d+)', requireSuperAdmin, async (req, res) => {
+  try {
+    await dbReady;
+    const sql = getDb();
+    const id = parseInt(req.params.id, 10);
+    const [p] = await sql`SELECT id, name FROM floor_people WHERE id = ${id}`;
+    if (!p) return res.status(404).json({ error: 'Employee not found' });
+    const gone = await sql`DELETE FROM role_permissions WHERE role = ${'person:' + id} RETURNING permission_key`;
+    await refreshRolePermissions();
+    await logAudit(sql, req, { action: 'role_permission.update', entityType: 'role_permission', entityId: null,
+      summary: `${p.name}: access back to the login's (${gone.length} row${gone.length === 1 ? '' : 's'} reset)` });
+    res.json({ ok: true, reset: gone.length });
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
 
@@ -3833,7 +4210,10 @@ app.put('/api/role-permissions', requireSuperAdmin, async (req, res) => {
     const { key, role, level } = req.body || {};
     const def = ROLE_PERMISSION_DEFAULTS[key];
     if (!def) return res.status(400).json({ error: 'Unknown permission key' });
+    // Roles only - a person follows their App role (owner, 2026-12-30).
+    const person = null;
     if (!EDITABLE_PERMISSION_ROLES.includes(role)) return res.status(400).json({ error: 'Unknown or non-editable role' });
+    if (person && key === 'user_accessregister_tab_access') return res.status(400).json({ error: 'The Access Register is Super Admin only' });
     const validLevels = ['no', 'hidden', ...(ACTION_BUTTON_KEYS.includes(key) ? [] : ['view']), 'yes', ...(def.extra || [])];
     if (!validLevels.includes(level)) return res.status(400).json({ error: `level must be one of: ${validLevels.join(', ')}` });
     await sql`
@@ -3846,7 +4226,7 @@ app.put('/api/role-permissions', requireSuperAdmin, async (req, res) => {
       action: 'role_permission.update',
       entityType: 'role_permission',
       entityId: null,
-      summary: `${def.label}: ${role} → ${level.toUpperCase()}`,
+      summary: `${def.label}: ${person ? person.name : role} → ${level.toUpperCase()}`,
     });
     res.json({ ok: true });
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
@@ -4093,6 +4473,8 @@ app.put('/api/operators/:id/manager-persons', requireStationUser, requirePermiss
     const sql = getDb();
     const v = await verifyManagerPin(sql, String(req.body.pin || '').trim());
     if (v.error) return res.status(v.status).json({ error: v.error });
+    // QC only marks present / absent now (owner, 2026-12-23): a machine's people change in Users > Employees.
+    return res.status(403).json({ error: QC_NO_MOVES });
     const id = parseInt(req.params.id, 10);
     const persons = parsePersons(req.body);
     if (!persons.length) return res.status(400).json({ error: 'Add at least one operator on this machine' });
@@ -4111,16 +4493,98 @@ app.put('/api/operators/:id/manager-persons', requireStationUser, requirePermiss
 
 // Floor operators list (owner, 2026-10-24): every person who works the
 // machines; a machine picks its people from here.
+// Employees (owner, 2026-12-22): the same list, now every employee - code, job, the stations they work on, and for
+// one who uses the app the login (email) and a personal PIN. The Station's Manager PIN still only adds / renames.
+const EMPLOYEE_JOBS = ['ceo', 'director', 'operator', 'sorting', 'breaking', 'dispatch_incharge', 'designer', 'finance', 'admin', 'hr', 'production_manager', 'procurement', 'qc', 'qa', 'store_keeper', 'cook', 'gate_keeper', 'loader', 'driver', 'other'];
+const canSetEmployeeLogin = u => userHasRole(u, 'super_admin') || userHasRole(u, 'admin');
+// QC only marks present / absent (owner, 2026-12-23): with the QC PIN, no adding, renaming or moving employees.
+const QC_NO_MOVES = 'QC can only mark operators present or absent - moving or changing them is done in Users > Employees.';
+const noQcPin = (req, res, next) => req.managerPinOperator ? res.status(403).json({ error: QC_NO_MOVES }) : next();
 app.get('/api/floor-people', managerPinOr(requireOperatorViewer), async (req, res) => {
   try {
     await dbReady;
     const sql = getDb();
-    res.json(await sql`SELECT id, name, name_ur FROM floor_people WHERE active ORDER BY lower(name)`);
+    if (req.managerPinOperator) return res.json(await sql`SELECT id, name, name_ur, code, job_role FROM floor_people WHERE active ORDER BY lower(name)`);
+    const rows = await sql`SELECT fp.id, fp.name, fp.name_ur, fp.code, fp.job_role, fp.login_user_id, fp.pin_hash <> '' AS has_pin, fp.pin_enc, fp.app_roles,
+                              u.email AS login_email, COALESCE(u.display_name, u.name) AS login_name
+                       FROM floor_people fp LEFT JOIN users u ON u.id = fp.login_user_id
+                       WHERE fp.active ORDER BY lower(fp.name)`;
+    // The PIN itself only to the Super Admin (owner, 2026-12-22); '' = set before it was kept readable.
+    const sa = userHasRole(req.user, 'super_admin');
+    res.json(rows.map(({ pin_enc, ...r }) => sa && r.has_pin ? { ...r, pin: decPersonPin(pin_enc) } : r));
   } catch (err) {
     console.error(err); res.status(500).json({ error: err.message });
   }
 });
-app.post('/api/floor-people', managerPinOr(requireOperatorAdmin), async (req, res) => {
+// The logins an employee can be put on (admin only).
+app.get('/api/floor-people/logins', requireOperatorAdmin, async (req, res) => {
+  try {
+    if (!canSetEmployeeLogin(req.user)) return res.json([]);
+    await dbReady;
+    const sql = getDb();
+    res.json(await sql`SELECT id, email, COALESCE(display_name, name) AS name FROM users WHERE blocked_at IS NULL ORDER BY lower(email)`);
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+// Reads and checks the employee fields of a save. Returns { error, status } or the values to write (null = keep).
+async function readEmployeeFields(sql, req, id, name) {
+  const b = req.body || {};
+  if (req.managerPinOperator) return { code: null, job: null, login: undefined, pinHash: null, pinEnc: null, machines: null, roles: null };
+  const code = 'code' in b ? String(b.code || '').trim().slice(0, 40) : null;
+  if (code) {
+    const dupe = await sql`SELECT name FROM floor_people WHERE active AND lower(code) = lower(${code}) AND id <> ${id || 0}`;
+    if (dupe.length) return { status: 409, error: `Code ${code} is already given to ${dupe[0].name}` };
+  }
+  const job = 'job_role' in b ? String(b.job_role || '') : null;
+  if (job !== null && !EMPLOYEE_JOBS.includes(job)) return { status: 400, error: 'Pick a job' };
+  let login, pinHash = null, pinEnc = null;
+  if (('login_user_id' in b || 'pin' in b || b.clear_pin || 'app_roles' in b) && !canSetEmployeeLogin(req.user)) return { status: 403, error: 'Only an Admin can set an app login, PIN or roles' };
+  // Their own roles on a shared login (owner, 2026-12-30); [] = the login's. Super Admin only by a Super Admin.
+  let roles = null;
+  if ('app_roles' in b) {
+    roles = personAppRoles(Array.isArray(b.app_roles) ? b.app_roles : []);
+    if (roles.includes('super_admin') && !userHasRole(req.user, 'super_admin')) return { status: 403, error: 'Only a Super Admin can give the Super Admin role' };
+  }
+  if ('login_user_id' in b) {
+    login = b.login_user_id ? parseInt(b.login_user_id, 10) : null;
+    if (login && !(await sql`SELECT id FROM users WHERE id = ${login}`).length) return { status: 400, error: 'That login was not found' };
+  }
+  const pin = String(b.pin || '').trim();
+  if (pin) {
+    if (!validPersonPin(pin)) return { status: 400, error: 'The PIN must be 4 digits' };
+    pinHash = hashPersonPin(pin); pinEnc = encPersonPin(pin);
+  } else if (b.clear_pin) { pinHash = ''; pinEnc = ''; }
+  // A login two people share asks for a PIN, so each of them needs one.
+  const cur = id ? (await sql`SELECT login_user_id, pin_hash, pin_enc FROM floor_people WHERE id = ${id}`)[0] : null;
+  const loginNow = login !== undefined ? login : (cur ? cur.login_user_id : null);
+  const pinNow = pinHash !== null ? pinHash : (cur ? cur.pin_hash : '');
+  if (loginNow) {
+    const others = await sql`SELECT name, pin_hash FROM floor_people WHERE active AND login_user_id = ${loginNow} AND id <> ${id || 0}`;
+    if (others.length && !pinNow) return { status: 400, error: `This login is shared with ${others.map(o => o.name).join(', ')} - give ${name} a 4-digit PIN` };
+    // Only the PIN is asked at sign-in, so it must say who it is: no two people on one login with the same PIN.
+    const plain = pin || (cur && cur.pin_enc ? decPersonPin(cur.pin_enc) : '');
+    if (plain && others.some(o => o.pin_hash && personPinMatches(plain, o.pin_hash))) return { status: 409, error: `Someone else on this login already has that PIN - give ${name} another one` };
+  }
+  const machines = Array.isArray(b.machine_ids) ? b.machine_ids.map(x => parseInt(x, 10)).filter(Boolean) : null;
+  return { code, job, login, pinHash, pinEnc, machines, roles };
+}
+// Puts the person on exactly the stations ticked (machines, QC, QA, Driver ...). A station never loses its last person.
+async function setEmployeeMachines(sql, name, nameUr, ids) {
+  const lc = name.toLowerCase(), want = new Set(ids), changes = [];
+  for (const m of await sql`SELECT id, name, persons FROM operators WHERE active`) {
+    const list = Array.isArray(m.persons) ? m.persons : [];
+    const has = list.some(x => x && String(x.name || '').trim().toLowerCase() === lc);
+    if (want.has(m.id) && !has) changes.push({ m, next: [...list, { name, name_ur: nameUr }], add: true });
+    else if (!want.has(m.id) && has) {
+      const next = list.filter(x => !(x && String(x.name || '').trim().toLowerCase() === lc));
+      if (!next.length) return { error: `${name} is the only one on ${m.name} - put someone else on it first` };
+      changes.push({ m, next, add: false });
+    }
+  }
+  for (const c of changes) await sql`UPDATE operators SET persons = ${JSON.stringify(c.next)} WHERE id = ${c.m.id}`;
+  return { added: changes.filter(c => c.add).map(c => c.m.name), removed: changes.filter(c => !c.add).map(c => c.m.name) };
+}
+const jobLabel = j => ({ ceo: 'CEO', dispatch_incharge: 'Dispatch Incharge', production_manager: 'Production Manager', qc: 'QC', qa: 'QA', hr: 'HR', store_keeper: 'Store Keeper', gate_keeper: 'Gate Keeper' })[j] || (j ? j[0].toUpperCase() + j.slice(1) : '');
+app.post('/api/floor-people', managerPinOr(requireOperatorAdmin), noQcPin, async (req, res) => {
   try {
     await dbReady;
     const sql = getDb();
@@ -4128,26 +4592,41 @@ app.post('/api/floor-people', managerPinOr(requireOperatorAdmin), async (req, re
     if (!name) return res.status(400).json({ error: 'Name is required' });
     const dupe = await sql`SELECT id FROM floor_people WHERE active AND lower(name) = lower(${name})`;
     if (dupe.length) return res.status(409).json({ error: `${name} is already on the list` });
-    const row = (await sql`INSERT INTO floor_people (name, name_ur) VALUES (${name}, ${nameUr}) RETURNING id, name, name_ur`)[0];
-    await logAudit(sql, req, { action: 'operator.person_add', entityType: 'floor_person', entityId: row.id, summary: `Added floor operator ${name}` });
+    const f = await readEmployeeFields(sql, req, null, name);
+    if (f.error) return res.status(f.status).json({ error: f.error });
+    // Checked before anything is saved: a new person can only be added to stations, never empty one.
+    const row = (await sql`INSERT INTO floor_people (name, name_ur, code, job_role, login_user_id, pin_hash, pin_enc, app_roles)
+      VALUES (${name}, ${nameUr}, ${f.code || ''}, ${f.job || 'operator'}, ${f.login || null}, ${f.pinHash || ''}, ${f.pinEnc || null}, ${f.roles && f.roles.length ? f.roles : null})
+      RETURNING id, name, name_ur, code, job_role, login_user_id, pin_hash <> '' AS has_pin, app_roles`)[0];
+    let on = { added: [] };
+    if (f.machines && f.machines.length) on = await setEmployeeMachines(sql, name, nameUr, f.machines);
+    await logAudit(sql, req, { action: 'operator.person_add', entityType: 'floor_person', entityId: row.id,
+      summary: `Added employee ${name}${row.code ? ' (' + row.code + ')' : ''} - ${jobLabel(row.job_role)}${on.added && on.added.length ? ', on ' + on.added.join(', ') : ''}${row.login_user_id ? ', with an app login' : ''}${row.app_roles && row.app_roles.length ? ' (roles: ' + row.app_roles.join(', ') + ')' : ''}` });
     res.json(row);
   } catch (err) {
     console.error(err); res.status(500).json({ error: err.message });
   }
 });
 // Renaming carries the new name onto every machine he is on.
-app.put('/api/floor-people/:id', managerPinOr(requireOperatorAdmin), async (req, res) => {
+app.put('/api/floor-people/:id', managerPinOr(requireOperatorAdmin), noQcPin, async (req, res) => {
   try {
     await dbReady;
     const sql = getDb();
     const id = parseInt(req.params.id, 10);
     const name = String(req.body.name || '').trim(), nameUr = String(req.body.name_ur || '').trim();
     if (!name) return res.status(400).json({ error: 'Name is required' });
-    const old = (await sql`SELECT id, name FROM floor_people WHERE id = ${id} AND active`)[0];
+    const old = (await sql`SELECT id, name, code, job_role, login_user_id, app_roles FROM floor_people WHERE id = ${id} AND active`)[0];
     if (!old) return res.status(404).json({ error: 'Operator not found' });
     const dupe = await sql`SELECT id FROM floor_people WHERE active AND lower(name) = lower(${name}) AND id <> ${id}`;
     if (dupe.length) return res.status(409).json({ error: `${name} is already on the list` });
-    const row = (await sql`UPDATE floor_people SET name = ${name}, name_ur = ${nameUr} WHERE id = ${id} RETURNING id, name, name_ur`)[0];
+    const f = await readEmployeeFields(sql, req, id, name);
+    if (f.error) return res.status(f.status).json({ error: f.error });
+    const row = (await sql`UPDATE floor_people SET name = ${name}, name_ur = ${nameUr},
+        code = COALESCE(${f.code}, code), job_role = COALESCE(${f.job}, job_role),
+        login_user_id = CASE WHEN ${f.login !== undefined} THEN ${f.login || null}::int ELSE login_user_id END,
+        pin_hash = COALESCE(${f.pinHash}, pin_hash), pin_enc = CASE WHEN ${f.pinEnc !== null} THEN NULLIF(${f.pinEnc || ''}, '') ELSE pin_enc END,
+        app_roles = CASE WHEN ${f.roles !== null} THEN ${f.roles && f.roles.length ? f.roles : null}::text[] ELSE app_roles END
+      WHERE id = ${id} RETURNING id, name, name_ur, code, job_role, login_user_id, pin_hash <> '' AS has_pin, app_roles`)[0];
     const was = old.name.toLowerCase(), moved = [];
     for (const m of await sql`SELECT id, name, persons FROM operators`) {
       const list = Array.isArray(m.persons) ? m.persons : [];
@@ -4156,14 +4635,33 @@ app.put('/api/floor-people/:id', managerPinOr(requireOperatorAdmin), async (req,
       await sql`UPDATE operators SET persons = ${JSON.stringify(next)} WHERE id = ${m.id}`;
       moved.push(m.name);
     }
-    await logAudit(sql, req, { action: 'operator.person_edit', entityType: 'floor_person', entityId: id, summary: `Renamed floor operator ${old.name} to ${name}${moved.length ? ' (on ' + moved.join(', ') + ')' : ''}` });
+    let on = null;
+    if (f.machines) {
+      on = await setEmployeeMachines(sql, name, nameUr, f.machines);
+      if (on.error) return res.status(409).json({ error: on.error + ' (the other changes were saved)' });
+    }
+    // A login change or a new PIN signs this person out of any device they had entered their PIN on.
+    if (f.login !== undefined && (f.login || null) !== (old.login_user_id || null) || f.pinHash !== null) {
+      await sql`UPDATE sessions SET person_id = NULL WHERE person_id = ${id}`;
+    }
+    const bits = [];
+    if (old.name !== name) bits.push(`renamed from ${old.name}${moved.length ? ' (on ' + moved.join(', ') + ')' : ''}`);
+    if (f.code !== null && f.code !== (old.code || '')) bits.push(`code ${old.code || '-'} -> ${f.code || '-'}`);
+    if (f.job !== null && f.job !== old.job_role) bits.push(`job ${jobLabel(old.job_role)} -> ${jobLabel(f.job)}`);
+    if (on && on.added.length) bits.push('put on ' + on.added.join(', '));
+    if (on && on.removed.length) bits.push('taken off ' + on.removed.join(', '));
+    if (f.login !== undefined && (f.login || null) !== (old.login_user_id || null)) bits.push(f.login ? 'app login changed' : 'app login removed');
+    if (f.pinHash) bits.push('new PIN'); else if (f.pinHash === '') bits.push('PIN cleared');
+    const rolesWas = personAppRoles(old.app_roles).join(', '), rolesNow = f.roles ? f.roles.join(', ') : null;
+    if (rolesNow !== null && rolesNow !== rolesWas) bits.push(`roles ${rolesWas || "the login's"} -> ${rolesNow || "the login's"}`);
+    await logAudit(sql, req, { action: 'operator.person_edit', entityType: 'floor_person', entityId: id, summary: `Edited employee ${name}${bits.length ? ': ' + bits.join(', ') : ''}` });
     res.json(row);
   } catch (err) {
     console.error(err); res.status(500).json({ error: err.message });
   }
 });
 // Only someone on no machine can come off the list.
-app.delete('/api/floor-people/:id', managerPinOr(requireOperatorAdmin), async (req, res) => {
+app.delete('/api/floor-people/:id', managerPinOr(requireOperatorAdmin), noQcPin, async (req, res) => {
   try {
     await dbReady;
     const sql = getDb();
@@ -4549,16 +5047,18 @@ async function aggregateDailyProduction(sql, { date, sectionRole, stageLabel, sh
     // The coating half of a die + coating run (with_die, owner 2026-12-12): its sheets are the die cutting's own, so
     // they are not counted again - the Remarks say the coating was done in the same run. Its waste still counts.
     const sameRunMcs = new Set();
-    if (stageLabel === 'Die Cutting') {
-      const embSheetsField = part.embellish_sheets_qty;
-      const embWasteField  = part.embellish_waste_sheets;
+    // Printing too (owner, 2026-12-28): the Lacquer of a print + lacquer run (with_print) - its sheets are the printing's.
+    const sameRunFlag = stageLabel === 'Die Cutting' ? 'with_die' : 'with_print';
+    if (stageLabel === 'Die Cutting' || stageLabel === 'Printing') {
+      const embSheetsField = stageLabel === 'Die Cutting' ? part.embellish_sheets_qty : null;
+      const embWasteField  = stageLabel === 'Die Cutting' ? part.embellish_waste_sheets : null;
       const embSheetEntries = embSheetsField && Array.isArray(embSheetsField.entries) && embSheetsField.entries.length ? embSheetsField.entries : null;
       const embWasteEntries = embWasteField && Array.isArray(embWasteField.entries) && embWasteField.entries.length ? embWasteField.entries : null;
       // A die + wet-coating machine's coating half: the same - waste here, sheets not again.
       for (const [k, side] of [['coating_sheets_qty', 'sheets'], ['uv_waste_sheets', 'waste']]) {
         const f = part[k];
         for (const e of (f && Array.isArray(f.entries) ? f.entries : [])) {
-          if (!e || !e.with_die || e.date !== date) continue;
+          if (!e || !e[sameRunFlag] || e.date !== date) continue;
           const mc = String(e.machine || '').trim();
           if (!mc) continue;
           sameRunMcs.add(mc);
@@ -4895,6 +5395,9 @@ liveApi.cachedGet('/api/reports/daily-production/printing/:date', managerPinOr(r
         // [{qty:'1200x3', job_id:152}, {qty:'800', job_id:153}] — powers
         // the green breakdown-dot next to Sheets on the Printing tab.
         print_breakdown: isCustom ? [] : (row ? row.printBreakdown : []),
+        // A print + lacquer run (owner, 2026-12-28): "E-1234 Lacquer also done at the same time" - its sheets counted once.
+        embellish_note: (!isCustom && row && row.sameRunJobs) ? [...row.sameRunJobs.entries()]
+          .map(([jobId, finishes]) => `E-${jobId} ${[...finishes].join('+')} also done at the same time`).join(', ') : '',
       };
     });
     await attachMachineHours(sql, date, out);   // Hours from QA's line clearance (owner, 2026-11-11)
@@ -5035,10 +5538,10 @@ liveApi.cachedGet('/api/reports/daily-production/coatings/:date', managerPinOr(r
       const wastePassesByMc = new Map();
       // The coating half of a die + coating run shows under Die Cutting only (owner, 2026-12-12).
       const withDieMcs = new Set([...(qtyEntries || []), ...(wasteEntries || [])]
-        .filter(e => e && e.with_die && e.date === date).map(e => String(e.machine || '').trim()).filter(Boolean));
+        .filter(e => e && (e.with_die || e.with_print) && e.date === date).map(e => String(e.machine || '').trim()).filter(Boolean));
       const creditEntries = (entries, field, sideCounter) => {
         for (const e of entries) {
-          if (!e || e.date !== date || e.with_die) continue;
+          if (!e || e.date !== date || e.with_die || e.with_print) continue;
           const mc = String(e.machine || '').trim();
           if (!mc) continue;
           const v = parseInt(String(e.qty || '').replace(/[^0-9-]/g, ''), 10);
@@ -5467,7 +5970,7 @@ async function aggregateProductionRange(sql, { from, to }) {
     const creditCoatingEntries = (entries, field) => {
       for (const e of entries) {
         if (!e || !e.date || e.date < from || e.date > to) continue;
-        if (e.with_die && field === 'sheets') continue;   // a die + coating run: sheets counted once, as die cutting
+        if ((e.with_die || e.with_print) && field === 'sheets') continue;   // a die + coating / print + lacquer run: sheets counted once
         const mc = String(e.machine || '').trim();
         const op = String(e.operator || '').trim();
         const v = parseInt(String(e.qty || '').replace(/[^0-9-]/g, ''), 10);
@@ -6102,20 +6605,22 @@ app.get('/api/jobs', requireAuth, async (req, res) => {
     // of the page on screen.
     if (archived && req.query.index === '1') {
       const rows = await sql`
-        SELECT id, name, client, ref, jobcode, bno, dateissued, machine, inventory_item_id, cut_size, offcut_size, is_shade_card,
+        SELECT id, name, client, ref, jobcode, bno, dateissued, machine, inventory_item_id, cut_size, offcut_size, is_shade_card, job_type, shade_deliveries,
           stock_group_name, group_job_id, linked_job_id, stage_index, qty, cartonqty, deliveries, COALESCE(stages->'7', stages->7) AS last_stage,
           particulars->'delivered_cartons_qty' AS ready_row, particulars->'secondary_paper' AS p2, particulars->'third_paper' AS p3
         FROM jobs WHERE deleted_at IS NULL AND stage_index >= ${deliveredIdx}
           AND updated_at < NOW() - make_interval(days => ${JOBS_ARCHIVE_DAYS}) ORDER BY id ASC`;
       const num = v => parseFloat(String(v == null ? '' : v).replace(/[^0-9.\-]/g, '')) || 0;
       const paper = p => p && typeof p === 'object' ? { inventory_item_id: p.inventory_item_id, cut_size: p.cut_size, offcut_size: p.offcut_size } : undefined;
-      return res.json({ mode: 'index', jobs: rows.map(({ deliveries, last_stage, ready_row, p2, p3, qty, cartonqty, ...j }) => {
+      return res.json({ mode: 'index', jobs: rows.map(({ deliveries, shade_deliveries, job_type, last_stage, ready_row, p2, p3, qty, cartonqty, ...j }) => {
         const list = Array.isArray(deliveries) ? deliveries : [], st = last_stage || {};
         // qty, got and ready: what tells a short delivery (Partially Delivered) from a finished one, by the page's own rule.
-        const mil = (j.stock_group_name || j.group_job_id) && !j.is_shade_card;
+        const mil = !!(j.stock_group_name || j.group_job_id), shade = !!j.is_shade_card;
         const out = { ...j, qty, end: { status: st.status, time: st.time, at: st.at, finalized: st.finalized ? true : undefined },
           batches: list.map(d => d && d.batch_no).filter(Boolean), got: list.reduce((a, d) => a + num(d && d.cartons), 0),
           cartonqty: mil ? cartonqty : undefined, ready: mil ? readyQtyFromParticularsRow(ready_row) : undefined, p2: paper(p2), p3: paper(p3) };
+        // A shade card's two deliveries (its own and the cartons'): the page's rule reads the kind, dates and notes.
+        if (shade) { out.job_type = job_type; out.shade_deliveries = Array.isArray(shade_deliveries) ? shade_deliveries.map(d => ({ at: d && d.at })) : undefined; out.sent = list.map(d => ({ cartons: d && d.cartons, at: d && d.at, notes: d && d.notes, batch_no: d && d.batch_no })); }
         for (const k in out) if (out[k] === null || out[k] === '' || out[k] === false) delete out[k];
         return out;
       }) });
@@ -7224,6 +7729,16 @@ function offcutQueueLiveMoves(q) {
 }
 
 // CREATE a job
+// A saved job card's PO date (owner, 2026-12-22): the PO Register line with the same company, product and P.O. No.
+// gives it the client's delivery date - shown in red in its Deadline. Never fails the save.
+async function jobPoDueSync(sql, job) {
+  try {
+    if (!job || !job.id || !app.locals.syncPoDue) return;
+    await app.locals.syncPoDue(sql, job.id);
+    const [r] = await sql`SELECT po_due_date, po_date FROM jobs WHERE id = ${job.id}`;
+    if (r) { job.po_due_date = r.po_due_date; job.po_date = r.po_date; }
+  } catch (e) { console.error('po due on job save:', e.message); }
+}
 app.post('/api/jobs', requireAnyBtn(['job_btn_new_job', 'job_btn_duplicate']), async (req, res) => {
   let reuseId = null;            // visible to the catch below
   try {
@@ -7235,22 +7750,18 @@ app.post('/api/jobs', requireAnyBtn(['job_btn_new_job', 'job_btn_duplicate']), a
     // in searches, dropdowns, and reports.
     if (name)   name   = String(name).trim().toLowerCase();
     if (client) client = String(client).trim().toLowerCase();
-    // Group link — Duplicate from a group tile sends group_job_id so
-    // the new sub job attaches to that group and aggregates under
-    // its tile from day one. stock_group_name is derived from the
-    // group's product so every legacy grouper still finds the sub.
+    // MIL follows the product (owner, 2026-12-24): a product with its MIL tick on - its new jobs join its MIL group by
+    // themselves; tick off - a normal job, even duplicated from a MIL job (the group_job_id sent is not used).
+    // stock_group_name is the group's product so every legacy grouper still finds the sub.
     let groupIdInt = null;
     let stockGroupName = null;
     let stockGroupVisibleFromGroup = false;
-    if (group_job_id) {
-      const gid = parseInt(group_job_id, 10);
-      if (Number.isFinite(gid) && gid > 0) {
-        const gRows = await sql`SELECT product, client_visible FROM stock_groups WHERE id = ${gid} AND deleted_at IS NULL`;
-        if (gRows.length) {
-          groupIdInt = gid;
-          stockGroupName = gRows[0].product || null;
-          stockGroupVisibleFromGroup = !!gRows[0].client_visible;
-        }
+    if (name) {
+      const mg = await milGroupForProduct(sql, await productKeyOf(sql, name));
+      if (mg && mg.mil_on) {
+        groupIdInt = mg.id;
+        stockGroupName = mg.product || null;
+        stockGroupVisibleFromGroup = !!mg.client_visible;
       }
     }
     // Validate BEFORE the INSERT. name and client are NOT NULL, so a blank
@@ -7293,6 +7804,7 @@ app.post('/api/jobs', requireAnyBtn(['job_btn_new_job', 'job_btn_duplicate']), a
     // store keeper's Pending Stock queue picks them up. Stock is only
     // deducted after that, via POST /api/jobs/:id/issue-stock.
     particulars = await fillPlatesFromProduct(sql, name, particulars);   // the product's plates (owner, 2026-11-24)
+    particulars = jobChecksForNew(particulars, jobTypeOf(req.body && req.body.job_type));   // Artwork changed: Design ticks them
     const result = await sql`
       INSERT INTO jobs (id, name, client, jobcode, ref, dateissued, deadline, size, ups, sheets, qty, paper, machine, coatings, priority, delqty, cartonqty, notes, bno, mfgdate, expdate, mrp, particulars, inventory_item_id, cut_size, offcut_size, is_shade_card, client_visible, group_job_id, stock_group_name, stock_group_visible, issuance_status)
       -- COALESCE short-circuits in Postgres, so nextval() is NOT called when a
@@ -7314,6 +7826,17 @@ app.post('/api/jobs', requireAnyBtn(['job_btn_new_job', 'job_btn_duplicate']), a
         + (reuseId ? ` — issued on reclaimed number E-${reuseId}, which had never been used` : ''),
       metadata: reuseId ? { reused_number: reuseId } : {},
     });
+    // Made with Create Job or Duplicate: it takes the open PO line with its P.O. No. (owner, 2026-12-29) - and its Item
+    // Code when it has none. Made from a PO line ("Make Job Card"): the page links that line itself.
+    if (!(req.body && req.body.po_entry_id) && app.locals.linkJobToPo) {
+      try {
+        if (await app.locals.linkJobToPo(sql, req, job)) {
+          const [r] = await sql`SELECT jobcode FROM jobs WHERE id = ${job.id}`;
+          if (r) job.jobcode = r.jobcode;
+        }
+      } catch (e) { console.error('po line for new job:', e.message); }   // never fails the save
+    }
+    await jobPoDueSync(sql, job);
     res.json(job);
   } catch (err) {
     console.error(err);
@@ -7385,7 +7908,10 @@ app.post('/api/jobs/:id/process-to-ctp', requirePermission('job_btn_stage_moves'
     // A New product goes to Design too (owner, 2026-12-05: "so they can verify it") - Design checks it and verifies.
     // A Repeat / Shade Card does not need Design, but the PM may send it there to verify (owner, 2026-12-15).
     const toDesign = !!(req.body && req.body.to_design);
-    if (type === 'design_change' || type === 'new_product' || toDesign) {
+    // Process to CTP beside Process to Design on every New Job (owner, 2026-12-22): the PM may send a New product /
+    // Artwork changed job straight to CTP, without Design.
+    const skipDesign = !toDesign && !!(req.body && req.body.skip_design);
+    if ((type === 'design_change' || type === 'new_product' || toDesign) && !skipDesign) {
       const why = type === 'design_change' ? 'artwork changed' : type === 'new_product' ? 'new product - to verify' : 'sent by the PM to verify';
       const design = { ...((job.design && typeof job.design === 'object') ? job.design : {}), status: 'in', kind: type === 'design_change' ? 'artwork' : 'verify', sent_by: actorName(req), sent_at: new Date().toISOString() };
       const log = Array.isArray(job.log) ? [...job.log] : [];
@@ -7401,7 +7927,7 @@ app.post('/api/jobs/:id/process-to-ctp', requirePermission('job_btn_stage_moves'
       action: 'job.process_to_ctp',
       entityType: 'job',
       entityId: id,
-      summary: `Processed Job E-${id}: ${job.name} to CTP — now in CTP queue`,
+      summary: `Processed Job E-${id}: ${job.name} to CTP — now in CTP queue${skipDesign && (type === 'design_change' || type === 'new_product') ? ` (${JOB_TYPE_LABELS[type]} - straight to CTP, without Design)` : ''}`,
     });
     res.json(updated[0]);
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
@@ -7412,10 +7938,17 @@ app.post('/api/jobs/:id/design', requirePermission('job_btn_design'), async (req
     await dbReady;
     const sql = getDb();
     const id = parseInt(req.params.id, 10);
-    const [job] = await sql`SELECT id, name, issuance_status, job_type, design, log FROM jobs WHERE id = ${id} AND deleted_at IS NULL`;
+    const [job] = await sql`SELECT id, name, issuance_status, job_type, design, log, jobcode, ups, particulars, coatings FROM jobs WHERE id = ${id} AND deleted_at IS NULL`;
     if (!job) return res.status(404).json({ error: 'Job not found' });
     const d = (job.design && typeof job.design === 'object') ? job.design : {};
     if (d.status !== 'in') return res.status(400).json({ error: `Job E-${id} is not with Design.` });
+    // Artwork details (owner, 2026-12-22: "the designer should fill all the artwork details"): what the designer types
+    // in the Design window goes onto this job card too - Item Code, UPS, No. of Colors / Plates, Inside Leaflet - and
+    // the die / plate size / plate names are kept with the design so the card prints them. The product gets them from
+    // its own routes (the page saves both), so the next job card of it fills itself.
+    const aw = (req.body && req.body.artwork && typeof req.body.artwork === 'object') ? req.body.artwork : null;
+    const { jobArt, awChanges, artwork: artwork0 } = designArtworkApply(job, aw);
+    const artwork = artwork0 || d.artwork || null;
     const changes = String((req.body && req.body.changes) || '').replace(/\r\n/g, '\n').trim().slice(0, 4000);
     const send = !!(req.body && req.body.send);
     // A New product (owner, 2026-12-05): Design verifies it - ticks that it was checked; notes are optional. An
@@ -7428,15 +7961,13 @@ app.post('/api/jobs/:id/design', requirePermission('job_btn_design'), async (req
     const remarks = req.body && req.body.remarks !== undefined ? String(req.body.remarks || '').replace(/\r\n/g, '\n').trim().slice(0, 1000) : (d.remarks || '');
     // The designer who signs (owner, 2026-12-15): the designers share one login, so the name comes from the Design
     // Tasks designers list - picked in the Design window - not the login's name.
-    let designer = null;
-    const designerId = parseInt(req.body && req.body.designer_id, 10);
-    try {
-      const list = await sql`SELECT id, name FROM design_designers WHERE deleted_at IS NULL`;
-      const hit = list.find(x => x.id === designerId);
-      if (hit) designer = { id: hit.id, name: hit.name };
-    } catch (e) { /* no designers list yet */ }
+    const designer = await designDesignerOf(sql, req.body && req.body.designer_id, req);
     const now = new Date().toISOString();
     const design = { ...d, kind: verify ? 'verify' : 'artwork', changes, remarks, edited_by: actorName(req), edited_at: now,
+      ...(artwork ? { artwork } : {}),
+      // Who checked the job card's details (owner, 2026-12-22: "designer when check and forwards so his name will come
+      // too in his own place") - beside CTP's name on the card.
+      ...(aw ? { checked_by: designer ? designer.name : actorName(req), checked_at: now } : {}),
       ...(designer ? { designer: designer.name, designer_id: designer.id } : {}),
       ...(verify ? { verified, ...(verified ? { verified_by: actorName(req), verified_at: now } : { verified_by: null, verified_at: null }) } : {}),
       ...(send ? { status: 'done', done_by: actorName(req), done_at: now } : {}) };
@@ -7445,15 +7976,113 @@ app.post('/api/jobs/:id/design', requirePermission('job_btn_design'), async (req
     const log = Array.isArray(job.log) ? [...job.log] : [];
     if (send) log.push({ stage: 'Design', status: 'done', notes: verify ? (job.job_type === 'new_product' ? 'Design verified the new product - sent to CTP' : 'Design verified it - sent to CTP') : 'Design done - sent to CTP', by: designer ? designer.name : actorName(req), time: businessStamp() });
     // Sent on: into the CTP queue (and so the Store's Pending Stock) like Process to CTP.
+    if (jobArt) {
+      await sql`UPDATE jobs SET jobcode = ${jobArt.jobcode}, ups = ${jobArt.ups}, particulars = ${JSON.stringify(jobArt.particulars)}::jsonb, coatings = ${jobArt.coatings} WHERE id = ${id}`;
+      await syncProductChecks(sql, job, { ...job, particulars: jobArt.particulars }, designer ? designer.name : actorName(req));
+    }
     const [row] = send && job.issuance_status === 'new'
       ? await sql`UPDATE jobs SET design = ${JSON.stringify(design)}::jsonb, log = ${JSON.stringify(log)}::jsonb, issuance_status = 'ctp' WHERE id = ${id} RETURNING *`
       : await sql`UPDATE jobs SET design = ${JSON.stringify(design)}::jsonb, log = ${JSON.stringify(log)}::jsonb WHERE id = ${id} RETURNING *`;
+    if (awChanges.length) await logAudit(sql, req, { action: 'job.design_artwork', entityType: 'job', entityId: id, entityKey: await productKeyOf(sql, job.name), summary: `Job E-${id}: ${job.name} — artwork details by Design: ${awChanges.join('; ')}` });
     if (send || String(d.changes || '') !== changes || (verify && !!d.verified !== verified)) {
       await logAudit(sql, req, { action: send ? 'job.design_done' : 'job.design_changes', entityType: 'job', entityId: id,
         summary: send
           ? (verify ? `Job E-${id}: ${job.name} — new product verified by Design, sent to CTP${changes ? `. Notes: ${changes}` : ''}` : `Job E-${id}: ${job.name} — Design done, sent to CTP. Changes: ${changes}`)
           : (verify ? `Job E-${id}: design check ${verified ? 'ticked verified' : 'not verified yet'}${changes ? ` · notes: ${changes}` : ''}` : `Job E-${id}: artwork changes written: ${changes || '—'}`) });
     }
+    res.json(row);
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+// The designer picked in a Design window (the designers share one login) - { id, name }, or null. A designer who
+// entered their own PIN on the login is always themselves (owner, 2026-12-22: one designers list = Employees).
+async function designDesignerOf(sql, idIn, req) {
+  const pid = req && req.user && req.user.person_id;
+  if (pid) {
+    try {
+      const [me] = await sql`SELECT id, name FROM design_designers WHERE person_id = ${pid} AND deleted_at IS NULL ORDER BY id LIMIT 1`;
+      if (me) return { id: me.id, name: me.name };
+    } catch (e) { /* no designers list yet */ }
+  }
+  const id = parseInt(idIn, 10);
+  if (!id) return null;
+  try {
+    const [hit] = await sql`SELECT id, name FROM design_designers WHERE id = ${id} AND deleted_at IS NULL`;
+    return hit ? { id: hit.id, name: hit.name } : null;
+  } catch (e) { return null; }   // no designers list yet
+}
+// The artwork details a designer saves onto a job card: Item Code, UPS, No. of Colors, Plates, Inside Leaflet, and
+// (owner, 2026-12-22: "artwork matter color plates leaflet or not these are also designer checks too also the
+// coatings") Artworks & Matter Approval, Shade Card and the coatings. Only what was sent changes. The die / plate size /
+// plate names / special colours are kept with the design (artwork) so the card shows them.
+const DESIGN_COATINGS = ['UV', 'Spot UV', 'Varnish', 'Lacquer', 'Water Base', 'Lamination', 'Emboss', 'Color Seal', 'Dripup', 'Cylinder Emboss', 'Hot Foiling'];
+function designArtworkApply(job, aw) {
+  if (!aw) return { jobArt: null, awChanges: [], artwork: null };
+  const awTxt = (v, n = 60) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n);
+  const awChanges = [];
+  const part = (job.particulars && typeof job.particulars === 'object') ? { ...job.particulars } : {};
+  const setPart = (k, q) => { part[k] = { ...((part[k] && typeof part[k] === 'object') ? part[k] : {}), quantity: q }; };
+  const qOf = k => String(((part[k] || {}).quantity) || '');
+  const yes = k => qOf(k).trim().toLowerCase() === 'yes';
+  const next = { jobcode: job.jobcode || '', ups: job.ups || '' };
+  if ('code' in aw && awTxt(aw.code) !== String(job.jobcode || '')) { awChanges.push(`Code: "${job.jobcode || '—'}" -> "${awTxt(aw.code) || '—'}"`); next.jobcode = awTxt(aw.code); }
+  if ('ups' in aw && awTxt(aw.ups, 20) !== String(job.ups || '')) { awChanges.push(`UPS: "${job.ups || '—'}" -> "${awTxt(aw.ups, 20) || '—'}"`); next.ups = awTxt(aw.ups, 20); }
+  if ('colors' in aw) {
+    const c = awTxt(aw.colors, 20), was = qOf('no_of_colors');
+    if (c !== was) { awChanges.push(`No. of Colors: "${was || '—'}" -> "${c || '—'}"`); setPart('no_of_colors', c); if (!('plates_qty' in aw)) setPart('plates', c); }
+  }
+  if ('plates_qty' in aw) {
+    const c = awTxt(aw.plates_qty, 20), was = qOf('plates');
+    if (c !== was) { awChanges.push(`Plates: "${was || '—'}" -> "${c || '—'}"`); setPart('plates', c); }
+  }
+  for (const [k, row, label] of [['leaflet', 'inside_leaflet', 'Inside Leaflet'], ['eleaflet', 'e_leaflet', 'E-Leaflet'], ['amma', 'artworks_matter_approval', 'Artworks & Matter Approval'], ['shade', 'shade_card', 'Shade Card'], ['noshade', 'no_shade_card', 'No Shade Card']]) {
+    if (!(k in aw)) continue;
+    const on = aw[k] === true, was = yes(row);
+    if (on !== was) { awChanges.push(`${label}: ${was ? 'yes' : 'no'} -> ${on ? 'yes' : 'no'}`); setPart(row, on ? 'Yes' : ''); }
+  }
+  const coatsWas = Array.isArray(job.coatings) ? job.coatings.filter(Boolean) : [];
+  let coatings = coatsWas;
+  if (Array.isArray(aw.coatings)) {
+    const pick = new Set(aw.coatings.map(x => String(x || '').trim()));
+    coatings = DESIGN_COATINGS.filter(c => pick.has(c));
+    // A coating the job had that this window does not list stays.
+    for (const c of coatsWas) if (!DESIGN_COATINGS.includes(c) && !coatings.includes(c)) coatings.push(c);
+    const a = [...coatsWas].sort().join(', '), b = [...coatings].sort().join(', ');
+    if (a !== b) awChanges.push(`Coatings: "${coatsWas.join(', ') || '—'}" -> "${coatings.join(', ') || '—'}"`);
+  }
+  const keepArt = (job.design && job.design.artwork && typeof job.design.artwork === 'object') ? job.design.artwork : {};
+  const artTxt = (k, n) => (k in aw ? awTxt(aw[k], n) : String(keepArt[k] || ''));
+  const artwork = { die: artTxt('die', 120), plate_size: artTxt('plate_size', 60), plates: artTxt('plates', 400), special_colors: artTxt('special_colors', 400) };
+  return { jobArt: { jobcode: next.jobcode, ups: next.ups, particulars: part, coatings }, awChanges, artwork };
+}
+// Artwork details from the job card (owner, 2026-12-22: "designer should be able to edit these details here in this job
+// card ... there should be add button"): a designer changes the artwork details and checks of a job at any stage, not
+// only while it is with Design. Nothing else on the job (its stage, the Design check) changes. The designer's name goes
+// beside CTP's on the card.
+app.post('/api/jobs/:id/artwork', requirePermission('job_btn_design'), async (req, res) => {
+  try {
+    await dbReady;
+    const sql = getDb();
+    const id = parseInt(req.params.id, 10);
+    const [job] = await sql`SELECT id, name, design, log, jobcode, ups, particulars, coatings FROM jobs WHERE id = ${id} AND deleted_at IS NULL`;
+    if (!job) return res.status(404).json({ error: 'Job not found' });
+    // A designer changes the artwork details only while the job is with Design (owner, 2026-12-23); after that, in the
+    // Products tab. Someone who can edit job cards (PM / Admin) still can.
+    if (!jobInDesign(job) && !userHasBtn(req.user, 'job_btn_edit')) return res.status(403).json({ error: 'The artwork details change only while the job is with Design - change the product in the Products tab.' });
+    const aw = (req.body && req.body.artwork && typeof req.body.artwork === 'object') ? req.body.artwork : null;
+    if (!aw) return res.status(400).json({ error: 'Nothing to save.' });
+    const d = (job.design && typeof job.design === 'object') ? job.design : {};
+    const { jobArt, awChanges, artwork } = designArtworkApply(job, aw);
+    const designer = await designDesignerOf(sql, req.body.designer_id, req);
+    const who = designer ? designer.name : actorName(req);
+    const now = new Date().toISOString();
+    const design = { ...d, artwork, checked_by: who, checked_at: now };
+    const log = Array.isArray(job.log) ? [...job.log] : [];
+    if (awChanges.length) log.push({ stage: 'Design', status: 'done', notes: `Artwork details by Design: ${awChanges.join('; ')}`, by: who, time: businessStamp() });
+    const [row] = await sql`UPDATE jobs SET jobcode = ${jobArt.jobcode}, ups = ${jobArt.ups}, particulars = ${JSON.stringify(jobArt.particulars)}::jsonb,
+      coatings = ${jobArt.coatings}, design = ${JSON.stringify(design)}::jsonb, log = ${JSON.stringify(log)}::jsonb WHERE id = ${id} RETURNING *`;
+    await syncProductChecks(sql, job, row, who);
+    await logAudit(sql, req, { action: 'job.design_artwork', entityType: 'job', entityId: id, entityKey: await productKeyOf(sql, job.name),
+      summary: `Job E-${id}: ${job.name} — artwork details checked by ${who}${awChanges.length ? ': ' + awChanges.join('; ') : ' (nothing changed)'}` });
     res.json(row);
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
@@ -7479,6 +8108,35 @@ app.post('/api/jobs/:id/move-to-design', requirePermission('job_btn_stage_moves'
       ? await sql`UPDATE jobs SET design = ${JSON.stringify(design)}::jsonb, job_type = CASE WHEN job_type = 'new_product' THEN job_type ELSE 'design_change' END, log = ${JSON.stringify(log)}::jsonb WHERE id = ${id} RETURNING *`
       : await sql`UPDATE jobs SET design = ${JSON.stringify(design)}::jsonb, job_type = CASE WHEN job_type = 'new_product' THEN job_type ELSE 'design_change' END, log = ${JSON.stringify(log)}::jsonb, issuance_status = 'new' WHERE id = ${id} RETURNING *`;
     await logAudit(sql, req, { action: 'job.move_to_design', entityType: 'job', entityId: id, summary: `Job E-${id}: ${job.name} sent back to Design` });
+    res.json(row);
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+
+// Back to New Jobs (the stage strip's New pill, owner, 2026-12-22): a job at CTP, or with Design, goes back to the New
+// Jobs list, where the PM processes it again. One further along is first sent back to CTP the usual way (move-to-ctp).
+// A job whose paper was issued already (while at CTP) stays out of New Jobs - send it back to CTP or Design instead.
+app.post('/api/jobs/:id/move-to-new', requirePermission('job_btn_stage_moves'), async (req, res) => {
+  try {
+    await dbReady;
+    const sql = getDb();
+    const id = parseInt(req.params.id, 10);
+    const [job] = await sql`SELECT id, name, issuance_status, design, log, issued_items FROM jobs WHERE id = ${id} AND deleted_at IS NULL`;
+    if (!job) return res.status(404).json({ error: 'Job not found' });
+    const d = (job.design && typeof job.design === 'object') ? job.design : {};
+    const inDesign = d.status === 'in';
+    if (job.issuance_status === 'new' && !inDesign) return res.json(job);   // already there
+    if (job.issuance_status !== 'new' && job.issuance_status !== 'ctp') return res.status(400).json({ error: `Job E-${id} must be at CTP or with Design to go back to New Jobs.` });
+    const paperIssued = Array.isArray(job.issued_items) && job.issued_items.some(x => x && !EXTRA_SOURCES.has(x.source));
+    if (paperIssued) return res.status(400).json({ error: `Job E-${id} has its paper issued already - it cannot go back to New Jobs. Send it back to CTP or Design instead.` });
+    // Out of Design too: no longer "with Design" (what Design wrote stays on the job).
+    const { status: _was, ...rest } = d;
+    const design = inDesign ? { ...rest, taken_back_by: actorName(req), taken_back_at: new Date().toISOString() } : d;
+    const from = inDesign ? 'Design' : 'CTP';
+    const log = Array.isArray(job.log) ? [...job.log] : [];
+    log.push({ stage: 'New Job', status: 'active', notes: `Sent back to New Jobs from ${from}`, by: actorName(req), time: businessStamp() });
+    const [row] = await sql`UPDATE jobs SET issuance_status = 'new', design = ${JSON.stringify(design)}::jsonb, log = ${JSON.stringify(log)}::jsonb
+      WHERE id = ${id} RETURNING *`;
+    await logAudit(sql, req, { action: 'job.move_to_new', entityType: 'job', entityId: id, summary: `Job E-${id}: ${job.name} sent back to New Jobs from ${from}` });
     res.json(row);
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
@@ -7696,6 +8354,9 @@ app.post('/api/jobs/:id/process-from-ctp', requirePermission('job_btn_stage_move
       entityId: id,
       summary: `CTP done for Job E-${id}: ${job.name} — moved to ${stockDone ? 'Printing (stock already issued)' : 'Pending Stock'}`,
     });
+    // Forwarded from CTP: its plates are made - its product has a set for it (owner, 2026-12-23).
+    try { if (updated[0]) await productTakeJobDetails(sql, req, updated[0]); } catch (e) { console.error('product details on forward', e); }
+    try { if (updated[0]) await plateSetOnForward(sql, updated[0], by); } catch (e) { console.error('plate set on forward', e); }
     res.json(updated[0]);
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
@@ -7720,7 +8381,7 @@ const JOB_DIFF_FIELDS = [
 // doesn't reduce to quantity/name/signature/details without losing meaning.
 const PARTICULARS_LABELS = {
   artworks_matter_approval: 'Artworks & Matter Approval',
-  shade_card: 'Shade Card', inside_leaflet: 'Inside Leaflet', plates: 'Plates', no_of_colors: 'No. of Colors',
+  shade_card: 'Shade Card', no_shade_card: 'No Shade Card', inside_leaflet: 'Inside Leaflet', e_leaflet: 'E-Leaflet', plates: 'Plates', no_of_colors: 'No. of Colors',
   printed_sheets_qty: 'Printed Sheets Qty', printed_waste_sheets: 'Printed Waste Sheets',
   coating_sheets_qty: 'Coating Sheets Qty', uv_waste_sheets: 'Coating Waste Sheets',
   die_cutting_sheets: 'Die Cutting Sheets', die_cutting_waste: 'Die Cutting Waste',
@@ -8202,6 +8863,7 @@ app.put('/api/jobs/:id', requirePermission('job_btn_edit'), async (req, res) => 
       WHERE id=${id} RETURNING *
     `;
     const job = result[0];
+    await syncProductChecks(sql, prior[0], job, req.user && (req.user.name || req.user.email));   // its ticks -> the product
     // The cut changed on a job whose paper already went out (owner, 2026-12-16: "i removed the cut check box ... so why
     // does its offcut queue still is here?"): the main paper's offcut still waiting in the queue follows the card - the
     // cut taken off takes it off the queue, a new offcut size moves it to that size. What the store accepted or the PM
@@ -8423,6 +9085,17 @@ app.put('/api/jobs/:id', requirePermission('job_btn_edit'), async (req, res) => 
           summary: `Stock requested: ${e.label} paper needs ${owedE.toLocaleString()} more sheets`, metadata: { owed_sheets: owedE, paper: e.key } });
       }
     } catch (e) { console.error('more-paper check after save failed:', e.message); }   // never fails the save itself
+    // Its PO line follows it (a new product / company takes it off the line; a new Qty / P.O. No. goes onto it).
+    try { if (app.locals.syncPoFromJob) await app.locals.syncPoFromJob(sql, req, prior[0], job); } catch (e) { console.error('po line from job save:', e.message); }
+    // A P.O. No. written on the job card later: its open PO line takes the job (owner, 2026-12-29).
+    try {
+      if (app.locals.linkJobToPo && String(job.ref || '').trim() && String(job.ref || '').trim() !== String((prior[0] && prior[0].ref) || '').trim()
+          && await app.locals.linkJobToPo(sql, req, job, 'its P.O. No. written on the job card')) {
+        const [r] = await sql`SELECT jobcode FROM jobs WHERE id = ${job.id}`;
+        if (r) job.jobcode = r.jobcode;
+      }
+    } catch (e) { console.error('po line for saved job:', e.message); }
+    await jobPoDueSync(sql, job);
     res.json(job);
   } catch (err) {
     console.error(err);
@@ -9385,7 +10058,7 @@ async function verifyPapercutPin(sql, rawPin) {
 // CTP makes them at the Station (Plates screen) - each new plate takes one blank plate of its size out of the Plate
 // Store - or reuses the set on a repeat job; a damaged plate is removed and remade on its own screen (Damaged Plate).
 // Every step is a row in the Plate Register (plate_events).
-const PLATE_REASONS = { first: 'First set', damaged: 'Damaged', scratched: 'Scratched', worn: 'Worn out', artwork: 'Artwork changed', lost: 'Lost', size: 'New machine size', other: 'Other' };
+const PLATE_REASONS = { first: 'First set', forwarded: 'Job forwarded by CTP', 'before-app': 'Made before the app', destroyed: 'Set destroyed', remade: 'Made again', damaged: 'Damaged', scratched: 'Scratched', worn: 'Worn out', artwork: 'Artwork changed', lost: 'Lost', size: 'New machine size', other: 'Other' };
 const PLATE_OUT_REASONS = { 'new-job': 'New job', 'old-job': 'Old job', damaged: 'Damaged', adjustment: 'Adjustment' };
 const PLATE_IN_REASONS = { delivery: 'Delivery', adjustment: 'Adjustment' };
 const plateNorm = s => String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -9431,10 +10104,26 @@ async function plateStockOut(sql, req, sizeId, { jobId, plateId, reason, notes }
   }
   await sql`UPDATE plate_sizes SET balance = balance - 1 WHERE id = ${sizeId}`;
 }
-async function makePlate(sql, req, { productKey, productName, colorName, sizeId, jobId, reason, by }) {
+// Plate sets (owner, 2026-12-23): the next set number of a product, and the set a job has in a size - the one made for
+// it (action 'made'), or also the one it printed with ('reused').
+async function plateNextSetNo(sql, key) {
+  const [r] = await sql`SELECT COALESCE(MAX(set_no), 0) + 1 AS n FROM plates WHERE product_key = ${key}`;
+  return Number(r.n) || 1;
+}
+async function plateJobSetNo(sql, key, jobId, sizeId, actions) {
+  if (!jobId) return null;
+  const [r] = await sql`
+    SELECT p.set_no FROM plate_events e JOIN plates p ON p.id = e.plate_id
+     WHERE e.job_id = ${jobId} AND e.action = ANY(${actions || ['made']}) AND p.product_key = ${key}
+       AND (e.action <> 'made' OR COALESCE(e.reason, '') <> 'damaged')   -- a damaged plate remade on it is not its set
+       AND p.size_id IS NOT DISTINCT FROM ${sizeId || null} AND p.status = 'active' AND p.set_no IS NOT NULL
+     ORDER BY e.id DESC LIMIT 1`;
+  return r ? r.set_no : null;
+}
+async function makePlate(sql, req, { productKey, productName, colorName, sizeId, jobId, reason, by, setNo }) {
   const [pl] = await sql`
-    INSERT INTO plates (product_key, product_name, color_name, size_id, made_job_id, made_by)
-    VALUES (${productKey}, ${productName}, ${colorName}, ${sizeId || null}, ${jobId || null}, ${by})
+    INSERT INTO plates (product_key, product_name, color_name, size_id, made_job_id, made_by, set_no)
+    VALUES (${productKey}, ${productName}, ${colorName}, ${sizeId || null}, ${jobId || null}, ${by}, ${setNo || null})
     RETURNING *`;
   await sql`INSERT INTO plate_events (plate_id, product_key, job_id, action, reason, size_id, by_name)
             VALUES (${pl.id}, ${productKey}, ${jobId || null}, 'made', ${reason || 'first'}, ${sizeId || null}, ${by})`;
@@ -9451,6 +10140,269 @@ async function plateProductOfJob(sql, job) {
   const key = await productKeyOf(sql, job.name);
   const [pn] = await sql`SELECT name FROM finance.product_names WHERE key = ${key}`;
   return { key, name: (pn && pn.name) || String(job.name || '').trim() };
+}
+// A product's plates named as the Products tab names them (plateSlotsOf there): "C · Cyan", "Spot 1", "Leaflet" -
+// from its No. of Colors / Plates ("4", "4+1"), Inside Leaflet and the names CTP saved on it.
+const PLATE_SLOT_NAMES = { C: 'Cyan', M: 'Magenta', Y: 'Yellow', K: 'Black' };
+function plateNamesFromColors(colors, leaflet, saved) {
+  const nums = String(colors || '').match(/\d+/g) || [];
+  const main = Math.min(16, parseInt(nums[0], 10) || 0);
+  let extra = Math.min(8, nums.slice(1).reduce((a, n) => a + (parseInt(n, 10) || 0), 0));
+  if (leaflet && !extra && main) extra = 1;
+  const sv = (saved && typeof saved === 'object') ? saved : {};
+  const cmyk = main >= 4 ? ['C', 'M', 'Y', 'K'] : main === 1 ? ['K'] : ['C', 'M', 'Y'].slice(0, main);
+  const main4 = cmyk.concat(Array.from({ length: Math.max(0, main - 4) }, (_, k) => 'Spot ' + (k + 1)));
+  const slots = (Array.isArray(sv.__slots) && sv.__slots.length === main4.length ? sv.__slots : main4).slice();
+  for (let k = 1; k <= extra; k++) slots.push(extra === 1 ? 'Leaflet' : 'Leaflet ' + k);
+  return slots.map(s => {
+    const n = Object.prototype.hasOwnProperty.call(sv, s) ? String(sv[s] || '') : (PLATE_SLOT_NAMES[s] || '');
+    return n ? `${s} · ${n}` : s;
+  });
+}
+// A job's plates: its product's No. of Colors / Plates (CTP sets it there) and Inside Leaflet, else the job's own.
+function plateNamesOfJob(job, pr) {
+  const pc = (pr && pr.plate_colors && typeof pr.plate_colors === 'object') ? pr.plate_colors : {};
+  const p = (job.particulars && typeof job.particulars === 'object') ? job.particulars : {};
+  const q = k => String(((p[k] || {}).quantity) || '').trim();
+  const own = String((pr && pr.colors) || '').trim();
+  const colors = own || q('plates') || q('no_of_colors');
+  const leaflet = own ? pc.__leaflet === true : q('inside_leaflet').toLowerCase() === 'yes';
+  return plateNamesFromColors(colors, leaflet, pc);
+}
+// A plate size by its name ("SM-74" finds "CTCP Plate SM-74, 745 x 605").
+function plateSizeByText(sizes, txt) {
+  const t = plateNorm(txt);
+  if (!t) return null;
+  return (sizes || []).find(s => plateNorm(s.name) === t)
+    || (sizes || []).find(s => { const n = plateNorm(s.name); return n && (n.includes(t) || t.includes(n)); }) || null;
+}
+// A job's plate size: the one Design gave it, else its product's, else its machine's.
+function plateSizeOfJob(sizes, job, pc) {
+  const art = (job.design && typeof job.design === 'object' && job.design.artwork) || {};
+  return plateSizeByText(sizes, art.plate_size) || plateSizeByText(sizes, pc && pc.__size) || plateSizeForMachine(sizes, job.machine);
+}
+// A job CTP forwards has its plates (owner, 2026-12-23: "if he is forwarding so obv its plates have been made"). One
+// with no plates made or set picked for it goes out with its product's newest set in its plate size; a product with
+// none in that size gets that set put on record - no blank plates out of the Store, they were made before.
+// A set is all its product's plates (owner, 2026-12-23: "it has 7 colors ... shouldnt it have 1 set"): CTP may make
+// only the one or two he remade - the rest of the set was made before, and is put on record (no blank plates out).
+const PLATE_COLOUR_SLOT = { cyan: 'c', magenta: 'm', yellow: 'y', black: 'k', 'inside leaflet': 'leaflet' };
+function plateSlotOf(name) { const s = String(name || '').split(' · ')[0].trim().toLowerCase(); return PLATE_COLOUR_SLOT[s] || s; }
+function plateMissingNames(expected, have) {
+  const got = new Set(have.map(plateSlotOf));
+  const generic = have.filter(n => plateSlotOf(n) === 'plate').length;   // a plate with no colour stands for one of them
+  const miss = expected.filter(n => !got.has(plateSlotOf(n)));
+  return miss.slice(0, Math.max(0, miss.length - generic));
+}
+async function plateTopUpSet(sql, key, setNo, expected, jobId) {
+  const have = await sql`SELECT product_name, color_name, size_id, made_job_id FROM plates WHERE product_key = ${key} AND set_no = ${setNo} AND status = 'active' ORDER BY id`;
+  if (!have.length) return 0;
+  const miss = plateMissingNames(expected, have.map(p => p.color_name));
+  const by = 'Before the app';
+  for (const c of miss) {
+    const [pl] = await sql`
+      INSERT INTO plates (product_key, product_name, color_name, size_id, made_job_id, made_by, set_no)
+      VALUES (${key}, ${have[0].product_name}, ${c}, ${have[0].size_id}, ${jobId || have[0].made_job_id}, ${by}, ${setNo}) RETURNING id`;
+    await sql`INSERT INTO plate_events (plate_id, product_key, job_id, action, reason, size_id, by_name)
+              VALUES (${pl.id}, ${key}, ${jobId || have[0].made_job_id}, 'made', 'before-app', ${have[0].size_id}, ${by})`;
+  }
+  return miss.length;
+}
+// The product's plates saved (Products tab / CTP): its newest set takes the plate size and each plate's name - a plate
+// matched by its letter (C, M, Spot 1, Leaflet ...; an old "Cyan" is C). A plate with no letter ("Plate") stays.
+async function plateSyncNewestSet(sql, key, colors) {
+  const [top] = await sql`SELECT MAX(set_no) AS no FROM plates WHERE product_key = ${key} AND status = 'active' AND set_no IS NOT NULL`;
+  if (!top || top.no == null) return 0;
+  const no = top.no;
+  const plates = await sql`SELECT id, color_name, size_id FROM plates WHERE product_key = ${key} AND set_no = ${no} AND status = 'active' ORDER BY id`;
+  let n = 0;
+  if (colors && colors.__size) {
+    const sz = plateSizeByText(await sql`SELECT id, name, machines FROM plate_sizes`, colors.__size);
+    if (sz && plates.some(p => p.size_id !== sz.id)) {
+      await sql`UPDATE plates SET size_id = ${sz.id} WHERE product_key = ${key} AND set_no = ${no} AND status = 'active'`;
+      n++;
+    }
+  }
+  const slotKeys = Object.keys(colors || {}).filter(k => !k.startsWith('__'));
+  for (const p of plates) {
+    const sk = slotKeys.find(k => plateSlotOf(k) === plateSlotOf(p.color_name));
+    if (!sk) continue;
+    const want = colors[sk] ? `${sk} · ${colors[sk]}` : sk;
+    if (want !== p.color_name) { await sql`UPDATE plates SET color_name = ${want} WHERE id = ${p.id}`; n++; }
+  }
+  return n;
+}
+async function plateSetOnForward(sql, job, by) {
+  const { key, name } = await plateProductOfJob(sql, job);
+  if (!key) return null;
+  const [pr] = await sql`SELECT colors, plate_colors FROM finance.products WHERE key = ${key}`;
+  // Plates made for it / a set picked: that set, made whole.
+  const [mine] = await sql`
+    SELECT p.set_no FROM plate_events e JOIN plates p ON p.id = e.plate_id
+     WHERE e.job_id = ${job.id} AND e.action IN ('made', 'reused') AND p.product_key = ${key} AND p.status = 'active' AND p.set_no IS NOT NULL
+     ORDER BY e.id DESC LIMIT 1`;
+  if (mine) return { set_no: mine.set_no, made: await plateTopUpSet(sql, key, mine.set_no, plateNamesOfJob(job, pr), null) };
+  const [had] = await sql`SELECT 1 FROM plate_events WHERE job_id = ${job.id} AND action IN ('made', 'reused') LIMIT 1`;
+  if (had) return null;
+  const sizes = await sql`SELECT id, name, machines FROM plate_sizes`;
+  const sz = plateSizeOfJob(sizes, job, pr && pr.plate_colors);
+  const sizeId = sz ? sz.id : null;
+  const have = await sql`
+    SELECT id, set_no, size_id FROM plates
+     WHERE product_key = ${key} AND status = 'active' AND set_no IS NOT NULL AND (${sizeId}::int IS NULL OR size_id = ${sizeId})
+     ORDER BY set_no DESC, id`;
+  if (have.length) {
+    const no = have[0].set_no;
+    for (const p of have.filter(x => x.set_no === no)) {
+      await sql`INSERT INTO plate_events (plate_id, product_key, job_id, action, reason, size_id, by_name)
+                VALUES (${p.id}, ${key}, ${job.id}, 'reused', 'forwarded', ${p.size_id}, ${by})`;
+    }
+    return { set_no: no, made: await plateTopUpSet(sql, key, no, plateNamesOfJob(job, pr), null) };
+  }
+  const names = plateNamesOfJob(job, pr);
+  if (!names.length) return null;
+  const no = await plateNextSetNo(sql, key);
+  for (const c of names) {
+    const [pl] = await sql`
+      INSERT INTO plates (product_key, product_name, color_name, size_id, made_job_id, made_by, set_no)
+      VALUES (${key}, ${name}, ${c}, ${sizeId}, ${job.id}, ${by}, ${no}) RETURNING id`;
+    await sql`INSERT INTO plate_events (plate_id, product_key, job_id, action, reason, size_id, by_name)
+              VALUES (${pl.id}, ${key}, ${job.id}, 'made', 'forwarded', ${sizeId}, ${by})`;
+  }
+  return { set_no: no, made: names.length };
+}
+// Once (owner, 2026-12-23): each product with a job past CTP and no plates on record gets Set 1 from its newest such
+// job - those plates were made before the app.
+async function plateSetsFromJobs(sql) {
+  const past = await sql`
+    SELECT DISTINCT ON (x.k) x.* FROM (
+      SELECT j.id, j.name, j.machine, j.design, j.particulars, j.created_at,
+             COALESCE(NULLIF(lower(btrim(a.canonical)), ''), lower(regexp_replace(btrim(j.name), '\\s+', ' ', 'g'))) AS k
+        FROM jobs j
+        LEFT JOIN finance.product_aliases a ON a.alias = lower(regexp_replace(btrim(j.name), '\\s+', ' ', 'g'))
+       WHERE j.deleted_at IS NULL AND COALESCE(j.stage_index, 0) > 0) x
+     WHERE x.k <> '' AND NOT EXISTS (SELECT 1 FROM plates p WHERE p.product_key = x.k)
+     ORDER BY x.k, x.id DESC`;
+  if (!past.length) return 0;
+  const keys = past.map(j => j.k);
+  const P = new Map((await sql`SELECT key, name, colors, plate_colors FROM finance.products WHERE key = ANY(${keys})`).map(r => [r.key, r]));
+  const N = new Map((await sql`SELECT key, name FROM finance.product_names WHERE key = ANY(${keys})`).map(r => [r.key, r.name]));
+  const sizes = await sql`SELECT id, name, machines FROM plate_sizes`;
+  const by = 'Before the app';
+  const k = [], n = [], c = [], s = [], jid = [], t = [];
+  for (const j of past) {
+    const pr = P.get(j.k);
+    const sz = plateSizeOfJob(sizes, j, pr && pr.plate_colors);
+    for (const name of plateNamesOfJob(j, pr)) {
+      k.push(j.k); n.push(N.get(j.k) || (pr && pr.name) || String(j.name || '').trim()); c.push(name);
+      s.push(sz ? sz.id : null); jid.push(j.id); t.push(new Date(j.created_at || Date.now()).toISOString());
+    }
+  }
+  if (!k.length) return 0;
+  await sql`
+    INSERT INTO plates (product_key, product_name, color_name, size_id, made_job_id, made_by, set_no, made_at)
+    SELECT u.k, u.n, u.c, u.s, u.j, ${by}, 1, u.t
+      FROM unnest(${k}::text[], ${n}::text[], ${c}::text[], ${s}::int[], ${jid}::int[], ${t}::timestamptz[]) AS u(k, n, c, s, j, t)`;
+  await sql`
+    INSERT INTO plate_events (plate_id, product_key, job_id, action, reason, size_id, by_name, created_at)
+    SELECT p.id, p.product_key, p.made_job_id, 'made', 'before-app', p.size_id, p.made_by, p.made_at FROM plates p
+     WHERE p.made_by = ${by} AND NOT EXISTS (SELECT 1 FROM plate_events e WHERE e.plate_id = p.id)`;
+  return k.length;
+}
+// Once (owner, 2026-12-23): every set on record made whole - the plates it is short of (CTP recorded only the ones he
+// made) put on record as made before the app.
+async function plateTopUpAll(sql) {
+  const rows = await sql`SELECT product_key, product_name, set_no, size_id, made_job_id, color_name FROM plates WHERE status = 'active' AND set_no IS NOT NULL ORDER BY id`;
+  if (!rows.length) return 0;
+  const keys = [...new Set(rows.map(r => r.product_key))];
+  const P = new Map((await sql`SELECT key, name, colors, plate_colors FROM finance.products WHERE key = ANY(${keys})`).map(r => [r.key, r]));
+  // Each product's newest job (its own boxes, for a product with no No. of Colors on it).
+  const J = new Map((await sql`
+    SELECT DISTINCT ON (x.k) x.* FROM (
+      SELECT j.id, j.particulars,
+             COALESCE(NULLIF(lower(btrim(a.canonical)), ''), lower(regexp_replace(btrim(j.name), '\\s+', ' ', 'g'))) AS k
+        FROM jobs j
+        LEFT JOIN finance.product_aliases a ON a.alias = lower(regexp_replace(btrim(j.name), '\\s+', ' ', 'g'))
+       WHERE j.deleted_at IS NULL) x
+     WHERE x.k = ANY(${keys})
+     ORDER BY x.k, x.id DESC`).map(r => [r.k, r]));
+  const sets = new Map();
+  for (const r of rows) { const id = r.product_key + '|' + r.set_no; if (!sets.has(id)) sets.set(id, []); sets.get(id).push(r); }
+  const by = 'Before the app';
+  const k = [], n = [], c = [], s = [], jid = [];
+  for (const list of sets.values()) {
+    const f = list[0];
+    const miss = plateMissingNames(plateNamesOfJob(J.get(f.product_key) || {}, P.get(f.product_key)), list.map(p => p.color_name));
+    for (const name of miss) { k.push(f.product_key); n.push(f.product_name); c.push(name); s.push(f.size_id); jid.push(f.made_job_id); }
+    if (miss.length) await sql`
+      INSERT INTO plates (product_key, product_name, color_name, size_id, made_job_id, made_by, set_no)
+      SELECT u.k, u.n, u.c, u.s, u.j, ${by}, ${f.set_no}
+        FROM unnest(${k.splice(0)}::text[], ${n.splice(0)}::text[], ${c.splice(0)}::text[], ${s.splice(0)}::int[], ${jid.splice(0)}::int[]) AS u(k, n, c, s, j)`;
+  }
+  await sql`
+    INSERT INTO plate_events (plate_id, product_key, job_id, action, reason, size_id, by_name, created_at)
+    SELECT p.id, p.product_key, p.made_job_id, 'made', 'before-app', p.size_id, p.made_by, p.made_at FROM plates p
+     WHERE p.made_by = ${by} AND NOT EXISTS (SELECT 1 FROM plate_events e WHERE e.plate_id = p.id)`;
+  return sets.size;
+}
+// Make plate (owner, 2026-12-22: "use means make plate"): a Use for a New job / Old job is that job's plates made - one
+// plate on the job's product (its Plates Inventory) for each plate used, named by the plates ticked ("C · Cyan"), the
+// rest "Plate". An Old job's plate made again replaces that product's plate of the same colour and size (scrapped as
+// damaged). The entry keeps what it made, replaced and logged - plateUseUndo takes it all back (Reverse / Edit).
+const plateColorKey = s => String(s || '').toLowerCase().replace(/^[^·]*·\s*/, '').trim();
+async function plateUseMake(sql, req, t) {
+  if (!t || !(t.change < 0) || (t.reason !== 'new-job' && t.reason !== 'old-job')) return { made: 0, scrapped: 0 };
+  let name = t.job_name;
+  if (t.job_id) { const [j] = await sql`SELECT name FROM jobs WHERE id = ${t.job_id}`; if (j && j.name) name = j.name; }
+  if (!String(name || '').trim()) return { made: 0, scrapped: 0 };
+  const prod = await plateProductOfJob(sql, { name });
+  if (!prod.key) return { made: 0, scrapped: 0 };
+  const qty = Math.min(64, Math.abs(t.change));
+  const names = String(t.plate_names || '').split(',').map(x => x.trim()).filter(Boolean);
+  const by = plateByName(req);
+  const reason = t.reason === 'old-job' ? 'damaged' : 'first';
+  // Which set (owner, 2026-12-23: one set per job; a new set keeps the old ones until they are destroyed). Old job: the
+  // set picked, else the job's set in this size, else the newest set of this size. New job: the job's own set in this
+  // size (more plates of it), else a new set.
+  let setNo = null;
+  const asked = parseInt(req && req.body && req.body.set_no, 10);
+  if (Number.isFinite(asked) && asked > 0 && (await sql`SELECT 1 FROM plates WHERE product_key = ${prod.key} AND set_no = ${asked} AND status = 'active' LIMIT 1`).length) setNo = asked;
+  if (!setNo) setNo = await plateJobSetNo(sql, prod.key, t.job_id, t.size_id, t.reason === 'old-job' ? ['made', 'reused'] : ['made']);
+  if (!setNo && t.reason === 'old-job') {
+    const [r] = await sql`SELECT MAX(set_no) AS n FROM plates WHERE product_key = ${prod.key} AND status = 'active' AND size_id IS NOT DISTINCT FROM ${t.size_id}`;
+    setNo = r && r.n ? Number(r.n) : null;
+  }
+  if (!setNo) setNo = await plateNextSetNo(sql, prod.key);
+  const made = [], scrapped = [], events = [];
+  for (let k = 0; k < qty; k++) {
+    const color = (names[k] || 'Plate').slice(0, 60);
+    // The same colour in this set is replaced: an Old job's plate made again (damaged), a New job's made twice.
+    const olds = await sql`SELECT * FROM plates WHERE product_key = ${prod.key} AND status = 'active' AND set_no = ${setNo} ORDER BY id`;
+    const old = olds.find(p => !made.includes(p.id) && !scrapped.includes(p.id) && plateColorKey(p.color_name) === plateColorKey(color));
+    if (old) {
+      const why = t.reason === 'old-job' ? 'damaged' : 'remade';
+      await sql`UPDATE plates SET status = 'scrapped', scrapped_at = ${t.created_at}, scrap_reason = ${why}, scrapped_by = ${by}, scrapped_job_id = ${t.job_id || null} WHERE id = ${old.id}`;
+      const [ev] = await sql`INSERT INTO plate_events (plate_id, product_key, job_id, action, reason, size_id, by_name, created_at)
+                             VALUES (${old.id}, ${prod.key}, ${t.job_id || null}, 'scrapped', ${why}, ${t.size_id}, ${by}, ${t.created_at}) RETURNING id`;
+      scrapped.push(old.id); events.push(ev.id);
+    }
+    const [pl] = await sql`INSERT INTO plates (product_key, product_name, color_name, size_id, made_at, made_job_id, made_by, set_no)
+                           VALUES (${prod.key}, ${prod.name}, ${color}, ${t.size_id}, ${t.created_at}, ${t.job_id || null}, ${by}, ${setNo}) RETURNING id`;
+    const [ev] = await sql`INSERT INTO plate_events (plate_id, product_key, job_id, action, reason, size_id, by_name, created_at)
+                           VALUES (${pl.id}, ${prod.key}, ${t.job_id || null}, 'made', ${reason}, ${t.size_id}, ${by}, ${t.created_at}) RETURNING id`;
+    made.push(pl.id); events.push(ev.id);
+  }
+  await sql`UPDATE plate_stock_tx SET plate_ids = ${made}, plate_scrapped_ids = ${scrapped}, plate_event_ids = ${events} WHERE id = ${t.id}`;
+  return { made: made.length, scrapped: scrapped.length, product: prod.name, set_no: setNo };
+}
+async function plateUseUndo(sql, t) {
+  if (!t) return;
+  const ids = a => (Array.isArray(a) ? a : []).map(Number).filter(Number.isFinite);
+  const made = ids(t.plate_ids), scrapped = ids(t.plate_scrapped_ids), events = ids(t.plate_event_ids);
+  if (events.length) await sql`DELETE FROM plate_events WHERE id = ANY(${events})`;
+  if (made.length) await sql`DELETE FROM plates WHERE id = ANY(${made})`;
+  if (scrapped.length) await sql`UPDATE plates SET status = 'active', scrapped_at = NULL, scrap_reason = NULL, scrapped_by = NULL, scrapped_job_id = NULL WHERE id = ANY(${scrapped}) AND status = 'scrapped'`;
+  if (made.length || scrapped.length || events.length) await sql`UPDATE plate_stock_tx SET plate_ids = NULL, plate_scrapped_ids = NULL, plate_event_ids = NULL WHERE id = ${t.id}`;
 }
 const plateWho = req => (req.user && req.user.station_actor) || (req.user && req.user.email) || 'unknown';
 // For the Store's "Done by": the station operator, else the person's name (not their email).
@@ -9578,7 +10530,9 @@ app.put('/api/plates/sizes/:id', requirePermission('plate_btn_add'), plateH.size
 // Stock In (plates received) / Stock Out (a damaged blank, wasted at CTP, a test plate, adjustment).
 // Stock In and Use are rows of their own (owner, 2026-11-24); the Station checks the CTP's PIN instead.
 const plateStockGate = (req, res, next) => requirePermission(req.body && req.body.direction === 'out' ? 'plate_btn_use' : 'plate_btn_stock_in')(req, res, next);
+const plateRecentSaves = new Map();   // a plate entry just saved -> when (the second click of a double click)
 app.post('/api/plates/stock', plateStockGate, plateH.stock = async (req, res) => {
+  let dupKeyHeld = null;
   try {
     await dbReady;
     const sql = getDb();
@@ -9616,6 +10570,24 @@ app.post('/api/plates/stock', plateStockGate, plateH.stock = async (req, res) =>
     const plateNames = dir === 'out' && Array.isArray(req.body.plate_names)
       ? (req.body.plate_names.map(x => String(x || '').trim().slice(0, 40)).filter(Boolean).slice(0, 16).join(', ') || null) : null;
     const at = entry.at ? new Date(entry.at).toISOString() : null;
+    // A double click made the same entry twice (owner, 2026-12-28: "a bug that makes double click double entry"): the
+    // same entry by the same person within 90 seconds is the second click (or Save pressed again after a slow reply
+    // that had saved it) - not saved again.
+    const dupKey = [sizeId, change, reason, jobId || jobNo || '', jobName || '', plateNames || '', notes || '', damagedBy || '', challan || '', req.user.email || '', req.user.station_actor || ''].join('|');
+    if (!at) {
+      const t0 = plateRecentSaves.get(dupKey);
+      const dupMsg = 'Already saved - this same entry was made a moment ago (a second click). Check the history; for another one really the same, wait a minute or write a note.';
+      if (t0 && Date.now() - t0 < 90000) return res.status(409).json({ error: dupMsg, duplicate: true });
+      const [same] = await sql`SELECT id FROM plate_stock_tx WHERE size_id = ${sizeId} AND change = ${change} AND reason = ${reason}
+        AND COALESCE(job_id, 0) = ${jobId || 0} AND COALESCE(job_no, '') = ${jobNo || ''} AND COALESCE(plate_names, '') = ${plateNames || ''}
+        AND COALESCE(notes, '') = ${notes || ''} AND COALESCE(user_email, '') = ${req.user.email || ''} AND COALESCE(actor_name, '') = ${req.user.station_actor || ''}
+        AND created_at > NOW() - INTERVAL '90 seconds' LIMIT 1`;
+      if (same) return res.status(409).json({ error: dupMsg, duplicate: true });
+      plateRecentSaves.set(dupKey, Date.now());
+      for (const [k, t] of plateRecentSaves) if (Date.now() - t > 120000) plateRecentSaves.delete(k);
+      dupKeyHeld = dupKey;
+      res.on('finish', () => { if (res.statusCode >= 400 && plateRecentSaves.get(dupKeyHeld)) plateRecentSaves.delete(dupKeyHeld); });   // not saved: a retry may go
+    }
     // Linked to its Store item: the plates go in / out of the Store too (owner, 2026-11-24) - the job, plates and who
     // damaged it stay here, the Store entry says the same in short.
     let storeIds = null;
@@ -9637,19 +10609,23 @@ app.post('/api/plates/stock', plateStockGate, plateH.stock = async (req, res) =>
           challanNo: challan || '', notes: [reasons[reason], damagedBy ? 'damaged by: ' + damagedBy : '', notes || ''].filter(Boolean).join(' · ') });
       } catch (e) { return res.status(400).json({ error: e.message }); }
     }
+    let txRow = null;
     try {
-      await sql`INSERT INTO plate_stock_tx (size_id, change, reason, job_id, job_no, job_name, damaged_by, plate_names, notes, challan_no, user_email, actor_name, created_at, recorded_at, store_tx_ids)
+      [txRow] = await sql`INSERT INTO plate_stock_tx (size_id, change, reason, job_id, job_no, job_name, damaged_by, plate_names, notes, challan_no, user_email, actor_name, created_at, recorded_at, store_tx_ids)
                 VALUES (${sizeId}, ${change}, ${reason}, ${jobId}, ${jobNo}, ${jobName}, ${damagedBy}, ${plateNames}, ${notes}, ${challan}, ${req.user.email}, ${req.user.station_actor || null},
-                        COALESCE(${at}::timestamptz, NOW()), CASE WHEN ${at}::timestamptz IS NULL THEN NULL ELSE NOW() END, ${storeIds})`;
+                        COALESCE(${at}::timestamptz, NOW()), CASE WHEN ${at}::timestamptz IS NULL THEN NULL ELSE NOW() END, ${storeIds})
+                RETURNING *`;
     } catch (e) {
       // The station entry was not saved: its Store entries are taken back, so the two never disagree.
       if (storeIds && storeIds.length) { try { await storeApi.plateUnmove(sql, storeIds); } catch (e2) { console.error('plate: Store entries not taken back', storeIds, e2.message); } }
       throw e;
     }
     const [row] = await sql`UPDATE plate_sizes SET balance = balance + ${change} WHERE id = ${sizeId} RETURNING *`;
+    let mk = { made: 0, scrapped: 0 };
+    try { mk = await plateUseMake(sql, req, txRow); } catch (e) { console.error('make plate: plates not put on the product', e.message); }
     await logAudit(sql, req, { action: 'plate_stock.' + dir, entityType: 'plate_size', entityId: sizeId,
-      summary: `Plates ${dir === 'in' ? 'Stock In' : 'Use'}: ${dir === 'in' ? '+' : '-'}${qty} ${s.name} (${reasons[reason]})${jobId ? ' · Job E-' + jobId : jobNo ? ' · Job ' + jobNo : ''}${jobName && !jobId ? ' ' + jobName : ''}${plateNames ? ' · plates: ' + plateNames : ''}${damagedBy ? ' · ' + damagedBy : ''}${challan ? ' · challan ' + challan : ''}${entry.date ? ' · dated ' + entry.date + ' (late entry)' : ''} · balance ${await plateBalanceOf(sql, sizeId)}${s.store_part_id ? ' (Store)' : ''}` });
-    res.json(row);
+      summary: `Plates ${dir === 'in' ? 'Stock In' : 'Make plate'}: ${dir === 'in' ? '+' : '-'}${qty} ${s.name} (${reasons[reason]})${jobId ? ' · Job E-' + jobId : jobNo ? ' · Job ' + jobNo : ''}${jobName && !jobId ? ' ' + jobName : ''}${plateNames ? ' · plates: ' + plateNames : ''}${damagedBy ? ' · ' + damagedBy : ''}${challan ? ' · challan ' + challan : ''}${entry.date ? ' · dated ' + entry.date + ' (late entry)' : ''} · balance ${await plateBalanceOf(sql, sizeId)}${s.store_part_id ? ' (Store)' : ''}${mk.made ? ` · ${mk.made} plate${mk.made === 1 ? '' : 's'} on ${mk.product}${mk.scrapped ? ` (${mk.scrapped} old replaced)` : ''}` : ''}` });
+    res.json({ ...row, plates_made: mk.made, plates_replaced: mk.scrapped, plates_product: mk.product || null, plates_set: mk.set_no || null });
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
 app.get('/api/plates/stock-tx', requirePermission('inv_btn_plate_store', 'view'), plateH.stockTx = async (req, res) => {
@@ -9709,6 +10685,7 @@ plateH.reverse = async (req, res) => {
     // Its Store entries get reversal rows and the Store's quantity moves back (owner, 2026-11-24: plates live in the
     // Store; a reversed entry stays in the item's history, out of Stock In / Out).
     if (Array.isArray(t.store_tx_ids) && t.store_tx_ids.length) await storeApi.plateUnmove(sql, t.store_tx_ids, { keep: true, by: plateByName(req) });
+    await plateUseUndo(sql, t);   // the plates it put on the product go too (the ones it replaced come back)
     const [row] = await sql`
       WITH d AS (DELETE FROM plate_stock_tx WHERE id = ${id} AND reason <> 'plate-made' RETURNING size_id, change)
       UPDATE plate_sizes s SET balance = s.balance - d.change FROM d WHERE s.id = d.size_id RETURNING s.*`;
@@ -9825,6 +10802,12 @@ plateH.edit = async (req, res) => {
              plate_names = ${f.plateNames}, notes = ${f.notes}, challan_no = ${f.challan}, size_id = ${sizeId}, change = ${change}, store_tx_ids = ${storeIds},
              created_at = ${createdAt}::timestamptz
        WHERE id = ${id} RETURNING *`;
+    // The plates it put on the product follow the entry (its job, plates, quantity, plate or date changed): taken back
+    // and made again as it is now.
+    const same = (a, b) => String(a == null ? '' : a) === String(b == null ? '' : b);
+    if (!['reason', 'job_id', 'job_no', 'job_name', 'plate_names', 'change', 'size_id'].every(k => same(t[k], row[k])) || dateMoved) {
+      try { await plateUseUndo(sql, t); await plateUseMake(sql, req, row); } catch (e) { console.error('make plate edit: plates not moved', e.message); }
+    }
     const show = x => [reasons[x.reason] || x.reason, x.job_id ? 'E-' + x.job_id : x.job_no ? 'Job ' + x.job_no : '', x.job_name || '', x.plate_names ? 'plates: ' + x.plate_names : '', x.damaged_by ? 'damaged by: ' + x.damaged_by : '', x.notes || '', x.challan_no ? 'challan ' + x.challan_no : ''].filter(Boolean).join(' · ');
     await logAudit(sql, req, { action: whole ? 'plate_stock.edit_whole' : 'plate_stock.edit', entityType: 'plate_size', entityId: sizeId,
       summary: `Plate entry changed${req.user && req.user.station_actor ? ' (CTP Station)' : ''}: ${dir === 'in' ? 'Stock In' : 'Use'} of ${new Date(t.created_at).toLocaleDateString('en-GB', { timeZone: 'Asia/Karachi' })}`
@@ -9885,10 +10868,90 @@ app.get('/api/plates/all', requireAuth, async (req, res) => {
     await dbReady;
     const sql = getDb();
     res.json(await sql`
-      SELECT p.id, p.product_key, p.product_name, p.color_name, p.size_id, s.name AS size_name, p.made_at, p.made_job_id, p.made_by
+      SELECT p.id, p.product_key, p.product_name, p.color_name, p.size_id, s.name AS size_name, p.made_at, p.made_job_id, p.made_by, p.set_no
         FROM plates p LEFT JOIN plate_sizes s ON s.id = p.size_id
        WHERE p.status = 'active'
        ORDER BY p.product_key, p.id`);
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+// Destroy a plate set (owner, 2026-12-23: "the old set should still be there until i want it destroyed"): all its plates
+// in use are scrapped - they leave the Plates Inventory, the Plate history keeps them.
+app.post('/api/plates/product/:key/sets/:no/destroy', requirePermission('plate_btn_destroy_set'), async (req, res) => {
+  try {
+    await dbReady;
+    const sql = getDb();
+    const key = String(req.params.key || '').trim().toLowerCase();
+    const no = parseInt(req.params.no, 10);
+    const plates = await sql`SELECT p.*, s.name AS size_name FROM plates p LEFT JOIN plate_sizes s ON s.id = p.size_id WHERE p.product_key = ${key} AND p.set_no = ${no} AND p.status = 'active' ORDER BY p.id`;
+    if (!plates.length) return res.status(404).json({ error: 'That set has no plates in use any more.' });
+    const by = actorName(req);
+    for (const p of plates) await scrapPlate(sql, p, { reason: 'destroyed', jobId: null, by });
+    await logAudit(sql, req, { action: 'plates.set_destroyed', entityType: 'product', entityId: key, entityKey: key,
+      summary: `Plate set ${no} destroyed: "${plates[0].product_name || key}" — ${plates[0].size_name || 'size not set'} · ${plates.map(p => p.color_name).join(', ')}` });
+    res.json({ ok: true, destroyed: plates.length });
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+// Edit a set (owner, 2026-12-23: "shouldnt i be able to set the size ... edit those names too"): its plate size, and
+// each plate's name - one set's Spot 1 may print another colour than the other set's.
+app.put('/api/plates/product/:key/sets/:no', requireAnyBtn(['products_btn_new', 'products_btn_specials']), async (req, res) => {
+  try {
+    await dbReady;
+    const sql = getDb();
+    const key = String(req.params.key || '').trim().toLowerCase();
+    const no = parseInt(req.params.no, 10);
+    const plates = await sql`SELECT p.*, s.name AS size_name FROM plates p LEFT JOIN plate_sizes s ON s.id = p.size_id WHERE p.product_key = ${key} AND p.set_no = ${no} AND p.status = 'active' ORDER BY p.id`;
+    if (!plates.length) return res.status(404).json({ error: 'That set has no plates in use any more.' });
+    const b = req.body || {};
+    const changes = [];
+    // The size by its id, or by its name as typed (the box lists the plate sizes).
+    if (b.size_name !== undefined && b.size_id === undefined) {
+      const t = String(b.size_name || '').trim();
+      const sz = t ? plateSizeByText(await sql`SELECT id, name, machines FROM plate_sizes`, t) : null;
+      if (t && !sz) return res.status(400).json({ error: `"${t}" is not a plate size - pick one from the list.` });
+      b.size_id = sz ? sz.id : null;
+    }
+    if (b.size_id !== undefined) {
+      const sizeId = b.size_id === null || b.size_id === '' ? null : parseInt(b.size_id, 10);
+      let sizeName = null;
+      if (sizeId) {
+        const [sz] = await sql`SELECT id, name FROM plate_sizes WHERE id = ${sizeId}`;
+        if (!sz) return res.status(400).json({ error: 'Pick a plate size from the list.' });
+        sizeName = sz.name;
+      }
+      if ((plates[0].size_id || null) !== (sizeId || null)) {
+        await sql`UPDATE plates SET size_id = ${sizeId} WHERE product_key = ${key} AND set_no = ${no} AND status = 'active'`;
+        changes.push(`plate size: "${plates[0].size_name || '—'}" -> "${sizeName || '—'}"`);
+      }
+    }
+    const names = Array.isArray(b.names) ? b.names : [];
+    for (const x of names.slice(0, 40)) {
+      const p = plates.find(pl => pl.id === parseInt(x && x.id, 10));
+      const name = String((x && x.name) || '').trim().replace(/\s+/g, ' ').slice(0, 60);
+      if (!p || !name || name === p.color_name) continue;
+      await sql`UPDATE plates SET color_name = ${name} WHERE id = ${p.id}`;
+      changes.push(`"${p.color_name}" -> "${name}"`);
+    }
+    if (changes.length) await logAudit(sql, req, { action: 'plates.set_edited', entityType: 'product', entityId: key, entityKey: key,
+      summary: `Plate set ${no} of "${plates[0].product_name || key}" edited — ${changes.join('; ')}` });
+    res.json({ ok: true, changed: changes.length });
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+// The plate set a job printed with (the job card's Artwork line): the set made for it, or the one CTP picked for it.
+app.get('/api/plates/job/:id/set', requireAuth, async (req, res) => {
+  try {
+    if (userHasRole(req.user, 'client')) return res.json(null);
+    await dbReady;
+    const sql = getDb();
+    const id = parseInt(req.params.id, 10);
+    const [e] = await sql`
+      SELECT p.product_key, p.set_no, s.name AS size_name, e.action, e.created_at
+        FROM plate_events e JOIN plates p ON p.id = e.plate_id LEFT JOIN plate_sizes s ON s.id = p.size_id
+       WHERE e.job_id = ${id} AND e.action IN ('made', 'reused') AND p.set_no IS NOT NULL
+         AND (e.action <> 'made' OR COALESCE(e.reason, '') <> 'damaged')
+       ORDER BY e.id DESC LIMIT 1`;
+    if (!e) return res.json(null);
+    const plates = await sql`SELECT color_name FROM plates WHERE product_key = ${e.product_key} AND set_no = ${e.set_no} AND status = 'active' ORDER BY id`;
+    res.json({ set_no: e.set_no, size_name: e.size_name || '', action: e.action, at: e.created_at, plates: plates.map(p => p.color_name), in_use: plates.length > 0 });
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
 // Plates made before the app (owner, 2026-12-03): entered by hand on the product so its plate count is right from
@@ -9907,10 +10970,13 @@ app.post('/api/plates/product/:key/old', requireAnyBtn(['products_btn_new', 'pla
     const madeAt = m ? new Date(businessWallClockToMs(+m[1], +m[2], +m[3], 12, 0)).toISOString() : new Date().toISOString();
     const by = `${actorName(req)} (entered by hand)`;
     const sid = Number.isFinite(sizeId) ? sizeId : null;
+    // Entered together = one set; a size the product already has a set in joins it.
+    const [had] = await sql`SELECT MAX(set_no) AS n FROM plates WHERE product_key = ${key} AND status = 'active' AND size_id IS NOT DISTINCT FROM ${sid}`;
+    const setNo = (had && had.n) ? Number(had.n) : await plateNextSetNo(sql, key);
     const out = [];
     for (const c of colors) {
-      const [pl] = await sql`INSERT INTO plates (product_key, product_name, color_name, size_id, status, made_at, made_by)
-                             VALUES (${key}, ${name}, ${c}, ${sid}, 'active', ${madeAt}::timestamptz, ${by}) RETURNING *`;
+      const [pl] = await sql`INSERT INTO plates (product_key, product_name, color_name, size_id, status, made_at, made_by, set_no)
+                             VALUES (${key}, ${name}, ${c}, ${sid}, 'active', ${madeAt}::timestamptz, ${by}, ${setNo}) RETURNING *`;
       await sql`INSERT INTO plate_events (plate_id, product_key, action, reason, size_id, by_name) VALUES (${pl.id}, ${key}, 'made', 'old', ${sid}, ${by})`;
       out.push(pl);
     }
@@ -10025,7 +11091,7 @@ app.post('/api/dies/:id/link', requirePermission('die_btn_edit'), async (req, re
       VALUES (${id}, ${key}, ${name || key}, 'current', ${actorName(req)})
       ON CONFLICT (die_id, product_key) DO UPDATE SET status = 'current', old_at = NULL, old_by = NULL, product_name = COALESCE(NULLIF(EXCLUDED.product_name, ''), die_products.product_name)
       RETURNING *`;
-    await logAudit(sql, req, { action: 'die.link', entityType: 'die', entityId: id, summary: `Die ${die.size} -> "${name || key}" (current)${madeOld.length ? ` · its earlier die${madeOld.length === 1 ? '' : 's'} marked old` : ''}` });
+    await logAudit(sql, req, { action: 'die.link', entityType: 'die', entityId: id, entityKey: key, summary: `Die ${die.size} -> "${name || key}" (current)${madeOld.length ? ` · its earlier die${madeOld.length === 1 ? '' : 's'} marked old` : ''}` });
     res.json({ link: row, made_old: madeOld.map(r => r.die_id) });
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
@@ -10044,7 +11110,7 @@ app.post('/api/dies/:id/link-status', requirePermission('die_btn_edit'), async (
     if (to === 'remove') await sql`DELETE FROM die_products WHERE die_id = ${id} AND product_key = ${key}`;
     else if (to === 'old') await sql`UPDATE die_products SET status = 'old', old_at = NOW(), old_by = ${actorName(req)} WHERE die_id = ${id} AND product_key = ${key}`;
     else await sql`UPDATE die_products SET status = 'current', old_at = NULL, old_by = NULL WHERE die_id = ${id} AND product_key = ${key}`;
-    await logAudit(sql, req, { action: 'die.link_' + to, entityType: 'die', entityId: id, summary: `Die ${die.size} / "${link.product_name || key}": ${to === 'remove' ? 'link removed' : 'now ' + to}` });
+    await logAudit(sql, req, { action: 'die.link_' + to, entityType: 'die', entityId: id, entityKey: key, summary: `Die ${die.size} / "${link.product_name || key}": ${to === 'remove' ? 'link removed' : 'now ' + to}` });
     res.json({ ok: true });
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
@@ -10061,7 +11127,7 @@ app.get('/api/station/plates/job/:id', requireStationUser, async (req, res) => {
     const sizes = await plateSizesList(sql);   // a linked plate shows the Store's quantity
     const [pm] = await sql`SELECT colors FROM finance.products WHERE key = ${prod.key}`;
     const plates = await sql`SELECT p.*, s.name AS size_name FROM plates p LEFT JOIN plate_sizes s ON s.id = p.size_id WHERE p.product_key = ${prod.key} AND p.status = 'active' ORDER BY p.size_id, p.id`;
-    const done = await sql`SELECT e.*, p.color_name, s.name AS size_name FROM plate_events e LEFT JOIN plates p ON p.id = e.plate_id LEFT JOIN plate_sizes s ON s.id = e.size_id WHERE e.job_id = ${id} ORDER BY e.id`;
+    const done = await sql`SELECT e.*, p.color_name, p.set_no, s.name AS size_name FROM plate_events e LEFT JOIN plates p ON p.id = e.plate_id LEFT JOIN plate_sizes s ON s.id = e.size_id WHERE e.job_id = ${id} ORDER BY e.id`;
     // Plates box first (what CTP wrote), else No. of Colors; Inside Leaflet ticked = its plate too (owner, 2026-11-24).
     const jp = job.particulars || {};
     const colors = String(((jp.plates || {}).quantity) || ((jp.no_of_colors || {}).quantity) || (pm && pm.colors) || '').trim();
@@ -10155,7 +11221,8 @@ app.post('/api/station/plates/make', requireStationUser, async (req, res) => {
       for (const p of old) { await scrapPlate(sql, p, { reason, jobId: id, by }); scrapped++; }
     }
     const made = [];
-    for (const n of names) made.push(await makePlate(sql, req, { productKey: prod.key, productName: prod.name, colorName: n, sizeId, jobId: id, reason, by }));
+    const setNo = await plateNextSetNo(sql, prod.key);   // a new set; the others stay (owner, 2026-12-23)
+    for (const n of names) made.push(await makePlate(sql, req, { productKey: prod.key, productName: prod.name, colorName: n, sizeId, jobId: id, reason, by, setNo }));
     await logAudit(sql, req, { action: 'job.plates_made', entityType: 'job', entityId: id,
       summary: `Plates made: ${names.length} ${size.name} (${names.join(', ')}) for ${prod.name}${scrapped ? ` · the old ${scrapped} scrapped (${PLATE_REASONS[reason]})` : ''} · by ${by}` });
     res.json({ ok: true, made: made.length, scrapped, balance: await plateBalanceOf(sql, sizeId) });
@@ -10174,14 +11241,19 @@ app.post('/api/station/plates/reuse', requireStationUser, async (req, res) => {
     const [job] = await sql`SELECT id, name FROM jobs WHERE id = ${id} AND deleted_at IS NULL`;
     if (!job) return res.status(404).json({ error: 'Job not found' });
     const sizeId = parseInt(req.body.size_id, 10);
+    const setNo = parseInt(req.body.set_no, 10);
     const prod = await plateProductOfJob(sql, job);
-    const plates = await sql`SELECT * FROM plates WHERE product_key = ${prod.key} AND size_id = ${sizeId} AND status = 'active'`;
-    if (!plates.length) return res.status(400).json({ error: 'This product has no plates of that size - make them.' });
+    // The set CTP picked for this job (owner, 2026-12-23: "a job with two sets - the CTP operator picks which set he
+    // forwarded"), else the plates of that size.
+    const plates = Number.isFinite(setNo)
+      ? await sql`SELECT * FROM plates WHERE product_key = ${prod.key} AND set_no = ${setNo} AND status = 'active'`
+      : await sql`SELECT * FROM plates WHERE product_key = ${prod.key} AND size_id = ${sizeId} AND status = 'active'`;
+    if (!plates.length) return res.status(400).json({ error: Number.isFinite(setNo) ? 'That set has no plates in use any more.' : 'This product has no plates of that size - make them.' });
     const by = plateWho(req);
     for (const p of plates) {
       await sql`INSERT INTO plate_events (plate_id, product_key, job_id, action, reason, size_id, by_name) VALUES (${p.id}, ${prod.key}, ${id}, 'reused', NULL, ${p.size_id}, ${by})`;
     }
-    await logAudit(sql, req, { action: 'job.plates_reused', entityType: 'job', entityId: id, summary: `Old plates used: ${plates.length} (${plates.map(p => p.color_name).join(', ')}) of ${prod.name} · by ${by}` });
+    await logAudit(sql, req, { action: 'job.plates_reused', entityType: 'job', entityId: id, summary: `Old plates used${Number.isFinite(setNo) ? ' (Set ' + setNo + ')' : ''}: ${plates.length} (${plates.map(p => p.color_name).join(', ')}) of ${prod.name} · by ${by}` });
     res.json({ ok: true, reused: plates.length });
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
@@ -10210,7 +11282,7 @@ app.post('/api/station/plates/replace', requireStationUser, async (req, res) => 
     const remake = req.body.remake !== false;
     let np = null;
     if (remake) {
-      np = await makePlate(sql, req, { productKey: p.product_key, productName: p.product_name, colorName: p.color_name, sizeId: p.size_id, jobId, reason, by });
+      np = await makePlate(sql, req, { productKey: p.product_key, productName: p.product_name, colorName: p.color_name, sizeId: p.size_id, jobId, reason, by, setNo: p.set_no });
       await sql`UPDATE plates SET replaced_by = ${np.id} WHERE id = ${p.id}`;
     }
     await logAudit(sql, req, { action: 'plate.replaced', entityType: 'plate', entityId: p.id,
@@ -10278,7 +11350,7 @@ app.get('/api/station/job-company', requireStationUser, async (req, res) => {
     const sql = getDb();
     const id = lcJobId(req.query.job);
     if (!id) return res.json({ found: false });
-    const j = (await sql`SELECT id, client, log FROM jobs WHERE id = ${id} AND deleted_at IS NULL`)[0];
+    const j = (await sql`SELECT id, client, log, particulars FROM jobs WHERE id = ${id} AND deleted_at IS NULL`)[0];
     if (!j) return res.json({ found: false });
     // With ?machine=: the stage of the job's latest entry on that machine (owner, 2026-11-16) - the QA screen picks
     // Die Cutting or Embellishment from it for a machine that does both.
@@ -10288,7 +11360,18 @@ app.get('/api/station/job-company', requireStationUser, async (req, res) => {
       const m = /^(.+?)\s*·\s*([^()]+?)\s*\((.+?)\)$/.exec(String((e && e.by) || ''));
       if (m && m[2].trim().toLowerCase() === mach) stage = m[3].trim();   // the log runs oldest first: the latest wins
     }
-    res.json({ found: true, client: j.client || '', stage });
+    // Did that machine's operator write anything on the job (owner, 2026-12-28)? QA's screen sounds the alarm if not.
+    let entry;
+    if (mach) {
+      const same = v => String(v || '').trim().toLowerCase() === mach;
+      const has = v => String(v == null ? '' : v).trim() !== '';
+      entry = Object.values((j.particulars && typeof j.particulars === 'object') ? j.particulars : {}).some(r => {
+        if (!r || typeof r !== 'object') return false;
+        if (Array.isArray(r.entries) && r.entries.length) return r.entries.some(e => e && same(e.machine) && has(e.qty));
+        return same(r.name) && has(r.quantity);
+      });
+    }
+    res.json({ found: true, client: j.client || '', stage, ...(mach ? { entry } : {}) });
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
 // Every company on a job card - QA picks a manual job's (4...) company from it.
@@ -10457,7 +11540,7 @@ function webPush() {
   catch (e) { console.error('web-push not available:', e.message); _webPush = false; return null; }
   return _webPush;
 }
-const PUSH_WARN_TITLES = { uc_po: 'Printed UC less than PO', neg_waste: 'Wastage in minus', print_sheets: 'Printed sheets less than job sheets',
+const PUSH_WARN_TITLES = { uc_po: 'Printed UC less than PO', neg_waste: 'Extra over printed UC', print_sheets: 'Printed sheets less than job sheets',
   ready_empty: 'Ready qty empty', ready_uc: 'Ready more than printed UC', no_entry: 'Operator entry missing', deliv_no_ready: 'Delivered, but no Ready qty' };
 const pushRoles = u => normalizeUserRoles(Array.isArray(u && u.roles) && u.roles.length ? u.roles : (u && u.role));
 app.get('/api/push/key', requireAuth, (req, res) => res.json({ key: webPush() ? process.env.VAPID_PUBLIC_KEY : null }));
@@ -10510,6 +11593,10 @@ app.post('/api/push/notify', requireAuth, async (req, res) => {
         const j = byId.get(parseInt(p[1], 10));
         if (!j || j.deleted_at) continue;
         alerts.push({ key, title: PUSH_WARN_TITLES[p[2]], body: `E-${j.id} · ${j.name || ''}` });
+      } else if (p[0] === 'extra' && p.length === 3) {   // Extra quantity - PM to check (owner, 2026-12-28)
+        const j = byId.get(parseInt(p[1], 10)), n = parseInt(p[2], 10);
+        if (!j || j.deleted_at || (j.stage_index || 0) < 6 || !(n > 0)) continue;
+        alerts.push({ key, title: 'Extra quantity - PM to check', body: `E-${j.id} · ${j.name || ''} · Extra ${n.toLocaleString('en-US')} UC over paper` });
       } else if (p[0] === 'qa' && p.length >= 4) {
         if (!qa) qa = await qaWaitingList(sql);
         const at = p.slice(3).join(':'), w = qa.find(x => x.machine === p[1] && String(x.job_id) === p[2] && x.at === at);
@@ -10543,6 +11630,56 @@ app.post('/api/push/notify', requireAuth, async (req, res) => {
     }));
     if (gone.length) await sql`DELETE FROM push_subs WHERE id = ANY(${gone})`;
     res.json({ sent, alerts: out.length });
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+// ── The alarm (owner, 2026-12-28: "only which person does entry his pc or laptop should get the alarm sound and also
+// the pm and super admin one") ──
+// The screen that saved raises it (it sounds there at once) and records it here; the PM's and the Super Admin's open
+// apps ask every few seconds for new ones - not the job list's refresh, and not the push, which some devices never get.
+const ALARM_ROLES = ['production_manager', 'super_admin'];
+app.post('/api/alarms', requireAuth, async (req, res) => {
+  try {
+    if (pushRoles(req.user).includes('client')) return res.json({ added: 0 });
+    const items = (Array.isArray(req.body && req.body.items) ? req.body.items : []).slice(0, 10)
+      .map(x => ({ key: String((x && x.key) || ''), title: String((x && x.title) || '').slice(0, 120), body: String((x && x.body) || '').slice(0, 1500) }))
+      .filter(x => /^(extra|warn):\d+:\S.*$/.test(x.key) && x.key.length < 200 && x.title);
+    if (!items.length) return res.json({ added: 0 });
+    await dbReady;
+    const sql = getDb();
+    const ids = [...new Set(items.map(x => parseInt(x.key.split(':')[1], 10)))];
+    const live = new Set((await sql`SELECT id FROM jobs WHERE id = ANY(${ids}) AND deleted_at IS NULL`).map(r => r.id));
+    const by = String((req.body && req.body.by) || '').trim().slice(0, 80) || actorName(req);
+    let added = 0;
+    for (const x of items) {
+      const jid = parseInt(x.key.split(':')[1], 10);
+      if (!live.has(jid)) continue;
+      // The same alarm again (the same job, rule and figures) stays one; after a day it may sound again.
+      const r = await sql`INSERT INTO alarm_events (key, job_id, title, body, by_name) VALUES (${x.key}, ${jid}, ${x.title}, ${x.body}, ${by})
+        ON CONFLICT (key) DO UPDATE SET at = NOW(), title = EXCLUDED.title, body = EXCLUDED.body, by_name = EXCLUDED.by_name,
+          id = nextval(pg_get_serial_sequence('alarm_events', 'id'))
+        WHERE alarm_events.at < NOW() - INTERVAL '1 day' RETURNING id`;
+      added += r.length;
+    }
+    if (Math.random() < 0.05) await sql`DELETE FROM alarm_events WHERE at < NOW() - INTERVAL '30 days'`;
+    res.json({ added });
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+// New alarms since ?after=ID - only for the PM and Super Admin. No ?after: just the newest id (the app starts there).
+// A screen that was closed hears what it missed in the last 30 minutes, not older.
+app.get('/api/alarms', requireAuth, async (req, res) => {
+  try {
+    if (!pushRoles(req.user).some(r => ALARM_ROLES.includes(r))) return res.json({ last: 0, items: [], off: true });
+    await dbReady;
+    const sql = getDb();
+    const after = parseInt(req.query.after, 10);
+    if (!(after >= 0)) {
+      const m = await sql`SELECT COALESCE(MAX(id), 0)::int AS id FROM alarm_events`;
+      return res.json({ last: m[0].id, items: [] });
+    }
+    const items = await sql`SELECT id, key, job_id, title, body, by_name, at FROM alarm_events
+      WHERE id > ${after} AND at > NOW() - INTERVAL '30 minutes' ORDER BY id LIMIT 30`;
+    const m = await sql`SELECT COALESCE(MAX(id), 0)::int AS id FROM alarm_events`;
+    res.json({ last: Math.max(m[0].id, after), items });
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
 // Jobs finished on a printing / die cutting / embellishment machine today with no QA line clearance yet.
@@ -10621,7 +11758,8 @@ app.post('/api/station/machine-ops', requireStationUser, async (req, res) => {
     // (breaking, driver, loader...) too, not only the station machines; QC / QA people are not operators.
     const everyone = await sql`SELECT persons FROM operators WHERE active AND COALESCE(kind, '') = '' AND persons IS NOT NULL`;
     const people = [...new Set([...machines, ...everyone].flatMap(m => (Array.isArray(m.persons) ? m.persons : []).map(p => String((p && p.name) || '').trim()).filter(Boolean)))].sort((a, b) => a.localeCompare(b));
-    res.json({ date: today, from, assign, absent, people,
+    // QC only marks present / absent (owner, 2026-12-23): moving, adding or taking someone off is the QA Incharge's.
+    res.json({ date: today, from, assign, absent, people, can_move: v.operator.kind === 'qa',
       machines: machines.map(m => ({ name: m.name, code: m.machine_code || '', persons: (Array.isArray(m.persons) ? m.persons : []).map(p => String((p && p.name) || '').trim()).filter(Boolean) })) });
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
@@ -10631,6 +11769,7 @@ app.post('/api/station/machine-ops/save', requireStationUser, async (req, res) =
     const sql = getDb();
     const v = await verifyOpsPin(sql, req.body.pin);
     if (v.error) return res.status(v.status).json({ error: v.error });
+    if (v.operator.kind !== 'qa') return res.status(403).json({ error: 'QC can only mark operators present or absent - moving them is for the QA Incharge or Users > Employees.' });
     const stationMachines = await stationMachineList(sql);
     const names = new Set(stationMachines.map(m => m.name));
     const given = (req.body.assign && typeof req.body.assign === 'object') ? req.body.assign : {};
@@ -10650,13 +11789,31 @@ app.post('/api/station/machine-ops/save', requireStationUser, async (req, res) =
       if (k && (!known.has(k) || (!known.get(k).name_ur && p.name_ur))) known.set(k, p);
     }
     const changed = [];
+    const placed = new Map();   // someone newly put on a machine -> the machines he is on now
     for (const m of stationMachines) {
       const want = assign[m.name] || [];
       const have = (Array.isArray(m.persons) ? m.persons : []).map(p => String((p && p.name) || '').trim()).filter(Boolean);
+      const had = new Set(have.map(n => n.toLowerCase()));
+      for (const n of want) if (!had.has(n.toLowerCase())) (placed.get(n.toLowerCase()) || placed.set(n.toLowerCase(), new Set()).get(n.toLowerCase())).add(m.name);
       if (JSON.stringify(want) === JSON.stringify(have)) continue;
       const persons = want.map(n => { const p = known.get(n.toLowerCase()); return p ? { ...p, name: n } : { name: n, name_ur: '' }; });
       await sql`UPDATE operators SET persons = ${JSON.stringify(persons)}::jsonb WHERE name = ${m.name} AND active AND COALESCE(kind, '') = '' AND NOT is_manager`;
       changed.push(m.name);
+    }
+    // On that machine only (owner, 2026-12-28: "when QA sets an operator he gets on both machines, which is wrong"):
+    // someone the QA put on a machine comes off every other one - a Breaking table or Loader too, and the machine an
+    // old screen (one that does not take him off) still lists him on.
+    if (placed.size) {
+      const rows = await sql`SELECT id, name, persons FROM operators WHERE active AND COALESCE(kind, '') = '' AND NOT is_manager AND persons IS NOT NULL`;
+      for (const r of rows) {
+        const list = Array.isArray(r.persons) ? r.persons : [];
+        const keep = list.filter(p => { const s = placed.get(String((p && p.name) || '').trim().toLowerCase()); return !s || s.has(r.name); });
+        if (keep.length === list.length) continue;
+        await sql`UPDATE operators SET persons = ${JSON.stringify(keep)}::jsonb WHERE id = ${r.id}`;
+        if (!changed.includes(r.name)) changed.push(r.name);
+        const left = keep.map(p => String((p && p.name) || '').trim()).filter(Boolean);
+        if (left.length) assign[r.name] = left; else delete assign[r.name];
+      }
     }
     const today = businessDateISO();
     if (changed.length) await logAudit(sql, req, { action: 'station.machine_ops', entityType: 'settings', entityId: null,
@@ -10761,6 +11918,7 @@ async function lineClearanceRows(sql, from, to) {
 // An entry counts when it was made on this machine (any number or waste), or the stage has its qty from any machine.
 const LC_WARN_STAGE = { Printing: 1, Coating: 2, 'Die Cutting': 3 };
 const LC_WARN_NAME = { 1: 'Printing', 2: 'Coating / Embellishment', 3: 'Die Cutting' };
+const LC_WARN_WASTE = { 1: ['printed_waste_sheets'], 2: ['uv_waste_sheets', 'embellish_waste_sheets'], 3: ['die_cutting_waste'] };
 function lcNoEntryWarn(r, pj, roles) {
   const secs = (r.sections || []).filter(s => LC_WARN_STAGE[s]);
   let stages;
@@ -10777,6 +11935,9 @@ function lcNoEntryWarn(r, pj, roles) {
   if (onMachine) return null;
   const missing = stages.filter(st => {
     if (stageDoneQtyServer(pj, st) > 0) return false;
+    // Its waste written from any machine counts too (owner, 2026-12-23: QA wrote the entry on the job card - it is
+    // saved under QA's machine, not the cleared one - and the sign stayed).
+    if ((LC_WARN_WASTE[st] || []).some(k => readyQtyFromParticularsRow(p[k]) > 0)) return false;
     // No coating planned on the job: nothing to enter, no warning (same as the job tile's rule).
     if (st === 2 && !(Array.isArray(pj.coatings) && pj.coatings.filter(Boolean).length)) return false;
     if (st === 2) return !Object.keys(p).some(k => /^(coating|uv|embellish|emboss|foil|lamination|varnish)/i.test(k) && /qty|sheets/i.test(k) && !/waste/i.test(k) && readyQtyFromParticularsRow(p[k]) > 0);
@@ -10784,7 +11945,8 @@ function lcNoEntryWarn(r, pj, roles) {
   });
   if (!missing.length) return null;
   const what = missing.map(st => LC_WARN_NAME[st]).join(' and ');
-  return { stage: what, text: `No ${what} entry by the operator for E-${pj.id}${pj.is_shade_card ? ' (a shade card)' : ''}. QA cleared ${r.machine} after this job, but nothing was entered for it on the job card.` };
+  // stages: so the page checks the job again as it is now (the sign goes the moment the entry is in, no reload).
+  return { stage: what, stages: missing, text: `No ${what} entry by the operator for E-${pj.id}${pj.is_shade_card ? ' (a shade card)' : ''}. QA cleared ${r.machine} after this job, but nothing was entered for it on the job card.` };
 }
 app.get('/api/reports/line-clearance', requirePermission('rpt_line_clearance', 'view'), async (req, res) => {
   try {
@@ -12332,12 +13494,24 @@ function readyQtyFromParticularsRow(row) {
 // running total if QC hasn't signed off anything yet. Mirrors the
 // client's isPartialReady()/earlyReadyTotal(). Returns an error string,
 // or null when eligible.
+// A Shade Card that is also a New product / Repeat / Artwork changed job has two kinds of delivery (owner, 2026-12-22):
+// the shade card's (shade_deliveries) and the job's own (deliveries), which then follows the rules of any normal job.
+// Any other shade card, and one closed before this came in, is only a shade card, as before. Same as the page's
+// hasTwoDeliveries().
+const TWO_DELIVERIES_SINCE = Date.parse('2026-12-23T00:00:00+05:00');   // jobs closed before this stay as they were
+const isDcNote = d => /^DC-\d+$/i.test(String((d && d.notes) || '').trim());
+function hasTwoDeliveries(job) {
+  if (!job || !job.is_shade_card || !['new_product', 'repeat', 'design_change'].includes(job.job_type)) return false;
+  return (job.stage_index || 0) < 7 || (Array.isArray(job.shade_deliveries) && job.shade_deliveries.length > 0) || (Array.isArray(job.deliveries) && job.deliveries.some(d => d && !isDcNote(d) && Date.parse(d.at) >= TWO_DELIVERIES_SINCE));
+}
+function isShadeOnly(job) { return !!(job && job.is_shade_card) && !hasTwoDeliveries(job); }
+
 function deliveryEligibilityError(job) {
   // Shade cards are proofs, not full production runs — ticking Shade Card
   // on a job (even mid-stage) makes it deliverable right away, skipping
   // the normal Ready-to-Deliver / ready-cartons gate below. Mirrors
   // canDeliverNow() on the client.
-  if (job.is_shade_card) return null;
+  if (isShadeOnly(job)) return null;
   const curStage = job.stage_index || 0;
   if (curStage >= 6) return null;
   const parts = job.particulars || {};
@@ -12417,7 +13591,7 @@ function freezeLegacyDeliveryRates(list, job) {
 // Rate / tax a NEW delivery starts with: what the person typed (pricing holders), else the product's standard rate,
 // else the job's current rate.
 async function deliveryPricing(sql, job, { hasPricing, rate, taxPct }) {
-  const standard = job.is_shade_card ? null : await productStandardRate(sql, job.name);
+  const standard = isShadeOnly(job) ? null : await productStandardRate(sql, job.name);
   const jr = (job.rate === null || job.rate === undefined) ? null : Number(job.rate);
   const jt = (job.tax_pct === null || job.tax_pct === undefined) ? null : Number(job.tax_pct);
   const r = (hasPricing && rate !== null) ? rate : (standard !== null ? standard : jr);
@@ -12503,7 +13677,7 @@ function deliveryTargetQty(job, stageIndex, stages, bookedQty) {
   // MIL jobs (owner, 2026-11-17): no tolerance, and most have no PO Qty - they close only once every Ready
   // carton (else every unit carton) has shipped, or the PO if that is more. Before, no PO meant the first
   // delivery closed the job with cartons still left.
-  if (job && (job.stock_group_name || job.group_job_id) && !job.is_shade_card) {
+  if (job && (job.stock_group_name || job.group_job_id) && !isShadeOnly(job)) {
     const made = readyQtyFromParticularsRow(job.particulars && job.particulars.delivered_cartons_qty)
       || (parseFloat(String(job.cartonqty || '').replace(/[^0-9.\-]/g, '')) || 0);
     return Math.max(bookedQty || 0, made);
@@ -12535,7 +13709,7 @@ async function companyTolerancePct(sql, client) {
 // Puts the company's tolerance on the job (once) for deliveryTargetQty. MIL jobs (in a MIL group, or a MIL
 // group's own job) and shade cards have none (owner, 2026-11-05).
 async function withTolerance(sql, job) {
-  if (job && job._tolPct === undefined) job._tolPct = (job.is_shade_card || job.stock_group_name || job.group_job_id) ? null : await companyTolerancePct(sql, job.client);
+  if (job && job._tolPct === undefined) job._tolPct = (isShadeOnly(job) || job.stock_group_name || job.group_job_id) ? null : await companyTolerancePct(sql, job.client);
   return job;
 }
 function computeDeliveryUpdate(job, { cartonsN, date, notes, poNo, batchNo, fbrNo, msiNo, linkedJobId, byEmail, pricing, cartonsPackets, shipperText, looseText }) {
@@ -12778,7 +13952,8 @@ async function recordDeliveryHandler(req, res, o) {
     // into, and the sequence must stay gapless/collision-free to match
     // the physical register — so this is not a "leave it alone if typed"
     // convenience, it's the only source of truth.
-    if (job.is_shade_card) {
+    const shadeOnly = isShadeOnly(job);
+    if (shadeOnly) {
       const n = await nextShadeCardDcNumber(sql);
       notes = `DC-${String(n).padStart(2, '0')}`;
     }
@@ -12795,9 +13970,9 @@ async function recordDeliveryHandler(req, res, o) {
     let looseText = shipperLinesClean(req.body.loose_lines !== undefined ? req.body.loose_lines : (draft.loose_packets || ''));
     for (const t of [shipperText, looseText]) if (t && Number.isNaN(shipperLinesCount(t))) return res.status(400).json({ error: `Carton Shipper "${t}" can't be read - write it like 1200x4 (several: 1200x4 + 1000x2).` });
     if (shipperText || looseText) shipper = (shipperText ? shipperLinesCount(shipperText) : (shipper || 0)) + (looseText ? shipperLinesCount(looseText) : 0);
-    if (job.is_shade_card) { shipperText = ''; looseText = ''; }
+    if (shadeOnly) { shipperText = ''; looseText = ''; }
     const { deliveries, delqty, stage_index, stages, log, entry, nextTotal, bookedQty } =
-      computeDeliveryUpdate(await withTolerance(sql, job), { cartonsN, date, notes, poNo, batchNo, fbrNo, msiNo, byEmail: o.by, pricing: await deliveryPricing(sql, job, { hasPricing, rate, taxPct }), cartonsPackets: job.is_shade_card ? null : shipper, shipperText, looseText });
+      computeDeliveryUpdate(await withTolerance(sql, job), { cartonsN, date, notes, poNo, batchNo, fbrNo, msiNo, byEmail: o.by, pricing: await deliveryPricing(sql, job, { hasPricing, rate, taxPct }), cartonsPackets: shadeOnly ? null : shipper, shipperText, looseText });
     // Draft-sourced pricing never CLEARS a job-level value it did not set.
     const nextRate   = hasPricing ? ((pricingFromDraft && rate   === null) ? job.rate    : rate)   : job.rate;
     const nextTaxPct = hasPricing ? ((pricingFromDraft && taxPct === null) ? job.tax_pct : taxPct) : job.tax_pct;
@@ -12827,6 +14002,71 @@ async function recordDeliveryHandler(req, res, o) {
     } finally { await releaseOpLocks(sql, _opHeld); }
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 }
+// Shade Card Delivery (owner, 2026-12-22): the copies sent for approval, on the next Delivery Challan number (DC-..).
+// On a job that also has a normal delivery it is kept apart and the job stays where it is; on a shade card alone it is
+// the job's delivery, as before. From the Jobs tab, the Dispatch station and the line manager's station list.
+app.post('/api/jobs/:id/shade-deliveries', requireDeliveryWriter, (req, res) => recordShadeDeliveryHandler(req, res, { by: req.user?.email }));
+async function recordShadeDeliveryHandler(req, res, o) {
+  try {
+    await dbReady;
+    const sql = getDb();
+    const id = parseInt(req.params.id, 10);
+    if (!Number.isFinite(id)) return res.status(400).json({ error: 'Invalid job id' });
+    const [look] = await sql`SELECT * FROM jobs WHERE id = ${id} AND deleted_at IS NULL`;
+    if (!look) return res.status(404).json({ error: 'Job not found' });
+    if (!look.is_shade_card) return res.status(400).json({ error: 'This job is not a Shade Card.' });
+    const copies = parseFloat(String(req.body.cartons ?? '').replace(/[^0-9.\-]/g, ''));
+    if (!Number.isFinite(copies) || copies <= 0) return res.status(400).json({ error: 'Enter how many copies were delivered.' });
+    if (!hasTwoDeliveries(look)) {
+      req.body = { cartons: String(copies), date: req.body.date };
+      return recordDeliveryHandler(req, res, { canPrice: false, by: o.by });
+    }
+    const held = await takeOpLocks(sql, [`job-delivery:${id}`]);
+    if (!held) return res.status(409).json({ error: OP_BUSY });
+    try {
+      const [job] = await sql`SELECT * FROM jobs WHERE id = ${id} AND deleted_at IS NULL`;
+      if (!job) return res.status(404).json({ error: 'Job not found' });
+      const date = String(req.body.date ?? '').trim() || businessDateISO();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ error: 'Pick a delivery date.' });
+      const dc = `DC-${String(await nextShadeCardDcNumber(sql)).padStart(2, '0')}`;
+      const by = o.by || 'unknown';
+      const entry = { cartons: String(copies), date, notes: dc, by, at: new Date().toISOString() };
+      const list = [...(Array.isArray(job.shade_deliveries) ? job.shade_deliveries : []), entry];
+      const si = job.stage_index || 0;
+      const log = [...(Array.isArray(job.log) ? job.log : []), { stage: STAGES[si], status: (job.stages && job.stages[si] && job.stages[si].status) || 'active',
+        notes: `Shade card delivered: ${copies.toLocaleString()} copies, ${dc}`, by: `${by} (${STAGES[si] || '?'})`, time: businessStamp(businessInstantForDate(date)) }];
+      const [updated] = await sql`UPDATE jobs SET shade_deliveries = ${JSON.stringify(list)}, log = ${JSON.stringify(log)} WHERE id = ${id} RETURNING *`;
+      await logAudit(sql, req, { action: 'job.shade_delivery.add', entityType: 'job', entityId: id,
+        summary: `Recorded shade card delivery for Job E-${id}: ${copies.toLocaleString()} copies on ${date}, ${dc}`, metadata: { entry } });
+      if (!canSeeRates(req.user)) { delete updated.rate; delete updated.tax_pct; }
+      res.json(updated);
+    } finally { await releaseOpLocks(sql, held); }
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+}
+app.delete('/api/jobs/:id/shade-deliveries/:index', requirePermission('job_btn_delete_delivery'), async (req, res) => {
+  try {
+    await dbReady;
+    const sql = getDb();
+    const id = parseInt(req.params.id, 10), ix = parseInt(req.params.index, 10);
+    const held = await takeOpLocks(sql, [`job-delivery:${id}`]);
+    if (!held) return res.status(409).json({ error: OP_BUSY });
+    try {
+      const [job] = await sql`SELECT * FROM jobs WHERE id = ${id} AND deleted_at IS NULL`;
+      if (!job) return res.status(404).json({ error: 'Job not found' });
+      const list = Array.isArray(job.shade_deliveries) ? [...job.shade_deliveries] : [];
+      if (!(ix >= 0 && ix < list.length)) return res.status(400).json({ error: 'Delivery index out of range' });
+      const [removed] = list.splice(ix, 1);
+      const si = job.stage_index || 0, by = req.user?.email || 'unknown';
+      const log = [...(Array.isArray(job.log) ? job.log : []), { stage: STAGES[si], status: (job.stages && job.stages[si] && job.stages[si].status) || 'active',
+        notes: `Shade card delivery removed: ${removed.cartons} copies, ${removed.notes || ''}`, by: `${by} (${STAGES[si] || '?'})`, time: businessStamp() }];
+      const [updated] = await sql`UPDATE jobs SET shade_deliveries = ${JSON.stringify(list)}, log = ${JSON.stringify(log)} WHERE id = ${id} RETURNING *`;
+      await logAudit(sql, req, { action: 'job.shade_delivery.remove', entityType: 'job', entityId: id,
+        summary: `Removed shade card delivery from Job E-${id}: ${removed.cartons} copies, ${removed.notes || ''}`, metadata: { removed, index: ix } });
+      if (!canSeeRates(req.user)) { delete updated.rate; delete updated.tax_pct; }
+      res.json(updated);
+    } finally { await releaseOpLocks(sql, held); }
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
 // The Dispatch Incharge writes off the Ready cartons left on a partly delivered job (owner, 2026-11-26): they go to
 // waste - a minus entry on the Ready qty (QC's own entries stay), so Ready left is 0. Nothing more owed: the job is
 // Delivered; still short of its PO: it stays Partial for the PM to finalize.
@@ -12838,10 +14078,9 @@ app.post('/api/jobs/:id/station-waste-ready', requireStationUser, requirePermiss
     const id = parseInt(req.params.id, 10);
     const pin = String(req.body.pin || '').trim();
     if (!validPin(pin)) return res.status(400).json({ error: 'Enter a 3-digit PIN' });
-    const [op] = await sql`SELECT id, name, stage_index, stage_indices, persons FROM operators WHERE pin = ${pin} AND active LIMIT 1`;
+    const [op] = await sql`SELECT id, name, stage_index, stage_indices, roles, persons FROM operators WHERE pin = ${pin} AND active LIMIT 1`;
     if (!op) return res.status(401).json({ error: 'PIN not recognized' });
-    const st = (Array.isArray(op.stage_indices) && op.stage_indices.length ? op.stage_indices : [op.stage_index]).map(Number);
-    if (!st.includes(STAGES.length - 2)) return res.status(403).json({ error: 'Ready cartons are written off at the Ready to Deliver station.' });
+    if (!isDispatchStation(op)) return res.status(403).json({ error: 'Ready cartons are written off at the Dispatch station.'});
     const persons = Array.isArray(op.persons) ? op.persons : [];
     const want = String(req.body.person_name || '').trim();
     const person = (want && persons.find(p => p && String(p.name || '').trim() === want)) ? want : op.name;
@@ -12906,21 +14145,24 @@ app.post('/api/jobs/:id/station-deliver', requireStationUser, requirePermission(
     const sql = getDb();
     const pin = String(req.body.pin || '').trim();
     if (!validPin(pin)) return res.status(400).json({ error: 'Enter a 3-digit PIN' });
-    const [op] = await sql`SELECT id, name, stage_index, stage_indices, persons FROM operators WHERE pin = ${pin} AND active LIMIT 1`;
+    const [op] = await sql`SELECT id, name, stage_index, stage_indices, roles, persons FROM operators WHERE pin = ${pin} AND active LIMIT 1`;
     if (!op) return res.status(401).json({ error: 'PIN not recognized' });
-    const st = (Array.isArray(op.stage_indices) && op.stage_indices.length ? op.stage_indices : [op.stage_index]).map(Number);
-    if (!st.includes(STAGES.length - 2)) return res.status(403).json({ error: 'Deliveries are recorded at the Ready to Deliver station.' });
+    if (!isDispatchStation(op)) return res.status(403).json({ error: 'Deliveries are recorded at the Dispatch station.'});
     const persons = Array.isArray(op.persons) ? op.persons : [];
     const want = String(req.body.person_name || '').trim();
     const person = (want && persons.find(p => p && String(p.name || '').trim() === want)) ? want : op.name;
     // The Dispatch Incharge records only what the PM filled and saved (owner, 2026-11-25) - whatever the request
     // carries, the delivery is the PM's saved details; nothing saved yet = nothing to record.
+    // The Invoice No. and the date he writes himself (owner, 2026-12-22); left empty, the PM's are used.
     const id = parseInt(req.params.id, 10);
+    if (req.body.kind === 'shade') return recordShadeDeliveryHandler(req, res, { by: `${person} (${op.name})` });
+    const own = { date: String(req.body.date ?? '').trim(), notes: String(req.body.notes ?? '').trim().slice(0, 80) };
+    if (own.date && !/^\d{4}-\d{2}-\d{2}$/.test(own.date)) return res.status(400).json({ error: 'Pick a delivery date.' });
     const [jr] = await sql`SELECT delivery_draft FROM jobs WHERE id = ${id} AND deleted_at IS NULL`;
     if (!jr) return res.status(404).json({ error: 'Job not found' });
     const d = (jr.delivery_draft && typeof jr.delivery_draft === 'object') ? jr.delivery_draft : {};
     if (!String(d.cartons ?? '').trim()) return res.status(400).json({ error: 'The PM has not filled this delivery yet - ask the PM to fill it in and press Save.' });
-    req.body = { cartons: d.cartons, date: d.date || '', notes: d.invoice_no || '', po_no: d.po_no || '', batch_no: d.batch_no || '', cartons_packets: d.cartons_packets ?? '' };
+    req.body = { cartons: d.cartons, date: own.date || d.date || '', notes: own.notes || d.invoice_no || '', po_no: d.po_no || '', batch_no: d.batch_no || '', cartons_packets: d.cartons_packets ?? '' };
     return recordDeliveryHandler(req, res, { canPrice: false, by: `${person} (${op.name})` });
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
@@ -12945,6 +14187,7 @@ app.post('/api/jobs/:id/manager-deliver', requireStationUser, requirePermission(
     if (!job.is_shade_card) {
       return res.status(400).json({ error: 'Only shade-card jobs can be delivered from the Station — use the Jobs tab for everything else.' });
     }
+    if (hasTwoDeliveries(job)) return recordShadeDeliveryHandler(req, res, { by: `${v.operator.name} (Manager)` });
     const cartons = String(req.body.cartons ?? '').trim();
     const date    = String(req.body.date    ?? '').trim() || businessDateISO();
     let notes     = String(req.body.notes   ?? '').trim() || null;
@@ -13392,7 +14635,7 @@ app.post('/api/product-rates', requirePermission('products_btn_rate'), async (re
       RETURNING *
     `;
     await logAudit(sql, req, {
-      action: 'product_rate.create', entityType: 'product_rate', entityId: inserted[0].id,
+      action: 'product_rate.create', entityType: 'product_rate', entityId: inserted[0].id, entityKey: await productKeyOf(sql, product),
       summary: `Product Rate added: "${product}" = ${rate}`,
     });
     res.json(inserted[0]);
@@ -13417,7 +14660,7 @@ app.put('/api/product-rates/:id', requirePermission('products_btn_rate'), async 
     `;
     if (!updated.length) return res.status(404).json({ error: 'Product Rate row not found' });
     await logAudit(sql, req, {
-      action: 'product_rate.update', entityType: 'product_rate', entityId: id,
+      action: 'product_rate.update', entityType: 'product_rate', entityId: id, entityKey: await productKeyOf(sql, product),
       summary: `Product Rate updated: "${product}" = ${rate}`,
     });
     res.json(updated[0]);
@@ -13431,7 +14674,7 @@ app.delete('/api/product-rates/:id', requirePermission('products_btn_rate'), asy
     const deleted = await sql`DELETE FROM finance.product_rates WHERE id = ${id} RETURNING *`;
     if (!deleted.length) return res.status(404).json({ error: 'Product Rate row not found' });
     await logAudit(sql, req, {
-      action: 'product_rate.delete', entityType: 'product_rate', entityId: id,
+      action: 'product_rate.delete', entityType: 'product_rate', entityId: id, entityKey: await productKeyOf(sql, deleted[0].product),
       summary: `Product Rate removed: "${deleted[0].product}"`,
     });
     res.json({ ok: true });
@@ -13542,6 +14785,8 @@ app.post('/api/products/rename', requirePermission('products_btn_name'), async (
     // Its plates and their register go with it (owner, 2026-11-23).
     await sql`UPDATE plates SET product_key = ${toKey}, product_name = ${to} WHERE product_key = ${from}`;
     if (toKey !== from) await sql`UPDATE plate_events SET product_key = ${toKey} WHERE product_key = ${from}`;
+    // Its change history goes with it (owner, 2026-12-22).
+    if (toKey !== from) await sql`UPDATE audit_log SET entity_key = ${toKey} WHERE entity_key = ${from}`;
     // Its details (company, code, colours, UPS) go with it too, unless the new name already has its own.
     if (toKey !== from) {
       const hasDetails = await sql`SELECT 1 FROM finance.products WHERE key = ${toKey}`;
@@ -13577,6 +14822,56 @@ async function productKeyOf(sql, name) {
   const [a] = await sql`SELECT canonical FROM finance.product_aliases WHERE alias = ${own}`;
   return a ? String(a.canonical || '').trim().toLowerCase() : own;
 }
+// A product's MIL group (owner, 2026-12-24): the group named after it (or one of its merged names), else the group its
+// jobs are in; one named after it first, then the newest. mil_on = its MIL tick.
+async function milGroupForProduct(sql, key) {
+  if (!key) return null;
+  const rows = await sql`
+    SELECT g.id, g.product, g.client, g.po_qty, g.jobcode, g.client_visible, COALESCE(g.mil_on, TRUE) AS mil_on,
+           (COALESCE((SELECT LOWER(TRIM(a.canonical)) FROM finance.product_aliases a WHERE a.alias = LOWER(TRIM(g.product)) LIMIT 1), LOWER(TRIM(g.product))) = ${key}) AS by_name
+      FROM stock_groups g
+     WHERE g.deleted_at IS NULL
+       AND (COALESCE((SELECT LOWER(TRIM(a.canonical)) FROM finance.product_aliases a WHERE a.alias = LOWER(TRIM(g.product)) LIMIT 1), LOWER(TRIM(g.product))) = ${key}
+            OR EXISTS (SELECT 1 FROM jobs j
+                        WHERE j.group_job_id = g.id AND j.deleted_at IS NULL
+                          AND COALESCE((SELECT LOWER(TRIM(a.canonical)) FROM finance.product_aliases a WHERE a.alias = LOWER(TRIM(j.name)) LIMIT 1), LOWER(TRIM(j.name))) = ${key}))
+     ORDER BY by_name DESC, g.id DESC
+     LIMIT 1`;
+  return rows[0] || null;
+}
+// The product's MIL tick (owner, 2026-12-24): on - its group (made now if it has none; the same one if it had one, with
+// its MIL Qty and history) takes its new jobs; off - its new jobs are normal. Jobs already made stay as they are.
+app.put('/api/products/:key/mil', requirePermission('job_btn_create_mil'), async (req, res) => {
+  try {
+    await dbReady;
+    const sql = getDb();
+    const key = await productKeyOf(sql, String(req.params.key || ''));
+    if (!key) return res.status(400).json({ error: 'Which product?' });
+    const on = !!(req.body && req.body.on);
+    const name = String((req.body && req.body.name) || key).trim().toLowerCase();
+    let g = await milGroupForProduct(sql, key);
+    if (g) {
+      if (!!g.mil_on !== on) await sql`UPDATE stock_groups SET mil_on = ${on}, updated_at = NOW() WHERE id = ${g.id}`;
+    } else if (on) {
+      // Its company and Code: the product's, else its newest job card's.
+      const [pr] = await sql`SELECT company, code FROM finance.products WHERE key = ${key}`;
+      const [lj] = await sql`SELECT client, jobcode FROM jobs WHERE deleted_at IS NULL AND LOWER(TRIM(name)) = ${name} ORDER BY id DESC LIMIT 1`;
+      const client = String((pr && pr.company) || (lj && lj.client) || '').trim().toLowerCase() || null;
+      const code = String((pr && pr.code) || (lj && lj.jobcode) || '').trim() || null;
+      const [made] = await sql`INSERT INTO stock_groups (client, product, jobcode, specs, template, client_visible, mil_on)
+        VALUES (${client}, ${name}, ${code}, '{}', '{}', false, true) RETURNING id`;
+      g = { id: made.id, product: name };
+    }
+    if (g) {
+      await logAudit(sql, req, {
+        action: on ? 'group.mil_on' : 'group.mil_off', entityType: 'group', entityId: g.id,
+        summary: `Product "${name}" ${on ? 'is MIL - its new jobs join the MIL group' : 'is no longer MIL - its new jobs are normal jobs (the jobs already in the MIL group stay MIL)'}`,
+      });
+    }
+    const [row] = g ? await sql`SELECT * FROM stock_groups WHERE id = ${g.id}` : [null];
+    res.json({ ok: true, group: row || null });
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
 // A new job of a product whose plates are set on it (owner, 2026-11-24: CTP adds the plates and colours on the
 // product, a new job picks them up and CTP checks them when processing): its empty Plates / No. of Colors (and Inside
 // Leaflet) boxes are filled from the product, marked from_product until CTP saves them at the Station.
@@ -13595,6 +14890,43 @@ async function fillPlatesFromProduct(sql, name, particulars) {
     if (pr.plate_colors && pr.plate_colors.__leaflet === true && !has('inside_leaflet')) p.inside_leaflet = { ...(p.inside_leaflet || {}), quantity: 'Yes', from_product: true };
   } catch (e) { console.error('plates from the product not filled:', e.message); }
   return p;
+}
+// The product takes the details of the job CTP forwards (owner, 2026-12-23: "the product should have the latest job card
+// details saved to it"): company, item code, UPS - what the job has empty stays as the product has it. No. of Colors and
+// Inside Leaflet only when the product has none: a change of those is CTP's own Save on the product block, with its
+// plates. Not from a shade card, nor from an older job when a newer one was forwarded already.
+async function productTakeJobDetails(sql, req, job) {
+  if (!job || job.is_shade_card) return;
+  const { key, name } = await plateProductOfJob(sql, job);
+  if (!key) return;
+  const newer = await sql`
+    SELECT 1 FROM jobs j
+      LEFT JOIN finance.product_aliases a ON a.alias = lower(regexp_replace(btrim(j.name), '\\s+', ' ', 'g'))
+     WHERE j.deleted_at IS NULL AND COALESCE(j.stage_index, 0) > 0 AND NOT COALESCE(j.is_shade_card, false) AND j.id > ${job.id}
+       AND COALESCE(NULLIF(lower(btrim(a.canonical)), ''), lower(regexp_replace(btrim(j.name), '\\s+', ' ', 'g'))) = ${key}
+     LIMIT 1`;
+  if (newer.length) return;
+  const p = (job.particulars && typeof job.particulars === 'object') ? job.particulars : {};
+  const qty = k => String(((p[k] || {}).quantity) || '').trim();
+  const [before] = await sql`SELECT company, code, colors, ups, plate_colors FROM finance.products WHERE key = ${key}`;
+  const was = f => String((before && before[f]) || '').trim();
+  // The same but for capitals / spaces: kept as the product has it.
+  const take = (f, v) => { const n = productText(v); return n && n.toLowerCase() !== was(f).replace(/\s+/g, ' ').toLowerCase() ? n : (was(f) || null); };
+  const next = { company: take('company', job.client), code: take('code', job.jobcode), ups: take('ups', job.ups),
+    colors: was('colors') || productText(qty('no_of_colors') || qty('plates')) };
+  const hasLeaflet = !!(before && before.plate_colors && Object.prototype.hasOwnProperty.call(before.plate_colors, '__leaflet'));
+  const leaflet = !hasLeaflet && !was('colors') && p.inside_leaflet ? JSON.stringify({ __leaflet: qty('inside_leaflet').toLowerCase() === 'yes' }) : null;
+  await sql`
+    INSERT INTO finance.products (key, name, company, code, colors, ups, plate_colors, created_by, updated_by)
+    VALUES (${key}, ${name}, ${next.company}, ${next.code}, ${next.colors}, ${next.ups}, ${leaflet}::jsonb, ${req.user.email}, ${req.user.email})
+    ON CONFLICT (key) DO UPDATE SET company = EXCLUDED.company, code = EXCLUDED.code, colors = EXCLUDED.colors, ups = EXCLUDED.ups,
+                                    plate_colors = CASE WHEN ${leaflet}::jsonb IS NULL THEN finance.products.plate_colors
+                                                        ELSE COALESCE(finance.products.plate_colors, '{}'::jsonb) || ${leaflet}::jsonb END,
+                                    updated_by = EXCLUDED.updated_by, updated_at = NOW()`;
+  const label = { company: 'Company', code: 'Code', colors: 'No. of Colors', ups: 'UPS' };
+  const changes = PRODUCT_FIELDS.filter(f => was(f) !== String(next[f] || '')).map(f => `${label[f]}: "${was(f) || '—'}" -> "${next[f] || '—'}"`);
+  if (changes.length) await logAudit(sql, req, { action: 'product.update', entityType: 'product', entityId: key,
+    summary: `Product details from Job E-${job.id} (forwarded by CTP): "${name}" — ${changes.join('; ')}` });
 }
 // A job's number within its product (owner, 2026-12-03: "this is this product's 5th or 6th job card"): saved once,
 // never from today - a job with none gets the product's highest number + 1, oldest first. The product = the job's
@@ -13627,6 +14959,71 @@ async function productJobCount(sql, key) {
             OR lower(btrim(j.name)) IN (SELECT alias FROM finance.product_aliases WHERE lower(btrim(canonical)) = ${key}))`;
   return n;
 }
+// Artworks & Matter Approval and Shade Card on the product (owner, 2026-12-25: "should also be saved to product so that
+// new jobs get it unless that job is marked artwork changed"). A job card whose tick changes - the PM, Design or CTP -
+// gives the product that tick from then on; its next job cards (new and duplicated) start with it. A job made as
+// Artwork changed starts without them (jobChecksForNew) - Design verifies the new artwork and ticks them again.
+// No Shade Card (owner, 2026-12-28: "if a job's shade card is not ticked they should tick No Shade Card, so we know this
+// job has no shade card") and E-Leaflet (owner, 2026-12-28: a product specification beside Inside Leaflet - no plate)
+// follow the product the same way.
+const PRODUCT_CHECK_ROWS = [['amma', 'artworks_matter_approval'], ['shade', 'shade_card'], ['no_shade', 'no_shade_card'], ['eleaflet', 'e_leaflet']];
+// Design's checks: an Artwork changed job starts without them. E-Leaflet is the product's specification - it stays.
+const DESIGN_CHECK_ROWS = PRODUCT_CHECK_ROWS.filter(([k]) => k !== 'eleaflet');
+function jobCheckTicks(job) {
+  const p = (job && job.particulars && typeof job.particulars === 'object') ? job.particulars : {};
+  return Object.fromEntries(PRODUCT_CHECK_ROWS.map(([k, row]) => [k, String(((p[row] || {}).quantity) || '').trim().toLowerCase() === 'yes']));
+}
+async function syncProductChecks(sql, before, after, by) {
+  try {
+    if (!after || !after.name) return;
+    const a = jobCheckTicks(before), b = jobCheckTicks(after);
+    const amma = a.amma !== b.amma, shade = a.shade !== b.shade, noShade = a.no_shade !== b.no_shade, eleaflet = a.eleaflet !== b.eleaflet;
+    if (!amma && !shade && !noShade && !eleaflet) return;
+    const key = await productKeyOf(sql, after.name);
+    if (!key) return;
+    await sql`
+      INSERT INTO finance.product_checks (key, amma, shade, no_shade, eleaflet, job_id, updated_by, updated_at)
+      VALUES (${key}, ${b.amma}, ${b.shade}, ${b.no_shade}, ${b.eleaflet}, ${after.id || null}, ${by || null}, NOW())
+      ON CONFLICT (key) DO UPDATE SET
+        amma = CASE WHEN ${amma}::boolean THEN EXCLUDED.amma ELSE finance.product_checks.amma END,
+        shade = CASE WHEN ${shade}::boolean THEN EXCLUDED.shade ELSE finance.product_checks.shade END,
+        no_shade = CASE WHEN ${noShade}::boolean THEN EXCLUDED.no_shade ELSE finance.product_checks.no_shade END,
+        eleaflet = CASE WHEN ${eleaflet}::boolean THEN EXCLUDED.eleaflet ELSE finance.product_checks.eleaflet END,
+        job_id = EXCLUDED.job_id, updated_by = EXCLUDED.updated_by, updated_at = NOW()`;
+  } catch (e) { console.error('product checks not saved:', e.message); }   // never fails the job's own save
+}
+// A new job card's checks: an Artwork changed job starts with neither ticked, whatever was sent (Design verifies it).
+function jobChecksForNew(particulars, jobType) {
+  if (jobType !== 'design_change') return particulars;
+  const p = (particulars && typeof particulars === 'object') ? { ...particulars } : {};
+  for (const [, row] of DESIGN_CHECK_ROWS) if (p[row]) p[row] = { ...p[row], quantity: '' };
+  return p;
+}
+app.get('/api/product-checks', requireAuth, async (req, res) => {
+  try {
+    await dbReady;
+    res.json(await getDb()`SELECT key, amma, shade, no_shade, eleaflet, job_id, updated_by, updated_at FROM finance.product_checks`);
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+// E-Leaflet set on the product itself (the Products tab tile).
+app.put('/api/product-checks/:key', requireAnyBtn(['products_btn_new']), async (req, res) => {
+  try {
+    await dbReady;
+    const sql = getDb();
+    const key = String(req.params.key || '').trim().toLowerCase();
+    if (!key) return res.status(400).json({ error: 'Which product?' });
+    if (!req.body || typeof req.body.eleaflet !== 'boolean') return res.status(400).json({ error: 'E-Leaflet: yes or no' });
+    const on = req.body.eleaflet;
+    const by = (req.user && (req.user.name || req.user.email)) || null;
+    const [was] = await sql`SELECT eleaflet FROM finance.product_checks WHERE key = ${key}`;
+    const [row] = await sql`
+      INSERT INTO finance.product_checks (key, eleaflet, updated_by, updated_at) VALUES (${key}, ${on}, ${by}, NOW())
+      ON CONFLICT (key) DO UPDATE SET eleaflet = EXCLUDED.eleaflet, updated_by = EXCLUDED.updated_by, updated_at = NOW()
+      RETURNING key, amma, shade, no_shade, eleaflet, job_id, updated_by, updated_at`;
+    if (!was || !!was.eleaflet !== on) await logAudit(sql, req, { action: 'product.update', entityType: 'product', entityId: key, summary: `Product "${key}" — E-Leaflet: ${was && was.eleaflet ? 'yes' : 'no'} -> ${on ? 'yes' : 'no'}` });
+    res.json(row);
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
 app.get('/api/products', requireAuth, async (req, res) => {
   try {
     await dbReady;
@@ -13754,6 +15151,27 @@ app.get('/api/products/:key/revisions', requireAuth, async (req, res) => {
     res.json(await sql`SELECT revision, snapshot, saved_by, saved_at FROM finance.product_revisions WHERE product_key = ${key} ORDER BY revision DESC`);
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
+// A product's change history (owner, 2026-12-22: "there should be history of each product in product tab so we know
+// who made what changes"): every logged change to it - its details, plates and colours, plate size, revision, die,
+// Special Colors, rate, and the artwork details Design saved on its job cards - newest first. Logged from today: a
+// product's changes failed to log before (entity_id is a number); Special Colors were logged with the product in
+// metadata, so those show from before.
+app.get('/api/products/:key/history', requireAuth, async (req, res) => {
+  try {
+    if (userHasRole(req.user, 'client')) return res.json([]);
+    await dbReady;
+    const sql = getDb();
+    const key = String(req.params.key || '').trim().toLowerCase();
+    if (!key) return res.json([]);
+    res.json(await sql`
+      SELECT a.id, a.action, a.summary, a.created_at, a.actor_name, a.user_email, COALESCE(u.display_name, u.name) AS user_name, a.entity_type, a.entity_id
+        FROM audit_log a LEFT JOIN users u ON u.id = a.user_id
+       WHERE a.entity_key = ${key}
+          OR (a.entity_type = 'product_specials' AND a.metadata->>'product' = ${key})
+       ORDER BY a.created_at DESC, a.id DESC
+       LIMIT 500`);
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
 // A product's plate names (owner, 2026-11-24): under each plate (C, M, Y, K, Spot 1 ...) the colour it prints. A
 // product from job cards with no row yet gets one.
 const productH = {};
@@ -13790,6 +15208,9 @@ app.put('/api/products/:key/plate-colors', requireAnyBtn(['products_btn_new', 'p
     const changes = [...Object.keys(colors), ...(old.__size && !colors.__size ? ['__size'] : [])].filter(s => String(old[s] || '') !== String(colors[s] || '')).map(s => s === '__slots' ? `plates: ${(old.__slots || []).join(' ') || 'usual'} -> ${(colors.__slots || []).join(' ')}` : s === '__leaflet' ? `inside leaflet: ${old.__leaflet ? 'yes' : 'no'} -> ${colors.__leaflet ? 'yes' : 'no'}` : s === '__size' ? `plate size: "${old.__size || '—'}" -> "${colors.__size || '—'}"` :`${s}: "${old[s] || '—'}" -> "${colors[s] || '—'}"`);
     if (count !== null && String((before && before.colors) || '') !== count) changes.unshift(`No. of Colors / Plates: "${(before && before.colors) || '—'}" -> "${count || '—'}"`);
     if (changes.length) await logAudit(sql, req, { action: 'product.plate_colors', entityType: 'product', entityId: key, summary: `Plate names: "${name}" — ${changes.join('; ')}` });
+    // The product's plates are its newest set (owner, 2026-12-23: the set, its plate size and its plates are one thing):
+    // the plate size and plate names saved go on that set too.
+    try { await plateSyncNewestSet(sql, key, colors); } catch (e) { console.error('plate set sync', e); }
     res.json(row);
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
@@ -13842,8 +15263,8 @@ app.put('/api/product-specials', requirePermission('products_btn_specials'), asy
     }
     const txt = l => l.length ? l.map(s => (s.name || '(no name)') + (s.mix.length ? ' [' + s.mix.map(m => [m.color, m.pct && m.pct + '%'].filter(Boolean).join(' ')).join(', ') + ']' : '')).join('; ') : 'none';
     await logAudit(sql, req, {
-      // audit_log.entity_id is an INTEGER - the product goes in metadata instead.
-      action: 'product_specials.update', entityType: 'product_specials', entityId: null,
+      // audit_log.entity_id is an INTEGER - the product goes in entity_key (and metadata, as before).
+      action: 'product_specials.update', entityType: 'product_specials', entityId: null, entityKey: key,
       summary: `Special Colors for product "${key}": ${txt(prior)} -> ${txt(list)}`,
       metadata: { product: key, before: prior, after: list },
     });
@@ -13902,6 +15323,8 @@ app.post('/api/company-tolerances/:id/fix-jobs', requirePermission('job_btn_comp
     if (from === to) return res.json({ ok: true, jobs: 0, users: 0 });
     const jobsDone = await sql`UPDATE jobs SET client = ${to} WHERE lower(btrim(client)) = ${from} RETURNING id`;
     const usersDone = await sql`UPDATE users SET client_company = ${row.company} WHERE lower(btrim(client_company)) = ${from} RETURNING id`;
+    // The PO Register's lines of that company too, so they still go with their job cards (owner, 2026-12-23).
+    try { await sql`UPDATE po_entries SET company = ${row.company} WHERE lower(btrim(company)) = ${from}`; } catch (e) { /* no PO Register yet */ }
     await logAudit(sql, req, {
       action: 'company_settings.fix_jobs', entityType: 'company_settings', entityId: row.id,
       summary: `Company name fixed: "${from}" -> "${row.company}" on ${jobsDone.length} job${jobsDone.length === 1 ? '' : 's'}${usersDone.length ? ` and ${usersDone.length} client login${usersDone.length === 1 ? '' : 's'}` : ''}`,
@@ -13950,6 +15373,8 @@ app.post('/api/company-tolerances/:id/rename', requirePermission('job_btn_compan
       q.push(sql`UPDATE finance.company_settings SET company = ${to}, updated_by = ${req.user.email}, updated_at = NOW() WHERE id = ${id}`);
     }
     await sql.transaction(q);
+    // The PO Register's lines of that company too, so they still go with their job cards (owner, 2026-12-23).
+    try { await sql`UPDATE po_entries SET company = ${to} WHERE lower(btrim(company)) = ANY(${froms})`; } catch (e) { /* no PO Register yet */ }
     await logAudit(sql, req, {
       action: target ? 'company_settings.merge' : 'company_settings.rename', entityType: 'company_settings', entityId: target ? target.id : id,
       summary: target
@@ -14608,6 +16033,16 @@ app.post('/api/stock-groups', requirePermission('job_btn_create_mil'), async (re
       const seedRows = await sql`SELECT * FROM jobs WHERE id = ${seedJobId} AND deleted_at IS NULL`;
       if (!seedRows.length) return res.status(404).json({ error: 'Seed job not found' });
       const seed = seedRows[0];
+      // One MIL group per product (owner, 2026-12-24): a product that has one (its tick off, say) - the seed joins it
+      // and the tick goes on, with its MIL Qty and history.
+      const had = await milGroupForProduct(sql, await productKeyOf(sql, seed.name));
+      if (had) {
+        await sql`UPDATE stock_groups SET mil_on = TRUE, updated_at = NOW() WHERE id = ${had.id}`;
+        await sql`UPDATE jobs SET group_job_id = ${had.id}, stock_group_name = ${had.product}, stock_group_visible = ${!!had.client_visible} WHERE id = ${seed.id}`;
+        await logAudit(sql, req, { action: 'group.add_seed', entityType: 'group', entityId: had.id, summary: `Job E-${seed.id} joined the MIL group "${had.product}" (the product's MIL is on)` });
+        const [row] = await sql`SELECT * FROM stock_groups WHERE id = ${had.id}`;
+        return res.json(row);
+      }
       const seedParts = (seed.particulars && typeof seed.particulars === 'object') ? seed.particulars : {};
       const specs = {
         size: seed.size || null,
@@ -14706,6 +16141,10 @@ app.patch('/api/stock-groups/:id', requirePermission('job_btn_edit'), async (req
     const jobcode       = 'jobcode' in body ? (body.jobcode ? String(body.jobcode).trim() : null) : cur.jobcode;
     const specs         = 'specs' in body && body.specs && typeof body.specs === 'object' ? body.specs : cur.specs;
     let template        = 'template' in body && body.template && typeof body.template === 'object' ? body.template : cur.template;
+    // The Code is one value (owner, 2026-12-22: "data should be linked and shared"): a Code typed on the MIL group
+    // goes on the template its next sub jobs copy too.
+    const codeChanged = 'jobcode' in body && String(cur.jobcode || '') !== String(jobcode || '');
+    if (codeChanged && template && typeof template === 'object' && Object.keys(template).length) template = { ...template, jobcode: jobcode || '' };
     const clientVisible = 'client_visible' in body ? !!body.client_visible : cur.client_visible;
     const shipperNote   = 'shipper_note' in body ? (String(body.shipper_note || '').trim().slice(0, 200) || null) : (cur.shipper_note ?? null);
     const looseNote     = 'loose_note' in body ? (String(body.loose_note || '').trim().slice(0, 200) || null) : (cur.loose_note ?? null);
@@ -14770,9 +16209,19 @@ app.patch('/api/stock-groups/:id', requirePermission('job_btn_edit'), async (req
     if (clientVisible !== cur.client_visible) {
       await sql`UPDATE jobs SET stock_group_visible = ${clientVisible}, client_visible = (client_visible OR ${clientVisible}) WHERE group_job_id = ${id} AND deleted_at IS NULL`;
     }
+    // Cascade the Code (owner, 2026-12-22): every job card of the group and the product (Products tab) take it, so
+    // the MIL report, the group tile, the job cards and the product all say the same.
+    let codeJobs = [];
+    if (codeChanged) {
+      codeJobs = await sql`UPDATE jobs SET jobcode = ${jobcode || ''} WHERE group_job_id = ${id} AND deleted_at IS NULL RETURNING id`;
+      try {
+        const pkey = await productKeyOf(sql, (updated[0] && updated[0].product) || product || '');
+        if (pkey) await sql`UPDATE finance.products SET code = ${jobcode || ''}, updated_by = ${req.user.email}, updated_at = NOW() WHERE key = ${pkey}`;
+      } catch (e) { console.error('stock-group code -> product:', e.message); }
+    }
     // Name what changed (Code / MIL Qty edits come from the MIL Products report).
     const groupChanges = [];
-    if (String(cur.jobcode || '') !== String(jobcode || '')) groupChanges.push(`Code "${cur.jobcode || ''}" -> "${jobcode || ''}"`);
+    if (String(cur.jobcode || '') !== String(jobcode || '')) groupChanges.push(`Code "${cur.jobcode || ''}" -> "${jobcode || ''}"${codeJobs.length ? ` (also on its ${codeJobs.length} job card${codeJobs.length === 1 ? '' : 's'} and the product)` : ' (and the product)'}`);
     if (String(cur.po_qty || '') !== String(poQty || '')) groupChanges.push(`MIL Qty "${cur.po_qty || ''}" -> "${poQty || ''}"`);
     if (String(cur.shipper_note || '') !== String(shipperNote || '')) groupChanges.push(`Carton Shipper "${cur.shipper_note || ''}" -> "${shipperNote || ''}"`);
     if (String(cur.remarks || '') !== String(remarks || '')) groupChanges.push(`Remarks "${cur.remarks || ''}" -> "${remarks || ''}"`);
@@ -14785,7 +16234,7 @@ app.patch('/api/stock-groups/:id', requirePermission('job_btn_edit'), async (req
       summary: `Updated group "${product}"${groupChanges.length ? ': ' + groupChanges.join('; ') : ''}`,
       metadata: groupChanges.length ? { jobcode: { before: cur.jobcode, after: jobcode }, po_qty: { before: cur.po_qty, after: poQty } } : undefined,
     });
-    res.json(updated[0]);
+    res.json({ ...updated[0], code_job_ids: codeJobs.map(r => r.id) });
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
 
@@ -15167,6 +16616,8 @@ app.post('/api/jobs/:id/history/:auditId/reverse', requireAuth, async (req, res)
                mrp = ${v.mrp}, cut_size = ${v.cut_size}, is_shade_card = ${!!v.is_shade_card}, client_visible = ${!!v.client_visible},
                particulars = ${JSON.stringify(particulars)}
          WHERE id = ${id} RETURNING *`;
+      // Its PO line follows the job card put back, as it does a save.
+      try { if (upd && app.locals.syncPoFromJob) await app.locals.syncPoFromJob(sql, req, job, upd); } catch (e) { console.error('po line from job reverse:', e.message); }
       const undone = (Array.isArray(m.changes) ? m.changes : []).map(s => String(s).replace(/^(.*?): ([\s\S]*) -> ([\s\S]*)$/, '$1: $3 -> $2'));
       // Issued paper (owner, 2026-11-26): undo what the edit set off - the over-issue decisions made since (Add to
       // Offcut credits reversed, a Use top-up taken off) - and work the over-issue / owed paper out again.
@@ -15390,7 +16841,7 @@ app.patch('/api/jobs/:id/deliveries/:index', requireDeliveryEntryEditor, async (
       const entry = { ...prev };
       if (which === 'rate') {
         entry.rate = num;
-        const standard = job.is_shade_card ? null : await productStandardRate(sql, job.name);
+        const standard = isShadeOnly(job) ? null : await productStandardRate(sql, job.name);
         entry.rate_override = isRateOverride(num, standard);
       } else {
         entry.tax_pct = num;
@@ -15575,6 +17026,44 @@ app.patch('/api/jobs/:id/deliveries/:index', requireDeliveryEntryEditor, async (
 //     entry being removed must carry that PIN's machine name in its
 //     `.machine` field — so an Emboss operator can undo an Emboss pass
 //     but never a UV pass sitting in the same field.
+// A coating entry saved "in the same run" as Die Cutting (with_die) or Printing (with_print) that was not (owner,
+// 2026-12-29: a Die + Emboss entry to make Emboss only, from the job card's dot): the mark comes off, so its sheets
+// count under the coating again. { places: { key: idx } } - the pass's place in each of its rows. Admin / PM, like
+// a delete without a PIN. The Die Cutting entry of that run, if it goes too, is taken off by delete-entry.
+app.post('/api/jobs/:id/particulars/same-run-off', requireAuth, async (req, res) => {
+  try {
+    if (!canWriteJobs(req.user)) return res.status(403).json({ error: 'Only admin / production manager can change this.' });
+    await dbReady;
+    const sql = getDb();
+    const id = parseInt(req.params.id, 10);
+    const SAME_RUN_KEYS = new Set(['embellish_sheets_qty', 'embellish_waste_sheets', 'coating_sheets_qty', 'uv_waste_sheets']);
+    const places = (req.body && typeof req.body.places === 'object' && req.body.places) || {};
+    const rows = await sql`SELECT * FROM jobs WHERE id = ${id} AND deleted_at IS NULL`;
+    if (!rows.length) return res.status(404).json({ error: 'Job not found' });
+    const job = rows[0];
+    const particulars = (job.particulars && typeof job.particulars === 'object') ? { ...job.particulars } : {};
+    const done = [];
+    for (const [key, raw] of Object.entries(places)) {
+      const idx = parseInt(raw, 10);
+      const p = particulars[key];
+      if (!SAME_RUN_KEYS.has(key) || !p || !Array.isArray(p.entries) || !(idx >= 0) || idx >= p.entries.length) continue;
+      const e = p.entries[idx];
+      if (!e || !(e.with_die || e.with_print)) continue;
+      const { with_die, with_print, ...rest } = e;
+      const next = [...p.entries]; next[idx] = rest;
+      particulars[key] = { ...p, entries: next };
+      done.push(`${key} #${idx + 1}${e.qty ? ' (' + e.qty + ')' : ''} - not with ${with_die ? 'Die Cutting' : 'Printing'}`);
+    }
+    if (!done.length) return res.status(400).json({ error: 'This entry is not marked as done in the same run.' });
+    const who = (req.user && (req.user.name || req.user.email)) || 'unknown';
+    const nowLog = Array.isArray(job.log) ? [...job.log] : [];
+    nowLog.push({ stage: STAGES[job.stage_index || 0] || '?', status: (job.stages && job.stages[job.stage_index || 0] && job.stages[job.stage_index || 0].status) || 'active',
+      notes: `Same run taken off: ${done.join(', ')}`, by: who, time: businessStamp() });
+    const updated = await sql`UPDATE jobs SET particulars = ${JSON.stringify(particulars)}, log = ${JSON.stringify(nowLog)} WHERE id = ${id} RETURNING *`;
+    await logAudit(sql, req, { action: 'job.particulars.same-run-off', entityType: 'job', entityId: id, summary: `Job E-${id}: ${done.join(', ')}` });
+    res.json(updated[0]);
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
 // Rebuilds each key's derived quantity / name / signature display strings
 // from the remaining entries so the job card stays in sync.
 app.post('/api/jobs/:id/particulars/delete-entry', requireAuth, async (req, res) => {
@@ -18276,7 +19765,9 @@ app.post('/api/jobs/:id/station-update', requireStationUser, async (req, res) =>
       stage_index: machine.stage_index,
       stage_indices: machine.stage_indices,
       roles: machine.roles,
-      machine: machine.name,
+      // A signed-in user's job card entry shows their designation, not the station that covers the stage (owner,
+      // 2026-12-23: "I got added as QC while I am Super Admin"). A QC / QA PIN entry keeps its own station.
+      machine: viaJobCard && !viaPinOp ? await jobCardDesk(sql, req.user) : machine.name,
     };
 
     // 2) Load job + guards.
@@ -18317,7 +19808,11 @@ app.post('/api/jobs/:id/station-update', requireStationUser, async (req, res) =>
     // job still at Coating, while another machine's coating is pending).
     const workStage = parseInt(req.body.work_stage, 10);
     const bothMachine = opStages.includes(2) && opStages.includes(3);
-    let backEntry = false;
+    // A printing machine with Inline Lacquer (owner, 2026-12-28): the Lacquer of a run is its own Coating entry. While
+    // the job is still at Printing (Save numbers, stay here) it is numbers only; on Done it goes in after the job
+    // reached Coating and records the Lacquer there.
+    const printLacquer = !viaJobCard && opStages.includes(1) && rolesOf(machine).includes('lacquer');
+    let backEntry = false, aheadLacquer = false;
     if (viaJobCard) {
       // The dot edits ONE stage's numbers wherever the job now sits — a
       // printed qty stays editable after the job moved on to Pasting.
@@ -18327,6 +19822,8 @@ app.post('/api/jobs/:id/station-update', requireStationUser, async (req, res) =>
       curStage = workStage; backEntry = true;
     } else if (bothMachine && workStage === 3 && dbStage === 2) {
       curStage = 3;
+    } else if (printLacquer && workStage === 2 && dbStage === 1) {
+      curStage = 2; aheadLacquer = true;
     } else if (!opStages.includes(dbStage)) {
       const peekCandidates = opStages
         .filter(s => s > dbStage && stageDoneQtyServer(job, s - 1) > 0)
@@ -18338,16 +19835,31 @@ app.post('/api/jobs/:id/station-update', requireStationUser, async (req, res) =>
       }
     }
     if (backEntry) advance = false;   // a late entry for a stage the job is past: numbers (and its coating) only
+    if (aheadLacquer) { advance = false; delete req.body.finish_kind; }   // the job is still at Printing: numbers only
     // The coating half of a die + coating run (owner, 2026-12-12): its new entries are marked with_die, so the
     // production reports count those sheets once - under Die Cutting - and say the coating was done in the same run.
     const withDie = !viaJobCard && bothMachine && req.body.with_die === true;
     const WITH_DIE_KEYS = new Set(['embellish_sheets_qty', 'embellish_waste_sheets', 'coating_sheets_qty', 'uv_waste_sheets']);
-    const withDieMark = (key) => (withDie && WITH_DIE_KEYS.has(key) ? { with_die: true } : {});
+    // The Lacquer half of a print + lacquer run: marked with_print - its sheets are the printing's, counted once.
+    const withPrint = printLacquer && req.body.with_print === true;
+    const withDieMark = (key) => (!WITH_DIE_KEYS.has(key) ? {} : withDie ? { with_die: true } : withPrint ? { with_print: true } : {});
+    // Which coating a new sheets / waste entry is (owner, 2026-12-23: every coating gets its own row on the job card).
+    // UV and Spot UV are saved on the same row, so each entry carries its own.
+    const entryFinish = curStage === 2
+      ? [req.body.entry_finish, req.body.finish_kind].map(x => String(x || '').trim()).find(x => ALL_FINISHES.includes(x)) || '' : '';
+    const finishMark = (key) => (entryFinish && WITH_DIE_KEYS.has(key) ? { finish: entryFinish } : {});
     // Ready to Deliver -> Delivered only once the PM has saved the job's delivery details (owner, 2026-11-25) - the
     // Delivered pill and the station's own Done alike.
     if (advance && curStage === STAGES.length - 2 && !machine.is_manager
         && !String(((job.delivery_draft && typeof job.delivery_draft === 'object') ? job.delivery_draft : {}).cartons ?? '').trim()) {
       return res.status(400).json({ error: "The PM has not saved this job's delivery details yet - it can not go to Delivered." });
+    }
+    // Ready to Deliver and Dispatch are two stations (owner, 2026-12-23): the Ready qty is written at Ready to Deliver,
+    // Delivered is pressed at the Dispatch. (QC's manager PIN and the job card's dot do either, as before.)
+    if (!viaJobCard && !machine.is_manager && curStage === STAGES.length - 2) {
+      const hasNumbers = Object.keys(particularsPatch).length > 0;
+      if (hasNumbers && !isReadyStation(machine)) return res.status(403).json({ error: 'The Ready qty is written at the Ready to Deliver station.' });
+      if ((advance || skipTo !== null) && !isDispatchStation(machine)) return res.status(403).json({ error: 'Delivered is pressed at the Dispatch station.' });
     }
 
     // 4) Merge the stage's number fields into particulars. Two payload
@@ -18418,9 +19930,11 @@ app.post('/api/jobs/:id/station-update', requireStationUser, async (req, res) =>
               ...(old.time_fixed ? { time_fixed: true } : {}),
               ...(old.set_by ? { set_by: old.set_by, set_at: old.set_at } : {}),
               ...(old.with_die ? { with_die: true } : {}),
+              ...(old.with_print ? { with_print: true } : {}),
+              ...(old.finish ? { finish: old.finish } : {}),
             };
           }
-          return { qty, date: todayISO, operator: operator.name, machine: operator.machine || null, at: nowISO, ...withDieMark(key) };
+          return { qty, date: todayISO, operator: operator.name, machine: operator.machine || null, at: nowISO, ...withDieMark(key), ...finishMark(key) };
         });
         // Trim before dedup so subtle whitespace variants ("Ar" vs " Ar")
         // collapse to one entry — the owner wants a person / machine that
@@ -18452,7 +19966,7 @@ app.post('/api/jobs/:id/station-update', requireStationUser, async (req, res) =>
         const same = Array.isArray(prev.entries) && prev.entries.length === 1 && prev.entries[0]
           && String(prev.entries[0].qty ?? '').trim() === qty ? prev.entries[0] : null;
         const nextEntries = qty
-          ? [same || { qty, date: todayISO, operator: operator.name, machine: operator.machine || null, at: nowISO, ...withDieMark(key) }]
+          ? [same || { qty, date: todayISO, operator: operator.name, machine: operator.machine || null, at: nowISO, ...withDieMark(key), ...finishMark(key) }]
           : [];
         particulars[key] = {
           ...prev,
@@ -18572,8 +20086,10 @@ app.post('/api/jobs/:id/station-update', requireStationUser, async (req, res) =>
       // actually belongs to.
       const wf = ROLE_FINISHES.embellish.includes(finishKind) ? particulars.embellish_waste_sheets : particulars.uv_waste_sheets;
       if (wf && Array.isArray(wf.entries) && wf.entries.length) {
-        const mine = wf.entries.filter(e => e && (!e.machine || e.machine === (operator.machine || '')));
-        const src = mine.length ? mine : wf.entries;
+        // Only this coating's waste: UV's on the same machine is not Spot UV's (an entry with no coating marked counts, as before).
+        const ofFinish = wf.entries.filter(e => e && (!e.finish || e.finish === finishKind));
+        const mine = ofFinish.filter(e => !e.machine || e.machine === (operator.machine || ''));
+        const src = mine.length ? mine : ofFinish;
         const sum = src.reduce((a, e) => {
           const n = parseInt(String((e && e.qty) || '').replace(/[^0-9-]/g, ''), 10);
           return a + (Number.isFinite(n) ? n : 0);
@@ -18729,6 +20245,12 @@ app.post('/api/jobs/:id/station-update', requireStationUser, async (req, res) =>
        WHERE id = ${id}
        RETURNING *
     `;
+    await syncProductChecks(sql, job, updated[0], operator && operator.name);   // CTP's Shade Card tick -> the product
+    // CTP forwarded it: its plates are made - its product has a set for it (owner, 2026-12-23).
+    if (ctpForward && updated[0]) {
+      try { await productTakeJobDetails(sql, req, updated[0]); } catch (e) { console.error('product details on forward', e); }
+      try { await plateSetOnForward(sql, updated[0], person.name || operator.name); } catch (e) { console.error('plate set on forward', e); }
+    }
     // The Ready to Deliver station (production office) saving the Ready to Delivery Qty: the office checked it - its
     // own mark (its Ready tab). It does NOT tick the PM check any more - the PM checks on his own (owner, 2026-11-25).
     if (!viaJobCard && isPmCheckStation(machine) && Object.prototype.hasOwnProperty.call(particularsPatch, 'delivered_cartons_qty')
@@ -18860,10 +20382,34 @@ function pmCheckValue(job, by, via) {
   const list = Array.isArray(job && job.deliveries) ? job.deliveries : [];
   return { at: new Date().toISOString(), by: String(by || '').slice(0, 120), via, n: list.length, del: sumDeliveryCartons(list) };
 }
+// Since Ready to Deliver and Dispatch are two stations (owner, 2026-12-23): a machine with both (the Dispatch Incharge as
+// he was) marks it by saving the Ready qty; the Dispatch alone by its Seen (station-seen); the Ready station never - its
+// save is what puts the job on the Dispatch's Notification list.
 function isPmCheckStation(machine) {
   const r = Array.isArray(machine && machine.roles) ? machine.roles : [];
-  return r.length === 1 && r[0] === 'storage';
+  return r.includes('storage') && r.includes('dispatch') && r.every(x => x === 'storage' || x === 'dispatch');
 }
+app.post('/api/jobs/:id/station-seen', requireStationUser, async (req, res) => {
+  try {
+    if (!canProcessStation(req.user)) return res.status(403).json({ error: 'View-only: your role cannot process jobs at the station.' });
+    await dbReady;
+    const sql = getDb();
+    const pin = String(req.body.pin || '').trim();
+    if (!validPin(pin)) return res.status(400).json({ error: 'Enter a 3-digit PIN' });
+    const [op] = await sql`SELECT id, name, stage_index, stage_indices, roles, persons FROM operators WHERE pin = ${pin} AND active LIMIT 1`;
+    if (!op) return res.status(401).json({ error: 'PIN not recognized' });
+    if (!isDispatchStation(op)) return res.status(403).json({ error: 'Only the Dispatch station has the Notification list.' });
+    const id = parseInt(req.params.id, 10);
+    const [job] = await sql`SELECT * FROM jobs WHERE id = ${id} AND deleted_at IS NULL`;
+    if (!job) return res.status(404).json({ error: 'Job not found' });
+    const persons = Array.isArray(op.persons) ? op.persons : [];
+    const want = String(req.body.person_name || '').trim();
+    const person = (want && persons.find(p => p && String(p.name || '').trim() === want)) ? want : op.name;
+    const [updated] = await sql`UPDATE jobs SET office_check = ${JSON.stringify(pmCheckValue(job, `${person} (${op.name})`, 'dispatch'))} WHERE id = ${id} RETURNING *`;
+    if (!canSeeRates(req.user)) { delete updated.rate; delete updated.tax_pct; }
+    res.json(updated);
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
 app.post('/api/jobs/:id/pm-check', requirePermission('job_btn_pm_check'), async (req, res) => {
   try {
     await dbReady;
@@ -18876,7 +20422,7 @@ app.post('/api/jobs/:id/pm-check', requirePermission('job_btn_pm_check'), async 
     if (on && (job.stage_index || 0) >= STAGES.length - 1) return res.status(400).json({ error: 'This job is already delivered.' });
     const val = on ? pmCheckValue(job, req.user.name || 'App user', 'job') : null;
     const updated = await sql`UPDATE jobs SET pm_check = ${val ? JSON.stringify(val) : null} WHERE id = ${id} RETURNING *`;
-    await logAudit(sql, req, { action: 'job.pm_check', entityType: 'job', entityId: id, summary: `Job E-${id} ${on ? 'checked' : 'unchecked'} (PM Check)` });
+    await logAudit(sql, req, { action: 'job.pm_check', entityType: 'job', entityId: id, summary: `Job E-${id} ${on ? 'sent to Billing' : 'taken out of Billing'}` });
     res.json(updated[0]);
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
@@ -18903,7 +20449,7 @@ app.post('/api/delivery-forms', requirePermission('job_btn_pm_check'), async (re
     for (const id of ids) {
       const j = byId.get(id);
       if (!j) return res.status(404).json({ error: `Job E-${id} is not there any more.` });
-      if (!(j.pm_check && j.pm_check.at)) return res.status(400).json({ error: `Job E-${id} is not checked by the PM - only checked jobs go in the Transfer/Dispatch Note.` });
+      if (!(j.pm_check && j.pm_check.at)) return res.status(400).json({ error: `Job E-${id} is not in Billing - only billed jobs go in the Transfer/Dispatch Note.` });
       if ((j.stage_index || 0) >= STAGES.length - 1) return res.status(400).json({ error: `Job E-${id} is already delivered.` });
     }
     const num = v => parseFloat(String(v == null ? '' : v).replace(/[^0-9.\-]/g, '')) || 0;
@@ -18930,7 +20476,32 @@ app.post('/api/delivery-forms', requirePermission('job_btn_pm_check'), async (re
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
 // A Delivery Form again (to print it again), as it was made.
-app.get('/api/delivery-forms/:id', requireAnyBtn(['job_btn_pm_check', 'rpt_pm_checked'], 'view'), async (req, res) => {
+// The Transfer/Dispatch Note Register (owner, 2026-12-29: "a register for the dispatch note ... in the reports"): every
+// note as it was made, newest first, and for each of its jobs whether that delivery has been recorded since - the job's
+// delivery count reached the delivery it was on the note for (ship_no) - with that delivery's date.
+app.get('/api/reports/dispatch-notes', requirePermission('rpt_dispatch_register', 'view'), async (req, res) => {
+  try {
+    await dbReady;
+    const sql = getDb();
+    const forms = await sql`SELECT id, data, created_at FROM delivery_forms ORDER BY id DESC`;
+    const ids = [...new Set(forms.flatMap(f => (Array.isArray(f.data && f.data.items) ? f.data.items : []).map(it => parseInt(it && it.id, 10)).filter(x => x > 0)))];
+    const jobs = ids.length ? await sql`SELECT id, deleted_at, deliveries FROM jobs WHERE id = ANY(${ids})` : [];
+    const byId = new Map(jobs.map(j => [j.id, j]));
+    const rows = forms.map(f => {
+      const d = f.data || {};
+      const items = (Array.isArray(d.items) ? d.items : []).map(it => {
+        const j = byId.get(parseInt(it.id, 10));
+        const dels = j && Array.isArray(j.deliveries) ? j.deliveries : [];
+        const n = parseInt(it.ship_no, 10) || 1;
+        const got = dels.length >= n ? dels[n - 1] : null;
+        return { ...it, gone: !j || !!j.deleted_at, delivered: !!got, delivered_on: got ? String(got.date || got.at || '').slice(0, 10) : '' };
+      });
+      return { id: f.id, at: d.at || f.created_at, by: d.by || '', by_date: d.by_date || '', by_time: d.by_time || '', vehicle: d.vehicle || '', driver: d.driver || '', notes: d.notes || '', items };
+    });
+    res.json({ rows });
+  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+});
+app.get('/api/delivery-forms/:id', requireAnyBtn(['job_btn_pm_check', 'rpt_pm_checked', 'rpt_dispatch_register'], 'view'), async (req, res) => {
   try {
     await dbReady;
     const sql = getDb();
@@ -18979,15 +20550,27 @@ app.post('/api/jobs/:id/warning-ignore', requireAnyBtn(['job_btn_warning_ignore'
     if (!userHasBtn(req.user, rule === 'low_issue' ? 'job_btn_low_issue_ignore' : 'job_btn_warning_ignore', 'yes')) return res.status(403).json({ error: 'Not allowed' });
     const sig = String((req.body && req.body.sig) ?? '').slice(0, 200);
     const label = String((req.body && req.body.label) || rule).slice(0, 200);
+    // A red warning is ignored only with a reason, which goes on the job card's Comments (owner, 2026-12-28: "if no
+    // reason entered so he cant ignore it ... his reasons adds to job card comments").
+    const reason = String((req.body && req.body.reason) || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+    if (rule !== 'low_issue' && reason.length < 3) return res.status(400).json({ error: 'Write the reason - a warning can not be ignored without one.' });
     const rows = await sql`SELECT * FROM jobs WHERE id = ${id} AND deleted_at IS NULL`;
     if (!rows.length) return res.status(404).json({ error: 'Job not found' });
     const ign = (rows[0].warn_ignored && typeof rows[0].warn_ignored === 'object') ? { ...rows[0].warn_ignored } : {};
-    ign[rule] = { sig, at: new Date().toISOString(), by: req.user.name || 'App user' };
+    const by = req.user.name || 'App user';
+    ign[rule] = { sig, at: new Date().toISOString(), by, ...(reason ? { reason } : {}) };
     const raised = (rows[0].warn_raised && typeof rows[0].warn_raised === 'object') ? { ...rows[0].warn_raised } : {};
     delete raised[rule];
-    const updated = await sql`UPDATE jobs SET warn_ignored = ${JSON.stringify(ign)}, warn_raised = ${JSON.stringify(raised)} WHERE id = ${id} RETURNING *`;
-    await logAudit(sql, req, { action: 'job.warning_ignored', entityType: 'job', entityId: id, summary: `Job E-${id}: warning ignored - ${label}`,
-      metadata: { rule, sig, ignored_at: ign[rule].at } });   // for its History Reverse (owner, 2026-11-26)
+    const p = (rows[0].particulars && typeof rows[0].particulars === 'object') ? { ...rows[0].particulars } : {};
+    if (reason) {
+      const title = String((req.body && req.body.title) || PUSH_WARN_TITLES[rule] || label.split(':')[0] || rule).slice(0, 80);
+      const day = businessDateISO().split('-').reverse().join('/');
+      const line = `Warning ignored (${title}): ${reason} - ${by}, ${day}`;
+      p.comments = (String(p.comments || '').trim() ? String(p.comments).trim() + '\n' : '') + line;
+    }
+    const updated = await sql`UPDATE jobs SET warn_ignored = ${JSON.stringify(ign)}, warn_raised = ${JSON.stringify(raised)}, particulars = ${JSON.stringify(p)} WHERE id = ${id} RETURNING *`;
+    await logAudit(sql, req, { action: 'job.warning_ignored', entityType: 'job', entityId: id, summary: `Job E-${id}: warning ignored - ${label}${reason ? ' - reason: ' + reason : ''}`,
+      metadata: { rule, sig, ignored_at: ign[rule].at, reason } });   // for its History Reverse (owner, 2026-11-26)
     res.json(updated[0]);
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
@@ -19029,6 +20612,7 @@ app.post('/api/jobs/:id/manager-update', requireStationUser, requirePermission('
       UPDATE jobs SET machine=${machine || null}, particulars=${JSON.stringify(particulars)}, log=${JSON.stringify(log)}, pm_check=${pmCheck}
       WHERE id=${id} RETURNING *
     `;
+    await syncProductChecks(sql, job, updated[0], v.operator.name);
     await logAudit(sql, req, { action: 'job.manager_update', entityType: 'job', entityId: id, summary: `Job E-${id} machine/particulars edited by manager ${v.operator.name}` });
     res.json(updated[0]);
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
@@ -19226,195 +20810,6 @@ app.post('/api/station-notes/:id/heard', requireStationUser, async (req, res) =>
 // (The Transfer Note routes were removed 2026-09-29 with the Forms tab. The
 // transfer_notes table is kept, so the saved notes are still in the database.)
 
-// ── Wastage Adjustment: adjustment + finalized-jobs endpoints ────
-// Settings — read/write the global wastage defaults.
-app.get('/api/wastage-adjustment/settings', requireSuperAdmin, async (req, res) => {
-  try {
-    await dbReady;
-    const sql = getDb();
-    const rows = await sql`SELECT value FROM wastage_adjustment_settings WHERE key = 'wastage_defaults'`;
-    res.json(rows[0]?.value || { printing_pct: 40, die_pct: 20, coating_pct: 15, pasting_pct: 15, sorting_pct: 10, max_packets_per_job: 2 });
-  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
-});
-
-app.put('/api/wastage-adjustment/settings', requireSuperAdmin, async (req, res) => {
-  try {
-    await dbReady;
-    const sql = getDb();
-    const v = req.body;
-    const pcts = (v.printing_pct || 0) + (v.die_pct || 0) + (v.coating_pct || 0) + (v.pasting_pct || 0) + (v.sorting_pct || 0);
-    if (Math.round(pcts) !== 100) return res.status(400).json({ error: 'Wastage percentages must sum to 100' });
-    if ((v.max_packets_per_job || 0) < 0.5) return res.status(400).json({ error: 'Max packets per job must be at least 0.5' });
-    await sql`
-      INSERT INTO wastage_adjustment_settings (key, value) VALUES ('wastage_defaults', ${JSON.stringify(v)})
-      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
-    `;
-    res.json({ ok: true });
-  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
-});
-
-// Unallocated manual consumption — manual-job-card stock-out rows that
-// haven't been absorbed into any job_adjustments yet. Grouped by paper
-// type + size so the frontend can match against delivered E-jobs.
-// Must mirror the Manual Job Card Consumption report's own row set
-// exactly (GET /api/inventory/transactions?include_offcut_manual=1,
-// filtered client-side to reason='manual-job-card') — otherwise Adjust
-// offers sources the report itself no longer counts: a row the store
-// keeper deleted from Manual Consumption, or one that was reversed
-// (corrected), was still showing up here as "available" before this
-// excluded them the same way the report does.
-app.get('/api/wastage-adjustment/unallocated', requirePermission('wastage_adjustment'), async (req, res) => {
-  try {
-    await dbReady;
-    const sql = getDb();
-    const from = req.query.from || null;
-    const to   = req.query.to   || null;
-    const rows = await sql`
-      SELECT t.id, t.item_id, ABS(t.change) AS sheets, t.notes, t.created_at,
-             i.paper_type, i.size AS item_size, i.gsm AS item_gsm, i.brand AS item_brand
-        FROM inventory_transactions t
-        JOIN inventory_items i ON i.id = t.item_id
-       WHERE t.reason = 'manual-job-card'
-         AND t.change < 0
-         AND t.deleted_at IS NULL
-         AND t.reverses_tx_id IS NULL
-         AND NOT EXISTS (SELECT 1 FROM inventory_transactions r WHERE r.reverses_tx_id = t.id)
-         AND (${from}::date IS NULL OR t.created_at >= ${from}::date)
-         AND (${to}::date   IS NULL OR t.created_at <  (${to}::date + INTERVAL '1 day'))
-       ORDER BY t.created_at DESC
-    `;
-    res.json(rows);
-  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
-});
-
-// Adjust a delivered E-job — allocate manual packets as wastage.
-app.post('/api/wastage-adjustment/adjust/:jobId', requirePermission('wastage_adjustment'), async (req, res) => {
-  try {
-    await dbReady;
-    const sql = getDb();
-    const jobId = parseInt(req.params.jobId, 10);
-    const job = (await sql`SELECT id, stage_index, issuance_status, inventory_item_id FROM jobs WHERE id = ${jobId} AND deleted_at IS NULL`)[0];
-    if (!job) return res.status(404).json({ error: 'Job not found' });
-    if (job.stage_index !== 7) return res.status(400).json({ error: 'Job must be Delivered before adjusting' });
-    const existing = (await sql`SELECT id FROM job_adjustments WHERE job_id = ${jobId}`)[0];
-    if (existing) return res.status(400).json({ error: 'Job already adjusted' });
-    const b = req.body;
-    const pcts = (b.printing_pct || 0) + (b.die_pct || 0) + (b.coating_pct || 0) + (b.pasting_pct || 0) + (b.sorting_pct || 0);
-    if (Math.round(pcts) !== 100) return res.status(400).json({ error: 'Wastage percentages must sum to 100' });
-    if (!b.manual_packets || b.manual_packets <= 0) return res.status(400).json({ error: 'manual_packets must be > 0' });
-    const row = (await sql`
-      INSERT INTO job_adjustments (job_id, manual_packets, manual_sheets, printing_pct, die_pct, coating_pct, pasting_pct, sorting_pct, notes, adjusted_by)
-      VALUES (${jobId}, ${b.manual_packets}, ${b.manual_sheets || 0}, ${b.printing_pct}, ${b.die_pct}, ${b.coating_pct}, ${b.pasting_pct}, ${b.sorting_pct}, ${b.notes || ''}, ${req.user?.email || ''})
-      RETURNING *
-    `)[0];
-    // Link to specific manual-job-card transactions being absorbed.
-    // allocations: [{ transaction_id, sheets_allocated }]
-    if (Array.isArray(b.allocations) && b.allocations.length) {
-      for (const alloc of b.allocations) {
-        if (!alloc.transaction_id || !alloc.sheets_allocated) continue;
-        await sql`
-          INSERT INTO adjustment_allocations (adjustment_id, transaction_id, sheets_allocated)
-          VALUES (${row.id}, ${alloc.transaction_id}, ${alloc.sheets_allocated})
-          ON CONFLICT (adjustment_id, transaction_id) DO UPDATE SET sheets_allocated = EXCLUDED.sheets_allocated
-        `;
-      }
-    }
-    await logAudit(sql, req, {
-      action: 'wastage_adjustment.adjust',
-      entityType: 'job',
-      entityId: jobId,
-      summary: `Wastage adjustment: Job E-${jobId} with ${b.manual_packets} manual packets`,
-      metadata: { manual_packets: b.manual_packets, printing_pct: b.printing_pct, die_pct: b.die_pct, coating_pct: b.coating_pct, pasting_pct: b.pasting_pct, sorting_pct: b.sorting_pct },
-    });
-    res.json(row);
-  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
-});
-
-// Remove an adjustment (un-finalize). Admin only.
-app.delete('/api/wastage-adjustment/adjust/:jobId', requirePermission('wastage_adjustment'), async (req, res) => {
-  try {
-    await dbReady;
-    const sql = getDb();
-    const jobId = parseInt(req.params.jobId, 10);
-    const existing = (await sql`SELECT id, posted FROM job_adjustments WHERE job_id = ${jobId}`)[0];
-    if (!existing) return res.status(404).json({ error: 'No adjustment found for this job' });
-    if (existing.posted) return res.status(400).json({ error: 'Cannot remove a posted adjustment' });
-    await sql`DELETE FROM job_adjustments WHERE job_id = ${jobId}`;
-    await logAudit(sql, req, {
-      action: 'wastage_adjustment.unadjust',
-      entityType: 'job',
-      entityId: jobId,
-      summary: `Wastage adjustment removed from Job E-${jobId}`,
-    });
-    res.json({ ok: true });
-  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
-});
-
-// List all finalized (adjusted) jobs with their adjustment data.
-app.get('/api/wastage-adjustment/finalized', requirePermission('wastage_adjustment', 'view'), async (req, res) => {
-  try {
-    await dbReady;
-    const sql = getDb();
-    const rows = await sql`
-      SELECT j.*, a.manual_packets, a.manual_sheets,
-             a.printing_pct, a.die_pct, a.coating_pct, a.pasting_pct, a.sorting_pct,
-             a.notes AS adjustment_notes, a.adjusted_by, a.adjusted_at,
-             a.posted, a.posted_at
-        FROM job_adjustments a
-        JOIN jobs j ON j.id = a.job_id
-       WHERE j.deleted_at IS NULL
-       ORDER BY a.adjusted_at DESC
-    `;
-    res.json(rows);
-  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
-});
-
-// Mark an adjusted job as "posted" (ready for the public app).
-app.post('/api/wastage-adjustment/post/:jobId', requirePermission('wastage_adjustment'), async (req, res) => {
-  try {
-    await dbReady;
-    const sql = getDb();
-    const jobId = parseInt(req.params.jobId, 10);
-    const existing = (await sql`SELECT id, posted FROM job_adjustments WHERE job_id = ${jobId}`)[0];
-    if (!existing) return res.status(404).json({ error: 'No adjustment found' });
-    if (existing.posted) return res.status(400).json({ error: 'Already posted' });
-    await sql`UPDATE job_adjustments SET posted = true, posted_at = NOW() WHERE job_id = ${jobId}`;
-    await logAudit(sql, req, {
-      action: 'wastage_adjustment.post',
-      entityType: 'job',
-      entityId: jobId,
-      summary: `Job E-${jobId} posted for public app`,
-    });
-    res.json({ ok: true });
-  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
-});
-
-// Allocation totals per inventory transaction — used by Manual Consumption report
-// to render green fill bars showing how much of each stock-out has been absorbed.
-app.get('/api/wastage-adjustment/allocations', requireAnyBtn(['wastage_adjustment', 'rpt_manual_job_card_consumption'], 'view'), async (req, res) => {   // the Manual Job Card Consumption report reads them too (owner, 2026-10-26)
-  try {
-    await dbReady;
-    const sql = getDb();
-    const rows = await sql`
-      SELECT aa.transaction_id,
-             it.notes AS tx_notes,
-             SUM(aa.sheets_allocated) AS total_allocated,
-             json_agg(json_build_object(
-               'adjustment_id', aa.adjustment_id,
-               'job_id', ja.job_id,
-               'sheets', aa.sheets_allocated
-             )) AS jobs
-      FROM adjustment_allocations aa
-      JOIN job_adjustments ja ON ja.id = aa.adjustment_id
-      JOIN inventory_transactions it ON it.id = aa.transaction_id
-      GROUP BY aa.transaction_id, it.notes
-    `;
-    const map = {};
-    for (const r of rows) map[r.transaction_id] = { total: Number(r.total_allocated), jobs: r.jobs, notes: r.tx_notes || '' };
-    res.json(map);
-  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
-});
-
 // Some browsers and crawlers request /favicon.ico regardless of the <link>
 // tags in the page. Without this it falls through to the catch-all below and
 // serves the whole ~1.2 MB index.html as an "icon" — pure waste on every
@@ -19468,6 +20863,8 @@ require('./design-tasks-routes')(app, { getDb, dbReady, logAudit, userHasBtn, us
 require('./production-planning-routes')(app, { getDb, dbReady, logAudit, userHasBtn, userHasRole, requireAuth, businessDateISO });
 // PO Register (owner, 2026-12-14): the PM's PO lines by company; see po-register-routes.js.
 require('./po-register-routes')(app, { getDb, dbReady, logAudit, userHasBtn, userHasRole, requireAuth });
+// Outward Gate Pass (owner, 2026-12-29): the Gate Pass button and its register; see gate-pass-routes.js.
+require('./gate-pass-routes')(app, { getDb, dbReady, logAudit, userHasBtn, userHasRole, requireAuth });
 // The Store - moved from the ERP (owner, 2026-11-24): its own routes and tables, see store-routes.js.
 const storeApi = require('./store-routes')(app, { getDb, dbReady, logAudit, userHasBtn, userHasRole, requireAuth, connectDb,
   // Carton Shippers in the Store (owner, 2026-11-24): rebuilt after a Copy from ERP; a carton entry reversed from the Store

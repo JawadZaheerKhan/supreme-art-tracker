@@ -24,7 +24,9 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
   const isSA = u => userHasRole(u, 'super_admin');
   const canSee = u => isSA(u) || userHasBtn(u, 'design_tasks_tab_access', 'view');
   const canAssign = u => isSA(u) || userHasBtn(u, 'design_tasks_assign');
-  const canWork = u => isSA(u) || userHasBtn(u, 'design_tasks_work');
+  // The designer side (their own list, the designer PIN) is only for a Design login (owner, 2026-12-23: the CEO,
+  // given "a designer" in the Access Register, was asked for a designer PIN). Any other login with it just looks.
+  const canWork = u => isSA(u) || (userHasBtn(u, 'design_tasks_work') && userHasRole(u, 'design'));
   // The designers share one login, so the designers' login works on every designer's tasks; the PM too.
   const canEditTask = (u, t) => !!t && (canAssign(u) || canWork(u));
   // The job, dates, description and the task itself: only the person who added it (or a Super Admin). So a designer
@@ -43,7 +45,7 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
       const sql = getDb();
       await sql`CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT)`;
       const [m] = await sql`SELECT value FROM schema_meta WHERE key = 'design_tasks_schema'`;
-      if (m && m.value === 'v5') return;   // bump with every schema change below
+      if (m && m.value === 'v6') return;   // bump with every schema change below
       await sql`
         CREATE TABLE IF NOT EXISTS design_tasks (
           id             SERIAL PRIMARY KEY,
@@ -115,7 +117,10 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
       // v5 (owner, 2026-12-14): the PM puts each designer's list in order by dragging the rows - the top one is the
       // first priority. Replaces the Urgent mark. Open tasks start in the order the list showed before.
       await sql`ALTER TABLE design_tasks ADD COLUMN IF NOT EXISTS sort_order INTEGER`;
-      if (!m || m.value !== 'v5') {
+      // v6 (owner, 2026-12-22): one PIN. A designer who entered their own PIN on the shared login (Users > Employees)
+      // is that designer here too - no second PIN. person_id links the name on this list to the employee.
+      await sql`ALTER TABLE design_designers ADD COLUMN IF NOT EXISTS person_id INTEGER`;
+      if (!m || !['v5', 'v6'].includes(m.value)) {
         await sql`
           UPDATE design_tasks t SET sort_order = o.rn FROM (
             SELECT id, ROW_NUMBER() OVER (PARTITION BY designer_id ORDER BY (priority = 'urgent') DESC,
@@ -123,7 +128,7 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
             FROM design_tasks WHERE deleted_at IS NULL AND status <> 'done') o
           WHERE t.id = o.id AND t.sort_order IS NULL`;
       }
-      if (!m || !['v2', 'v3', 'v4', 'v5'].includes(m.value)) {
+      if (!m || !['v2', 'v3', 'v4', 'v5', 'v6'].includes(m.value)) {
         const [{ n }] = await sql`SELECT COUNT(*)::int AS n FROM design_designers`;
         if (!n) {
           const olds = await sql`SELECT designer_id, MAX(designer_name) AS name FROM design_tasks WHERE designer_id IS NOT NULL GROUP BY designer_id ORDER BY designer_id`;
@@ -136,7 +141,7 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
           }
         }
       }
-      await sql`INSERT INTO schema_meta (key, value) VALUES ('design_tasks_schema', 'v5')
+      await sql`INSERT INTO schema_meta (key, value) VALUES ('design_tasks_schema', 'v6')
                 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`;
     })().catch(e => { schemaReady = null; throw e; });
     return schemaReady;
@@ -214,12 +219,73 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
   // The PM is never asked. Returns { designer } or { error, status }.
   async function pinUser(sql, req) {
     if (canAssign(req.user)) return { designer: null };
+    const mine = await personDesigner(sql, req);
+    if (mine) return { designer: mine };
     const [{ n }] = await sql`SELECT COUNT(*)::int AS n FROM design_designers WHERE deleted_at IS NULL AND pin IS NOT NULL AND pin <> ''`;
     if (!n) return { designer: null };
     const pin = cleanPin(req.headers['x-designer-pin'] || (req.body && req.body.designer_pin) || (req.query && req.query.designer_pin));
     const [d] = pin ? await sql`SELECT id, name FROM design_designers WHERE deleted_at IS NULL AND pin = ${pin}` : [];
     if (!d) return { status: 403, error: 'Enter your designer PIN first.' };
     return { designer: d };
+  }
+  // One PIN (owner, 2026-12-22): the employee who entered their own PIN on the shared login is their name on the
+  // designers' list - found by the link, else by the same name (then linked). A Designer employee not on the list
+  // yet goes on it. Anyone else (no person, or not a designer) gets null and the old 3-digit PIN still applies.
+  async function personDesigner(sql, req) {
+    const pid = req.user && req.user.person_id;
+    if (!pid) return null;
+    let [d] = await sql`SELECT id, name FROM design_designers WHERE deleted_at IS NULL AND person_id = ${pid} ORDER BY id LIMIT 1`;
+    if (d) return d;
+    const name = txt(req.user.person_name, 60);
+    if (!name) return null;
+    // Only a Designer employee is a designer here (the list follows Users > Employees).
+    const [p] = await sql`SELECT job_role FROM floor_people WHERE id = ${pid} AND active`;
+    if (!p || p.job_role !== 'designer') return null;
+    [d] = await sql`SELECT id, name FROM design_designers WHERE deleted_at IS NULL AND person_id IS NULL AND lower(name) = lower(${name}) ORDER BY id LIMIT 1`;
+    if (d) { await sql`UPDATE design_designers SET person_id = ${pid} WHERE id = ${d.id}`; return d; }
+    [d] = await sql`INSERT INTO design_designers (name, sort, created_by, person_id)
+                    VALUES (${name}, (SELECT COALESCE(MAX(sort), 0) + 1 FROM design_designers), ${name}, ${pid}) RETURNING id, name`;
+    await logAudit(sql, req, { action: 'design_designer.create', entityType: 'design_designer', entityId: d.id, summary: `Designer added: ${d.name} (entered their PIN)` });
+    return d;
+  }
+  // One designers list (owner, 2026-12-22: "this designer adding from designer task and from employee should be same
+  // thing"): every employee whose job is Designer (Users > Employees) is on this list, linked by person_id - an older
+  // name here with the same spelling is linked, not doubled. A renamed employee is renamed here (and on their tasks).
+  // One no longer a Designer (or no longer an employee) comes off it once they have no open tasks.
+  async function syncDesignersWithEmployees(sql) {
+    let emps;
+    try { emps = await sql`SELECT id, name FROM floor_people WHERE active AND job_role = 'designer'`; } catch (e) { return; }   // no Employees yet
+    const rows = await sql`SELECT id, name, person_id FROM design_designers WHERE deleted_at IS NULL`;
+    for (const e of emps) {
+      let d = rows.find(r => r.person_id === e.id);
+      if (!d) {
+        d = rows.find(r => !r.person_id && String(r.name).trim().toLowerCase() === String(e.name).trim().toLowerCase());
+        if (d) { await sql`UPDATE design_designers SET person_id = ${e.id} WHERE id = ${d.id}`; d.person_id = e.id; }
+      }
+      if (!d) {
+        const [n] = await sql`INSERT INTO design_designers (name, sort, created_by, person_id)
+                              VALUES (${e.name}, (SELECT COALESCE(MAX(sort), 0) + 1 FROM design_designers), 'Users > Employees', ${e.id}) RETURNING id, name, person_id`;
+        rows.push(n);
+      } else if (d.name !== e.name) {
+        await sql`UPDATE design_designers SET name = ${e.name} WHERE id = ${d.id}`;
+        await sql`UPDATE design_tasks SET designer_name = ${e.name} WHERE designer_id = ${d.id}`;
+        d.name = e.name;
+      }
+    }
+    // A designer on this list who is not an employee yet (added here before the lists were one) goes into Users >
+    // Employees as a Designer - so the Admin finds them there and only adds the code, login and PIN.
+    for (const d of rows.filter(r => !r.person_id)) {
+      const [same] = await sql`SELECT id, job_role FROM floor_people WHERE active AND lower(name) = lower(${d.name})`;
+      if (same) continue;   // someone of that name with another job: left as they are
+      const [p] = await sql`INSERT INTO floor_people (name, job_role) VALUES (${d.name}, 'designer') RETURNING id`;
+      await sql`UPDATE design_designers SET person_id = ${p.id} WHERE id = ${d.id}`;
+      d.person_id = p.id; emps.push({ id: p.id, name: d.name });
+    }
+    const ids = new Set(emps.map(e => e.id));
+    for (const d of rows.filter(r => r.person_id && !ids.has(r.person_id))) {
+      const [{ n }] = await sql`SELECT COUNT(*)::int AS n FROM design_tasks WHERE designer_id = ${d.id} AND deleted_at IS NULL AND status <> 'done'`;
+      if (!n) await sql`UPDATE design_designers SET deleted_at = NOW(), deleted_by = 'Users > Employees (no longer a Designer)' WHERE id = ${d.id}`;
+    }
   }
   async function pinTaken(sql, pin, exceptId) {
     const [x] = await sql`SELECT name FROM design_designers WHERE deleted_at IS NULL AND pin = ${pin} AND id <> ${exceptId || 0}`;
@@ -230,11 +296,16 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
   app.get('/api/design-tasks/designers', gate(canSee), async (req, res) => {
     try {
       const sql = await db();
-      const rows = await sql`SELECT id, name, pin FROM design_designers WHERE deleted_at IS NULL ORDER BY sort, id`;
+      try { await syncDesignersWithEmployees(sql); } catch (e) { console.error('designers <- employees:', e.message); }
+      const rows = await sql`SELECT id, name, pin, person_id FROM design_designers WHERE deleted_at IS NULL ORDER BY sort, id`;
       const pm = canAssign(req.user);
-      // Only the PM sees the PINs.
-      const list = rows.map(r => pm ? { id: r.id, name: r.name, pin: r.pin || '' } : { id: r.id, name: r.name, has_pin: !!r.pin });
-      res.json({ designers: list, me: req.user.id || null, today: businessDateISO(), pins_on: rows.some(r => !!r.pin),
+      // The designer who entered their own PIN on the login: their list opens with no second PIN.
+      const meDesigner = pm ? null : await personDesigner(sql, req);
+      const all = meDesigner && !rows.some(r => r.id === meDesigner.id)
+        ? await sql`SELECT id, name, pin, person_id FROM design_designers WHERE deleted_at IS NULL ORDER BY sort, id` : rows;
+      // Only the PM sees the PINs. employee: on Users > Employees (they use their own 4-digit PIN there).
+      const list = all.map(r => pm ? { id: r.id, name: r.name, pin: r.pin || '', employee: !!r.person_id } : { id: r.id, name: r.name, has_pin: !!r.pin, employee: !!r.person_id });
+      res.json({ designers: list, me: req.user.id || null, me_designer: meDesigner, today: businessDateISO(), pins_on: all.some(r => !!r.pin),
         can: { assign: pm, work: canWork(req.user) } });
     } catch (err) { fail(res, err); }
   });
@@ -253,14 +324,23 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
       const sql = await db();
       const name = txt(req.body && req.body.name, 60);
       if (!name) return res.status(400).json({ error: 'Type the designer\'s name.' });
+      try { await syncDesignersWithEmployees(sql); } catch (e) { console.error('designers <- employees:', e.message); }
       const [dup] = await sql`SELECT id FROM design_designers WHERE deleted_at IS NULL AND lower(name) = lower(${name})`;
       if (dup) return res.status(400).json({ error: 'That name is already on the list.' });
       const rawPin = String((req.body && req.body.pin) || '').trim();
       const pin = rawPin ? cleanPin(rawPin) : null;
       if (rawPin && !pin) return res.status(400).json({ error: 'The PIN is 3 digits.' });
       if (pin) { const who = await pinTaken(sql, pin, 0); if (who) return res.status(400).json({ error: `${who} already has that PIN.` }); }
-      const [d] = await sql`INSERT INTO design_designers (name, pin, sort, created_by) VALUES (${name}, ${pin}, (SELECT COALESCE(MAX(sort), 0) + 1 FROM design_designers), ${actor(req)}) RETURNING id, name, pin`;
-      await logAudit(sql, req, { action: 'design_designer.create', entityType: 'design_designer', entityId: d.id, summary: `Designer added: ${d.name}` });
+      // The same list as Users > Employees: a designer added here is an employee too (job Designer) - the Admin gives
+      // them their code, the app login and their PIN there. Someone already there with another job is not taken over.
+      let personId = null;
+      try {
+        const [emp] = await sql`SELECT id, name, job_role FROM floor_people WHERE active AND lower(name) = lower(${name})`;
+        if (emp && emp.job_role !== 'designer') return res.status(400).json({ error: `${emp.name} is in Users > Employees with another job - make their job Designer there, and they join this list.` });
+        personId = emp ? emp.id : (await sql`INSERT INTO floor_people (name, job_role) VALUES (${name}, 'designer') RETURNING id`)[0].id;
+      } catch (e) { console.error('designer -> employee:', e.message); }
+      const [d] = await sql`INSERT INTO design_designers (name, pin, sort, created_by, person_id) VALUES (${name}, ${pin}, (SELECT COALESCE(MAX(sort), 0) + 1 FROM design_designers), ${actor(req)}, ${personId}) RETURNING id, name, pin`;
+      await logAudit(sql, req, { action: 'design_designer.create', entityType: 'design_designer', entityId: d.id, summary: `Designer added: ${d.name}${personId ? ' (also in Users > Employees as a Designer)' : ''}` });
       res.json(d);
     } catch (err) { fail(res, err); }
   });
@@ -282,6 +362,22 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
         const name = txt(b.name, 60);
         if (!name) return res.status(400).json({ error: 'Type the designer\'s name.' });
         if (name !== d.name) {
+          // The employee is the same person: renamed there too (and on the machines they are on).
+          const [link] = await sql`SELECT person_id FROM design_designers WHERE id = ${d.id}`;
+          if (link && link.person_id) {
+            try {
+              const [clash] = await sql`SELECT name FROM floor_people WHERE active AND lower(name) = lower(${name}) AND id <> ${link.person_id}`;
+              if (clash) return res.status(400).json({ error: `${clash.name} is already in Users > Employees - pick another name.` });
+              const [was] = await sql`SELECT name FROM floor_people WHERE id = ${link.person_id}`;
+              await sql`UPDATE floor_people SET name = ${name} WHERE id = ${link.person_id}`;
+              const lc = String((was && was.name) || '').trim().toLowerCase();
+              if (lc) for (const m of await sql`SELECT id, persons FROM operators`) {
+                const list = Array.isArray(m.persons) ? m.persons : [];
+                if (!list.some(x => x && String(x.name || '').trim().toLowerCase() === lc)) continue;
+                await sql`UPDATE operators SET persons = ${JSON.stringify(list.map(x => x && String(x.name || '').trim().toLowerCase() === lc ? { ...x, name } : x))} WHERE id = ${m.id}`;
+              }
+            } catch (e) { console.error('designer rename -> employee:', e.message); }
+          }
           await sql`UPDATE design_designers SET name = ${name} WHERE id = ${d.id}`;
           await sql`UPDATE design_tasks SET designer_name = ${name} WHERE designer_id = ${d.id}`;
           await logAudit(sql, req, { action: 'design_designer.rename', entityType: 'design_designer', entityId: d.id, summary: `Designer renamed: ${d.name} → ${name}` });
@@ -299,6 +395,12 @@ module.exports = function registerDesignTaskRoutes(app, deps) {
       if (!d) return res.status(404).json({ error: 'Designer not found' });
       const [{ n }] = await sql`SELECT COUNT(*)::int AS n FROM design_tasks WHERE designer_id = ${d.id} AND deleted_at IS NULL AND status <> 'done'`;
       if (n) return res.status(400).json({ error: `${d.name} still has ${n} open task${n === 1 ? '' : 's'}. Tick them done or move them to another designer first.` });
+      // A Designer employee: the list follows Users > Employees, so they come off it there (change their job, or
+      // remove them) - else the next look would put them back.
+      try {
+        const [emp] = await sql`SELECT fp.name FROM design_designers dd JOIN floor_people fp ON fp.id = dd.person_id WHERE dd.id = ${d.id} AND fp.active AND fp.job_role = 'designer'`;
+        if (emp) return res.status(400).json({ error: `${emp.name} is a Designer in Users > Employees. Change their job there (or remove them there) and they leave this list.` });
+      } catch (e) { /* no Employees yet */ }
       await sql`UPDATE design_designers SET deleted_at = NOW(), deleted_by = ${actor(req)} WHERE id = ${d.id}`;
       await logAudit(sql, req, { action: 'design_designer.delete', entityType: 'design_designer', entityId: d.id, summary: `Designer removed: ${d.name}` });
       res.json({ ok: true });

@@ -31,7 +31,7 @@ function oldJobsKept(all) {
 function oldJobFromLine(x) {
   const stages = Array(STAGES.length).fill(null).map(() => ({}));
   stages[STAGES.length - 1] = x.end || {};
-  return { ...x, _slim: true, stages, deliveries: [{ cartons: x.got || 0 }, ...(x.batches || []).map(b => ({ batch_no: b }))],
+  return { ...x, _slim: true, stages, deliveries: x.sent || [{ cartons: x.got || 0 }, ...(x.batches || []).map(b => ({ batch_no: b }))],
     particulars: { secondary_paper: x.p2, third_paper: x.p3, delivered_cartons_qty: { quantity: String(x.ready || '') } } };
 }
 function ensureOldJobs() {
@@ -59,28 +59,27 @@ function oldJobsFor(redraw) {
 }
 // The list can hold old jobs, and they are not here yet.
 function oldJobsWanted() {
-  if (view === 'finalized') return !jobsArchive;
   return !oldJobsReady() && (jobsSearchActive() || !!filterShadeCard || view === 'done' || view === 'all');
 }
 function syncOldJobsNote() {
   const el = document.getElementById('jobs-archive-note');
   if (!el) return;
-  const failed = _oldFull.failed || (oldJobsWanted() && (view === 'finalized' ? jobsArchiveFailed : oldJobsFailed));
-  const waiting = oldJobsWanted() && !!(view === 'finalized' ? _jobsArchiveLoad : _oldJobsLoad);
+  const failed = _oldFull.failed || (oldJobsWanted() && oldJobsFailed);
+  const waiting = oldJobsWanted() && !!_oldJobsLoad;
   el.style.display = failed || waiting ? '' : 'none';
   el.innerHTML = failed
-    ? 'Older delivered jobs could not be loaded, so some may be missing here. <button type="button" class="ui-btn ui-btn--sm" onclick="oldJobsRetry()">Try again</button>'
+    ? 'Older delivered jobs could not be loaded, so some may be missing here. <button type="button" class="btn btn-sm" onclick="oldJobsRetry()">Try again</button>'
     : waiting ? 'Still looking through older delivered jobs…' : '';
 }
 function oldJobsRetry() {
   _oldFull.failed = false;
-  if (view === 'finalized') jobsArchiveFor(renderJobs); else oldJobsFor(renderJobs);
+  oldJobsFor(renderJobs);
   renderJobs();
 }
 function oldJobInView(j, v) {
-  if (v === 'finalized') return _finalizedJobIds.has(j.id);
   if (v === 'partial') return isPartialDelivery(j);
-  return v === 'done' || v === 'all';
+  if (v === 'done') return !isShadePending(j);
+  return v === 'all';
 }
 // Every job the Jobs tab knows of: the loaded ones, and the index lines of the rest.
 function jobsAndOld() {
@@ -120,19 +119,24 @@ function jobsListDraw(el, head, rows, tileAt) {
   jobsPage.n = Math.min(Math.max(1, jobsPage.n), jobsPage.pages);
   const from = (jobsPage.n - 1) * JOBS_PER_PAGE, page = items.slice(from, from + JOBS_PER_PAGE);
   oldJobsLoadFull(page);
+  if (!page.some(j => j._slim)) oldJobsLoadFull(items.slice(from + JOBS_PER_PAGE, from + 2 * JOBS_PER_PAGE), true);   // the next page is ready before it is asked for
   el.innerHTML = head + page.map(tileAt).join('');
   jobsPagerDraw(from, page.length, items.length);
 }
 function jobsPagerDraw(from, shown, total) {
   const el = document.getElementById('jobs-pager');
   if (!el) return;
-  const { n, pages } = jobsPage;
+  const { pages } = jobsPage;
   el.style.display = pages > 1 ? '' : 'none';
   if (pages < 2) { el.innerHTML = ''; return; }
-  el.innerHTML = `<span class="ui-pager-count">${from + 1}–${from + shown} of ${total.toLocaleString()}</span>
-    <button type="button" class="ui-btn" onclick="jobsGoPage(${n - 1})"${n > 1 ? '' : ' disabled'}>Previous</button>
-    <label>Page <select onchange="jobsGoPage(+this.value)">${Array.from({ length: pages }, (_, i) => `<option${i + 1 === n ? ' selected' : ''}>${i + 1}</option>`).join('')}</select> of ${pages}</label>
-    <button type="button" class="ui-btn" onclick="jobsGoPage(${n + 1})"${n < pages ? '' : ' disabled'}>Next</button>`;
+  el.innerHTML = pagerHtml(jobsPage, from, shown, total, 'jobsGoPage');
+}
+// The Previous / Page / Next line, also under the Products list (products-paging.js). `go`: the function that turns the page.
+function pagerHtml({ n, pages }, from, shown, total, go) {
+  return `<span class="ui-pager-count">${from + 1}–${from + shown} of ${total.toLocaleString()}</span>
+    <button type="button" class="btn" onclick="${go}(${n - 1})"${n > 1 ? '' : ' disabled'}>Previous</button>
+    <label>Page <select onchange="${go}(+this.value)">${Array.from({ length: pages }, (_, i) => `<option${i + 1 === n ? ' selected' : ''}>${i + 1}</option>`).join('')}</select> of ${pages}</label>
+    <button type="button" class="btn" onclick="${go}(${n + 1})"${n < pages ? '' : ' disabled'}>Next</button>`;
 }
 function jobsPagerHide() { jobsPage.items = []; jobsPage.pages = 1; const el = document.getElementById('jobs-pager'); if (el) { el.style.display = 'none'; el.innerHTML = ''; } }
 function jobsGoPage(n) {
@@ -140,7 +144,8 @@ function jobsGoPage(n) {
   renderJobs();
   const list = document.getElementById('jobs-list');
   const bar = document.querySelector('.topbar');   // it stays at the top, over the list
-  if (list) window.scrollTo(0, list.getBoundingClientRect().top + window.scrollY - (bar ? bar.offsetHeight : 0) - 12);
+  if (fitBox) pageScrollTo(0);   // the list scrolls in its own box (fit-screen.js)
+  else if (list) window.scrollTo(0, list.getBoundingClientRect().top + window.scrollY - (bar ? bar.offsetHeight : 0) - 12);
 }
 // A jump to a job on another page: turn to it.
 function jobsListEnsureTile(jobId) {
@@ -152,13 +157,59 @@ function jobsListEnsureTile(jobId) {
   renderJobs();
 }
 
+// ── full old jobs, by number ──
+async function oldJobsFetch(ids) {
+  for (let i = 0; i < ids.length; i += 200) {
+    const part = ids.slice(i, i + 200), r = await api('GET', '/api/jobs?ids=' + part.join(','));
+    if (!r || r.mode !== 'ids') throw new Error('no jobs');
+    const now = new Set(jobs.map(j => j.id)), got = new Set(r.jobs.map(j => j.id));
+    const add = r.jobs.filter(j => !now.has(j.id));
+    for (const j of add) j._archived = true;
+    if (add.length) jobs = [...jobs, ...add].sort((a, b) => a.id - b.id);
+    if (oldJobs) oldJobs = oldJobs.filter(j => got.has(j.id) || !part.includes(j.id));   // asked for and gone: deleted since
+  }
+}
+// Screens that look back at a product's earlier job cards (Duplicate, a new card's autofill, CTP's check against the
+// product, the delivery box's PO list) first bring in the old ones they need. `pick` gets the index lines not loaded yet
+// and returns those wanted. False: they could not be loaded.
+async function oldJobsBring(pick) {
+  if (jobsArchive) return true;
+  if (!(await ensureOldJobs())) return false;
+  if (jobsArchive || !oldJobs) return true;
+  const have = new Set(jobs.map(j => j.id)), ids = pick(oldJobs.filter(j => !have.has(j.id))).map(j => j.id);
+  try { if (ids.length) await oldJobsFetch(ids); return true; } catch (e) { console.warn('old jobs:', e && e.message); return false; }
+}
+// All old cards of one product: its latest card, its plates and colours, and how many jobs it had come from them.
+function oldOfProduct(key) {
+  const have = new Set(jobs.map(j => j.id));
+  return rows => (key ? rows.filter(j => !have.has(j.id) && productOfName(j.name).key === key) : []);
+}
+function oldJobsBringProduct(key) { return key && oldProductMissing(key) ? oldJobsBring(oldOfProduct(key)) : Promise.resolve(true); }
+// Has the product old cards that are not loaded yet (or is that not known yet)?
+function oldProductMissing(key) { return !!key && !jobsArchive && (!oldJobs || oldOfProduct(key)(oldJobs).length > 0); }
+// true: the product's old cards are on their way, and `then` runs once they are here. false: nothing to wait for.
+function oldProductWait(name, then, sorry) {
+  const key = productOfName(name).key;
+  if (!oldProductMissing(key)) return false;
+  oldJobsBringProduct(key).then(ok => { if (ok) then(); else notify("Could not load this product's older job cards. " + sorry); });
+  return true;
+}
+// The index comes in by itself a moment after the page opens, so a search, a MIL group and Duplicate need not wait.
+function oldJobsPreload() {
+  setTimeout(async () => {
+    if (isOperator()) return;   // a Station on its own has the open jobs only
+    // Old jobs still owed something (cartons, or a shade card) are not finished: they count everywhere, so they come in full.
+    if (await ensureOldJobs() && await oldJobsBring(rows => rows.filter(isPartialDelivery)) && mode === 'jobs') { renderStats(); if (!pollWouldDisrupt()) renderJobs(); }
+  }, 1500);
+}
+
 // ── the full old jobs of the page on screen ──
 function oldJobLoadingHtml(j) {
-  return `<div id="cv-tile-${j.id}" class="job-card" aria-busy="true"><div class="ui-row"><b>#${j.id}</b><span class="ui-tag">Delivered</span></div>
+  return `<div id="cv-tile-${j.id}" class="job-card" aria-busy="true"><div><b>#${j.id}</b> &middot; Delivered</div>
     <div><b>${esc(j.name || '')}</b></div><div class="ui-note">${esc(j.client || '')} · ${_oldFull.failed ? 'not loaded' : 'Loading…'}</div></div>`;
 }
 // Loads what the page is short of: its old jobs, the other old jobs of their MIL groups, and the jobs they are linked to.
-async function oldJobsLoadFull(page) {
+async function oldJobsLoadFull(page, ahead) {
   if (_oldFull.failed || jobsArchive || !oldJobs) return;
   const have = new Set(jobs.map(j => j.id)), need = new Set();
   const groups = new Set(page.map(j => j.stock_group_name).filter(Boolean)), linked = new Set(page.map(j => j.linked_job_id).filter(Boolean));
@@ -167,15 +218,8 @@ async function oldJobsLoadFull(page) {
   const ids = [...need].filter(id => !_oldFull.ids.has(id)).slice(0, 200);
   if (!ids.length) return;
   ids.forEach(id => _oldFull.ids.add(id));
-  try {
-    const r = await api('GET', '/api/jobs?ids=' + ids.join(','));
-    if (!r || r.mode !== 'ids') throw new Error('no jobs');
-    const now = new Set(jobs.map(j => j.id)), got = new Set(r.jobs.map(j => j.id));
-    const add = r.jobs.filter(j => !now.has(j.id));
-    for (const j of add) j._archived = true;
-    if (add.length) jobs = [...jobs, ...add].sort((a, b) => a.id - b.id);
-    if (oldJobs) oldJobs = oldJobs.filter(j => got.has(j.id) || !ids.includes(j.id));   // asked for and gone: deleted since
-  } catch (e) { _oldFull.failed = true; console.warn('old jobs:', e && e.message); }
+  try { await oldJobsFetch(ids); } catch (e) { _oldFull.failed = true; console.warn('old jobs:', e && e.message); }
   ids.forEach(id => _oldFull.ids.delete(id));
-  if (mode === 'jobs') renderJobs();
+  if (ahead && _oldFull.failed) _oldFull.failed = false;   // nobody asked for that page yet: opening it tries again
+  else if (mode === 'jobs' && (!ahead || jobsPage.items.slice((jobsPage.n - 1) * JOBS_PER_PAGE, jobsPage.n * JOBS_PER_PAGE).some(j => ids.includes(j.id)))) renderJobs();
 }

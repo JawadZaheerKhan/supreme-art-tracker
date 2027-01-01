@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process';
 
 const base = process.argv[2];
 const range = base ? [`origin/${base}...HEAD`] : ['--cached'];
-const diff = execFileSync('git', ['diff', ...range, '-U0', '--no-color', '--no-ext-diff', '--', 'public', ':(exclude)public/ui', ':(exclude)public/animation.js', ':(exclude)public/forms'],
+const diff = execFileSync('git', ['diff', ...range, '-U0', '--no-color', '--no-ext-diff', '--', 'public', 'web', ':(exclude)public/ui', ':(exclude)public/animation.js', ':(exclude)public/forms'],
   { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
 
 const STYLE = /color|background|border|fill|stroke|outline|shadow|BRAND/i;

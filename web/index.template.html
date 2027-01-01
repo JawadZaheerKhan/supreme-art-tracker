@@ -1,0 +1,885 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Job Tracker Supreme Art</title>
+<!-- Declaring the icon explicitly stops browsers falling back to a bare
+     /favicon.ico request, which used to hit the catch-all route and serve
+     the entire 1.2 MB index.html as an "icon". -->
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+<!-- Add to Home Screen (owner, 2026-12-02): the app installed on a phone / tablet gets push alerts. -->
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#ffffff">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Supreme Art">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Nastaliq+Urdu:wght@500;700&display=swap" rel="stylesheet">
+<style>
+@@HEAD_CSS@@</style>
+<!-- Warm the browser cache with the print-card logo/watermark image on
+     page load. #print-area is display:none, so its <img src="/logo.png">
+     doesn't kick off a fetch until we call window.print() — which is
+     exactly the moment we CAN'T afford a network round trip. Preload
+     here so the very first Print click has the asset already in cache. -->
+<link rel="preload" as="image" href="/logo.png">
+<link rel="preload" as="image" href="/logo-sticker.png">
+<link rel="stylesheet" href="/jobs-paging.css?v=2">
+<link rel="stylesheet" href="/layout.css?v=6" media="screen">
+</head>
+<body>
+
+<!-- Server-injected public config (Google client id). Loaded before GIS so the
+     Sign-In button can read window.__SA_CONFIG__.googleClientId. -->
+<script src="/config.js"></script>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+
+<div id="loading-screen">
+  <div class="app-intro-row">
+    <div class="app-intro-logo"><img src="/logo.png" alt="Supreme Art"></div>
+    <div class="app-intro-name">
+      <div class="app-intro-name-main">Supreme Art</div>
+      <div class="app-intro-name-sub">Private Limited</div>
+    </div>
+  </div>
+</div>
+
+<!-- Login screen — shown when /api/auth/me returns 401. Hidden once signed in. -->
+<!-- Save indicator lives at the body root so its z-index escapes every
+     stacking context (topbar sticky, modals, overlays). Otherwise the
+     modal overlay covers it and users can't see the "Saving…" state
+     while a big modal is open. -->
+<span id="save-indicator" style="display:inline-flex;align-items:center;gap:6px;opacity:0;">&#8635; Saving…</span>
+
+<div id="login-screen" style="display:none; position:fixed; inset:0; background:var(--bg3); z-index:998; align-items:center; justify-content:center; flex-direction:column; gap:18px; padding:24px; text-align:center;">
+  <div style="font-size:22px;font-weight:600;color:var(--text);">Job Tracker <span style="color:var(--blue-text);">Supreme Art</span></div>
+  <div style="font-size:13px;color:var(--text2);max-width:380px;">Sign in with your authorized Google account to continue. If you haven't been invited yet, please ask your administrator.</div>
+  <div id="google-signin-btn" style="margin-top:8px;"></div>
+  <div id="login-error" style="font-size:13px;color:#A32D2D;display:none;max-width:380px;"></div>
+</div>
+
+<div class="topbar">
+  <div>
+    <div class="topbar-brand">
+      <img class="topbar-brand-logo" src="/logo.png" alt="Supreme Art">
+      <div class="topbar-brand-text">
+        <div class="topbar-brand-main">Supreme Art</div>
+        <div class="topbar-brand-sub">(Private Limited)</div>
+      </div>
+    </div>
+  </div>
+  <div class="mode-switch" id="mode-switch">
+    <button class="mode-btn active" data-mode="jobs" id="mode-jobs-btn" onclick="setMode('jobs')">Jobs</button>
+    <button class="mode-btn" data-mode="design-tasks" id="mode-design-tasks-btn" onclick="setMode('design-tasks')" style="display:none;">Design Tasks</button>
+    <button class="mode-btn" data-mode="production-planning" id="mode-production-planning-btn" onclick="setMode('production-planning')" style="display:none;">Production Planning</button>
+    <button class="mode-btn" data-mode="po-register" id="mode-po-register-btn" onclick="setMode('po-register')" style="display:none;">PO Register</button>
+    <button class="mode-btn" data-mode="dashboard" id="mode-dashboard-btn" onclick="setMode('dashboard')" style="display:none;">Dashboard</button>
+    <button class="mode-btn products-tab-only" data-mode="products" id="mode-products-btn" onclick="setMode('products')">Product Rate</button>
+    <button class="mode-btn" data-mode="inventory" id="mode-inventory-btn" onclick="setMode('inventory')">Inventory</button>
+    <button class="mode-btn" data-mode="store" id="mode-store-btn" onclick="setMode('store')" style="display:none;">Store</button>
+    <button class="mode-btn" data-mode="reports" id="mode-reports-btn" onclick="openReportsTab()">Reports</button>
+    <button class="mode-btn" data-mode="stickers" id="mode-stickers-btn" onclick="setMode('stickers')">Stickers</button>
+    <button class="mode-btn" data-mode="station" id="mode-station-btn" onclick="setMode('station')">Station</button>
+    <button class="mode-btn" data-mode="mgr-dp" id="mode-mgr-dp-btn" onclick="setMode('mgr-dp')" style="display:none;">Daily Production</button>
+    <button class="mode-btn" data-mode="mgr-operators" id="mode-mgr-operators-btn" onclick="setMode('mgr-operators')" style="display:none;">Operators</button>
+    <button class="mode-btn" data-mode="users" onclick="setMode('users')" id="mode-users-btn">Users</button>
+    <button class="mode-btn" data-mode="client-view" onclick="setMode('client-view')" id="mode-client-view-btn">Client View</button>
+    <button class="mode-btn" data-mode="factory" onclick="setMode('factory')" id="mode-factory-btn" style="display:none;">Factory</button>
+  </div>
+  <div class="topbar-right">
+    <!-- Calculator is now reached via the floating round 🧮 launcher in the
+         top-left corner — see #calc-launcher. Topbar button removed.
+         Refresh moved out to sit with the date corner stamp (#app-date)
+         so this cluster — and the tabs beside it — have more room.
+         Export to Excel moved down to the Jobs tabs row (2026-10-14). -->
+    <button class="btn btn-primary" id="topbar-add" style="display:none;white-space:nowrap;background:#fff;color:var(--brand-dark);border-color:#fff;" onclick="openAdd()">+ New Job</button>
+    <div id="user-chip" style="display:none; align-items:center; gap:8px; margin-left:10px; padding-left:10px; border-left:1px solid rgba(255,255,255,0.25);">
+      <img id="user-pic" src="" alt="" style="width:28px; height:28px; border-radius:50%; display:none;">
+      <div style="text-align:right; line-height:1.2;">
+        <div id="user-name" style="font-size:13px; font-weight:600; color:#fff;"></div>
+        <div id="user-role-pill" style="font-size:10px; color:rgba(255,255,255,0.75); text-transform:uppercase; letter-spacing:0.04em;"></div>
+      </div>
+      <button class="btn btn-sm" id="person-leave-btn" style="display:none;" onclick="personLeave()" title="Log out of your PIN - the login stays signed in for the next person">Switch person</button>
+      <button class="btn btn-sm" onclick="logout()" title="Sign out">Logout</button>
+    </div>
+  </div>
+</div>
+<!-- Date stamp anchored to the top-right corner, sits just under the
+     topbar / Logout button. Updates on render and quietly self-refreshes
+     so it tracks midnight without a page reload. -->
+<div id="app-date" aria-hidden="true"></div>
+<!-- Ready notices (owner, 2026-11-18): jobs forwarded to Ready to Deliver, until the PM checks them. -->
+<div id="right-notis">
+  <!-- Ready carton shippers by company (owner, 2026-11-30): one row until clicked. -->
+  <div id="ship-noti" style="display:none;"></div>
+  <div id="ready-noti" style="display:none;"></div>
+</div>
+<div id="warn-noti" style="display:none;"></div>
+
+<div class="main" id="jobs-mode">
+  <div id="jobs-return-bar" style="display:none;"></div>
+  <!-- Number tiles (slim) with + New Job and Create Mil Job on the same row
+       (owner, 2026-10-24). -->
+  <div class="jobs-hero-row">
+    <div class="stats-row" id="stats-row"></div>
+  </div>
+  <!-- One row of buttons under the tiles (owner, 2026-12-10): Export, Company Settings, Dispatch Note on
+       the left; MIL + Create and + New Job on the right. Same ids, so their role rules still apply. -->
+  <div class="jobs-actions-row">
+    <div class="jobs-actions-left">
+      <button class="btn" id="topbar-export" onclick="exportCSV()" style="white-space:nowrap;">Export to Excel</button>
+      <button id="company-settings-btn" onclick="openCompanyTolerances()" title="Add a company, set each company's tolerance %, and open its jobs">Company Settings</button>
+      <button class="btn bf-next" id="jobs-dc-btn" style="display:none;" onclick="openDcPicker()" title="Transfer/Dispatch Note - tick the jobs you checked that are not delivered yet, and make one Transfer/Dispatch Note for the Delivery Incharge">Dispatch Note</button>
+      <button class="btn bf-next" id="jobs-gp-btn" style="display:none;" onclick="openGatePassForm()" title="Outward Gate Pass - goods going out of the gate: prints the Gate Copy and Receiver Copy on one A4. Its register is in Reports.">Gate Pass</button>
+    </div>
+    <div class="jobs-hero-actions jobs-actions-right">
+      <span class="mil-split"><button id="create-group-btn" class="ceo-hide" onclick="openCreateGroupPicker()" title="Create Mil Job — pick the seed job and the group inherits every field from it. Sub jobs are duplicated from the group tile.">+ Create MIL</button></span>
+      <button class="btn btn-primary" id="jobs-new-btn" style="display:none;" onclick="openAdd()">+ New Job</button>
+    </div>
+  </div>
+  <div class="toolbar">
+    <div class="tabs" id="tabs-wrap"></div>
+    <div class="search-wrap">
+      <input type="text" id="search-input" onfocus="ensureOldJobs()" placeholder="Search job, client, or ID..." oninput="setFilterDebounced(this.value)">
+      <span class="search-icon">&#128269;</span>
+    </div>
+    <div class="search-wrap" style="flex:0 1 240px;" title="Paper or cut size: type / size / gsm / brand of any paper on the job, or the cutting / offcut size (every word has to match)">
+      <input type="text" id="paper-search-input" onfocus="ensureOldJobs()" placeholder="Paper or cut size (e.g. 23x36, sulfit 26x18 250)…" oninput="setPaperFilterDebounced(this.value)">
+      <span class="search-icon">&#128196;</span>
+    </div>
+    <div class="jobs-filter-row" id="jobs-filter-row-1">
+      <select class="filter" id="client-filter" onchange="setClientFilter(this.value)"><option value="">All companies</option></select>
+      <select class="filter" id="machine-filter" onchange="setMachineFilter(this.value)"><option value="">All machines</option></select>
+      <select class="filter" id="group-filter" onchange="setGroupFilter(this.value)" title="Filter by Job Group"><option value="">All groups</option></select>
+      <input class="filter" type="text" id="po-filter" onfocus="ensureOldJobs()" placeholder="PO No." oninput="setPOFilterDebounced(this.value)" style="width:130px;" title="Filter jobs by P.O. No. substring">
+      <input class="filter" type="text" id="code-filter" onfocus="ensureOldJobs()" placeholder="Item Code" oninput="setCodeFilterDebounced(this.value)" style="width:130px;" title="Filter jobs by the job card's Code (item code) - part of it is enough">
+      <input class="filter" type="text" id="batch-filter" onfocus="ensureOldJobs()" placeholder="Batch No." oninput="setBatchFilterDebounced(this.value)" style="width:130px;" title="Find jobs by Batch No. - the job card's or any delivery's; part of it is enough">
+
+    </div>
+    <div class="jobs-filter-row">
+      <select class="filter" id="job-sort" onchange="setJobsOldestFirst(this.value === 'old')" title="Order of the list"><option value="">Newest first</option><option value="old">Oldest first</option></select>
+      <select class="filter" id="stage-filter" onchange="setStageFilter(this.value)"><option value="">All stages</option></select>
+      <select class="filter" id="date-filter" onchange="setDateRange(this.value)">
+        <option value="">All time</option><option value="this-week">This week</option><option value="last-week">Last week</option><option value="past-7">Past 7 days</option><option value="this-month">This month</option><option value="last-month">Last month</option><option value="past-30">Past 30 days</option><option value="this-year">This year</option><option value="last-year">Last year</option><option value="custom">Custom range…</option>
+      </select>
+      <span id="date-custom" style="display:none;gap:6px;align-items:center;"><input type="date" id="date-from" class="filter" onchange="setDateCustom()" style="padding:6px;"><span style="color:var(--text2);font-size:12px;">to</span><input type="date" id="date-to" class="filter" onchange="setDateCustom()" style="padding:6px;"></span>
+      <div class="jobs-filter-right">
+      <button id="mil-filter-toggle" class="whole-toggle tg tg-purple" onclick="toggleMilFilter()" title="Show only MIL jobs - click again to show all"><span class="whole-toggle-text">MIL <span id="mil-filter-n" class="mil-filter-n"></span></span></button>
+      <button id="jobs-offcut-queue-btn" class="oq-btn" style="display:none;" onclick="openOffcutQueue()" title="Offcut / Returns queue - offcut and sent-back paper waiting: issue it to a job, or the store accepts it">Offcut Queue <span id="jobs-oq-n" class="offcut-issue-n" style="display:none;"></span></button>
+      <button id="low-issue-btn" class="whole-toggle tg tg-amber" style="display:none;" onclick="toggleLowIssueFilter()" title="Jobs still short of paper (low issuance) - click to show only them"><span class="whole-toggle-text">Low Issuance <span id="low-issue-n" class="offcut-issue-n"></span></span></button>
+      <button id="over-issue-alert" class="whole-toggle tg tg-red" style="display:none;" onclick="toggleOverIssueFilter()" title="Jobs with over-issued paper waiting for a decision - click to show only them"><span class="whole-toggle-text">Over-issued <span id="over-issue-n" class="offcut-issue-n"></span></span></button>
+      <button id="shade-card-toggle" class="whole-toggle tg tg-pink" onclick="toggleShadeCardFilter()" title="Show only shade-card jobs">
+        <span class="whole-toggle-text"><span id="shade-card-toggle-label">Shade Cards</span></span>
+      </button>
+      </div>
+    </div>
+  </div>
+  <!-- Batch-print action bar — only visible on the New Jobs tab. Populated
+       by renderNewJobsBulkBar(). Placed above the list so the counter and
+       Print Selected button stay near the jobs the user is ticking. -->
+  <div class="new-jobs-bulk" id="new-jobs-bulk" style="display:none;"></div>
+  <div id="jobs-archive-note" class="ui-note" role="status" style="display:none;"></div>
+  <div class="jobs-list" id="jobs-list"></div>
+  <nav class="ui-pager" id="jobs-pager" aria-label="Pages of jobs" style="display:none;"></nav>
+</div>
+
+<div class="main" id="inventory-mode" style="display:none;">
+  <!-- Only filled when you arrive here by clicking a row in the Current
+       Balance Summary. Holds the way back to that report. -->
+  <div id="inv-return-bar" style="display:none;"></div>
+  <!-- Slim number tiles with + New Paper on the same row (owner, 2026-10-24) - as on Jobs. + Add Offcut is gone
+       (owner, 2026-12-11): offcut comes off job cards through the Offcut / Returns queue. -->
+  <div class="jobs-hero-row">
+    <div class="stats-row" id="inv-stats-row"></div>
+    <div class="jobs-hero-actions">
+      <button class="btn btn-primary" id="inv-patti-btn" style="display:none;font-weight:700;" onclick="openInvAddPatti()" title="Paper offcut kept as Patti stock - paper only">+ Add Patti</button>
+      <button class="btn btn-primary" id="inv-new-btn" style="display:none;" onclick="openInvAdd()">+ New Paper</button>
+    </div>
+  </div>
+  <div class="toolbar">
+    <div class="search-wrap">
+      <input type="text" id="inv-search-input" placeholder="Search paper type, brand..." oninput="setInvFilter(this.value)">
+      <span class="search-icon">&#128269;</span>
+    </div>
+    <select class="filter" id="inv-type-filter" onchange="setInvTypeFilter(this.value)">
+      <option value="">All paper types</option>
+    </select>
+    <select class="filter" id="inv-size-filter" onchange="setInvSizeFilter(this.value)">
+      <option value="">All sizes</option>
+    </select>
+    <select class="filter" id="inv-gsm-filter" onchange="setInvGsmFilter(this.value)">
+      <option value="">All GSM</option>
+    </select>
+    <select class="filter" id="inv-stock-filter" onchange="setInvStockFilter(this.value)">
+      <option value="">All stock levels</option>
+      <option value="out">Out of stock</option>
+    </select>
+    <!-- Offcut only: a toggle in the offcut colour, like MIL Products only in the Jobs Report (owner, 2026-11-10). -->
+    <label class="whole-toggle tg tg-cyan" id="inv-offcut-toggle" title="Show only offcut items">
+      <input class="jr-mil-toggle-input" type="checkbox" id="inv-offcut-only" onchange="setInvOffcutFilter(this.checked ? 'offcut' : '')">
+      <span class="whole-toggle-text">Offcut only</span>
+    </label>
+    <!-- Patti only (owner, 2026-12-12): paper offcut kept as Patti items. -->
+    <label class="whole-toggle tg tg-amber" id="inv-patti-toggle" title="Show only Patti items (paper)">
+      <input class="jr-mil-toggle-input" type="checkbox" id="inv-patti-only" onchange="setInvOffcutFilter(this.checked ? 'patti' : '')">
+      <span class="whole-toggle-text">Patti only</span>
+    </label>
+    <!-- Pending Stock toggle: switches the list below from inventory items
+         to the queue of jobs waiting for stock to be issued. Highlighted
+         light green and shows a live count so the store keeper sees at a
+         glance how many jobs are waiting. Sits next to Stock In (Bulk)
+         on the right edge of the toolbar so the two store-keeper actions
+         are grouped together. -->
+    <button id="inv-pending-toggle" class="whole-toggle tg tg-yellow" onclick="toggleInvViewMode()" style="margin-left:auto;">
+      <span class="whole-toggle-text"><span id="inv-pending-label">Pending Stock</span></span>
+    </button>
+    <!-- Offcut / Returns queue (owner, 2026-12-11): offcut and sent-back paper waiting for the store to accept it. -->
+    <button id="inv-offcut-queue-btn" class="oq-btn" style="display:none;" onclick="openOffcutQueue()" title="Offcut / Returns queue - offcut and sent-back paper waiting to be accepted into the store">Offcut / Returns <span id="inv-oq-n" class="offcut-issue-n" style="display:none;"></span></button>
+    <button class="btn ceo-hide bf-stockin" onclick="openBulkStockIn()">Stock In (Bulk)</button>
+    <button class="btn ceo-hide bf-stockout" onclick="openBulkStockOut()">Stock Out (Bulk)</button>
+    <button class="btn" data-acc="inv_btn_print_sticker" onclick="openInvSticker(0)" title="Print a pallet sticker with every detail typed by hand - no Stock In needed">Print Sticker</button>
+    <button class="btn" id="inv-brands-btn" data-acc="inv_btn_brands" data-acc-need="view" onclick="openInvBrands()" title="Every brand and supplier - fix a spelling, or change an item's brand / supplier">Brands &amp; Suppliers</button>
+  </div>
+  <div class="inventory-list" id="inventory-list"></div>
+</div>
+
+<!-- Design Tasks (owner, 2026-12-13): the PM's task lists for the designers - drawn by public/design-tasks.js. -->
+<div class="main" id="design-tasks-mode" style="display:none;max-width:1500px;"></div>
+<!-- PO Register (owner, 2026-12-14): the PM's PO lines by company - drawn by public/po-register.js. -->
+<div class="main" id="po-register-mode" style="display:none;max-width:none;padding:10px 14px;"></div>
+<!-- Production Planning (owner, 2026-12-16): the PRD/QR/009-1 form - drawn by public/production-planning.js. -->
+<div class="main" id="production-planning-mode" style="display:none;max-width:1600px;"></div>
+
+<div class="main" id="products-mode" style="display:none;">
+  <div id="products-return-bar" style="display:none;"></div>
+  <!-- Products / Plates / Dies (owner, 2026-12-03) -->
+  <div class="tabs" id="products-subtabs" style="margin:4px 0 10px;"></div>
+  <div class="toolbar" id="products-toolbar">
+    <div class="search-wrap">
+      <input type="text" id="products-search" placeholder="Search product or company..." oninput="setProductsSearch(this.value)">
+      <span class="search-icon">&#128269;</span>
+    </div>
+    <input class="filter" type="text" id="products-code-filter" placeholder="Item Code" oninput="setProductsCodeFilter(this.value)" style="width:130px;" title="Products with a job whose Code (item code) contains this - part of it is enough">
+    <select class="filter" id="products-company-filter" onchange="setProductsCompanyFilter(this.value)"><option value="">All companies</option></select>
+    <select class="filter" id="products-type-filter" onchange="setProductsTypeFilter(this.value)">
+      <option value="">All types</option>
+      <option value="Syrup">Syrup</option>
+      <option value="Susp">Susp &mdash; Suspension</option>
+      <option value="Tab">Tab &mdash; Tablets</option>
+      <option value="Caps">Caps &mdash; Capsules</option>
+      <option value="Labels">Labels</option>
+      <option value="Leaflets">Leaflets</option>
+      <option value="Sachet">Sachet</option>
+      <option value="Sticker">Sticker</option>
+    </select>
+    <select class="filter" id="products-date-range" onchange="setProductsDateRange(this.value)">
+      <option value="">All time</option>
+      <option value="this-week">This week</option>
+      <option value="last-week">Last week</option>
+      <option value="past-7">Past 7 days</option>
+      <option value="this-month">This month</option>
+      <option value="last-month">Last month</option>
+      <option value="past-30">Past 30 days</option>
+      <option value="this-year">This year</option>
+      <option value="last-year">Last year</option>
+      <option value="custom">Custom range&hellip;</option>
+    </select>
+    <span id="products-date-custom" style="display:none;gap:6px;align-items:center;">
+      <input type="date" id="products-dfrom" class="filter" onchange="setProductsDateCustom()" style="padding:6px;">
+      <span style="color:var(--text2);font-size:12px;">to</span>
+      <input type="date" id="products-dto" class="filter" onchange="setProductsDateCustom()" style="padding:6px;">
+    </span>
+    <style>
+      /* Products "No rate" filter (owner, 2026-11-21) - amber; filled while on. */
+    </style>
+    <button type="button" id="products-new-btn" class="btn btn-primary" data-acc="products_btn_new" onclick="openNewProductModal()" style="display:none;white-space:nowrap;" title="Add a product without a job card - name, company, code, colours, UPS and rate">+ New Product</button>
+    <button type="button" id="products-norate-btn" class="whole-toggle tg tg-amber" onclick="toggleProductsNoRate()" title="Show only the products with no Rate saved - click again for all"><span class="whole-toggle-text">No rate <span id="products-norate-n"></span></span></button>
+    <span id="products-count" style="margin-left:auto;font-size:12px;color:var(--text2);align-self:center;"></span>
+  </div>
+  <div id="products-grid" style="display:grid;grid-template-columns:minmax(0, 1fr);gap:10px;padding:4px 2px;"></div>
+  <nav class="ui-pager" id="products-pager" aria-label="Pages of products" style="display:none;"></nav>
+  <div id="products-sub-panel" style="display:none;"></div>
+</div>
+
+<div class="main" id="reports-mode" style="display:none;">
+  <!-- Landing: three clickable cards. Click one to enter its grouped view.
+       Imports doesn't have sub-views so it opens its modal directly. -->
+  <div id="reports-landing" style="max-width:1100px;margin:28px auto;padding:0 16px;">
+    <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(280px, 1fr));gap:16px;">
+      <button class="report-card" data-rpt="rpt_stock_in|rpt_stock_out|rpt_stock_summary|rpt_current_balance|rpt_offcut_consumption|rpt_manual_job_card_consumption|rpt_returns" onclick="openReportsGroup('stocks-group')">
+        <div class="report-card-title">Board IN/OUT</div>
+      </button>
+      <button class="report-card" data-rpt="imports_tab_access" onclick="openImportsPage()">
+        <div class="report-card-title">Imports</div>
+      </button>
+      <button class="report-card sale-report-only" onclick="openSaleReportPage()">
+        <div class="report-card-title">Sale Report</div>
+      </button>
+      <button class="report-card" data-rpt="rpt_cost_report" onclick="openCostReportPage()">
+        <div class="report-card-title">Cost Report</div>
+      </button>
+      <button class="report-card" data-rpt="rpt_line_clearance" onclick="openLineClearancePage()">
+        <div class="report-card-title">Line Clearance</div>
+      </button>
+      <button class="report-card sm-hide" data-rpt="rpt_jobs_report|rpt_mil_products" onclick="openJobsReportPage()">
+        <div class="report-card-title">Jobs Report</div>
+      </button>
+      <button class="report-card" data-rpt="rpt_dispatch_register" onclick="openDispatchRegisterPage()">
+        <div class="report-card-title">Dispatch Register</div>
+      </button>
+      <button class="report-card" data-rpt="rpt_gate_pass_register|job_btn_gate_pass" onclick="openGatePassRegisterPage()">
+        <div class="report-card-title">Gate Pass Register</div>
+      </button>
+      <button class="report-card sm-hide" data-rpt="rpt_daily_production_report|rpt_production_report" onclick="openReportsGroup('daily-production-group'); openDailyProduction();">
+        <div class="report-card-title">Production Report</div>
+      </button>
+      <button class="report-card" id="trash-card-btn" onclick="openTrashPage()" style="display:none;">
+        <div class="report-card-title">Archive</div>
+      </button>
+    </div>
+  </div>
+
+  <!-- Stocks group — sidebar nav: Stock In / Stock Out (Dashboard removed
+       per request; the openDashboard() JS still exists as harmless dead code). -->
+  <div id="stocks-group" class="reports-group" style="display:none;">
+    <div class="reports-layout">
+      <aside class="reports-sidebar">
+        <button class="rsb-back" onclick="exitReportsGroup()" title="Back to Reports">Back</button>
+        <div class="rsb-section" data-rpt="rpt_stock_in|rpt_stock_out|rpt_returns">Movement</div>
+        <button class="rsb-item active" data-rpt="rpt_stock_in" data-rt="stock-in" onclick="setReportsTab('stock-in')">
+          Stock In
+        </button>
+        <button class="rsb-item" data-rpt="rpt_stock_out" data-rt="stock-out" onclick="setReportsTab('stock-out')">
+          Stock Out
+        </button>
+        <button class="rsb-item" data-rpt="rpt_returns" data-rt="stock-ret" onclick="setReportsTab('stock-ret')" title="Paper sent back from jobs, and Add Stock Returned / Adjustment - in each paper's ledger, not in Stock In">
+          Returns
+        </button>
+        <div class="rsb-section" data-rpt="rpt_stock_summary|rpt_current_balance">Analysis</div>
+        <button class="rsb-item" data-rpt="rpt_stock_summary" data-rt="summary" onclick="setReportsTab('summary')">
+          Stock Summary
+        </button>
+        <button class="rsb-item" data-rpt="rpt_current_balance" data-rt="inventory-report" onclick="setReportsTab('inventory-report')">
+          Current Balance Summary
+        </button>
+        <div class="rsb-section" data-rpt="rpt_manual_job_card_consumption">Manual</div>
+        <button class="rsb-item" data-rpt="rpt_manual_job_card_consumption" data-rt="manual-consumption" onclick="setReportsTab('manual-consumption')">
+          Manual Job Card Consumption
+        </button>
+        <button class="rsb-item" data-rpt="rpt_offcut_consumption" data-rt="offcut-consumption" onclick="setReportsTab('offcut-consumption')">
+          Patti
+        </button>
+      </aside>
+      <main class="reports-content">
+        <div id="rt-stock-in"  class="rt-pane"></div>
+        <div id="rt-stock-out" class="rt-pane" style="display:none;"></div>
+        <div id="rt-stock-ret" class="rt-pane" style="display:none;"></div>
+        <div id="rt-summary"          class="rt-pane" style="display:none;"></div>
+        <div id="rt-inventory-report" class="rt-pane" style="display:none;"></div>
+        <div id="rt-manual-consumption" class="rt-pane" style="display:none;"></div>
+        <div id="rt-offcut-consumption" class="rt-pane" style="display:none;"></div>
+        <style>
+          /* Offcut report Stock Out / Stock In toggle (owner, 2026-11-20) */
+          .oc-dir { display: inline-flex; border: 1px solid #0891b2; border-radius: 9px; overflow: hidden; margin-bottom: 12px; }
+          .oc-dir button { border: 0; background: #fff; color: #0e7490; font: inherit; font-size: 13px; font-weight: 700; padding: 6px 16px; cursor: pointer; }
+          .oc-dir button + button { border-left: 1px solid #0891b2; }
+          .oc-dir button.is-on { background: #0891b2; color: #fff; }
+          /* Offcut report table - fits the screen (owner, 2026-11-20) */
+          .oc-tbl { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+          #oc-content .report-scroll-wrap { min-height: 0; }   /* no empty block under a short list */
+          .oc-tbl th { background: var(--bg2); text-align: left; padding: 6px 7px; color: var(--text); font-weight: 700; white-space: nowrap; }
+          .oc-tbl td { padding: 5px 7px; vertical-align: middle; border-bottom: 1px solid var(--border); line-height: 1.25; }
+          .oc-tbl .oc-fit { width: 1%; white-space: nowrap; }
+          .oc-tbl .oc-paper { width: 1%; white-space: nowrap; }
+          .oc-tbl .oc-notes { width: 100%; max-width: 0; min-width: 140px; }
+          .oc-tbl .oc-clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; font-size: 12px; color: var(--text2); }
+          .oc-tbl .oc-ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+          .oc-tbl .oc-sub { font-size: 10.5px; color: var(--text2); margin-top: 1px; }
+          .oc-tbl .oc-date { width: 112px; padding: 2px 4px; font-size: 12px; }
+          .oc-tbl .oc-grow { width: 100%; white-space: normal; }
+          .oc-tbl .oc-acts { display: flex; flex-wrap: nowrap; justify-content: flex-end; gap: 3px; }
+          .oc-tbl .oc-acts .btn { padding: 2px 7px !important; font-size: 10.5px !important; }
+        </style>
+      </main>
+    </div>
+  </div>
+
+  <!-- Imports group — full-page view (no modal). Sidebar lists "Imports".
+       Filters live inline on the page: status + paper type + date period. -->
+  <div id="imports-group" class="reports-group" style="display:none;">
+    <div class="reports-layout">
+      <aside class="reports-sidebar">
+        <button class="rsb-back" onclick="exitReportsGroup()" title="Back to Reports">Back</button>
+        <div class="rsb-section">Imports</div>
+        <button class="rsb-item active" data-rt="imports">
+          Pending Shipments
+        </button>
+      </aside>
+      <main class="reports-content">
+        <div id="rt-imports" class="rt-pane"></div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Jobs Report group. -->
+  <div id="jobs-group" class="reports-group" style="display:none;">
+    <div class="reports-layout">
+      <aside class="reports-sidebar">
+        <button class="rsb-back" onclick="exitReportsGroup()" title="Back to Reports">Back</button>
+        <div class="rsb-section">Jobs</div>
+        <!-- PM Register: joined into the PO Register tab (owner, 2026-12-22 - "we dont need many reports"). -->
+        <button class="rsb-item" data-rpt="rpt_jobs_report" data-rt="jobs-report" onclick="setReportsTab('jobs-report')">
+          Jobs
+        </button>
+        <button class="rsb-item rsb-item-mil" data-rpt="rpt_mil_products" data-rt="mil-products" onclick="setReportsTab('mil-products')">
+          MIL Products
+        </button>
+        <button class="rsb-item" data-rpt="rpt_job_number_register" data-rt="job-numbers" onclick="setReportsTab('job-numbers')">
+          Job Number Register
+        </button>
+      </aside>
+      <main class="reports-content">
+        <div id="rt-jobs-report" class="rt-pane" style="display:none;"></div>
+        <div id="rt-mil-products" class="rt-pane" style="display:none;"></div>
+        <div id="rt-pm-checked" class="rt-pane" style="display:none;"></div>
+        <div id="rt-job-numbers" class="rt-pane" style="display:none;"></div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Dispatch Register - its own card (owner, 2026-12-29: "place it in separate module as dispatch register"). -->
+  <div id="dispatch-group" class="reports-group" style="display:none;">
+    <div class="reports-layout">
+      <aside class="reports-sidebar">
+        <button class="rsb-back" onclick="exitReportsGroup()" title="Back to Reports">Back</button>
+        <div class="rsb-section">Dispatch</div>
+        <button class="rsb-item active" data-rpt="rpt_dispatch_register" data-rt="dispatch-register" onclick="setReportsTab('dispatch-register')">
+          Dispatch Register
+        </button>
+      </aside>
+      <main class="reports-content">
+        <div id="rt-dispatch-register" class="rt-pane" style="display:none;"></div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Gate Pass Register - its own card, like the Dispatch Register (owner, 2026-12-29); drawn by public/gate-pass.js. -->
+  <div id="gatepass-group" class="reports-group" style="display:none;">
+    <div class="reports-layout">
+      <aside class="reports-sidebar">
+        <button class="rsb-back" onclick="exitReportsGroup()" title="Back to Reports">Back</button>
+        <div class="rsb-section">Gate Pass</div>
+        <button class="rsb-item active" data-rpt="rpt_gate_pass_register|job_btn_gate_pass" data-rt="gate-pass" onclick="setReportsTab('gate-pass')">
+          Gate Pass Register
+        </button>
+      </aside>
+      <main class="reports-content">
+        <div id="rt-gate-pass" class="rt-pane" style="display:none;"></div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Sale Report group — single pane, no sub-tabs (same shape as Imports). -->
+  <div id="sale-report-group" class="reports-group" style="display:none;">
+    <div class="reports-layout">
+      <aside class="reports-sidebar">
+        <button class="rsb-back" onclick="exitReportsGroup()" title="Back to Reports">Back</button>
+        <div class="rsb-section">Sale Report</div>
+        <button class="rsb-item active" data-rt="sale-report" onclick="setReportsTab('sale-report')">
+          Sale Report
+        </button>
+        <button class="rsb-item" data-rpt="rpt_party_ledger" data-rt="party-ledger" onclick="setReportsTab('party-ledger')">
+          Party Ledger
+        </button>
+        <button class="rsb-item" data-rpt="rpt_party_ledger" data-rt="aging-report" onclick="setReportsTab('aging-report')">
+          Aging Report
+        </button>
+        <button class="rsb-item" data-rpt="rpt_chart_accounts" data-rt="chart-accounts" onclick="setReportsTab('chart-accounts')">
+          Chart of Accounts
+        </button>
+      </aside>
+      <main class="reports-content">
+        <div id="rt-sale-report" class="rt-pane"></div>
+        <div id="rt-party-ledger" class="rt-pane" style="display:none;"></div>
+        <div id="rt-aging-report" class="rt-pane" style="display:none;"></div>
+        <div id="rt-chart-accounts" class="rt-pane" style="display:none;"></div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Cost Report group. -->
+  <div id="cost-report-group" class="reports-group" style="display:none;">
+    <div class="reports-layout">
+      <aside class="reports-sidebar">
+        <button class="rsb-back" onclick="exitReportsGroup()" title="Back to Reports">Back</button>
+        <div class="rsb-section">Cost Report</div>
+        <button class="rsb-item active" data-rt="cost-report" onclick="setReportsTab('cost-report')">
+          Cost Report
+        </button>
+      </aside>
+      <main class="reports-content">
+        <div id="rt-cost-report" class="rt-pane"></div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Line Clearance group (owner, 2026-11-11). -->
+  <div id="line-clearance-group" class="reports-group" style="display:none;">
+    <div class="reports-layout">
+      <aside class="reports-sidebar">
+        <button class="rsb-back" onclick="exitReportsGroup()" title="Back to Reports">Back</button>
+        <div class="rsb-section">Line Clearance</div>
+        <button class="rsb-item active" data-rt="line-clearance" onclick="setReportsTab('line-clearance')">
+          Line Clearance Log
+        </button>
+      </aside>
+      <main class="reports-content">
+        <div id="rt-line-clearance" class="rt-pane"></div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Production Report group (Daily Production joined with it, owner 2026-12-27): one day = the register,
+       a longer period = totals. The period row and the sections are in production-report.js. -->
+  <div id="daily-production-group" class="reports-group" style="display:none;">
+    <div class="reports-layout">
+      <aside class="reports-sidebar">
+        <button class="rsb-back" onclick="exitReportsGroup()" title="Back to Reports">Back</button>
+        <button class="btn btn-danger mgr-dp-only" onclick="stationLogout()">Log Out</button>
+        <div class="rsb-section">Production</div>
+        <button class="rsb-item" data-rt="prod-report" data-sec="" onclick="prodPickSection('')">
+          All sections
+        </button>
+        <button class="rsb-item active" data-rt="dp-printing" data-sec="printing" onclick="prodPickSection('printing')">
+          Printing
+        </button>
+        <button class="rsb-item" data-rt="dp-die" data-sec="die" onclick="prodPickSection('die')">
+          Die Cutting
+        </button>
+        <button class="rsb-item" data-rt="dp-coatings" data-sec="coatings" onclick="prodPickSection('coatings')">
+          Coatings
+        </button>
+        <button class="rsb-item" data-rt="dp-breaking" data-sec="breaking" onclick="prodPickSection('breaking')">
+          Breaking
+        </button>
+        <button class="rsb-item" data-rt="dp-pasting" data-sec="pasting" onclick="prodPickSection('pasting')">
+          Pasting
+        </button>
+        <button class="rsb-item" data-rt="dp-sorting" data-sec="sorting" onclick="prodPickSection('sorting')">
+          Sorting
+        </button>
+      </aside>
+      <main class="reports-content">
+        <div id="prd-head"></div>
+        <input type="hidden" id="dp-date"><input type="hidden" id="dp-die-date"><input type="hidden" id="dp-coatings-date"><input type="hidden" id="dp-breaking-date"><input type="hidden" id="dp-pasting-date"><input type="hidden" id="dp-sorting-date">
+        <div id="rt-prod-report" class="rt-pane" style="display:none;"></div>
+        <div id="rt-dp-printing" class="rt-pane">
+          <div id="dp-printing-body"><div class="empty">Pick a date to see the day's production.</div></div>
+        </div>
+        <div id="rt-dp-die" class="rt-pane" style="display:none;">
+          <div id="dp-die-body"><div class="empty">Pick a date to see the day's die-cutting production.</div></div>
+        </div>
+        <div id="rt-dp-coatings" class="rt-pane" style="display:none;">
+          <div id="dp-coatings-body"><div class="empty">Pick a date to see the day's coatings production.</div></div>
+        </div>
+        <div id="rt-dp-breaking" class="rt-pane" style="display:none;">
+          <div id="dp-breaking-body"><div class="empty">Pick a date to see the day's breaking entries.</div></div>
+        </div>
+        <div id="rt-dp-pasting" class="rt-pane" style="display:none;">
+          <div id="dp-pasting-body"><div class="empty">Pick a date to see the day's pasting production.</div></div>
+        </div>
+        <div id="rt-dp-sorting" class="rt-pane" style="display:none;">
+          <div id="dp-sorting-body"><div class="empty">Pick a date, then use + to add the day's sorting entries.</div></div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Trash group — soft-deleted jobs + imports. Admin only. 30-day retention. -->
+  <div id="trash-group" class="reports-group" style="display:none;">
+    <div class="reports-layout">
+      <aside class="reports-sidebar">
+        <button class="rsb-back" onclick="exitReportsGroup()" title="Back to Reports">Back</button>
+        <div class="rsb-section">Archive</div>
+        <button class="rsb-item active" data-rpt="rpt_jobs_archive" data-rt="trash-jobs" onclick="setReportsTab('trash-jobs')">
+          Jobs
+        </button>
+        <button class="rsb-item" data-rpt="rpt_imports_archive" data-rt="trash-imports" onclick="setReportsTab('trash-imports')">
+          Imports
+        </button>
+        <button class="rsb-item" data-rpt="rpt_manual_job_card_consumption" data-rt="trash-transactions" onclick="setReportsTab('trash-transactions')">
+          Stock Entries
+        </button>
+        <button class="rsb-item" data-rpt="rpt_imports_archive" data-rt="trash-papers" onclick="setReportsTab('trash-papers')">
+          Paper Items
+        </button>
+        <button class="rsb-item" data-rpt="rpt_imports_archive" data-rt="trash-patti" onclick="setReportsTab('trash-patti')">
+          Patti
+        </button>
+      </aside>
+      <main class="reports-content">
+        <div id="rt-trash-jobs"         class="rt-pane"></div>
+        <div id="rt-trash-imports"      class="rt-pane" style="display:none;"></div>
+        <div id="rt-trash-transactions" class="rt-pane" style="display:none;"></div>
+        <div id="rt-trash-papers"       class="rt-pane" style="display:none;"></div>
+        <div id="rt-trash-patti"        class="rt-pane" style="display:none;"></div>
+      </main>
+    </div>
+  </div>
+</div>
+
+<div class="main" id="stickers-mode" style="display:none;">
+  <div class="stk-wrap">
+    <div class="stk-form-card">
+      <div class="stk-form-title">Carton Stickers</div>
+
+      <!-- Source toggle: jobs pre-fill the read-only fields below; manual
+           lets the user type any sticker without a job tied to it. -->
+      <div class="stk-row" style="margin-bottom:12px;">
+        <div class="mode-switch" style="display:inline-flex;margin:0;">
+          <button type="button" class="mode-btn active" id="stk-source-job"    onclick="setStickerMode('job')">From Job</button>
+          <button type="button" class="mode-btn"        id="stk-source-manual" onclick="setStickerMode('manual')">Manual Entry</button>
+        </div>
+      </div>
+
+      <div class="stk-row" id="stk-job-row">
+        <label class="stk-label">Job</label>
+        <div class="stk-combobox" id="stk-job-combo">
+          <input type="hidden" id="stk-job">
+          <input type="text" id="stk-job-search" class="stk-input"
+                 placeholder="Search by ID, job code, name, or client…"
+                 autocomplete="off"
+                 oninput="filterStickerJobs()"
+                 onfocus="openStickerJobList()"
+                 onkeydown="onStickerJobKey(event)">
+          <div id="stk-job-list" class="stk-combobox-list" style="display:none;"></div>
+        </div>
+      </div>
+
+      <div class="stk-grid2">
+        <div class="stk-row">
+          <label class="stk-label">Despatch To</label>
+          <input type="text" id="stk-despatch" class="stk-input stk-readonly" readonly placeholder="Auto-filled from job" oninput="renderStickerPreview()">
+        </div>
+        <div class="stk-row">
+          <label class="stk-label">P.O. No.</label>
+          <input type="text" id="stk-po" class="stk-input stk-readonly" readonly placeholder="Auto-filled from job" oninput="renderStickerPreview()">
+        </div>
+      </div>
+
+      <div class="stk-row">
+        <label class="stk-label">Description</label>
+        <input type="text" id="stk-desc" class="stk-input stk-readonly" readonly placeholder="Auto-filled from job" oninput="renderStickerPreview()">
+      </div>
+
+      <div class="stk-grid2">
+        <div class="stk-row">
+          <label class="stk-label">Date</label>
+          <input type="date" id="stk-date" class="stk-input" oninput="renderStickerPreview()">
+        </div>
+        <div class="stk-row">
+          <label class="stk-label">Sticker Size</label>
+          <select id="stk-size" class="stk-input" onchange="renderStickerPreview()">
+            <option value="4x4">4 × 4 inches</option>
+            <option value="4x3" selected>4 × 3 inches</option>
+            <option value="sheet-6">7.5 × 10-inch sheet — 6 stickers (2 × 3)</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Variants — one row per (qty-per-carton + total-cases) pair.
+           Same-job batches sometimes need an extra carton with a different qty
+           (e.g. 10 full at 600/each + 1 partial at 200). Add as many as needed;
+           case numbers are continuous across the whole batch. -->
+      <div id="stk-variants"></div>
+      <div style="margin-top:8px;">
+        <button type="button" class="btn btn-ghost" onclick="addStickerVariant()" style="font-size:13px;padding:6px 12px;">+ Add another quantity</button>
+      </div>
+
+      <div class="stk-range">
+        <div class="stk-range-title">Reprint range <span style="color:var(--text2);font-weight:400;">(optional — leave at 1 to Total to print all)</span></div>
+        <div class="stk-grid2">
+          <div class="stk-row">
+            <label class="stk-label">From #</label>
+            <input type="number" id="stk-from" class="stk-input" min="1" value="1" oninput="renderStickerPreview()">
+          </div>
+          <div class="stk-row">
+            <label class="stk-label">To #</label>
+            <input type="number" id="stk-to" class="stk-input" min="1" oninput="renderStickerPreview()">
+          </div>
+        </div>
+      </div>
+
+      <div class="stk-actions">
+        <button class="btn btn-primary" onclick="printStickers()">Print Stickers</button>
+        <span id="stk-count-hint" style="margin-left:12px;color:var(--text2);font-size:13px;"></span>
+      </div>
+    </div>
+
+    <div class="stk-preview-card">
+      <div class="stk-form-title">Preview</div>
+      <div class="stk-form-sub">Live preview of one sticker (first in range).</div>
+      <div id="stk-preview" class="stk-preview"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Carton Shippers (owner, 2026-10-14): carton shipper stock, Stock In, Issue and the In / Out log. -->
+<div class="main" id="plates-mode" style="display:none;">
+  <div id="plates-root" style="max-width:1100px;margin:0 auto;padding:12px 16px;"></div>
+</div>
+<!-- Store (moved from the ERP, owner 2026-11-24): the ERP's store page, one section at a time. -->
+<div class="main" id="store-mode" style="display:none;max-width:none;padding:0;">
+  <div id="store-root"></div>
+</div>
+<div class="main" id="carton-shippers-mode" style="display:none;">
+  <div id="carton-shippers-root"></div>
+</div>
+<!-- CEO Dashboard (owner, 2026-10-09): view-only tiles with one date filter. -->
+<div class="main" id="dashboard-mode" style="display:none;">
+  <div id="ceo-dash"></div>
+</div>
+<div class="main" id="users-mode" style="display:none;">
+  <!-- Super Admin-only sub-tab switcher — hidden entirely for everyone else,
+       so a non-Super-Admin's Users tab looks exactly as it did before. -->
+  <div class="tabs" id="users-subtabs" style="display:none;margin-bottom:1rem;"></div>
+
+  <div id="users-team-section">
+    <div class="stats-row" id="users-stats-row"></div>
+    <div class="toolbar">
+      <div style="font-size:14px;font-weight:600;color:var(--text);">Authorized Users</div>
+      <button class="btn btn-sm btn-primary" id="invite-user-btn" style="margin-left:auto;display:none;" onclick="openInviteUser()">+ Invite User</button>
+    </div>
+    <div class="inventory-list" id="users-list"></div>
+  </div>
+
+  <!-- Shop-floor operators (PIN roster for the Station terminal). Admin + PM
+       can write, CEO views. Its own sub-tab now (used to be stacked under
+       Team) so a Super Admin can jump straight to it. -->
+  <div id="users-operators-section" style="display:none;">
+    <div class="toolbar" style="padding:0;">
+      <div style="font-size:14px;font-weight:600;color:var(--text);">Employees <span style="font-weight:400;color:var(--text2);">— everyone who works here, and the machines / PINs of the Station terminal</span></div>
+      <button class="btn btn-sm btn-primary ceo-hide" style="margin-left:auto;" id="ops-add-btn" onclick="opsAddClick()">+ Add Employee</button>
+    </div>
+    <!-- Employees (the people) / Machines (Station PINs) - owner, 2026-10-24; Employees 2026-12-22. -->
+    <div id="ops-subtabs" style="display:flex;gap:8px;margin-top:0.6rem;">
+      <button class="tab active" data-ops-tab="people" onclick="setOpsSubTab('people')">Employees</button>
+      <button class="tab" data-ops-tab="machines" onclick="setOpsSubTab('machines')">Machines</button>
+    </div>
+    <div class="search-wrap" style="margin-top:0.6rem;max-width:420px;">
+      <input type="text" id="ops-search" placeholder="Search name, code or machine..." oninput="setOpsSearch(this.value)">
+      <span class="search-icon">&#128269;</span>
+    </div>
+    <div id="ops-filter-chips" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:0.5rem;"></div>
+    <div class="inventory-list" id="operators-list" style="margin-top:0.5rem;display:none;"></div>
+    <div class="inventory-list" id="floor-people-list" style="margin-top:0.5rem;"></div>
+  </div>
+
+  <!-- Recent Activity — also its own sub-tab now, same reason as Operators. -->
+  <div id="users-activity-section" style="display:none;">
+    <div style="font-size:14px;font-weight:600;color:var(--text);margin-bottom:0.5rem;">Recent Activity</div>
+    <div id="audit-filter-bar"></div>
+    <div class="inventory-list" id="audit-list"></div>
+  </div>
+
+  <!-- Access Register — Super Admin only. Rendered lazily by setUsersSubTab(). -->
+  <div id="users-access-register-section" style="display:none;"></div>
+</div>
+
+<!-- Station terminal — kiosk used on the shop floor. Operators tap a PIN,
+     see their section's job queue, and advance jobs / record numbers. -->
+<div class="main" id="station-mode" style="display:none;" onclick="stationResetIdle()">
+  <div id="station-root"></div>
+</div>
+
+<!-- Operators, for the line manager once his Manager PIN is in at the
+     Station (owner, 2026-10-24): rename / add the operators on each
+     machine. Hidden again when he logs out. -->
+<div class="main" id="mgr-operators-mode" style="display:none;">
+  <div id="mgr-ops-root"></div>
+</div>
+
+<!-- Client View (admin preview) — a top-level tab available to admin /
+     production_manager / CEO for reviewing exactly what a chosen client
+     sees. Uses the SAME /api/client/jobs helper server-side, so admin
+     preview and real client can never drift apart. -->
+<!-- Factory: the 3D view of the whole factory, Super Admin only (owner, 2026-10-24). -->
+<div class="main" id="factory-mode" style="display:none;">
+  <div id="factory-anim"></div>
+</div>
+<div class="main" id="client-view-mode" style="display:none;">
+  <div id="client-view-hero" class="hero-card"></div>
+  <!-- Moved into the slim hero by renderClientHero (owner, 2026-10-21). -->
+  <div id="client-view-controls" style="display:flex;align-items:center;justify-content:flex-end;gap:8px;margin:12px 0 16px;flex-wrap:wrap;">
+    <label style="font-size:12px;color:var(--text2);font-weight:600;">Preview company:</label>
+    <select id="client-view-company" onchange="loadClientViewJobs()" style="padding:6px 10px;border:1px solid var(--border);border-radius:6px;background:#fff;min-width:200px;">
+      <option value="">— Pick company —</option>
+    </select>
+    <button class="btn btn-sm" onclick="loadClientViewJobs(true)">Refresh</button>
+  </div>
+  <!-- Project Animation (owner, 2026-10-21): Jobs | Animation sub-tabs. -->
+  <!-- The client's own Factory view (owner, 2026-10-26): what the client sees. -->
+  <div class="tabs" id="client-view-subtabs" style="margin:0 0 12px;">
+    <button class="tab active" data-sub="jobs" onclick="setClientSubTab('client-view','jobs')">Jobs</button>
+    <button class="tab" data-sub="animation" onclick="setClientSubTab('client-view','animation')">Factory</button>
+  </div>
+  <div id="client-view-jobs-pane">
+    <div id="client-view-summary" style="margin:0 0 16px;"></div>
+    <div id="client-view-list">
+      <div class="empty" style="padding:32px;text-align:center;color:var(--text2);">Pick a company above to preview their portal view.</div>
+    </div>
+  </div>
+  <div id="client-view-anim" style="display:none;"></div>
+</div>
+
+<!-- Client portal — external stakeholders. Only shown to users whose
+     role is 'client'. Renders a filtered subset of jobs bound to the
+     signed-in user's client_company. Everything is server-filtered by
+     /api/client/jobs — this shell is UX only. -->
+<div class="main" id="client-mode" style="display:none;">
+  <div id="client-portal-hero" class="hero-card"></div>
+  <div class="tabs" id="client-portal-subtabs" style="margin:16px 0 0;">
+    <button class="tab active" data-sub="jobs" onclick="setClientSubTab('client-portal','jobs')">Jobs</button>
+    <button class="tab" data-sub="animation" onclick="setClientSubTab('client-portal','animation')">Factory</button>
+  </div>
+  <div id="client-portal-jobs-pane">
+    <div id="client-portal-summary" style="margin-top:16px;"></div>
+    <div id="client-portal-list" style="margin-top:16px;">
+      <div class="empty" style="padding:32px;text-align:center;color:var(--text2);">Loading…</div>
+    </div>
+  </div>
+  <div id="client-portal-anim" style="display:none;margin-top:16px;"></div>
+</div>
+
+<div id="modal-root"></div>
+<!-- Floating calculator popover. Stays above modals so it can be opened
+     while a job card / inventory form is being edited. See toggleCalculator(). -->
+<button id="calc-launcher" onclick="toggleCalculator()" title="Paper Calculator">Calc</button>
+<div id="calc-popover" style="display:none;"></div>
+<div id="print-area"></div>
+<div class="notif" id="notif"></div>
+
+<!-- XLSX library is NOT loaded eagerly anymore — it's ~1.5 MB and only needed
+     when a user clicks "Export to Excel". ensureXlsx() (below) lazy-loads it
+     on first export click so the initial page load stays light for everyone
+     (especially CEO / read-only users who never export). -->
+<script src="/jobs-paging.js?v=4"></script>
+<script src="/products-paging.js?v=1"></script>
+<script>
+@@CLASSIC_APP@@</script>
+<!-- Design Tasks tab (owner, 2026-12-13). Bump ?v= when the file changes: static files are cached for a day. -->
+<script src="/design-tasks.js?v=19"></script>
+<datalist id="po-dl-deliv"></datalist>
+<script src="/po-register.js?v=33"></script>
+<script src="/gate-pass.js?v=4"></script>
+<script src="/production-planning.js?v=12"></script>
+<script src="/production-report.js?v=1"></script>
+<script src="/long-tables.js?v=1"></script>
+<script src="/fit-screen.js?v=3"></script>
+<script src="/row-menu.js?v=1"></script>
+</body>
+</html>
